@@ -1,0 +1,1382 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowUp,
+  Bold,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Hash,
+  Image as ImageIcon,
+  List,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Play,
+  Plus,
+  Printer,
+  Sparkles,
+  Square,
+  Trash2,
+  Type as TypeIcon,
+  X,
+} from 'lucide-react';
+import type {
+  AppLanguage,
+  DocType,
+  OfficeDocument,
+  PptPayload,
+  SlideElement,
+  SlideItem,
+  SlideThemeId,
+  SlideTransition,
+} from '../types';
+import { t } from '../i18n';
+import { downloadBlob, sanitizeFilename } from '../utils/officeIO';
+import { SKYLINE_IMAGE, STRATEGY_IMAGE } from '../data/defaultDocs';
+import { BackstageTab, OfficeBackstageModal } from './OfficeBackstageModal';
+
+interface PowerPointEditorProps {
+  title: string;
+  payload: PptPayload;
+  lang: AppLanguage;
+  allDocs?: OfficeDocument[];
+  onChange: (next: PptPayload) => void;
+  onLocationChange?: (label: string) => void;
+  onCreateDoc?: (type: DocType) => void;
+  onOpenDoc?: (docId: string) => void;
+  onSaveNow?: () => void;
+  onSaveAs?: (newTitle: string, folder: string) => void;
+  showAiPanel: boolean;
+  onCloseAiPanel: () => void;
+}
+
+const THEMES: Record<
+  SlideThemeId,
+  {
+    nameVi: string;
+    nameEn: string;
+    bg: string;
+    headingColor: string;
+    textColor: string;
+    accent: string;
+    cardBg: string;
+  }
+> = {
+  navy: {
+    nameVi: 'Xanh Navy Doanh nghiệp',
+    nameEn: 'Executive Navy',
+    bg: '#ffffff',
+    headingColor: '#0f172a',
+    textColor: '#334155',
+    accent: '#1d4ed8',
+    cardBg: '#1e3a8a',
+  },
+  minimal: {
+    nameVi: 'Tối giản Sáng',
+    nameEn: 'Clean Minimal',
+    bg: '#f8fafc',
+    headingColor: '#0f172a',
+    textColor: '#475569',
+    accent: '#0f172a',
+    cardBg: '#0f172a',
+  },
+  emerald: {
+    nameVi: 'Tài chính Xanh Ngọc',
+    nameEn: 'Emerald Finance',
+    bg: '#ffffff',
+    headingColor: '#064e3b',
+    textColor: '#334155',
+    accent: '#059669',
+    cardBg: '#065f46',
+  },
+  midnight: {
+    nameVi: 'Đêm Công Nghệ',
+    nameEn: 'Midnight Tech',
+    bg: '#0f172a',
+    headingColor: '#f8fafc',
+    textColor: '#cbd5e1',
+    accent: '#3b82f6',
+    cardBg: '#1e293b',
+  },
+  terracotta: {
+    nameVi: 'Sáng tạo Đỏ Son',
+    nameEn: 'Editorial Vermilion',
+    bg: '#ffffff',
+    headingColor: '#1c1917',
+    textColor: '#44403c',
+    accent: '#ea580c',
+    cardBg: '#9a3412',
+  },
+};
+
+export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
+  title,
+  payload,
+  lang,
+  allDocs = [],
+  onChange,
+  onLocationChange,
+  onCreateDoc,
+  onOpenDoc,
+  onSaveNow,
+  onSaveAs,
+  showAiPanel,
+  onCloseAiPanel,
+}) => {
+  const [selectedElId, setSelectedElId] = useState<string | null>(null);
+  const [presenting, setPresenting] = useState(false);
+  const [showPresenterNotes, setShowPresenterNotes] = useState(false);
+  const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
+  const [dragging, setDragging] = useState<{
+    id: string;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        onSaveNow?.();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        setBackstageTab('print');
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, [onSaveNow]);
+
+  // AI State
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiSlideCount, setAiSlideCount] = useState(5);
+  const [aiLang, setAiLang] = useState<'vi' | 'en' | 'bilingual'>(lang);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+
+  const slides = payload.slides.length ? payload.slides : [];
+  const activeIdx = Math.min(Math.max(0, payload.activeSlideIndex || 0), Math.max(0, slides.length - 1));
+  const activeSlide = slides[activeIdx];
+  const theme = THEMES[payload.theme] || THEMES.navy;
+
+  useEffect(() => {
+    if (activeSlide) {
+      onLocationChange?.(`Slide ${activeIdx + 1}/${slides.length}`);
+    }
+  }, [activeIdx, slides.length]);
+
+  // Presentation keyboard navigation
+  useEffect(() => {
+    if (!presenting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPresenting(false);
+      } else if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault();
+        onChange({ ...payload, activeSlideIndex: Math.min(slides.length - 1, activeIdx + 1) });
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault();
+        onChange({ ...payload, activeSlideIndex: Math.max(0, activeIdx - 1) });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [presenting, activeIdx, slides.length, payload, onChange]);
+
+  const updateSlide = (slideIdx: number, updater: (s: SlideItem) => SlideItem) => {
+    const nextSlides = slides.map((s, i) => (i === slideIdx ? updater(s) : s));
+    onChange({ ...payload, slides: nextSlides });
+  };
+
+  const updateElement = (elId: string, patch: Partial<SlideElement>) => {
+    updateSlide(activeIdx, (s) => ({
+      ...s,
+      elements: s.elements.map((el) => (el.id === elId ? { ...el, ...patch } : el)),
+    }));
+  };
+
+  const addElement = (type: SlideElement['type']) => {
+    const id = `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const defaults: Record<SlideElement['type'], SlideElement> = {
+      heading: {
+        id,
+        type: 'heading',
+        x: 8,
+        y: 12,
+        w: 75,
+        h: 16,
+        content: lang === 'vi' ? 'Tiêu đề phần trình bày' : 'Section Heading',
+        fontSize: 30,
+        bold: true,
+        align: 'left',
+      },
+      text: {
+        id,
+        type: 'text',
+        x: 10,
+        y: 34,
+        w: 60,
+        h: 18,
+        content: lang === 'vi' ? 'Nhập nội dung mô tả ngắn gọn tại đây...' : 'Enter concise supporting copy here...',
+        fontSize: 16,
+        align: 'left',
+      },
+      bullets: {
+        id,
+        type: 'bullets',
+        x: 8,
+        y: 30,
+        w: 70,
+        h: 44,
+        content:
+          lang === 'vi'
+            ? 'Điểm nhấn chiến lược thứ nhất\nĐiểm nhấn vận hành thứ hai\nMục tiêu đo lường rõ ràng'
+            : 'First strategic takeaway\nSecond operational milestone\nMeasurable target outcome',
+        fontSize: 16,
+        align: 'left',
+      },
+      kpi: {
+        id,
+        type: 'kpi',
+        x: 12,
+        y: 30,
+        w: 28,
+        h: 42,
+        content: '+38%',
+        subContent: lang === 'vi' ? 'Tăng trưởng năng suất đội ngũ' : 'Team productivity lift',
+        bg: theme.cardBg,
+        color: '#ffffff',
+        borderRadius: 12,
+      },
+      shape: {
+        id,
+        type: 'shape',
+        x: 20,
+        y: 25,
+        w: 24,
+        h: 24,
+        content: '',
+        bg: theme.accent,
+        borderRadius: 12,
+        shapeKind: 'rounded',
+      },
+      image: {
+        id,
+        type: 'image',
+        x: 52,
+        y: 20,
+        w: 40,
+        h: 56,
+        content: 'Visual slide illustration',
+        imageUrl: activeIdx % 2 === 0 ? STRATEGY_IMAGE : SKYLINE_IMAGE,
+        borderRadius: 12,
+      },
+    };
+    updateSlide(activeIdx, (s) => ({
+      ...s,
+      elements: [...s.elements, defaults[type]],
+    }));
+    setSelectedElId(id);
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxW = 720;
+        const scale = Math.min(1, maxW / img.width);
+        canvas.width = img.width * scale;
+        canvas.height = img.height * scale;
+        canvas.getContext('2d')?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+        const id = `el_img_${Date.now()}`;
+        updateSlide(activeIdx, (s) => ({
+          ...s,
+          elements: [
+            ...s.elements,
+            {
+              id,
+              type: 'image',
+              x: 48,
+              y: 18,
+              w: 44,
+              h: 60,
+              content: file.name,
+              imageUrl: dataUrl,
+              borderRadius: 12,
+            },
+          ],
+        }));
+        setSelectedElId(id);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const deleteSelectedElement = () => {
+    if (!selectedElId) return;
+    updateSlide(activeIdx, (s) => ({
+      ...s,
+      elements: s.elements.filter((e) => e.id !== selectedElId),
+    }));
+    setSelectedElId(null);
+  };
+
+  const addSlide = () => {
+    const id = `slide_${Date.now()}`;
+    const newSlide: SlideItem = {
+      id,
+      title: `Slide ${slides.length + 1}`,
+      layout: 'bullets',
+      speakerNotes: '',
+      elements: [
+        {
+          id: `${id}_h`,
+          type: 'heading',
+          x: 7,
+          y: 10,
+          w: 86,
+          h: 15,
+          content: lang === 'vi' ? `Tiêu đề Slide ${slides.length + 1}` : `Slide ${slides.length + 1} Title`,
+          fontSize: 30,
+          bold: true,
+          align: 'left',
+        },
+        {
+          id: `${id}_b`,
+          type: 'bullets',
+          x: 7,
+          y: 30,
+          w: 82,
+          h: 52,
+          content:
+            lang === 'vi'
+              ? 'Nội dung trọng tâm thứ nhất\nNội dung trọng tâm thứ hai\nHành động tiếp theo đề xuất'
+              : 'Key point one\nKey point two\nRecommended next action',
+          fontSize: 18,
+          align: 'left',
+        },
+      ],
+    };
+    onChange({
+      ...payload,
+      slides: [...slides, newSlide],
+      activeSlideIndex: slides.length,
+    });
+    setSelectedElId(null);
+  };
+
+  const duplicateSlide = () => {
+    if (!activeSlide) return;
+    const copy: SlideItem = {
+      ...activeSlide,
+      id: `slide_${Date.now()}`,
+      title: `${activeSlide.title} (Copy)`,
+      elements: activeSlide.elements.map((el) => ({
+        ...el,
+        id: `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      })),
+    };
+    const nextSlides = [...slides];
+    nextSlides.splice(activeIdx + 1, 0, copy);
+    onChange({ ...payload, slides: nextSlides, activeSlideIndex: activeIdx + 1 });
+  };
+
+  const moveSlide = (delta: -1 | 1) => {
+    const target = activeIdx + delta;
+    if (target < 0 || target >= slides.length) return;
+    const nextSlides = [...slides];
+    const [removed] = nextSlides.splice(activeIdx, 1);
+    nextSlides.splice(target, 0, removed);
+    onChange({ ...payload, slides: nextSlides, activeSlideIndex: target });
+  };
+
+  const deleteSlide = (idx: number) => {
+    if (slides.length <= 1) return;
+    const nextSlides = slides.filter((_, i) => i !== idx);
+    onChange({
+      ...payload,
+      slides: nextSlides,
+      activeSlideIndex: Math.min(activeIdx, nextSlides.length - 1),
+    });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!dragging || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const dxPct = ((e.clientX - dragging.startX) / rect.width) * 100;
+    const dyPct = ((e.clientY - dragging.startY) / rect.height) * 100;
+    const nextX = Math.max(0, Math.min(90, Math.round((dragging.origX + dxPct) * 10) / 10));
+    const nextY = Math.max(0, Math.min(90, Math.round((dragging.origY + dyPct) * 10) / 10));
+    updateElement(dragging.id, { x: nextX, y: nextY });
+  };
+
+  const buildSlidesInnerHtml = () =>
+    slides
+      .map(
+        (s, idx) => `
+      <section style="position:relative;width:100%;aspect-ratio:16/9;background:${s.bgOverride || theme.bg};color:${theme.textColor};border:1px solid #cbd5e1;border-radius:8px;overflow:hidden;margin-bottom:18px;page-break-inside:avoid;">
+        <div style="position:absolute;top:0;left:0;right:0;height:4px;background:${theme.accent};"></div>
+        <div style="position:absolute;bottom:8px;right:12px;font-size:11px;opacity:0.55;">${idx + 1} / ${slides.length}</div>
+        ${s.elements
+          .map((el) => {
+            const base = `position:absolute;left:${el.x}%;top:${el.y}%;width:${el.w}%;height:${el.h}%;`;
+            if (el.type === 'image' && el.imageUrl) {
+              return `<img src="${el.imageUrl}" alt="${el.content}" style="${base}object-fit:cover;border-radius:${el.borderRadius || 8}px;" />`;
+            }
+            if (el.type === 'kpi') {
+              return `<div style="${base}background:${el.bg || theme.cardBg};color:${el.color || '#fff'};border-radius:${el.borderRadius || 12}px;padding:16px;display:flex;flex-direction:column;justify-content:center;"><div style="font-size:28px;font-weight:700">${el.content}</div><div style="font-size:12px;opacity:0.9;margin-top:6px">${el.subContent || ''}</div></div>`;
+            }
+            if (el.type === 'bullets') {
+              const items = el.content
+                .split('\n')
+                .filter(Boolean)
+                .map((b) => `<li style="margin-bottom:6px">${b}</li>`)
+                .join('');
+              return `<ul style="${base}font-size:${Math.max(12, Math.round((el.fontSize || 18) * 0.78))}px;padding-left:20px;color:${el.color || theme.textColor}">${items}</ul>`;
+            }
+            return `<div style="${base}font-size:${Math.max(12, Math.round((el.fontSize || 20) * 0.78))}px;font-weight:${el.bold ? 700 : 400};text-align:${el.align || 'left'};color:${el.color || (el.type === 'heading' ? theme.headingColor : theme.textColor)}">${el.content}</div>`;
+          })
+          .join('')}
+      </section>`
+      )
+      .join('');
+
+  const exportPresentationHtml = () => {
+    const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${title}</title><style>body{margin:0;background:#0f172a;font-family:system-ui,sans-serif;padding:24px;max-width:960px;margin:0 auto;}</style></head><body>${buildSlidesInnerHtml()}</body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    downloadBlob(blob, `${sanitizeFilename(title, 'VinaOffice_Deck')}.html`);
+  };
+
+  const runSlideAi = async () => {
+    if (!aiPrompt.trim()) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const res = await fetch('/api/ai/slides', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: aiPrompt,
+          slideCount: aiSlideCount,
+          language: aiLang,
+          theme: payload.theme,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'AI Slide generation failed');
+
+      const generatedSlides: SlideItem[] = (data.slides || []).map(
+        (
+          s: {
+            layout: SlideItem['layout'];
+            title: string;
+            subtitle?: string;
+            bullets?: string[];
+            rightColumnTitle?: string;
+            rightColumnBullets?: string[];
+            kpiValue?: string;
+            kpiLabel?: string;
+            speakerNotes?: string;
+          },
+          idx: number
+        ) => {
+          const sid = `ai_slide_${Date.now()}_${idx}`;
+          const elements: SlideElement[] = [];
+
+          if (s.layout === 'title') {
+            elements.push(
+              {
+                id: `${sid}_h`,
+                type: 'heading',
+                x: 7,
+                y: 24,
+                w: 46,
+                h: 30,
+                content: s.title,
+                fontSize: 36,
+                bold: true,
+                align: 'left',
+              },
+              {
+                id: `${sid}_sub`,
+                type: 'text',
+                x: 7,
+                y: 56,
+                w: 44,
+                h: 20,
+                content: s.subtitle || (s.bullets || []).join(' · '),
+                fontSize: 16,
+                align: 'left',
+              },
+              {
+                id: `${sid}_img`,
+                type: 'image',
+                x: 56,
+                y: 12,
+                w: 38,
+                h: 76,
+                content: s.title,
+                imageUrl: idx % 2 === 0 ? SKYLINE_IMAGE : STRATEGY_IMAGE,
+                borderRadius: 12,
+              }
+            );
+          } else if (s.layout === 'kpi') {
+            elements.push(
+              {
+                id: `${sid}_h`,
+                type: 'heading',
+                x: 7,
+                y: 10,
+                w: 86,
+                h: 14,
+                content: s.title,
+                fontSize: 28,
+                bold: true,
+                align: 'left',
+              },
+              {
+                id: `${sid}_k`,
+                type: 'kpi',
+                x: 7,
+                y: 28,
+                w: 32,
+                h: 52,
+                content: s.kpiValue || '+45%',
+                subContent: s.kpiLabel || s.subtitle || '',
+                bg: theme.cardBg,
+                color: '#ffffff',
+                borderRadius: 12,
+              },
+              {
+                id: `${sid}_b`,
+                type: 'bullets',
+                x: 44,
+                y: 30,
+                w: 49,
+                h: 52,
+                content: (s.bullets || []).join('\n'),
+                fontSize: 16,
+                align: 'left',
+              }
+            );
+          } else if (s.layout === 'two-column') {
+            elements.push(
+              {
+                id: `${sid}_h`,
+                type: 'heading',
+                x: 7,
+                y: 10,
+                w: 86,
+                h: 14,
+                content: s.title,
+                fontSize: 28,
+                bold: true,
+                align: 'left',
+              },
+              {
+                id: `${sid}_l`,
+                type: 'bullets',
+                x: 7,
+                y: 28,
+                w: 41,
+                h: 56,
+                content: (s.bullets || []).join('\n'),
+                fontSize: 15,
+                align: 'left',
+              },
+              {
+                id: `${sid}_rt`,
+                type: 'heading',
+                x: 53,
+                y: 28,
+                w: 40,
+                h: 10,
+                content: s.rightColumnTitle || (lang === 'vi' ? 'Điểm trọng tâm' : 'Key Priorities'),
+                fontSize: 18,
+                bold: true,
+                align: 'left',
+                color: theme.accent,
+              },
+              {
+                id: `${sid}_rb`,
+                type: 'bullets',
+                x: 53,
+                y: 40,
+                w: 40,
+                h: 46,
+                content: (s.rightColumnBullets || s.bullets || []).join('\n'),
+                fontSize: 15,
+                align: 'left',
+              }
+            );
+          } else if (s.layout === 'quote') {
+            elements.push(
+              {
+                id: `${sid}_q`,
+                type: 'heading',
+                x: 12,
+                y: 26,
+                w: 76,
+                h: 34,
+                content: `“${s.title}”`,
+                fontSize: 30,
+                bold: true,
+                align: 'center',
+              },
+              {
+                id: `${sid}_s`,
+                type: 'text',
+                x: 16,
+                y: 64,
+                w: 68,
+                h: 16,
+                content: s.subtitle || (s.bullets || [])[0] || '',
+                fontSize: 16,
+                align: 'center',
+                color: theme.accent,
+              }
+            );
+          } else {
+            elements.push(
+              {
+                id: `${sid}_h`,
+                type: 'heading',
+                x: 7,
+                y: 10,
+                w: 86,
+                h: 14,
+                content: s.title,
+                fontSize: 28,
+                bold: true,
+                align: 'left',
+              },
+              {
+                id: `${sid}_b`,
+                type: 'bullets',
+                x: 7,
+                y: 28,
+                w: 84,
+                h: 58,
+                content: (s.bullets || []).join('\n'),
+                fontSize: 17,
+                align: 'left',
+              }
+            );
+          }
+
+          return {
+            id: sid,
+            title: s.title,
+            layout: s.layout || 'bullets',
+            speakerNotes: s.speakerNotes || '',
+            elements,
+          };
+        }
+      );
+
+      if (generatedSlides.length > 0) {
+        onChange({
+          ...payload,
+          slides: generatedSlides,
+          activeSlideIndex: 0,
+        });
+        setSelectedElId(null);
+      }
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Lỗi thiết kế slide AI');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const selectedEl = activeSlide?.elements.find((e) => e.id === selectedElId) || null;
+
+  const renderSlideElement = (el: SlideElement, interactive: boolean) => {
+    const isSelected = interactive && selectedElId === el.id;
+    const style: React.CSSProperties = {
+      left: `${el.x}%`,
+      top: `${el.y}%`,
+      width: `${el.w}%`,
+      height: `${el.h}%`,
+    };
+
+    const commonProps = interactive
+      ? {
+          onPointerDown: (e: React.PointerEvent) => {
+            if ((e.target as HTMLElement).tagName === 'TEXTAREA' || (e.target as HTMLElement).tagName === 'INPUT') {
+              setSelectedElId(el.id);
+              return;
+            }
+            e.stopPropagation();
+            setSelectedElId(el.id);
+            setDragging({
+              id: el.id,
+              startX: e.clientX,
+              startY: e.clientY,
+              origX: el.x,
+              origY: el.y,
+            });
+          },
+        }
+      : {};
+
+    return (
+      <div
+        key={el.id}
+        style={style}
+        {...commonProps}
+        className={`absolute transition-shadow ${
+          interactive ? 'cursor-move' : ''
+        } ${isSelected ? 'ring-2 ring-orange-500 ring-offset-1 rounded' : ''}`}
+      >
+        {el.type === 'image' && el.imageUrl ? (
+          <img
+            src={el.imageUrl}
+            alt={el.content}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            className="w-full h-full object-cover shadow-sm"
+            style={{ borderRadius: `${el.borderRadius ?? 10}px` }}
+          />
+        ) : el.type === 'shape' ? (
+          <div
+            className="w-full h-full"
+            style={{
+              backgroundColor: el.bg || theme.accent,
+              borderRadius: el.shapeKind === 'circle' ? '9999px' : `${el.borderRadius ?? 10}px`,
+            }}
+          />
+        ) : el.type === 'kpi' ? (
+          <div
+            className="w-full h-full p-4 flex flex-col justify-center"
+            style={{
+              backgroundColor: el.bg || theme.cardBg,
+              color: el.color || '#ffffff',
+              borderRadius: `${el.borderRadius ?? 12}px`,
+            }}
+          >
+            {interactive && isSelected ? (
+              <>
+                <input
+                  value={el.content}
+                  onChange={(e) => updateElement(el.id, { content: e.target.value })}
+                  className="bg-transparent font-bold text-3xl tabular-nums focus:outline-none w-full"
+                />
+                <textarea
+                  value={el.subContent || ''}
+                  onChange={(e) => updateElement(el.id, { subContent: e.target.value })}
+                  rows={2}
+                  className="bg-transparent text-xs opacity-90 mt-2 focus:outline-none resize-none w-full"
+                />
+              </>
+            ) : (
+              <>
+                <div className="font-bold text-3xl sm:text-4xl tabular-nums leading-tight">{el.content}</div>
+                <div className="text-xs sm:text-sm opacity-90 mt-2 leading-snug">{el.subContent}</div>
+              </>
+            )}
+          </div>
+        ) : el.type === 'bullets' ? (
+          interactive && isSelected ? (
+            <textarea
+              value={el.content}
+              onChange={(e) => updateElement(el.id, { content: e.target.value })}
+              style={{
+                fontSize: `${el.fontSize || 16}px`,
+                color: el.color || theme.textColor,
+              }}
+              className="w-full h-full bg-transparent resize-none focus:outline-none leading-relaxed"
+            />
+          ) : (
+            <ul
+              className="list-disc pl-5 space-y-2 leading-relaxed overflow-hidden"
+              style={{
+                fontSize: `${el.fontSize || 16}px`,
+                color: el.color || theme.textColor,
+              }}
+            >
+              {el.content
+                .split('\n')
+                .filter(Boolean)
+                .map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+            </ul>
+          )
+        ) : interactive && isSelected ? (
+          <textarea
+            value={el.content}
+            onChange={(e) => updateElement(el.id, { content: e.target.value })}
+            style={{
+              fontSize: `${el.fontSize || (el.type === 'heading' ? 32 : 16)}px`,
+              fontWeight: el.bold ? 700 : 400,
+              textAlign: el.align || 'left',
+              color: el.color || (el.type === 'heading' ? theme.headingColor : theme.textColor),
+            }}
+            className="w-full h-full bg-transparent resize-none focus:outline-none leading-tight"
+          />
+        ) : (
+          <div
+            className="w-full h-full leading-tight overflow-hidden whitespace-pre-wrap"
+            style={{
+              fontSize: `${el.fontSize || (el.type === 'heading' ? 32 : 16)}px`,
+              fontWeight: el.bold ? 700 : 400,
+              textAlign: el.align || 'left',
+              color: el.color || (el.type === 'heading' ? theme.headingColor : theme.textColor),
+            }}
+          >
+            {el.content}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0 bg-slate-100 dark:bg-slate-950">
+      {/* PowerPoint Ribbon Toolbar */}
+      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <button
+          type="button"
+          onClick={() => setBackstageTab('new')}
+          className="px-3 py-1.5 rounded-md bg-[#B7472A] hover:bg-[#993920] text-white text-xs font-bold whitespace-nowrap shrink-0"
+        >
+          {lang === 'vi' ? 'Tệp (File)' : 'File'}
+        </button>
+
+        <button
+          type="button"
+          onClick={addSlide}
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 hover:bg-orange-100 text-xs font-medium whitespace-nowrap shrink-0"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>{t(lang, 'pptAddSlide')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={duplicateSlide}
+          className="p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
+          title={t(lang, 'pptDuplicate')}
+        >
+          <Copy className="w-4 h-4" />
+        </button>
+
+        <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
+
+        <button type="button" onClick={() => addElement('heading')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <TypeIcon className="w-3.5 h-3.5" />
+          <span>{t(lang, 'pptInsertHeading')}</span>
+        </button>
+        <button type="button" onClick={() => addElement('text')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <span>{t(lang, 'pptInsertText')}</span>
+        </button>
+        <button type="button" onClick={() => addElement('bullets')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <List className="w-3.5 h-3.5" />
+          <span>{t(lang, 'pptInsertBullets')}</span>
+        </button>
+        <button type="button" onClick={() => addElement('kpi')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <Hash className="w-3.5 h-3.5" />
+          <span>{t(lang, 'pptInsertKpi')}</span>
+        </button>
+        <button type="button" onClick={() => addElement('shape')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <Square className="w-3.5 h-3.5" />
+          <span>{t(lang, 'pptInsertShape')}</span>
+        </button>
+        <label className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0">
+          <ImageIcon className="w-3.5 h-3.5" />
+          <span>{t(lang, 'pptInsertImage')}</span>
+          <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+        </label>
+
+        <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
+
+        {/* Theme Picker */}
+        <select
+          aria-label={t(lang, 'pptTheme')}
+          value={payload.theme}
+          onChange={(e) => onChange({ ...payload, theme: e.target.value as SlideThemeId })}
+          className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
+        >
+          {(Object.keys(THEMES) as SlideThemeId[]).map((tid) => (
+            <option key={tid} value={tid}>
+              {lang === 'vi' ? THEMES[tid].nameVi : THEMES[tid].nameEn}
+            </option>
+          ))}
+        </select>
+
+        {/* Transition Picker */}
+        <select
+          aria-label={t(lang, 'pptTransition')}
+          value={payload.transition}
+          onChange={(e) => onChange({ ...payload, transition: e.target.value as SlideTransition })}
+          className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
+        >
+          <option value="fade">Fade</option>
+          <option value="slide">Slide</option>
+          <option value="zoom">Zoom</option>
+          <option value="none">None</option>
+        </select>
+
+        <div className="flex items-center gap-1.5 ml-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => setBackstageTab('print')}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-orange-300 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Xem trước & In' : 'Print'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={exportPresentationHtml}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{t(lang, 'pptExportHtml')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPresenting(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold whitespace-nowrap"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>{t(lang, 'pptPresent')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Selected Element Property Bar */}
+      {selectedEl && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs">
+          <span className="font-semibold text-slate-600 dark:text-slate-300 capitalize">{selectedEl.type}</span>
+          {(selectedEl.type === 'heading' || selectedEl.type === 'text' || selectedEl.type === 'bullets') && (
+            <>
+              <input
+                type="number"
+                min={10}
+                max={64}
+                value={selectedEl.fontSize || 18}
+                onChange={(e) => updateElement(selectedEl.id, { fontSize: Number(e.target.value) })}
+                className="w-14 px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+              />
+              <button
+                type="button"
+                onClick={() => updateElement(selectedEl.id, { bold: !selectedEl.bold })}
+                className={`p-1.5 rounded ${selectedEl.bold ? 'bg-orange-100 text-orange-700' : 'hover:bg-slate-200 dark:hover:bg-slate-800'}`}
+              >
+                <Bold className="w-3.5 h-3.5" />
+              </button>
+              <button type="button" onClick={() => updateElement(selectedEl.id, { align: 'left' })} className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800">
+                <AlignLeft className="w-3.5 h-3.5" />
+              </button>
+              <button type="button" onClick={() => updateElement(selectedEl.id, { align: 'center' })} className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800">
+                <AlignCenter className="w-3.5 h-3.5" />
+              </button>
+              <button type="button" onClick={() => updateElement(selectedEl.id, { align: 'right' })} className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800">
+                <AlignRight className="w-3.5 h-3.5" />
+              </button>
+              <label className="flex items-center gap-1 text-slate-500">
+                <span>{lang === 'vi' ? 'Màu chữ' : 'Text'}</span>
+                <input
+                  type="color"
+                  value={selectedEl.color || theme.headingColor}
+                  onChange={(e) => updateElement(selectedEl.id, { color: e.target.value })}
+                  className="w-6 h-6 rounded border-0 cursor-pointer"
+                />
+              </label>
+            </>
+          )}
+          {(selectedEl.type === 'shape' || selectedEl.type === 'kpi') && (
+            <label className="flex items-center gap-1 text-slate-500">
+              <span>{lang === 'vi' ? 'Màu nền' : 'Fill'}</span>
+              <input
+                type="color"
+                value={selectedEl.bg || theme.cardBg}
+                onChange={(e) => updateElement(selectedEl.id, { bg: e.target.value })}
+                className="w-6 h-6 rounded border-0 cursor-pointer"
+              />
+            </label>
+          )}
+          <label className="flex items-center gap-1 text-slate-500">
+            <span>W%</span>
+            <input
+              type="number"
+              min={10}
+              max={96}
+              value={Math.round(selectedEl.w)}
+              onChange={(e) => updateElement(selectedEl.id, { w: Math.max(10, Math.min(96, Number(e.target.value))) })}
+              className="w-12 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+            />
+          </label>
+          <label className="flex items-center gap-1 text-slate-500">
+            <span>H%</span>
+            <input
+              type="number"
+              min={8}
+              max={92}
+              value={Math.round(selectedEl.h)}
+              onChange={(e) => updateElement(selectedEl.id, { h: Math.max(8, Math.min(92, Number(e.target.value))) })}
+              className="w-12 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={deleteSelectedElement}
+            className="ml-auto flex items-center gap-1 px-2 py-1 rounded text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Xóa đối tượng' : 'Delete'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Main Split: Left Filmstrip + Center 16:9 Stage + Right AI Panel */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {/* Left Slide Filmstrip */}
+        <aside className="hidden md:flex flex-col w-56 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 overflow-y-auto gap-2.5 shrink-0">
+          {slides.map((s, idx) => {
+            const isActive = idx === activeIdx;
+            return (
+              <div
+                key={s.id}
+                onClick={() => {
+                  onChange({ ...payload, activeSlideIndex: idx });
+                  setSelectedElId(null);
+                }}
+                className={`group relative rounded-lg border p-2 cursor-pointer transition-colors ${
+                  isActive
+                    ? 'border-orange-500 bg-orange-50/40 dark:bg-orange-950/20'
+                    : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between mb-1.5 text-[11px]">
+                  <span className="font-mono font-semibold text-slate-500 tabular-nums">{idx + 1}</span>
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onChange({ ...payload, activeSlideIndex: idx });
+                        moveSlide(-1);
+                      }}
+                      className="p-0.5 text-slate-400 hover:text-slate-700"
+                    >
+                      <ArrowUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onChange({ ...payload, activeSlideIndex: idx });
+                        moveSlide(1);
+                      }}
+                      className="p-0.5 text-slate-400 hover:text-slate-700"
+                    >
+                      <ArrowDown className="w-3 h-3" />
+                    </button>
+                    {slides.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteSlide(idx);
+                        }}
+                        className="p-0.5 text-slate-400 hover:text-red-500"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div
+                  className="w-full aspect-video rounded border border-slate-200 dark:border-slate-700 overflow-hidden p-2 flex flex-col justify-center"
+                  style={{ backgroundColor: s.bgOverride || theme.bg }}
+                >
+                  <div
+                    className="text-[10px] font-semibold line-clamp-2"
+                    style={{ color: theme.headingColor }}
+                  >
+                    {s.elements.find((e) => e.type === 'heading')?.content || s.title}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </aside>
+
+        {/* Center Slide Canvas & Speaker Notes */}
+        <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+          <div
+            className="flex-1 overflow-auto p-4 sm:p-8 flex items-center justify-center"
+            onClick={() => setSelectedElId(null)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={() => setDragging(null)}
+          >
+            {activeSlide && (
+              <div
+                ref={canvasRef}
+                className="relative w-full max-w-[920px] aspect-video rounded-lg border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden select-none"
+                style={{ backgroundColor: activeSlide.bgOverride || theme.bg }}
+              >
+                {/* Top subtle brand bar */}
+                <div
+                  className="absolute top-0 inset-x-0 h-1"
+                  style={{ backgroundColor: theme.accent }}
+                />
+
+                {activeSlide.elements.map((el) => renderSlideElement(el, true))}
+
+                <div
+                  className="absolute bottom-2.5 right-4 text-[11px] font-mono tabular-nums opacity-50"
+                  style={{ color: theme.textColor }}
+                >
+                  {activeIdx + 1} / {slides.length}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile slide switcher + Speaker Notes */}
+          <div className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 p-3 shrink-0">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {t(lang, 'pptSpeakerNotes')}
+              </span>
+              <div className="flex items-center gap-2 md:hidden">
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...payload, activeSlideIndex: Math.max(0, activeIdx - 1) })}
+                  className="p-1 rounded border border-slate-200 dark:border-slate-700"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-mono tabular-nums">
+                  {activeIdx + 1}/{slides.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...payload, activeSlideIndex: Math.min(slides.length - 1, activeIdx + 1) })}
+                  className="p-1 rounded border border-slate-200 dark:border-slate-700"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <textarea
+              rows={2}
+              value={activeSlide?.speakerNotes || ''}
+              onChange={(e) =>
+                updateSlide(activeIdx, (s) => ({ ...s, speakerNotes: e.target.value }))
+              }
+              placeholder={
+                lang === 'vi'
+                  ? 'Ghi chú thuyết trình cho diễn giả (chỉ hiển thị khi trình chiếu)...'
+                  : 'Add speaker notes for this slide...'
+              }
+              className="w-full px-3 py-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-orange-500 resize-none"
+            />
+          </div>
+        </div>
+
+        {/* Right AI Smart Slide Designer Drawer */}
+        {showAiPanel && (
+          <aside className="w-full sm:w-96 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col shrink-0">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-orange-600" />
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {t(lang, 'pptAiTitle')}
+                </h3>
+              </div>
+              <button type="button" onClick={onCloseAiPanel} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 flex-1 overflow-y-auto space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  {lang === 'vi' ? 'Chủ đề bài thuyết trình' : 'Presentation Topic'}
+                </label>
+                <textarea
+                  rows={4}
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder={t(lang, 'pptPromptPlaceholder')}
+                  className="w-full p-2.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {lang === 'vi' ? 'Số lượng slide' : 'Slide Count'}
+                  </label>
+                  <select
+                    value={aiSlideCount}
+                    onChange={(e) => setAiSlideCount(Number(e.target.value))}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                  >
+                    {[3, 4, 5, 6, 7, 8].map((n) => (
+                      <option key={n} value={n}>
+                        {n} slides
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    {lang === 'vi' ? 'Ngôn ngữ' : 'Language'}
+                  </label>
+                  <select
+                    value={aiLang}
+                    onChange={(e) => setAiLang(e.target.value as 'vi' | 'en' | 'bilingual')}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                  >
+                    <option value="vi">Tiếng Việt</option>
+                    <option value="en">English</option>
+                    <option value="bilingual">{lang === 'vi' ? 'Song ngữ VI/EN' : 'Bilingual VI/EN'}</option>
+                  </select>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={aiLoading || !aiPrompt.trim()}
+                onClick={runSlideAi}
+                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
+              >
+                {aiLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                <span>{t(lang, 'pptGenerateDeck')}</span>
+              </button>
+
+              {aiError && (
+                <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+                  {aiError}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {lang === 'vi' ? 'Gợi ý mẫu nhanh' : 'Quick executive prompts'}
+                </div>
+                {[
+                  lang === 'vi'
+                    ? 'Kế hoạch mở rộng thị trường B2B tại TP.HCM và Hà Nội năm 2027'
+                    : '2027 B2B Market Expansion Plan across Vietnam',
+                  lang === 'vi'
+                    ? 'Báo cáo hiệu quả chuyển đổi số & ứng dụng AI trong vận hành doanh nghiệp'
+                    : 'Enterprise AI Digital Transformation Impact Report',
+                  lang === 'vi'
+                    ? 'Pitch Deck gọi vốn Series A cho nền tảng thương mại điện tử'
+                    : 'Series A Fundraising Pitch Deck for SaaS Platform',
+                ].map((sample, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setAiPrompt(sample)}
+                    className="w-full text-left p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-300 transition-colors"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* Fullscreen Presentation Mode Overlay */}
+      {presenting && activeSlide && (
+        <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-8">
+          <div
+            className="relative w-full max-w-[1200px] aspect-video rounded-lg shadow-2xl overflow-hidden transition-all duration-300"
+            style={{ backgroundColor: activeSlide.bgOverride || theme.bg }}
+          >
+            <div className="absolute top-0 inset-x-0 h-1.5" style={{ backgroundColor: theme.accent }} />
+            {activeSlide.elements.map((el) => renderSlideElement(el, false))}
+          </div>
+
+          {showPresenterNotes && activeSlide.speakerNotes && (
+            <div className="mt-4 max-w-[960px] w-full p-3 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200">
+              <span className="font-semibold text-orange-400 mr-2">{t(lang, 'pptSpeakerNotes')}:</span>
+              {activeSlide.speakerNotes}
+            </div>
+          )}
+
+          <div className="mt-5 flex items-center gap-3 bg-slate-900/90 border border-slate-700 px-4 py-2 rounded-lg text-white text-xs">
+            <button
+              type="button"
+              onClick={() => onChange({ ...payload, activeSlideIndex: Math.max(0, activeIdx - 1) })}
+              disabled={activeIdx === 0}
+              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-40"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="font-mono tabular-nums px-2">
+              {activeIdx + 1} / {slides.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChange({ ...payload, activeSlideIndex: Math.min(slides.length - 1, activeIdx + 1) })}
+              disabled={activeIdx === slides.length - 1}
+              className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-40"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <div className="h-4 w-px bg-slate-700 mx-1" />
+            <button
+              type="button"
+              onClick={() => setShowPresenterNotes((v) => !v)}
+              className="px-2 py-1 rounded hover:bg-slate-800"
+            >
+              {showPresenterNotes ? <Minimize2 className="w-3.5 h-3.5 inline mr-1" /> : <Maximize2 className="w-3.5 h-3.5 inline mr-1" />}
+              {t(lang, 'pptSpeakerNotes')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPresenting(false)}
+              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 font-medium"
+            >
+              ESC · {t(lang, 'close')}
+            </button>
+          </div>
+        </div>
+      )}
+      {backstageTab && (
+        <OfficeBackstageModal
+          docType="ppt"
+          title={title}
+          lang={lang}
+          initialTab={backstageTab}
+          allDocs={allDocs}
+          printHtml={buildSlidesInnerHtml()}
+          onNewBlank={(type) => onCreateDoc?.(type)}
+          onOpenDoc={(id) => onOpenDoc?.(id)}
+          onSaveNow={() => onSaveNow?.()}
+          onSaveAs={(newTitle, folder) => onSaveAs?.(newTitle, folder)}
+          onExportFormat={(fmt) => {
+            if (fmt === 'html') exportPresentationHtml();
+          }}
+          onClose={() => setBackstageTab(null)}
+        />
+      )}
+    </div>
+  );
+};

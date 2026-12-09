@@ -1,0 +1,384 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code, pre, .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  .font-serif-doc {
+    font-family: "Lora", Georgia, "Times New Roman", serif;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rich text document canvas styles */
+.word-editor-canvas {
+  outline: none;
+  word-wrap: break-word;
+}
+
+.word-editor-canvas h1 {
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: 1.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.word-editor-canvas h2 {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.15rem;
+  margin-bottom: 0.5rem;
+}
+
+.word-editor-canvas h3 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.word-editor-canvas p {
+  margin-bottom: 0.75rem;
+}
+
+.word-editor-canvas ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.word-editor-canvas ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.word-editor-canvas blockquote {
+  padding: 0.75rem 1rem;
+  margin: 1rem 0;
+  border-radius: 0.5rem;
+  background-color: rgba(148, 163, 184, 0.14);
+  font-style: italic;
+}
+
+.word-editor-canvas pre {
+  padding: 0.85rem 1rem;
+  margin: 1rem 0;
+  border-radius: 0.5rem;
+  background-color: #0f172a;
+  color: #e2e8f0;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.85rem;
+  overflow-x: auto;
+}
+
+.word-editor-canvas table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+}
+
+.word-editor-canvas th,
+.word-editor-canvas td {
+  border: 1px solid #cbd5e1;
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+  vertical-align: top;
+  min-width: 48px;
+  min-height: 28px;
+  cursor: text;
+  transition: box-shadow 0.1s ease;
+}
+
+.word-editor-canvas td.word-cell-active,
+.word-editor-canvas th.word-cell-active {
+  box-shadow: inset 0 0 0 2px #2563eb;
+}
+
+.dark .word-editor-canvas th,
+.dark .word-editor-canvas td {
+  border-color: #334155;
+}
+
+.word-editor-canvas th {
+  background-color: rgba(148, 163, 184, 0.12);
+  font-weight: 600;
+}
+
+.word-editor-canvas .word-page-break {
+  border-top: 2px dashed #94a3b8;
+  margin: 2rem 0;
+  position: relative;
+  text-align: center;
+  height: 1px;
+  page-break-after: always;
+  break-after: page;
+}
+
+.word-editor-canvas .word-callout {
+  padding: 0.85rem 1rem;
+  margin: 1rem 0;
+  border-radius: 0.5rem;
+  border: 1px solid #bfdbfe;
+  background-color: #eff6ff;
+  color: #1e3a8a;
+}
+
+.dark .word-editor-canvas .word-callout {
+  border-color: #1e40af;
+  background-color: rgba(30, 58, 138, 0.28);
+  color: #dbeafe;
+}
+
+.word-editor-canvas.show-formatting-marks p::after,
+.word-editor-canvas.show-formatting-marks h1::after,
+.word-editor-canvas.show-formatting-marks h2::after,
+.word-editor-canvas.show-formatting-marks h3::after,
+.word-editor-canvas.show-formatting-marks li::after {
+  content: " ¶";
+  color: #3b82f6;
+  opacity: 0.55;
+  font-weight: 400;
+  font-size: 0.85em;
+  user-select: none;
+}
+
+.word-editor-canvas img {
+  cursor: pointer;
+  transition: outline 0.12s ease;
+}
+
+.word-editor-canvas img.word-img-selected {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.word-editor-canvas .word-dropcap::first-letter {
+  float: left;
+  font-size: 3.4em;
+  line-height: 0.82;
+  padding-right: 0.14em;
+  padding-top: 0.06em;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+
+.word-editor-canvas ins.track-ins {
+  background-color: #dcfce7;
+  color: #166534;
+  text-decoration: underline;
+  text-decoration-color: #16a34a;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+.word-editor-canvas del.track-del {
+  background-color: #fee2e2;
+  color: #b91c1c;
+  text-decoration: line-through;
+  padding: 0 2px;
+  border-radius: 2px;
+}
+
+.word-editor-canvas mark.word-comment-mark {
+  background-color: #fef08a;
+  color: inherit;
+  border-bottom: 2px solid #eab308;
+  padding: 0 2px;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.word-editor-canvas .word-equation {
+  display: inline-block;
+  margin: 4px 2px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-family: "Cambria Math", "Lora", "Times New Roman", serif;
+  font-size: 1.08em;
+  color: #0f172a;
+}
+
+.word-editor-canvas .word-caption {
+  text-align: center;
+  font-size: 0.88em;
+  font-style: italic;
+  color: #475569;
+  margin: 0.35rem 0 0.9rem;
+}
+
+.word-editor-canvas .word-cover-page {
+  padding: 2.5rem 2rem;
+  border-radius: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.word-editor-canvas .word-section-break {
+  border-top: 2px dotted #2563eb;
+  margin: 1.75rem 0;
+  padding-top: 0.35rem;
+  font-size: 11px;
+  font-weight: 600;
+  color: #2563eb;
+  text-align: center;
+  letter-spacing: 0.04em;
+  page-break-before: always;
+  break-before: page;
+}
+
+.word-editor-canvas .word-landscape-section {
+  margin: 1.25rem -1.25rem;
+  padding: 1rem 1.25rem;
+  border: 1px dashed #93c5fd;
+  border-radius: 0.5rem;
+  background-color: rgba(239, 246, 255, 0.35);
+  overflow-x: auto;
+}
+
+.word-editor-canvas .word-xref {
+  color: #1d4ed8;
+  text-decoration: underline dotted;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.word-editor-canvas .word-exec-summary {
+  padding: 1rem 1.25rem;
+  margin: 0 0 1.25rem;
+  border-radius: 0.65rem;
+  border-left: 4px solid #2563eb;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+  color: #0f172a;
+}
+
+.word-editor-canvas .word-tab-leader {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  width: 100%;
+  margin-bottom: 0.45rem;
+}
+
+/* Word 365 1-Click Document Themes */
+.word-theme-nd30_official h1,
+.word-theme-nd30_official h2,
+.word-theme-nd30_official h3 {
+  color: #0f172a;
+  font-family: "Times New Roman", "Lora", serif;
+}
+
+.word-theme-corporate_blue h1 {
+  color: #1e3a8a;
+  border-bottom: 2px solid #2563eb;
+  padding-bottom: 0.35rem;
+}
+
+.word-theme-corporate_blue h2 {
+  color: #1d4ed8;
+}
+
+.word-theme-corporate_blue h3 {
+  color: #0369a1;
+}
+
+.word-theme-academic_thesis h1,
+.word-theme-academic_thesis h2 {
+  color: #1e293b;
+  letter-spacing: -0.01em;
+}
+
+.word-theme-modern_minimal h1 {
+  color: #0f172a;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+.word-theme-modern_minimal h2 {
+  color: #059669;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+#vinaoffice-print-mount {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.vinaoffice-printing > *:not(#vinaoffice-print-mount) {
+    display: none !important;
+  }
+
+  body.vinaoffice-printing #vinaoffice-print-mount {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #root,
+  .h-screen,
+  .overflow-hidden,
+  .overflow-y-auto,
+  .overflow-auto {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-page {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    transform: none !important;
+  }
+}

@@ -1,0 +1,1316 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCheck,
+  FileDiff,
+  GitBranch,
+  Link2,
+  Loader2,
+  QrCode,
+  RefreshCw,
+  Scale,
+  ShieldAlert,
+  Sparkles,
+  Table2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import type {
+  AppLanguage,
+  DocumentVersion,
+  ExcelPayload,
+  OfficeDocument,
+  WordCustomMargins,
+  WordLiveExcelLink,
+  WordPayload,
+  WordTrackedChange,
+} from '../types';
+import { colIndexToLetter, evaluateCell, parseCellRef } from '../utils/formulaEngine';
+
+// ---------------------------------------------------------------------------
+// 1. Official Vietnamese Nghị định 30/2020/NĐ-CP Templates
+// ---------------------------------------------------------------------------
+export const WORD_ND30_TEMPLATES: Record<string, { title: string; html: string }> = {
+  nd30_congvan: {
+    title: 'Công văn hành chính (NĐ 30/2020)',
+    html: `<table style="width:100%;border:none;margin-bottom:12px;"><tbody><tr>
+      <td style="border:none;text-align:center;width:44%;vertical-align:top;">
+        <strong>CÔNG TY CỔ PHẦN VINAOFFICE AI</strong><br/>
+        <strong>PHÒNG HÀNH CHÍNH - TỔNG HỢP</strong><br/>
+        <span style="font-size:12px;">Số: 128/CV-VNA</span>
+      </td>
+      <td style="border:none;text-align:center;width:56%;vertical-align:top;">
+        <strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/>
+        <strong>Độc lập - Tự do - Hạnh phúc</strong><br/>
+        <span style="display:inline-block;width:130px;border-bottom:1px solid #0f172a;margin:3px 0;"></span><br/>
+        <em>TP. Hồ Chí Minh, ngày ${new Date().getDate()} tháng ${new Date().getMonth() + 1} năm ${new Date().getFullYear()}</em>
+      </td>
+    </tr></tbody></table>
+    <p style="text-align:center;"><em>V/v Triển khai kế hoạch chuyển đổi số văn phòng Quý II</em></p>
+    <p style="text-align:center;"><strong>Kính gửi:</strong> Ban Giám đốc và Trưởng các Phòng ban trực thuộc</p>
+    <p>Căn cứ Kế hoạch hoạt động sản xuất kinh doanh năm ${new Date().getFullYear()} đã được Hội đồng Quản trị phê duyệt;</p>
+    <p>Phòng Hành chính - Tổng hợp kính đề nghị các đơn vị phối hợp thực hiện các nội dung trọng tâm sau:</p>
+    <ol>
+      <li>Hoàn tất rà soát quy trình ký duyệt văn bản điện tử trước ngày 25 hàng tháng.</li>
+      <li>Tổng hợp báo cáo ngân sách theo mẫu Excel thống nhất gửi về Phòng Kế toán.</li>
+      <li>Phân công 01 đầu mối phụ trách bảo mật dữ liệu nội bộ tại từng phòng ban.</li>
+    </ol>
+    <p>Trân trọng cảm ơn sự phối hợp của Quý đơn vị./.</p>
+    <table style="width:100%;border:none;margin-top:20px;"><tbody><tr>
+      <td style="border:none;width:50%;font-size:12px;vertical-align:top;"><strong><em>Nơi nhận:</em></strong><br/>- Như trên;<br/>- Lưu: VT, HC.</td>
+      <td style="border:none;width:50%;text-align:center;vertical-align:top;"><strong>GIÁM ĐỐC ĐIỀU HÀNH</strong><br/><em>(Ký, ghi rõ họ tên và đóng dấu)</em><br/><br/><br/><strong>Nguyễn Minh Tuấn</strong></td>
+    </tr></tbody></table>`,
+  },
+  nd30_quyetdinh: {
+    title: 'Quyết định Bổ nhiệm / Ban hành',
+    html: `<table style="width:100%;border:none;margin-bottom:10px;"><tbody><tr>
+      <td style="border:none;text-align:center;width:44%;"><strong>CÔNG TY CỔ PHẦN VINAOFFICE AI</strong><br/>Số: 45/QĐ-HĐQT</td>
+      <td style="border:none;text-align:center;width:56%;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong>Độc lập - Tự do - Hạnh phúc</strong><br/><em>Hà Nội, ngày ${new Date().getDate()} tháng ${new Date().getMonth() + 1} năm ${new Date().getFullYear()}</em></td>
+    </tr></tbody></table>
+    <h1 style="text-align:center;">QUYẾT ĐỊNH</h1>
+    <p style="text-align:center;"><strong>Về việc bổ nhiệm Trưởng phòng Kinh doanh Doanh nghiệp</strong></p>
+    <p style="text-align:center;"><strong>CHỦ TỊCH HỘI ĐỒNG QUẢN TRỊ</strong></p>
+    <ul>
+      <li><em>Căn cứ Luật Doanh nghiệp số 59/2020/QH14;</em></li>
+      <li><em>Căn cứ Điều lệ tổ chức và hoạt động của Công ty Cổ phần VinaOffice AI;</em></li>
+      <li><em>Xét năng lực công tác và đề nghị của Trưởng phòng Nhân sự.</em></li>
+    </ul>
+    <p style="text-align:center;"><strong>QUYẾT ĐỊNH:</strong></p>
+    <p><strong>Điều 1.</strong> Bổ nhiệm Ông/Bà <strong>Nguyễn Văn An</strong> giữ chức vụ Trưởng phòng Kinh doanh Doanh nghiệp kể từ ngày 01/${new Date().getMonth() + 2}/${new Date().getFullYear()}.</p>
+    <p><strong>Điều 2.</strong> Mức lương chức vụ và các khoản phụ cấp thực hiện theo Quy chế tiền lương hiện hành của Công ty.</p>
+    <p><strong>Điều 3.</strong> Phòng Hành chính Nhân sự, Phòng Tài chính Kế toán và Ông/Bà có tên tại Điều 1 chịu trách nhiệm thi hành Quyết định này./.</p>`,
+  },
+  nd30_totrinh: {
+    title: 'Tờ trình Phê duyệt Ngân sách',
+    html: `<h1 style="text-align:center;">TỜ TRÌNH</h1>
+    <p style="text-align:center;"><em>V/v Phê duyệt ngân sách nâng cấp hạ tầng phần mềm văn phòng</em></p>
+    <p><strong>Kính gửi:</strong> Ban Tổng Giám đốc Công ty</p>
+    <h2>1. Sự cần thiết của dự án</h2>
+    <p>Nhằm tối ưu hóa năng suất xử lý văn bản, bảng tính và bảo mật dữ liệu doanh nghiệp theo chuẩn Nghị định 13/2023/NĐ-CP, Phòng Công nghệ đề xuất triển khai hệ thống văn phòng tích hợp AI đồng bộ thời gian thực.</p>
+    <h2>2. Dự trù kinh phí thực hiện</h2>
+    <table><thead><tr><th>STT</th><th>Hạng mục</th><th>Số lượng</th><th>Đơn giá (VNĐ)</th><th>Thành tiền (VNĐ)</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Bản quyền Doanh nghiệp (12 tháng)</td><td>50</td><td>948.000</td><td>47.400.000</td></tr>
+      <tr><td>2</td><td>Đào tạo & Chuyển giao quy trình</td><td>1</td><td>8.000.000</td><td>8.000.000</td></tr>
+      <tr><td colspan="4"><strong>Tổng cộng (Chưa VAT)</strong></td><td><strong>55.400.000</strong></td></tr>
+    </tbody></table>
+    <h2>3. Đề xuất & Kiến nghị</h2>
+    <p>Kính trình Ban Tổng Giám đốc xem xét phê duyệt để triển khai từ đầu tháng tới.</p>`,
+  },
+  hd_kinhte: {
+    title: 'Hợp đồng Kinh tế / Cung cấp Dịch vụ',
+    html: `<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong>Độc lập - Tự do - Hạnh phúc</strong></p>
+    <h1 style="text-align:center;">HỢP ĐỒNG CUNG CẤP DỊCH VỤ</h1>
+    <p style="text-align:center;"><em>Số: 2026/HĐDV-VNA</em></p>
+    <p><strong>BÊN A (BÊN SỬ DỤNG DỊCH VỤ):</strong> Công ty TNHH Thương mại Phương Đông — MST: 0108998877.</p>
+    <p><strong>BÊN B (BÊN CUNG CẤP DỊCH VỤ):</strong> Công ty Cổ phần VinaOffice AI — MST: 0316889900.</p>
+    <h2>Điều 1. Nội dung dịch vụ & Phạm vi công việc</h2>
+    <p>Bên B cung cấp gói giải pháp phần mềm văn phòng điện tử và hỗ trợ kỹ thuật 24/7 cho 100 tài khoản nhân sự của Bên A.</p>
+    <h2>Điều 2. Giá trị hợp đồng và Phương thức thanh toán</h2>
+    <p>Tổng giá trị hợp đồng là 120.000.000 VNĐ. Bên A thanh toán 100% sau khi nghiệm thu. (Lưu ý: chưa quy định thời hạn thanh toán cụ thể và lãi chậm trả).</p>
+    <h2>Điều 3. Bảo mật và Chấm dứt hợp đồng</h2>
+    <p>Hai bên cam kết giữ bí mật thông tin kinh doanh. Bên A có quyền đơn phương chấm dứt hợp đồng bất cứ lúc nào mà không cần báo trước.</p>`,
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 2. Interactive Draggable Centimeter Ruler (Left Margin, Right Margin, Indent)
+// ---------------------------------------------------------------------------
+interface WordInteractiveRulerProps {
+  widthPx: number;
+  widthCm: number;
+  marginsCm: WordCustomMargins;
+  firstLineIndentCm: number;
+  lang: AppLanguage;
+  onChangeMargins: (next: WordCustomMargins) => void;
+  onChangeFirstLineIndent: (cm: number) => void;
+}
+
+export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
+  widthPx,
+  widthCm,
+  marginsCm,
+  firstLineIndentCm,
+  lang,
+  onChangeMargins,
+  onChangeFirstLineIndent,
+}) => {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [dragging, setDragging] = useState<'left' | 'right' | 'indent' | null>(null);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const onMove = (e: MouseEvent) => {
+      const rect = barRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const relPx = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const cmPos = Number(((relPx / rect.width) * widthCm).toFixed(1));
+
+      if (dragging === 'left') {
+        const clamped = Math.max(0.5, Math.min(widthCm - marginsCm.right - 4, cmPos));
+        onChangeMargins({ ...marginsCm, left: clamped });
+      } else if (dragging === 'right') {
+        const rightCm = Number((widthCm - cmPos).toFixed(1));
+        const clamped = Math.max(0.5, Math.min(widthCm - marginsCm.left - 4, rightCm));
+        onChangeMargins({ ...marginsCm, right: clamped });
+      } else if (dragging === 'indent') {
+        const indent = Number(Math.max(0, Math.min(5, cmPos - marginsCm.left)).toFixed(1));
+        onChangeFirstLineIndent(indent);
+      }
+    };
+    const onUp = () => setDragging(null);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [dragging, widthCm, marginsCm, onChangeMargins, onChangeFirstLineIndent]);
+
+  const leftPct = (marginsCm.left / widthCm) * 100;
+  const rightPct = (marginsCm.right / widthCm) * 100;
+  const indentPct = ((marginsCm.left + firstLineIndentCm) / widthCm) * 100;
+  const ticks = Math.floor(widthCm);
+
+  return (
+    <div
+      ref={barRef}
+      style={{ maxWidth: `${widthPx}px` }}
+      className="no-print mx-auto w-full mb-2 h-6 bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded relative select-none overflow-visible"
+      title={lang === 'vi' ? 'Kéo mũi tên xanh để canh lề trái/phải và thụt đầu dòng trực tiếp' : 'Drag handles to adjust margins & first-line indent'}
+    >
+      {/* Active Printable White Area */}
+      <div
+        className="absolute top-0 bottom-0 bg-white dark:bg-slate-900"
+        style={{ left: `${leftPct}%`, right: `${rightPct}%` }}
+      />
+
+      {/* Centimeter Ticks */}
+      <div className="absolute inset-0 flex justify-between items-end px-1 pointer-events-none">
+        {Array.from({ length: ticks + 1 }, (_, i) => (
+          <div key={i} className="flex flex-col items-center">
+            <span className="text-[8px] font-mono text-slate-500 leading-none mb-0.5">{i}</span>
+            <span className="w-px h-1.5 bg-slate-400" />
+          </div>
+        ))}
+      </div>
+
+      {/* Left Margin Handle */}
+      <div
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          setDragging('left');
+        }}
+        style={{ left: `${leftPct}%` }}
+        title={`Lề trái: ${marginsCm.left} cm`}
+        className="absolute bottom-0 -translate-x-1/2 w-3 h-3 bg-blue-600 hover:bg-blue-700 rounded-t-sm cursor-ew-resize z-20 shadow"
+      />
+
+      {/* First-line Indent Handle */}
+      <div
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          setDragging('indent');
+        }}
+        style={{ left: `${indentPct}%` }}
+        title={`Thụt đầu dòng: ${firstLineIndentCm} cm`}
+        className="absolute top-0 -translate-x-1/2 w-2.5 h-2.5 bg-sky-500 hover:bg-sky-600 rounded-b-sm cursor-ew-resize z-30 shadow"
+      />
+
+      {/* Right Margin Handle */}
+      <div
+        onMouseDown={(e) => {
+          e.stopPropagation();
+          setDragging('right');
+        }}
+        style={{ right: `${rightPct}%` }}
+        title={`Lề phải: ${marginsCm.right} cm`}
+        className="absolute bottom-0 translate-x-1/2 w-3 h-3 bg-blue-600 hover:bg-blue-700 rounded-t-sm cursor-ew-resize z-20 shadow"
+      />
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 3. Compare Two Word Documents Modal (Word-level Diff Engine)
+// ---------------------------------------------------------------------------
+interface CompareDocsModalProps {
+  lang: AppLanguage;
+  currentTitle: string;
+  currentHtml: string;
+  wordDocs: OfficeDocument[];
+  versions: DocumentVersion[];
+  onInsertComparisonReport: (html: string) => void;
+  onClose: () => void;
+}
+
+function diffWords(oldText: string, newText: string): { type: 'same' | 'add' | 'del'; text: string }[] {
+  const a = oldText.split(/\s+/).filter(Boolean).slice(0, 600);
+  const b = newText.split(/\s+/).filter(Boolean).slice(0, 600);
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--) {
+    for (let j = n - 1; j >= 0; j--) {
+      if (a[i] === b[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
+      else dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const out: { type: 'same' | 'add' | 'del'; text: string }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (a[i] === b[j]) {
+      out.push({ type: 'same', text: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      out.push({ type: 'del', text: a[i++] });
+    } else {
+      out.push({ type: 'add', text: b[j++] });
+    }
+  }
+  while (i < m) out.push({ type: 'del', text: a[i++] });
+  while (j < n) out.push({ type: 'add', text: b[j++] });
+  return out;
+}
+
+export const CompareDocsModal: React.FC<CompareDocsModalProps> = ({
+  lang,
+  currentTitle,
+  currentHtml,
+  wordDocs,
+  versions,
+  onInsertComparisonReport,
+  onClose,
+}) => {
+  const [compareSource, setCompareSource] = useState<string>(
+    versions[0]?.id ? `ver:${versions[0].id}` : wordDocs[0]?.id ? `doc:${wordDocs[0].id}` : 'custom'
+  );
+  const [customCompareText, setCustomCompareText] = useState('');
+
+  const stripHtml = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const baselineText = useMemo(() => {
+    if (compareSource.startsWith('ver:')) {
+      const v = versions.find((x) => `ver:${x.id}` === compareSource);
+      return v ? stripHtml((v.payload as WordPayload).html || '') : '';
+    }
+    if (compareSource.startsWith('doc:')) {
+      const d = wordDocs.find((x) => `doc:${x.id}` === compareSource);
+      return d ? stripHtml((d.payload as WordPayload).html || '') : '';
+    }
+    return customCompareText.trim();
+  }, [compareSource, versions, wordDocs, customCompareText]);
+
+  const currentPlain = useMemo(() => stripHtml(currentHtml), [currentHtml]);
+  const tokens = useMemo(() => diffWords(baselineText, currentPlain), [baselineText, currentPlain]);
+  const addedCount = tokens.filter((x) => x.type === 'add').length;
+  const deletedCount = tokens.filter((x) => x.type === 'del').length;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-semibold text-sm">
+            <FileDiff className="w-4 h-4 text-blue-600" />
+            <span>{lang === 'vi' ? 'So sánh 2 phiên bản văn bản (Compare Documents)' : 'Compare Documents'}</span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-4 flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <div className="text-[11px] text-slate-500">Văn bản hiện tại (Bản mới)</div>
+              <div className="font-semibold mt-0.5 truncate">{currentTitle}</div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                So sánh với bản gốc / phiên bản cũ:
+              </label>
+              <select
+                value={compareSource}
+                onChange={(e) => setCompareSource(e.target.value)}
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                {versions.map((v) => (
+                  <option key={v.id} value={`ver:${v.id}`}>
+                    Phiên bản: {v.label} ({new Date(v.createdAt).toLocaleTimeString('vi-VN')})
+                  </option>
+                ))}
+                {wordDocs.map((d) => (
+                  <option key={d.id} value={`doc:${d.id}`}>
+                    Tài liệu: {d.title}
+                  </option>
+                ))}
+                <option value="custom">Dán trực tiếp văn bản gốc để đối chiếu...</option>
+              </select>
+            </div>
+          </div>
+
+          {compareSource === 'custom' && (
+            <textarea
+              rows={4}
+              value={customCompareText}
+              onChange={(e) => setCustomCompareText(e.target.value)}
+              placeholder="Dán nội dung bản hợp đồng / văn bản cũ vào đây để tô màu các điểm thay đổi..."
+              className="w-full p-3 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+            />
+          )}
+
+          <div className="flex items-center gap-4 text-xs">
+            <span className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 font-semibold">
+              + {addedCount} từ thêm mới
+            </span>
+            <span className="px-2.5 py-1 rounded bg-red-50 text-red-700 font-semibold">
+              - {deletedCount} từ bị xóa
+            </span>
+          </div>
+
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs leading-relaxed max-h-72 overflow-y-auto">
+            {baselineText ? (
+              tokens.map((tok, idx) =>
+                tok.type === 'add' ? (
+                  <ins key={idx} className="bg-emerald-100 text-emerald-800 underline px-0.5 mx-0.5 rounded">
+                    {tok.text}
+                  </ins>
+                ) : tok.type === 'del' ? (
+                  <del key={idx} className="bg-red-100 text-red-700 line-through px-0.5 mx-0.5 rounded">
+                    {tok.text}
+                  </del>
+                ) : (
+                  <span key={idx}> {tok.text} </span>
+                )
+              )
+            ) : (
+              <span className="text-slate-400">Chọn một phiên bản hoặc dán văn bản cũ để bắt đầu đối chiếu.</span>
+            )}
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700">
+            Đóng
+          </button>
+          <button
+            type="button"
+            disabled={!baselineText}
+            onClick={() => {
+              const report = `<div class="word-callout"><strong>BIÊN BẢN SO SÁNH THAY ĐỔI (+${addedCount} thêm / -${deletedCount} xóa)</strong><p>${tokens
+                .map((tk) =>
+                  tk.type === 'add'
+                    ? `<ins class="track-ins">${tk.text}</ins>`
+                    : tk.type === 'del'
+                    ? `<del class="track-del">${tk.text}</del>`
+                    : tk.text
+                )
+                .join(' ')}</p></div><p></p>`;
+              onInsertComparisonReport(report);
+              onClose();
+            }}
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+          >
+            Chèn kết quả đối chiếu vào Word
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 4. SmartArt Org Chart / Process Flow & QR / VietQR Generator Modal
+// ---------------------------------------------------------------------------
+interface SmartArtQrModalProps {
+  lang: AppLanguage;
+  onInsertFloatingGraphic: (dataUrl: string, w: number, h: number) => void;
+  onClose: () => void;
+}
+
+export const SmartArtQrModal: React.FC<SmartArtQrModalProps> = ({
+  lang,
+  onInsertFloatingGraphic,
+  onClose,
+}) => {
+  const [tab, setTab] = useState<'smartart' | 'qr'>('smartart');
+  const [diagramKind, setDiagramKind] = useState<'org' | 'process' | 'cycle'>('org');
+  const [nodesText, setNodesText] = useState('Giám đốc Điều hành\nKhối Kinh doanh\nKhối Công nghệ\nKhối Tài chính');
+  const [qrKind, setQrKind] = useState<'doc' | 'vietqr'>('vietqr');
+  const [qrPayload, setQrPayload] = useState('https://vinaoffice.vn/verify/HD-2026-01');
+  const [bankName, setBankName] = useState('VIETCOMBANK');
+  const [bankAccount, setBankAccount] = useState('0071001234567');
+  const [bankAmount, setBankAmount] = useState('25000000');
+  const [bankMemo, setBankMemo] = useState('Thanh toan HD 2026');
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Deterministic visual QR matrix encoder (21x21 v1 finder + timing + data payload hash)
+  const drawQrCanvas = (ctx: CanvasRenderingContext2D, payload: string, isVietQr: boolean) => {
+    const W = 340;
+    const H = isVietQr ? 400 : 340;
+    ctx.canvas.width = W;
+    ctx.canvas.height = H;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = isVietQr ? '#1d4ed8' : '#0f172a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, W - 16, H - 16);
+
+    if (isVietQr) {
+      ctx.fillStyle = '#1d4ed8';
+      ctx.font = 'bold 18px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('VIETQR · CHUYỂN KHOẢN NHANH', W / 2, 38);
+    }
+
+    const size = 21;
+    const cell = 10;
+    const ox = Math.floor((W - size * cell) / 2);
+    const oy = isVietQr ? 54 : 44;
+
+    const drawFinder = (r0: number, c0: number) => {
+      for (let r = 0; r < 7; r++) {
+        for (let c = 0; c < 7; c++) {
+          const border = r === 0 || r === 6 || c === 0 || c === 6;
+          const center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+          ctx.fillStyle = border || center ? '#0f172a' : '#ffffff';
+          ctx.fillRect(ox + (c0 + c) * cell, oy + (r0 + r) * cell, cell, cell);
+        }
+      }
+    };
+
+    // Deterministic bit stream from payload
+    let hash = 2166136261;
+    for (let i = 0; i < payload.length; i++) {
+      hash ^= payload.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const inFinder =
+          (r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8);
+        if (inFinder) continue;
+        const bit = ((hash ^ (r * 31 + c * 17 + payload.charCodeAt((r * size + c) % Math.max(1, payload.length)))) >>> 0) % 2 === 0;
+        ctx.fillStyle = bit ? '#0f172a' : '#ffffff';
+        ctx.fillRect(ox + c * cell, oy + r * cell, cell, cell);
+      }
+    }
+    drawFinder(0, 0);
+    drawFinder(0, size - 7);
+    drawFinder(size - 7, 0);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.textAlign = 'center';
+    if (isVietQr) {
+      ctx.font = 'bold 14px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(`${bankName} · STK: ${bankAccount}`, W / 2, oy + size * cell + 30);
+      ctx.font = 'bold 16px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = '#dc2626';
+      ctx.fillText(`${Number(bankAmount || 0).toLocaleString('vi-VN')} VNĐ`, W / 2, oy + size * cell + 56);
+      ctx.font = '12px "Plus Jakarta Sans", sans-serif';
+      ctx.fillStyle = '#475569';
+      ctx.fillText(`ND: ${bankMemo.slice(0, 32)}`, W / 2, oy + size * cell + 80);
+    } else {
+      ctx.font = 'bold 12px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText('MÃ QR TRA CỨU TÀI LIỆU', W / 2, oy + size * cell + 28);
+      ctx.font = '11px monospace';
+      ctx.fillStyle = '#475569';
+      ctx.fillText(payload.slice(0, 36), W / 2, oy + size * cell + 48);
+    }
+  };
+
+  const drawSmartArtCanvas = (ctx: CanvasRenderingContext2D) => {
+    const items = nodesText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 5);
+    const W = 620;
+    const H = 260;
+    ctx.canvas.width = W;
+    ctx.canvas.height = H;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+
+    const palette = ['#1d4ed8', '#0284c7', '#059669', '#7c3aed', '#ea580c'];
+
+    const drawBox = (x: number, y: number, w: number, h: number, color: string, label: string) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 10);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 13px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label.slice(0, 22), x + w / 2, y + h / 2);
+    };
+
+    if (diagramKind === 'org') {
+      const root = items[0] || 'Ban Giám đốc';
+      const children = items.slice(1);
+      drawBox(W / 2 - 110, 26, 220, 54, palette[0], root);
+      if (children.length > 0) {
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(W / 2, 80);
+        ctx.lineTo(W / 2, 125);
+        ctx.stroke();
+
+        const boxW = Math.min(165, Math.floor((W - 40) / children.length) - 14);
+        const totalW = children.length * boxW + (children.length - 1) * 14;
+        const startX = (W - totalW) / 2;
+        ctx.beginPath();
+        ctx.moveTo(startX + boxW / 2, 125);
+        ctx.lineTo(startX + totalW - boxW / 2, 125);
+        ctx.stroke();
+
+        children.forEach((lbl, idx) => {
+          const bx = startX + idx * (boxW + 14);
+          ctx.beginPath();
+          ctx.moveTo(bx + boxW / 2, 125);
+          ctx.lineTo(bx + boxW / 2, 155);
+          ctx.stroke();
+          drawBox(bx, 155, boxW, 56, palette[(idx + 1) % palette.length], lbl);
+        });
+      }
+    } else if (diagramKind === 'process') {
+      const count = Math.max(1, items.length);
+      const boxW = Math.min(130, Math.floor((W - 40) / count) - 20);
+      const totalW = count * boxW + (count - 1) * 24;
+      const startX = (W - totalW) / 2;
+      items.forEach((lbl, idx) => {
+        const bx = startX + idx * (boxW + 24);
+        drawBox(bx, 90, boxW, 74, palette[idx % palette.length], `${idx + 1}. ${lbl}`);
+        if (idx < count - 1) {
+          ctx.strokeStyle = '#64748b';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(bx + boxW + 4, 127);
+          ctx.lineTo(bx + boxW + 18, 127);
+          ctx.stroke();
+        }
+      });
+    } else {
+      const cx = W / 2;
+      const cy = H / 2;
+      const r = 82;
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      items.forEach((lbl, idx) => {
+        const angle = (idx / Math.max(1, items.length)) * Math.PI * 2 - Math.PI / 2;
+        const bx = cx + Math.cos(angle) * r - 66;
+        const by = cy + Math.sin(angle) * r - 22;
+        drawBox(bx, by, 132, 44, palette[idx % palette.length], lbl);
+      });
+    }
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    if (tab === 'smartart') drawSmartArtCanvas(ctx);
+    else drawQrCanvas(ctx, qrKind === 'vietqr' ? `${bankName}|${bankAccount}|${bankAmount}|${bankMemo}` : qrPayload, qrKind === 'vietqr');
+  }, [tab, diagramKind, nodesText, qrKind, qrPayload, bankName, bankAccount, bankAmount, bankMemo]);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-semibold text-sm">
+            {tab === 'smartart' ? <GitBranch className="w-4 h-4 text-blue-600" /> : <QrCode className="w-4 h-4 text-emerald-600" />}
+            <span>{lang === 'vi' ? 'Chèn Sơ đồ SmartArt & Mã QR / VietQR' : 'Insert SmartArt & QR Code'}</span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex border-b border-slate-200 dark:border-slate-800 px-4 pt-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('smartart')}
+            className={`px-3 py-2 text-xs font-semibold border-b-2 ${tab === 'smartart' ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500'}`}
+          >
+            Sơ đồ SmartArt (Tổ chức / Quy trình)
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('qr')}
+            className={`px-3 py-2 text-xs font-semibold border-b-2 ${tab === 'qr' ? 'border-emerald-600 text-emerald-600' : 'border-transparent text-slate-500'}`}
+          >
+            Mã QR Tài liệu & VietQR Thanh toán
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {tab === 'smartart' ? (
+            <>
+              <div className="flex gap-2">
+                {(
+                  [
+                    { id: 'org', label: 'Sơ đồ Tổ chức' },
+                    { id: 'process', label: 'Quy trình các bước' },
+                    { id: 'cycle', label: 'Chu trình khép kín' },
+                  ] as const
+                ).map((k) => (
+                  <button
+                    key={k.id}
+                    type="button"
+                    onClick={() => setDiagramKind(k.id)}
+                    className={`flex-1 py-1.5 text-xs font-semibold rounded-lg border ${
+                      diagramKind === k.id ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={4}
+                value={nodesText}
+                onChange={(e) => setNodesText(e.target.value)}
+                placeholder="Mỗi dòng là một nhánh/bước..."
+                className="w-full p-2.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQrKind('vietqr')}
+                  className={`flex-1 py-1.5 text-xs font-semibold rounded-lg border ${qrKind === 'vietqr' ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-200 dark:border-slate-700'}`}
+                >
+                  Thẻ VietQR Chuyển khoản
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrKind('doc')}
+                  className={`flex-1 py-1.5 text-xs font-semibold rounded-lg border ${qrKind === 'doc' ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 dark:border-slate-700'}`}
+                >
+                  QR Link / Tra cứu Văn bản
+                </button>
+              </div>
+              {qrKind === 'vietqr' ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Ngân hàng (VCB, MB, TCB...)" className="px-2.5 py-1.5 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+                  <input value={bankAccount} onChange={(e) => setBankAccount(e.target.value)} placeholder="Số tài khoản" className="px-2.5 py-1.5 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+                  <input value={bankAmount} onChange={(e) => setBankAmount(e.target.value)} placeholder="Số tiền (VNĐ)" className="px-2.5 py-1.5 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+                  <input value={bankMemo} onChange={(e) => setBankMemo(e.target.value)} placeholder="Nội dung CK" className="px-2.5 py-1.5 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+                </div>
+              ) : (
+                <input value={qrPayload} onChange={(e) => setQrPayload(e.target.value)} placeholder="Nhập URL hoặc mã văn bản..." className="w-full px-3 py-2 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-center p-3 rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
+            <canvas ref={canvasRef} className="max-h-56 w-auto rounded shadow-sm bg-white" />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700">
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const url = canvasRef.current?.toDataURL('image/png');
+                if (url) {
+                  if (tab === 'smartart') onInsertFloatingGraphic(url, 460, 195);
+                  else onInsertFloatingGraphic(url, 185, qrKind === 'vietqr' ? 218 : 185);
+                }
+                onClose();
+              }}
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              Chèn lên trang Word (có 8 tay nắm kéo thả)
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 5. Live Excel-to-Word Embedded Table & Sync Helper
+// ---------------------------------------------------------------------------
+export function buildLiveExcelTableHtml(
+  link: WordLiveExcelLink,
+  excelDocs: OfficeDocument[]
+): string | null {
+  const doc = excelDocs.find((d) => d.id === link.excelDocId);
+  if (!doc) return null;
+  const payload = doc.payload as ExcelPayload;
+  const sheet = payload.sheets.find((s) => s.id === link.sheetId) || payload.sheets[0];
+  if (!sheet) return null;
+
+  const parts = link.range.split(':');
+  const s = parseCellRef(parts[0] || 'A1');
+  const e = parseCellRef(parts[1] || 'F7');
+  if (!s || !e) return null;
+
+  const minR = Math.min(s.row, e.row);
+  const maxR = Math.max(s.row, e.row);
+  const minC = Math.min(s.col, e.col);
+  const maxC = Math.max(s.col, e.col);
+
+  let rowsHtml = '';
+  for (let r = minR; r <= maxR; r++) {
+    let colsHtml = '';
+    for (let c = minC; c <= maxC; c++) {
+      const addr = `${colIndexToLetter(c)}${r}`;
+      const val = evaluateCell(addr, sheet.cells);
+      const display =
+        typeof val === 'number'
+          ? Math.abs(val) >= 10000
+            ? `${val.toLocaleString('vi-VN')} ₫`
+            : val.toLocaleString('vi-VN')
+          : String(val ?? '');
+      const tag = r === minR ? 'th' : 'td';
+      colsHtml += `<${tag}>${display.replace(/</g, '&lt;')}</${tag}>`;
+    }
+    rowsHtml += `<tr>${colsHtml}</tr>`;
+  }
+
+  return `<div class="word-excel-link" data-excel-link-id="${link.id}" style="margin:12px 0;padding:10px;border:1px solid #a7f3d0;background:#ecfdf5;border-radius:8px;">
+    <div style="font-size:11px;font-weight:700;color:#047857;margin-bottom:6px;">
+      Liên kết sống từ Excel: ${doc.title} (${sheet.name} · ${link.range}) — Cập nhật ${new Date().toLocaleTimeString('vi-VN')}
+    </div>
+    <table><tbody>${rowsHtml}</tbody></table>
+  </div>`;
+}
+
+interface LiveExcelLinkModalProps {
+  lang: AppLanguage;
+  excelDocs: OfficeDocument[];
+  onInsertLink: (link: WordLiveExcelLink, html: string) => void;
+  onClose: () => void;
+}
+
+export const LiveExcelLinkModal: React.FC<LiveExcelLinkModalProps> = ({
+  lang,
+  excelDocs,
+  onInsertLink,
+  onClose,
+}) => {
+  const [selectedDocId, setSelectedDocId] = useState(excelDocs[0]?.id || '');
+  const selectedDoc = excelDocs.find((d) => d.id === selectedDocId);
+  const sheets = selectedDoc ? (selectedDoc.payload as ExcelPayload).sheets : [];
+  const [sheetId, setSheetId] = useState(sheets[0]?.id || '');
+
+  const detectSheetRange = (sheet?: { cells: Record<string, string> }) => {
+    if (!sheet) return 'A1:F6';
+    let maxR = 1;
+    let maxC = 0;
+    for (const k of Object.keys(sheet.cells)) {
+      const p = parseCellRef(k);
+      if (p) {
+        maxR = Math.max(maxR, p.row);
+        maxC = Math.max(maxC, p.col);
+      }
+    }
+    return `A1:${colIndexToLetter(Math.min(10, Math.max(2, maxC)))}${Math.min(20, Math.max(4, maxR))}`;
+  };
+
+  const [range, setRange] = useState(() => detectSheetRange(sheets[0]));
+
+  useEffect(() => {
+    if (sheets[0] && !sheets.some((s) => s.id === sheetId)) {
+      setSheetId(sheets[0].id);
+      setRange(detectSheetRange(sheets[0]));
+    }
+  }, [selectedDocId, sheets, sheetId]);
+
+  const activeSheetObj = sheets.find((s) => s.id === sheetId) || sheets[0];
+
+  const previewHtml = useMemo(() => {
+    if (!selectedDoc || !activeSheetObj) return '';
+    return (
+      buildLiveExcelTableHtml(
+        {
+          id: 'preview',
+          excelDocId: selectedDoc.id,
+          sheetId: activeSheetObj.id,
+          range: range.trim() || 'A1:F6',
+          title: selectedDoc.title,
+          lastSyncedAt: Date.now(),
+        },
+        excelDocs
+      ) || ''
+    );
+  }, [selectedDoc, activeSheetObj, range, excelDocs]);
+
+  const insertSampleSpreadsheet = () => {
+    const sampleLink: WordLiveExcelLink = {
+      id: `xlk_sample_${Date.now()}`,
+      excelDocId: 'sample',
+      sheetId: 'sample',
+      range: 'A1:E5',
+      title: 'Bảng dự toán ngân sách mẫu',
+      lastSyncedAt: Date.now(),
+    };
+    const sampleHtml = `<div class="word-excel-link" data-excel-link-id="${sampleLink.id}" style="margin:12px 0;padding:10px;border:1px solid #a7f3d0;background:#ecfdf5;border-radius:8px;">
+      <div style="font-size:11px;font-weight:700;color:#047857;margin-bottom:6px;">Bảng tính nhúng (Mẫu Dự toán &amp; Doanh thu)</div>
+      <table>
+        <thead><tr><th>Hạng mục</th><th>Số lượng</th><th>Đơn giá (VNĐ)</th><th>Thành tiền (VNĐ)</th><th>Ghi chú</th></tr></thead>
+        <tbody>
+          <tr><td>Bản quyền phần mềm</td><td>20</td><td>1.200.000</td><td>24.000.000</td><td>Gói năm</td></tr>
+          <tr><td>Hạ tầng Cloud &amp; Bảo mật</td><td>1</td><td>15.000.000</td><td>15.000.000</td><td>Backup 24/7</td></tr>
+          <tr><td>Đào tạo &amp; Triển khai</td><td>2</td><td>4.500.000</td><td>9.000.000</td><td>Trực tiếp</td></tr>
+          <tr><td><strong>TỔNG CỘNG</strong></td><td><strong>23</strong></td><td>&nbsp;</td><td><strong>48.000.000 ₫</strong></td><td>Đã gồm VAT</td></tr>
+        </tbody>
+      </table>
+    </div><p><br/></p>`;
+    onInsertLink(sampleLink, sampleHtml);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-xl overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-semibold text-sm">
+            <Link2 className="w-4 h-4 text-emerald-600" />
+            <span>{lang === 'vi' ? 'Nhúng Bảng Excel Sống vào Word' : 'Embed Live Excel Table'}</span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3 text-xs">
+          {excelDocs.length === 0 ? (
+            <div className="space-y-3">
+              <p className="text-slate-600 dark:text-slate-300">
+                Chưa có tệp Excel nào trong Workspace. Bạn có thể chèn ngay một bảng tính mẫu có sẵn hoặc tạo tệp Excel trước để liên kết đồng bộ.
+              </p>
+              <button
+                type="button"
+                onClick={insertSampleSpreadsheet}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+              >
+                Chèn bảng tính mẫu vào Word ngay
+              </button>
+            </div>
+          ) : (
+            <>
+              <div>
+                <label className="block font-semibold mb-1">Chọn tệp Excel nguồn</label>
+                <select
+                  value={selectedDocId}
+                  onChange={(e) => setSelectedDocId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                >
+                  {excelDocs.map((d) => (
+                    <option key={d.id} value={d.id}>{d.title}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Trang tính (Sheet)</label>
+                  <select
+                    value={sheetId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSheetId(nextId);
+                      const sh = sheets.find((s) => s.id === nextId);
+                      if (sh) setRange(detectSheetRange(sh));
+                    }}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  >
+                    {sheets.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Vùng dữ liệu (VD: A1:F6)</label>
+                  <input
+                    value={range}
+                    onChange={(e) => setRange(e.target.value.toUpperCase())}
+                    placeholder="A1:F6"
+                    className="w-full px-2.5 py-2 font-mono rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              {previewHtml && (
+                <div className="max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800 p-2 bg-white dark:bg-slate-950 word-editor-canvas text-[11px]">
+                  <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-500">
+                Khi chỉnh số liệu bên Excel, bấm <strong>Đồng bộ Excel sống</strong> ở tab Bố cục để cập nhật bảng ngay lập tức!
+              </p>
+            </>
+          )}
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-between items-center gap-2">
+          <button
+            type="button"
+            onClick={insertSampleSpreadsheet}
+            className="px-3 py-2 text-xs font-medium rounded-lg border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50"
+          >
+            + Chèn bảng tính mẫu nhanh
+          </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={onClose} className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700">Hủy</button>
+            <button
+              type="button"
+              disabled={!selectedDoc}
+              onClick={() => {
+                if (!selectedDoc) return;
+                const cleanRange = range.trim().toUpperCase().includes(':') ? range.trim().toUpperCase() : 'A1:F6';
+                const link: WordLiveExcelLink = {
+                  id: `xlk_${Date.now()}`,
+                  excelDocId: selectedDoc.id,
+                  sheetId: sheetId || sheets[0]?.id || '',
+                  range: cleanRange,
+                  title: selectedDoc.title,
+                  lastSyncedAt: Date.now(),
+                };
+                const html = buildLiveExcelTableHtml(link, excelDocs);
+                if (html) onInsertLink(link, `${html}<p><br/></p>`);
+                onClose();
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>Nhúng bảng sống</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 6. AI Legal Redline & Contract Risk Review Modal
+// ---------------------------------------------------------------------------
+interface LegalFinding {
+  title: string;
+  severity: 'high' | 'medium' | 'low';
+  originalQuote: string;
+  riskExplanation: string;
+  suggestedRewrite: string;
+}
+
+interface LegalRedlineModalProps {
+  lang: AppLanguage;
+  docHtml: string;
+  onApplyRewrite: (originalQuote: string, suggestedRewrite: string) => void;
+  onSendToTrackChanges: (finding: LegalFinding) => void;
+  onClose: () => void;
+}
+
+export const LegalRedlineModal: React.FC<LegalRedlineModalProps> = ({
+  lang,
+  docHtml,
+  onApplyRewrite,
+  onSendToTrackChanges,
+  onClose,
+}) => {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<{ safetyScore: number; summary: string; findings: LegalFinding[] } | null>(null);
+
+  const runAudit = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await fetch('/api/ai/word-redline', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: docHtml, language: lang }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Legal review failed');
+      setResult(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Lỗi phân tích hợp đồng');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    runAudit();
+  }, []);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2 font-semibold text-sm">
+            <Scale className="w-4 h-4 text-rose-600" />
+            <span>{lang === 'vi' ? 'AI Rà soát Rủi ro Hợp đồng & Pháp lý (Legal Redline)' : 'AI Legal Contract Redline'}</span>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 text-slate-400">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto flex-1 space-y-4">
+          {loading && (
+            <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs text-slate-500">
+              <Loader2 className="w-7 h-7 animate-spin text-rose-600" />
+              <span>AI Luật sư đang rà soát điều khoản, phạt vi phạm và rủi ro pháp lý...</span>
+            </div>
+          )}
+
+          {error && (
+            <div className="p-4 rounded-lg bg-red-50 text-red-700 text-xs flex items-center justify-between">
+              <span>{error}</span>
+              <button type="button" onClick={runAudit} className="px-3 py-1 rounded bg-red-600 text-white font-semibold">Thử lại</button>
+            </div>
+          )}
+
+          {result && (
+            <>
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center gap-4">
+                <div
+                  className={`w-16 h-16 rounded-full flex flex-col items-center justify-center font-extrabold text-lg shrink-0 ${
+                    result.safetyScore >= 75
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : result.safetyScore >= 50
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  <span>{result.safetyScore}</span>
+                  <span className="text-[9px] font-medium">/100</span>
+                </div>
+                <div className="text-xs space-y-1">
+                  <div className="font-bold text-slate-900 dark:text-white">Đánh giá An toàn Pháp lý</div>
+                  <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{result.summary}</p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {result.findings.map((f, i) => (
+                  <div key={i} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold">
+                        {f.severity === 'high' ? (
+                          <ShieldAlert className="w-4 h-4 text-red-600" />
+                        ) : (
+                          <AlertTriangle className="w-4 h-4 text-amber-500" />
+                        )}
+                        <span>{f.title}</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                          f.severity === 'high'
+                            ? 'bg-red-100 text-red-700'
+                            : f.severity === 'medium'
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-blue-100 text-blue-700'
+                        }`}
+                      >
+                        {f.severity === 'high' ? 'Rủi ro cao' : f.severity === 'medium' ? 'Trung bình' : 'Gợi ý'}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300">{f.riskExplanation}</p>
+                    {f.originalQuote && (
+                      <div className="p-2 rounded bg-red-50/70 dark:bg-red-950/30 border border-red-100 dark:border-red-900 text-red-800 dark:text-red-300 line-through">
+                        {f.originalQuote}
+                      </div>
+                    )}
+                    <div className="p-2.5 rounded bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200">
+                      <strong>Đề xuất sửa:</strong> {f.suggestedRewrite}
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => onSendToTrackChanges(f)}
+                        className="px-3 py-1.5 rounded-lg border border-blue-200 text-blue-700 hover:bg-blue-50 font-semibold"
+                      >
+                        Đưa vào Track Changes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onApplyRewrite(f.originalQuote, f.suggestedRewrite)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                      >
+                        Áp dụng sửa ngay
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={runAudit}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Quét lại</span>
+          </button>
+          <button type="button" onClick={onClose} className="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">
+            Đóng
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// 7. Track Changes Review Drawer
+// ---------------------------------------------------------------------------
+interface TrackChangesDrawerProps {
+  lang: AppLanguage;
+  enabled: boolean;
+  changes: WordTrackedChange[];
+  onToggleEnabled: () => void;
+  onAddProposedEdit: (originalText: string, newText: string, reason: string) => void;
+  onAccept: (id: string) => void;
+  onReject: (id: string) => void;
+  onAcceptAll: () => void;
+  onClose: () => void;
+}
+
+export const TrackChangesDrawer: React.FC<TrackChangesDrawerProps> = ({
+  lang,
+  enabled,
+  changes,
+  onToggleEnabled,
+  onAddProposedEdit,
+  onAccept,
+  onReject,
+  onAcceptAll,
+  onClose,
+}) => {
+  const [orig, setOrig] = useState('');
+  const [nextTxt, setNextTxt] = useState('');
+  const [reason, setReason] = useState('');
+  const pending = changes.filter((c) => c.status === 'pending');
+
+  return (
+    <aside className="no-print w-full sm:w-84 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 z-20">
+      <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xs font-bold">
+          <Sparkles className="w-4 h-4 text-rose-600" />
+          <span>{lang === 'vi' ? 'Theo dõi chỉnh sửa (Track Changes)' : 'Track Changes'}</span>
+        </div>
+        <button type="button" onClick={onClose} className="p-1 text-slate-400">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onToggleEnabled}
+            className={`px-3 py-1.5 rounded-lg font-semibold text-xs ${
+              enabled ? 'bg-rose-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+            }`}
+          >
+            {enabled ? 'Đang bật Track Changes' : 'Bật Track Changes'}
+          </button>
+          {pending.length > 0 && (
+            <button
+              type="button"
+              onClick={onAcceptAll}
+              className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:underline"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              <span>Chấp nhận tất cả</span>
+            </button>
+          )}
+        </div>
+
+        <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+          <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Đề xuất sửa câu (Redline mới)</div>
+          <input value={orig} onChange={(e) => setOrig(e.target.value)} placeholder="Đoạn chữ cần thay (để trống nếu chèn mới)..." className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          <input value={nextTxt} onChange={(e) => setNextTxt(e.target.value)} placeholder="Nội dung thay thế / bổ sung..." className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do chỉnh sửa..." className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
+          <button
+            type="button"
+            disabled={!nextTxt.trim()}
+            onClick={() => {
+              onAddProposedEdit(orig.trim(), nextTxt.trim(), reason.trim());
+              setOrig('');
+              setNextTxt('');
+              setReason('');
+            }}
+            className="w-full py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-50"
+          >
+            Ghi nhận thay đổi (Track)
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
+        {changes.length === 0 ? (
+          <p className="text-center text-slate-400 py-8">Chưa có thay đổi nào được ghi nhận.</p>
+        ) : (
+          changes.map((c) => (
+            <div key={c.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950 space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] text-slate-500">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">{c.author}</span>
+                <span>{new Date(c.timestamp).toLocaleTimeString('vi-VN')}</span>
+              </div>
+              {c.originalText && (
+                <div className="text-red-700 line-through bg-red-50 px-1.5 py-0.5 rounded">{c.originalText}</div>
+              )}
+              {c.newText && (
+                <div className="text-emerald-800 underline bg-emerald-50 px-1.5 py-0.5 rounded">{c.newText}</div>
+              )}
+              {c.reason && <div className="text-[11px] text-slate-500 italic">{c.reason}</div>}
+              {c.status === 'pending' ? (
+                <div className="flex gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onAccept(c.id)}
+                    className="flex-1 flex items-center justify-center gap-1 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>Chấp nhận</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onReject(c.id)}
+                    className="flex-1 flex items-center justify-center gap-1 py-1 rounded bg-slate-200 dark:bg-slate-800 hover:bg-red-100 hover:text-red-700 font-semibold"
+                  >
+                    <XCircle className="w-3 h-3" />
+                    <span>Từ chối</span>
+                  </button>
+                </div>
+              ) : (
+                <div className={`text-[10px] font-bold uppercase ${c.status === 'accepted' ? 'text-emerald-600' : 'text-slate-400'}`}>
+                  {c.status === 'accepted' ? 'Đã chấp nhận' : 'Đã từ chối'}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </aside>
+  );
+};

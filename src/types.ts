@@ -1,0 +1,387 @@
+export type AppLanguage = 'vi' | 'en';
+export type DocType = 'word' | 'excel' | 'ppt';
+export type ShareMode = 'private' | 'team_view' | 'team_edit';
+
+export interface WordFloatingObject {
+  id: string;
+  kind: 'textbox' | 'image' | 'signature' | 'stamp' | 'shape';
+  x: number; // px from left of page
+  y: number; // px from top of page
+  w: number; // px
+  h: number; // px
+  rotate?: number; // degrees
+  text?: string;
+  imageUrl?: string;
+  bg?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  borderStyle?: 'solid' | 'dashed' | 'dotted' | 'none';
+  textColor?: string;
+  fontSize?: number;
+  fontFamily?: string;
+  align?: 'left' | 'center' | 'right';
+  opacity?: number;
+  zIndex?: number;
+  rounded?: number;
+  shadow?: boolean;
+  shapeKind?: 'rect' | 'rounded' | 'pill' | 'callout';
+}
+
+export interface WordTrackedChange {
+  id: string;
+  kind: 'insert' | 'delete' | 'redline';
+  originalText: string;
+  newText: string;
+  author: string;
+  reason?: string;
+  severity?: 'high' | 'medium' | 'low';
+  status: 'pending' | 'accepted' | 'rejected';
+  timestamp: number;
+}
+
+export interface WordLiveExcelLink {
+  id: string;
+  excelDocId: string;
+  sheetId: string;
+  range: string;
+  title: string;
+  includeChart?: boolean;
+  lastSyncedAt: number;
+}
+
+export interface WordCustomMargins {
+  top: number;    // cm
+  bottom: number; // cm
+  left: number;   // cm
+  right: number;  // cm
+}
+
+export interface WordInlineCommentReply {
+  id: string;
+  author: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface WordInlineComment {
+  id: string;
+  quote: string;
+  author: string;
+  text: string;
+  mentions?: string[];
+  resolved: boolean;
+  timestamp: number;
+  replies: WordInlineCommentReply[];
+}
+
+export interface WordQuickPart {
+  id: string;
+  title: string;
+  category: string;
+  html: string;
+}
+
+export interface WordProtectionConfig {
+  mode: 'none' | 'readonly' | 'comment_only';
+  passwordHash?: string;
+  lockedBy?: string;
+}
+
+export interface WordAutoCorrectRule {
+  id: string;
+  trigger: string;
+  replacement: string;
+  enabled: boolean;
+}
+
+export interface WordVersionSnapshot {
+  id: string;
+  label: string;
+  html: string;
+  wordCount: number;
+  timestamp: number;
+}
+
+export interface WordEndnote {
+  id: string;
+  num: number;
+  text: string;
+}
+
+export type WordDocumentTheme =
+  | 'default'
+  | 'nd30_official'
+  | 'corporate_blue'
+  | 'academic_thesis'
+  | 'modern_minimal';
+
+export type WordPageNumberFormat = 'arabic' | 'page_of_total' | 'roman_lower' | 'roman_upper';
+
+export interface WordPayload {
+  html: string;
+  fontFamily: string;
+  pageSize: 'A4' | 'Letter' | 'A5';
+  orientation?: 'portrait' | 'landscape';
+  margins: 'normal' | 'narrow' | 'wide' | 'vn_official' | 'custom';
+  customMargins?: WordCustomMargins;
+  firstLineIndentCm?: number;
+  hangingIndentCm?: number;
+  paragraphSpaceBeforePt?: number;
+  paragraphSpaceAfterPt?: number;
+  columns?: 1 | 2 | 3;
+  lineSpacing?: number;
+  pageColor?: 'white' | 'ivory' | 'sky' | 'dark';
+  pageBorder?: 'none' | 'thin' | 'double' | 'shadow';
+  documentTheme?: WordDocumentTheme;
+  headerText?: string;
+  footerText?: string;
+  differentFirstPage?: boolean;
+  showPageNumbers?: boolean;
+  pageNumberFormat?: WordPageNumberFormat;
+  pageNumberStartAt?: number;
+  showRuler?: boolean;
+  showFormattingMarks?: boolean;
+  showLineNumbers?: boolean;
+  headingNumbering?: 'none' | 'decimal' | 'roman' | 'vn_legal';
+  protection?: WordProtectionConfig;
+  inlineComments?: WordInlineComment[];
+  quickParts?: WordQuickPart[];
+  autoCorrectRules?: WordAutoCorrectRule[];
+  indexTerms?: string[];
+  endnotes?: WordEndnote[];
+  localVersions?: WordVersionSnapshot[];
+  trackChangesEnabled?: boolean;
+  trackedChanges?: WordTrackedChange[];
+  liveExcelLinks?: WordLiveExcelLink[];
+  zoom: number;
+  watermarkText?: string;
+  objects?: WordFloatingObject[];
+}
+
+export type CellFormatType = 'general' | 'vnd' | 'usd' | 'percent' | 'number' | 'accounting';
+
+export interface CellStyle {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  align?: 'left' | 'center' | 'right';
+  bg?: string;
+  color?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  format?: CellFormatType;
+  decimals?: number;
+  wrap?: boolean;
+  border?: 'none' | 'all' | 'bottom' | 'thick';
+}
+
+export interface ExcelMergeRange {
+  start: string; // e.g. "A1"
+  end: string;   // e.g. "D1"
+}
+
+export interface ExcelSparklineConfig {
+  range: string; // e.g. "B2:E2"
+  type: 'line' | 'bar' | 'winloss';
+  color?: string;
+}
+
+export interface ExcelRowGroup {
+  id: string;
+  label: string;
+  startRow: number; // 1-indexed
+  endRow: number;   // 1-indexed
+  collapsed?: boolean;
+}
+
+export interface ExcelConditionalRule {
+  id: string;
+  range: string; // e.g. "B2:B20"
+  kind:
+    | 'color_scale_gyr'
+    | 'color_scale_blue'
+    | 'icon_arrows'
+    | 'icon_traffic'
+    | 'duplicates'
+    | 'top10pct'
+    | 'above_avg'
+    | 'below_avg';
+}
+
+export interface ExcelColumnFilter {
+  excludedValues?: string[];
+  numOp?: 'none' | 'gt' | 'lt' | 'gte' | 'lte' | 'between';
+  numVal1?: string;
+  numVal2?: string;
+}
+
+export interface ExcelCellEditEntry {
+  id: string;
+  cell: string;
+  oldVal: string;
+  newVal: string;
+  author: string;
+  timestamp: number;
+}
+
+export interface ExcelCellImage {
+  url: string;
+  label?: string;
+}
+
+export interface ExcelSheet {
+  id: string;
+  name: string;
+  cells: Record<string, string>; // key e.g. "A1", value e.g. "=SUM(B2:B6)" or "125000000"
+  styles: Record<string, CellStyle>;
+  colWidths?: Record<string, number>;
+  merges?: ExcelMergeRange[];
+  validations?: Record<string, string[]>; // e.g. { "C2": ["Đã duyệt", "Chờ duyệt", "Từ chối"] }
+  sparklines?: Record<string, ExcelSparklineConfig>;
+  rowGroups?: ExcelRowGroup[];
+  notes?: Record<string, string>;
+  cellImages?: Record<string, ExcelCellImage>;
+  namedRanges?: Record<string, string>;
+  conditionalRules?: ExcelConditionalRule[];
+  columnFilters?: Record<string, ExcelColumnFilter>;
+  slicerCols?: string[];
+  editHistory?: ExcelCellEditEntry[];
+  protected?: boolean;
+  unlockedCells?: string[];
+  freezeRow1?: boolean;
+  freezeColA?: boolean;
+  freezeRows?: number;
+  freezeCols?: number;
+  showFormulas?: boolean;
+  showDataBars?: boolean;
+  highlightNegatives?: boolean;
+}
+
+export interface ExcelPayload {
+  sheets: ExcelSheet[];
+  activeSheetId: string;
+  chartConfig?: {
+    type: 'bar' | 'line' | 'area' | 'pie' | 'combo';
+    labelCol: string;
+    valueCol: string;
+    secondaryCol?: string;
+    showTrendline?: boolean;
+    startRow: number;
+    endRow: number;
+    title: string;
+  };
+}
+
+export type SlideElementType = 'text' | 'heading' | 'bullets' | 'shape' | 'kpi' | 'image';
+
+export interface SlideElement {
+  id: string;
+  type: SlideElementType;
+  x: number; // percentage 0..100
+  y: number; // percentage 0..100
+  w: number; // percentage 5..100
+  h: number; // percentage 5..100
+  content: string;
+  subContent?: string;
+  fontSize?: number;
+  bold?: boolean;
+  align?: 'left' | 'center' | 'right';
+  color?: string;
+  bg?: string;
+  borderRadius?: number;
+  shapeKind?: 'rect' | 'rounded' | 'circle';
+  imageUrl?: string;
+}
+
+export type SlideThemeId = 'navy' | 'minimal' | 'emerald' | 'midnight' | 'terracotta';
+export type SlideTransition = 'fade' | 'slide' | 'zoom' | 'none';
+
+export interface SlideItem {
+  id: string;
+  title: string;
+  layout: 'title' | 'bullets' | 'two-column' | 'kpi' | 'quote' | 'blank';
+  bgOverride?: string;
+  speakerNotes: string;
+  elements: SlideElement[];
+}
+
+export interface PptPayload {
+  theme: SlideThemeId;
+  transition: SlideTransition;
+  slides: SlideItem[];
+  activeSlideIndex: number;
+}
+
+export interface OfficeDocument {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  title: string;
+  type: DocType;
+  folder: string;
+  starred: boolean;
+  confidential: boolean;
+  shareMode: ShareMode;
+  collaboratorEmails: string[];
+  payload: WordPayload | ExcelPayload | PptPayload;
+  lastEditedBy: string;
+  createdAt: number;
+  updatedAt: number;
+  isCloudSynced?: boolean;
+}
+
+export interface DocumentComment {
+  id: string;
+  docId: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  resolved: boolean;
+  createdAt: number;
+}
+
+export interface DocumentVersion {
+  id: string;
+  docId: string;
+  authorId: string;
+  authorName: string;
+  label: string;
+  payload: WordPayload | ExcelPayload | PptPayload;
+  createdAt: number;
+}
+
+export interface CollaboratorPresence {
+  clientId: string;
+  userId: string;
+  name: string;
+  color: string;
+  docId: string;
+  locationLabel?: string;
+  lastSeen: number;
+}
+
+export interface TeamChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface AuditEvent {
+  id: string;
+  docTitle: string;
+  action: string;
+  actor: string;
+  timestamp: number;
+}
+
+export interface SupportTicketItem {
+  id: string;
+  subject: string;
+  message: string;
+  priority: 'normal' | 'high' | 'urgent';
+  status: 'open' | 'resolved';
+  createdAt: number;
+}

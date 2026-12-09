@@ -1,0 +1,1073 @@
+import type { CellFormatType } from '../types';
+
+export function colIndexToLetter(index: number): string {
+  let n = index;
+  let result = '';
+  while (n >= 0) {
+    result = String.fromCharCode((n % 26) + 65) + result;
+    n = Math.floor(n / 26) - 1;
+  }
+  return result;
+}
+
+export function letterToColIndex(col: string): number {
+  let index = 0;
+  const upper = col.toUpperCase();
+  for (let i = 0; i < upper.length; i++) {
+    index = index * 26 + (upper.charCodeAt(i) - 64);
+  }
+  return index - 1;
+}
+
+export function parseCellRef(ref: string): { col: number; row: number } | null {
+  const match = ref.replace(/\$/g, '').match(/^([A-Z]+)(\d+)$/i);
+  if (!match) return null;
+  return {
+    col: letterToColIndex(match[1]),
+    row: parseInt(match[2], 10),
+  };
+}
+
+export function expandRange(startRef: string, endRef: string): string[] {
+  const s = parseCellRef(startRef);
+  const e = parseCellRef(endRef);
+  if (!s || !e) return [];
+  const minCol = Math.min(s.col, e.col);
+  const maxCol = Math.max(s.col, e.col);
+  const minRow = Math.min(s.row, e.row);
+  const maxRow = Math.max(s.row, e.row);
+  const refs: string[] = [];
+  for (let r = minRow; r <= maxRow; r++) {
+    for (let c = minCol; c <= maxCol; c++) {
+      refs.push(`${colIndexToLetter(c)}${r}`);
+    }
+  }
+  return refs;
+}
+
+/**
+ * Shifts relative cell references inside a formula when filling down/right (like Excel Autofill).
+ * Respects $ absolute locks ($A$1, $A1, A$1).
+ */
+export function shiftFormulaRefs(formula: string, dCol: number, dRow: number): string {
+  if (!formula.startsWith('=')) return formula;
+  return formula.replace(/(\$?)([A-Z]+)(\$?)(\d+)/g, (full, absC, colStr, absR, rowStr) => {
+    const colIdx = letterToColIndex(colStr);
+    const rowIdx = parseInt(rowStr, 10);
+    const nextCol = absC === '$' ? colIdx : Math.max(0, colIdx + dCol);
+    const nextRow = absR === '$' ? rowIdx : Math.max(1, rowIdx + dRow);
+    return `${absC}${colIndexToLetter(nextCol)}${absR}${nextRow}`;
+  });
+}
+
+export type EvalValue = number | string | boolean;
+
+function toNumber(v: EvalValue): number {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  const cleaned = String(v).replace(/,/g, '').trim();
+  if (!cleaned) return NaN;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function isErrorValue(v: EvalValue): boolean {
+  return typeof v === 'string' && v.startsWith('#');
+}
+
+interface Token {
+  type: 'number' | 'string' | 'ident' | 'op' | 'lparen' | 'rparen' | 'comma' | 'colon';
+  value: string;
+}
+
+function tokenize(expr: string): Token[] {
+  const tokens: Token[] = [];
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '"') {
+      let str = '';
+      i++;
+      while (i < expr.length && expr[i] !== '"') {
+        str += expr[i++];
+      }
+      i++;
+      tokens.push({ type: 'string', value: str });
+      continue;
+    }
+    if (/\d/.test(ch) || (ch === '.' && /\d/.test(expr[i + 1] || ''))) {
+      let num = '';
+      while (i < expr.length && /[\d.]/.test(expr[i])) {
+        num += expr[i++];
+      }
+      tokens.push({ type: 'number', value: num });
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let ident = '';
+      while (i < expr.length && /[A-Za-z0-9_$]/.test(expr[i])) {
+        ident += expr[i++];
+      }
+      tokens.push({ type: 'ident', value: ident });
+      continue;
+    }
+    const two = expr.slice(i, i + 2);
+    if (['>=', '<=', '<>', '!='].includes(two)) {
+      tokens.push({ type: 'op', value: two });
+      i += 2;
+      continue;
+    }
+    if ('+-*/^=<>&'.includes(ch)) {
+      tokens.push({ type: 'op', value: ch });
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      tokens.push({ type: 'lparen', value: '(' });
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      tokens.push({ type: 'rparen', value: ')' });
+      i++;
+      continue;
+    }
+    if (ch === ',' || ch === ';') {
+      tokens.push({ type: 'comma', value: ',' });
+      i++;
+      continue;
+    }
+    if (ch === ':') {
+      tokens.push({ type: 'colon', value: ':' });
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return tokens;
+}
+
+function matchesCriteria(val: EvalValue, crit: EvalValue): boolean {
+  const critStr = String(crit).trim();
+  const m = critStr.match(/^(>=|<=|<>|!=|>|<|=)(.*)$/);
+  if (m) {
+    const op = m[1];
+    const rhsNum = Number(m[2]);
+    const lhsNum = toNumber(val);
+    if (!Number.isNaN(rhsNum) && !Number.isNaN(lhsNum)) {
+      if (op === '>') return lhsNum > rhsNum;
+      if (op === '<') return lhsNum < rhsNum;
+      if (op === '>=') return lhsNum >= rhsNum;
+      if (op === '<=') return lhsNum <= rhsNum;
+      if (op === '=') return lhsNum === rhsNum;
+      return lhsNum !== rhsNum;
+    }
+  }
+  return String(val).toLowerCase() === critStr.toLowerCase();
+}
+
+function readThreeDigitsVi(num: number, showZeroHundred: boolean): string {
+  const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+  const hundreds = Math.floor(num / 100);
+  const tens = Math.floor((num % 100) / 10);
+  const units = num % 10;
+  const parts: string[] = [];
+
+  if (hundreds > 0 || showZeroHundred) {
+    parts.push(`${digits[hundreds]} trăm`);
+  }
+  if (tens > 1) {
+    parts.push(`${digits[tens]} mươi`);
+    if (units === 1) parts.push('mốt');
+    else if (units === 4) parts.push('tư');
+    else if (units === 5) parts.push('lăm');
+    else if (units > 0) parts.push(digits[units]);
+  } else if (tens === 1) {
+    parts.push('mười');
+    if (units === 5) parts.push('lăm');
+    else if (units > 0) parts.push(digits[units]);
+  } else if (tens === 0 && units > 0) {
+    if (hundreds > 0 || showZeroHundred) parts.push('linh');
+    parts.push(digits[units]);
+  }
+  return parts.join(' ');
+}
+
+export function numberToVietnameseWords(amount: number): string {
+  if (!Number.isFinite(amount)) return '';
+  const rounded = Math.round(amount);
+  if (rounded === 0) return 'Không đồng';
+  const negative = rounded < 0;
+  let n = Math.abs(rounded);
+  const scales = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
+  const groups: number[] = [];
+  while (n > 0) {
+    groups.push(n % 1000);
+    n = Math.floor(n / 1000);
+  }
+  const parts: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i];
+    if (g > 0) {
+      const showZero = i < groups.length - 1;
+      const chunk = readThreeDigitsVi(g, showZero);
+      parts.push(scales[i] ? `${chunk} ${scales[i]}` : chunk);
+    }
+  }
+  const sentence = `${negative ? 'Âm ' : ''}${parts.join(' ').trim()} đồng chẵn`;
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/**
+ * Vietnamese 7-bracket progressive monthly Personal Income Tax (Thuế TNCN)
+ */
+export function calculateVnPitTax(taxableIncome: number): number {
+  if (!Number.isFinite(taxableIncome) || taxableIncome <= 0) return 0;
+  const brackets: [number, number][] = [
+    [5_000_000, 0.05],
+    [5_000_000, 0.1],
+    [8_000_000, 0.15],
+    [14_000_000, 0.2],
+    [20_000_000, 0.25],
+    [28_000_000, 0.3],
+    [Infinity, 0.35],
+  ];
+  let rem = taxableIncome;
+  let tax = 0;
+  for (const [cap, rate] of brackets) {
+    if (rem <= 0) break;
+    const chunk = Math.min(rem, cap);
+    tax += chunk * rate;
+    rem -= chunk;
+  }
+  return Math.round(tax);
+}
+
+function parseFlexibleDate(val: EvalValue): Date | null {
+  const s = String(val).trim();
+  if (!s) return null;
+  const vn = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (vn) {
+    return new Date(Number(vn[3]), Number(vn[2]) - 1, Number(vn[1]));
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function convertUnits(value: number, fromUnit: string, toUnit: string): number | string {
+  const f = fromUnit.trim();
+  const t = toUnit.trim();
+  if (f === t) return value;
+
+  // Temperature
+  const tempUnits = new Set(['C', 'F', 'K']);
+  if (tempUnits.has(f.toUpperCase()) && tempUnits.has(t.toUpperCase())) {
+    const fu = f.toUpperCase();
+    const tu = t.toUpperCase();
+    let c = value;
+    if (fu === 'F') c = ((value - 32) * 5) / 9;
+    else if (fu === 'K') c = value - 273.15;
+    if (tu === 'F') return (c * 9) / 5 + 32;
+    if (tu === 'K') return c + 273.15;
+    return c;
+  }
+
+  const groups: Record<string, Record<string, number>> = {
+    length: { m: 1, km: 1000, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048, yd: 0.9144, mi: 1609.344 },
+    mass: { kg: 1, g: 0.001, mg: 0.000001, ton: 1000, lb: 0.45359237, oz: 0.0283495 },
+    area: { m2: 1, km2: 1_000_000, ha: 10_000, cm2: 0.0001, ft2: 0.092903 },
+    time: { s: 1, sec: 1, mn: 60, min: 60, hr: 3600, h: 3600, day: 86400, d: 86400 },
+  };
+  const fl = f.toLowerCase();
+  const tl = t.toLowerCase();
+  for (const grp of Object.values(groups)) {
+    if (fl in grp && tl in grp) {
+      return (value * grp[fl]) / grp[tl];
+    }
+  }
+  return '#N/A';
+}
+
+export function resolveNamedRangesInFormula(
+  formulaBody: string,
+  namedRanges?: Record<string, string>
+): string {
+  if (!namedRanges || Object.keys(namedRanges).length === 0) return formulaBody;
+  const entries = Object.entries(namedRanges)
+    .filter(([k, v]) => k.trim() && v.trim())
+    .sort((a, b) => b[0].length - a[0].length);
+  if (entries.length === 0) return formulaBody;
+
+  // Replace identifiers outside string literals, never replacing function names followed by '('
+  const parts = formulaBody.split(/("[^"]*")/g);
+  return parts
+    .map((seg, idx) => {
+      if (idx % 2 === 1) return seg; // quoted string
+      let out = seg;
+      for (const [name, target] of entries) {
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`(?<![A-Za-z0-9_$])${escaped}(?![A-Za-z0-9_$(])`, 'gi');
+        out = out.replace(re, target);
+      }
+      return out;
+    })
+    .join('');
+}
+
+export function extractFormulaReferences(
+  rawFormula: string,
+  namedRanges?: Record<string, string>
+): string[] {
+  if (!rawFormula || !rawFormula.startsWith('=')) return [];
+  const expanded = resolveNamedRangesInFormula(rawFormula.slice(1), namedRanges);
+  const refs = new Set<string>();
+  const withoutStrings = expanded.replace(/"[^"]*"/g, '');
+  // Match ranges first
+  const rangeRegex = /\$?([A-Z]+)\$?(\d+)\s*:\s*\$?([A-Z]+)\$?(\d+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = rangeRegex.exec(withoutStrings)) !== null) {
+    expandRange(`${m[1]}${m[2]}`, `${m[3]}${m[4]}`).forEach((r) => refs.add(r.toUpperCase()));
+  }
+  // Match single cells
+  const cellRegex = /(?<![A-Za-z0-9_])\$?([A-Z]{1,2})\$?(\d+)(?![A-Za-z0-9_(])/gi;
+  while ((m = cellRegex.exec(withoutStrings)) !== null) {
+    refs.add(`${m[1].toUpperCase()}${m[2]}`);
+  }
+  return Array.from(refs);
+}
+
+export function evaluateCell(
+  cellKey: string,
+  cells: Record<string, string>,
+  visited = new Set<string>(),
+  namedRanges?: Record<string, string>
+): EvalValue {
+  const key = cellKey.replace(/\$/g, '').toUpperCase();
+  if (visited.has(key)) return '#CYCLE!';
+  const raw = cells[key];
+  if (raw === undefined || raw === '') return '';
+  if (!raw.startsWith('=')) {
+    const trimmed = raw.trim();
+    if (trimmed !== '' && !Number.isNaN(Number(trimmed))) {
+      return Number(trimmed);
+    }
+    return raw;
+  }
+
+  const nextVisited = new Set(visited);
+  nextVisited.add(key);
+
+  try {
+    const resolvedBody = resolveNamedRangesInFormula(raw.slice(1), namedRanges);
+    const tokens = tokenize(resolvedBody);
+    let pos = 0;
+
+    const peek = () => tokens[pos];
+    const consume = () => tokens[pos++];
+    const evalRef = (r: string) => evaluateCell(r, cells, nextVisited, namedRanges);
+
+    const parseRangeRefs = (): string[] | null => {
+      if (
+        tokens[pos]?.type === 'ident' &&
+        tokens[pos + 1]?.type === 'colon' &&
+        tokens[pos + 2]?.type === 'ident'
+      ) {
+        const start = consume().value;
+        consume();
+        const end = consume().value;
+        return expandRange(start, end);
+      }
+      return null;
+    };
+
+    const parseRangeBounds = (): { start: string; end: string } | null => {
+      if (
+        tokens[pos]?.type === 'ident' &&
+        tokens[pos + 1]?.type === 'colon' &&
+        tokens[pos + 2]?.type === 'ident'
+      ) {
+        const start = consume().value;
+        consume();
+        const end = consume().value;
+        return { start, end };
+      }
+      return null;
+    };
+
+    const evalArgValues = (): EvalValue[] => {
+      const refs = parseRangeRefs();
+      if (refs) return refs.map((r) => evalRef(r));
+      return [parseComparison()];
+    };
+
+    const callFunction = (name: string): EvalValue => {
+      const fn = name.toUpperCase();
+      consume(); // '('
+
+      if (fn === 'TODAY') {
+        if (peek()?.type === 'rparen') consume();
+        return new Date().toLocaleDateString('vi-VN');
+      }
+      if (fn === 'NOW') {
+        if (peek()?.type === 'rparen') consume();
+        return new Date().toLocaleString('vi-VN');
+      }
+      if (fn === 'YEAR' || fn === 'MONTH' || fn === 'DAY') {
+        const dVal = peek()?.type !== 'rparen' ? parseComparison() : '';
+        if (peek()?.type === 'rparen') consume();
+        const d = dVal ? new Date(String(dVal)) : new Date();
+        const valid = !Number.isNaN(d.getTime()) ? d : new Date();
+        if (fn === 'YEAR') return valid.getFullYear();
+        if (fn === 'MONTH') return valid.getMonth() + 1;
+        return valid.getDate();
+      }
+
+      if (fn === 'IF') {
+        const cond = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const trueVal = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const falseVal = peek()?.type !== 'rparen' ? parseComparison() : false;
+        if (peek()?.type === 'rparen') consume();
+        return Boolean(cond) ? trueVal : falseVal;
+      }
+
+      if (fn === 'IFERROR') {
+        const val = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const fallback = peek()?.type !== 'rparen' ? parseComparison() : '';
+        if (peek()?.type === 'rparen') consume();
+        return isErrorValue(val) ? fallback : val;
+      }
+
+      if (fn === 'COUNTIF' || fn === 'SUMIF' || fn === 'AVERAGEIF') {
+        const rangeRefs = parseRangeRefs() || [];
+        if (peek()?.type === 'comma') consume();
+        const criteria = parseComparison();
+        let targetRefs = rangeRefs;
+        if ((fn === 'SUMIF' || fn === 'AVERAGEIF') && peek()?.type === 'comma') {
+          consume();
+          targetRefs = parseRangeRefs() || rangeRefs;
+        }
+        if (peek()?.type === 'rparen') consume();
+
+        if (fn === 'COUNTIF') {
+          return rangeRefs.filter((r) => matchesCriteria(evaluateCell(r, cells, nextVisited), criteria)).length;
+        }
+        let sum = 0;
+        let cnt = 0;
+        rangeRefs.forEach((r, idx) => {
+          if (matchesCriteria(evaluateCell(r, cells, nextVisited), criteria)) {
+            const target = targetRefs[idx];
+            if (target) {
+              const n = toNumber(evaluateCell(target, cells, nextVisited));
+              if (!Number.isNaN(n)) {
+                sum += n;
+                cnt++;
+              }
+            }
+          }
+        });
+        return fn === 'AVERAGEIF' ? (cnt ? sum / cnt : 0) : sum;
+      }
+
+      if (fn === 'VLOOKUP') {
+        const lookupVal = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const bounds = parseRangeBounds();
+        if (peek()?.type === 'comma') consume();
+        const colIdx = Math.max(1, Math.floor(toNumber(parseComparison()) || 1));
+        while (peek() && peek()?.type !== 'rparen') consume();
+        if (peek()?.type === 'rparen') consume();
+        if (!bounds) return '#REF!';
+        const s = parseCellRef(bounds.start);
+        const e = parseCellRef(bounds.end);
+        if (!s || !e) return '#REF!';
+        for (let r = Math.min(s.row, e.row); r <= Math.max(s.row, e.row); r++) {
+          const keyRef = `${colIndexToLetter(Math.min(s.col, e.col))}${r}`;
+          const val = evaluateCell(keyRef, cells, nextVisited);
+          if (String(val).toLowerCase() === String(lookupVal).toLowerCase()) {
+            const targetRef = `${colIndexToLetter(Math.min(s.col, e.col) + colIdx - 1)}${r}`;
+            return evaluateCell(targetRef, cells, nextVisited);
+          }
+        }
+        return '#N/A';
+      }
+
+      if (fn === 'INDEX') {
+        const bounds = parseRangeBounds();
+        if (peek()?.type === 'comma') consume();
+        const rowNum = Math.max(1, Math.floor(toNumber(parseComparison()) || 1));
+        let colNum = 1;
+        if (peek()?.type === 'comma') {
+          consume();
+          colNum = Math.max(1, Math.floor(toNumber(parseComparison()) || 1));
+        }
+        if (peek()?.type === 'rparen') consume();
+        if (!bounds) return '#REF!';
+        const s = parseCellRef(bounds.start);
+        if (!s) return '#REF!';
+        return evaluateCell(`${colIndexToLetter(s.col + colNum - 1)}${s.row + rowNum - 1}`, cells, nextVisited);
+      }
+
+      if (fn === 'MATCH') {
+        const lookupVal = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const refs = parseRangeRefs() || [];
+        while (peek() && peek()?.type !== 'rparen') consume();
+        if (peek()?.type === 'rparen') consume();
+        for (let i = 0; i < refs.length; i++) {
+          const v = evaluateCell(refs[i], cells, nextVisited);
+          if (String(v).toLowerCase() === String(lookupVal).toLowerCase()) return i + 1;
+        }
+        return '#N/A';
+      }
+
+      if (fn === 'RANK') {
+        const target = toNumber(parseComparison());
+        if (peek()?.type === 'comma') consume();
+        const refs = parseRangeRefs() || [];
+        let ascending = 0;
+        if (peek()?.type === 'comma') {
+          consume();
+          ascending = toNumber(parseComparison()) || 0;
+        }
+        if (peek()?.type === 'rparen') consume();
+        const nums = refs
+          .map((r) => toNumber(evaluateCell(r, cells, nextVisited)))
+          .filter((n) => !Number.isNaN(n))
+          .sort((a, b) => (ascending ? a - b : b - a));
+        const idx = nums.indexOf(target);
+        return idx === -1 ? '#N/A' : idx + 1;
+      }
+
+      if (fn === 'XLOOKUP') {
+        const lookupVal = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const lookupRefs = parseRangeRefs() || [];
+        if (peek()?.type === 'comma') consume();
+        const returnRefs = parseRangeRefs() || [];
+        let notFound: EvalValue = '#N/A';
+        if (peek()?.type === 'comma') {
+          consume();
+          notFound = parseComparison();
+        }
+        while (peek() && peek()?.type !== 'rparen') consume();
+        if (peek()?.type === 'rparen') consume();
+        for (let i = 0; i < lookupRefs.length; i++) {
+          const val = evaluateCell(lookupRefs[i], cells, nextVisited);
+          if (String(val).toLowerCase() === String(lookupVal).toLowerCase()) {
+            const retRef = returnRefs[i];
+            return retRef ? evaluateCell(retRef, cells, nextVisited) : '#REF!';
+          }
+        }
+        return notFound;
+      }
+
+      if (fn === 'SUMIFS' || fn === 'AVERAGEIFS') {
+        const targetRefs = parseRangeRefs() || [];
+        const pairs: { refs: string[]; crit: EvalValue }[] = [];
+        while (peek()?.type === 'comma') {
+          consume();
+          const cRefs = parseRangeRefs() || [];
+          if (peek()?.type === 'comma') consume();
+          const crit = parseComparison();
+          pairs.push({ refs: cRefs, crit });
+        }
+        if (peek()?.type === 'rparen') consume();
+        let sum = 0;
+        let cnt = 0;
+        targetRefs.forEach((tRef, idx) => {
+          const ok = pairs.every((p) => {
+            const r = p.refs[idx];
+            return r ? matchesCriteria(evaluateCell(r, cells, nextVisited), p.crit) : false;
+          });
+          if (ok) {
+            const n = toNumber(evaluateCell(tRef, cells, nextVisited));
+            if (!Number.isNaN(n)) {
+              sum += n;
+              cnt++;
+            }
+          }
+        });
+        return fn === 'AVERAGEIFS' ? (cnt ? sum / cnt : 0) : sum;
+      }
+
+      if (fn === 'COUNTIFS') {
+        const pairs: { refs: string[]; crit: EvalValue }[] = [];
+        while (peek() && peek()?.type !== 'rparen') {
+          const cRefs = parseRangeRefs() || [];
+          if (peek()?.type === 'comma') consume();
+          const crit = parseComparison();
+          pairs.push({ refs: cRefs, crit });
+          if (peek()?.type === 'comma') consume();
+        }
+        if (peek()?.type === 'rparen') consume();
+        const len = pairs[0]?.refs.length || 0;
+        let cnt = 0;
+        for (let i = 0; i < len; i++) {
+          const ok = pairs.every((p) => {
+            const r = p.refs[i];
+            return r ? matchesCriteria(evaluateCell(r, cells, nextVisited), p.crit) : false;
+          });
+          if (ok) cnt++;
+        }
+        return cnt;
+      }
+
+      if (fn === 'FILTER') {
+        const dataRefs = parseRangeRefs() || [];
+        if (peek()?.type === 'comma') consume();
+        const critRefs = parseRangeRefs() || [];
+        if (peek()?.type === 'comma') consume();
+        const crit = parseComparison();
+        while (peek() && peek()?.type !== 'rparen') consume();
+        if (peek()?.type === 'rparen') consume();
+        const matched: string[] = [];
+        dataRefs.forEach((dRef, idx) => {
+          const cRef = critRefs[idx];
+          if (cRef && matchesCriteria(evaluateCell(cRef, cells, nextVisited), crit)) {
+            matched.push(String(evaluateCell(dRef, cells, nextVisited)));
+          }
+        });
+        return matched.length ? matched.join(', ') : '#CALC!';
+      }
+
+      if (fn === 'TEXTJOIN') {
+        const delim = String(parseComparison());
+        if (peek()?.type === 'comma') consume();
+        const ignoreEmpty = Boolean(parseComparison());
+        const items: string[] = [];
+        while (peek()?.type === 'comma') {
+          consume();
+          evalArgValues().forEach((v) => {
+            const s = String(v);
+            if (!ignoreEmpty || s.trim() !== '') items.push(s);
+          });
+        }
+        if (peek()?.type === 'rparen') consume();
+        return items.join(delim);
+      }
+
+      if (fn === 'EOMONTH') {
+        const startVal = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const months = Math.trunc(toNumber(parseComparison()) || 0);
+        if (peek()?.type === 'rparen') consume();
+        const d = parseFlexibleDate(startVal) || new Date();
+        const end = new Date(d.getFullYear(), d.getMonth() + months + 1, 0);
+        return end.toLocaleDateString('vi-VN');
+      }
+
+      if (fn === 'DATEDIF') {
+        const startVal = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const endVal = parseComparison();
+        if (peek()?.type === 'comma') consume();
+        const unit = String(parseComparison()).toUpperCase();
+        if (peek()?.type === 'rparen') consume();
+        const d1 = parseFlexibleDate(startVal);
+        const d2 = parseFlexibleDate(endVal);
+        if (!d1 || !d2) return '#VALUE!';
+        const diffDays = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24));
+        if (unit === 'Y') return Math.floor(diffDays / 365.25);
+        if (unit === 'M') return (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
+        return diffDays;
+      }
+
+      if (fn === 'NPV') {
+        const rate = toNumber(parseComparison()) || 0;
+        if (peek()?.type === 'comma') consume();
+        const flows: number[] = [];
+        while (peek() && peek()?.type !== 'rparen') {
+          evalArgValues().forEach((v) => {
+            const n = toNumber(v);
+            if (!Number.isNaN(n)) flows.push(n);
+          });
+          if (peek()?.type === 'comma') consume();
+        }
+        if (peek()?.type === 'rparen') consume();
+        return flows.reduce((acc, cf, i) => acc + cf / Math.pow(1 + rate, i + 1), 0);
+      }
+
+      const args: EvalValue[] = [];
+      while (peek() && peek()?.type !== 'rparen') {
+        args.push(...evalArgValues());
+        if (peek()?.type === 'comma') consume();
+      }
+      if (peek()?.type === 'rparen') consume();
+
+      const nums = args
+        .filter((v) => v !== '' && typeof v !== 'boolean')
+        .map((v) => toNumber(v))
+        .filter((n) => !Number.isNaN(n));
+
+      switch (fn) {
+        case 'DOCSO':
+        case 'VNDTEXT':
+          return numberToVietnameseWords(nums[0] ?? 0);
+        case 'THUETNCN':
+        case 'VNPIT':
+          return calculateVnPitTax(nums[0] ?? 0);
+        case 'CONVERT':
+          return convertUnits(nums[0] ?? 0, String(args[1] ?? ''), String(args[2] ?? ''));
+        case 'VND2USD': {
+          const amount = nums[0] ?? 0;
+          const rate = nums[1] && nums[1] > 0 ? nums[1] : 25450;
+          return Math.round((amount / rate) * 100) / 100;
+        }
+        case 'USD2VND': {
+          const amount = nums[0] ?? 0;
+          const rate = nums[1] && nums[1] > 0 ? nums[1] : 25450;
+          return Math.round(amount * rate);
+        }
+        case 'UNIQUE': {
+          const uniq = Array.from(new Set(args.map((v) => String(v).trim()).filter(Boolean)));
+          return uniq.join(', ');
+        }
+        case 'IRR': {
+          if (nums.length < 2) return '#NUM!';
+          let rate = 0.1;
+          for (let iter = 0; iter < 50; iter++) {
+            let npv = 0;
+            let dNpv = 0;
+            for (let t = 0; t < nums.length; t++) {
+              const denom = Math.pow(1 + rate, t);
+              npv += nums[t] / denom;
+              if (t > 0) dNpv -= (t * nums[t]) / (denom * (1 + rate));
+            }
+            if (Math.abs(npv) < 1e-6) return rate;
+            if (Math.abs(dNpv) < 1e-9) break;
+            rate -= npv / dNpv;
+          }
+          return Number.isFinite(rate) ? rate : '#NUM!';
+        }
+        case 'SUM':
+          return nums.reduce((a, b) => a + b, 0);
+        case 'PRODUCT':
+          return nums.length ? nums.reduce((a, b) => a * b, 1) : 0;
+        case 'AVERAGE':
+        case 'AVG':
+          return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : 0;
+        case 'MEDIAN': {
+          if (!nums.length) return 0;
+          const s = [...nums].sort((a, b) => a - b);
+          const mid = Math.floor(s.length / 2);
+          return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+        }
+        case 'STDEV':
+        case 'STDEV.S': {
+          if (nums.length < 2) return 0;
+          const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+          const variance = nums.reduce((acc, n) => acc + Math.pow(n - mean, 2), 0) / (nums.length - 1);
+          return Math.sqrt(variance);
+        }
+        case 'MIN':
+          return nums.length ? Math.min(...nums) : 0;
+        case 'MAX':
+          return nums.length ? Math.max(...nums) : 0;
+        case 'COUNT':
+          return nums.length;
+        case 'COUNTA':
+          return args.filter((v) => String(v).trim() !== '').length;
+        case 'COUNTBLANK':
+          return args.filter((v) => String(v).trim() === '').length;
+        case 'AND':
+          return args.every((v) => Boolean(v));
+        case 'OR':
+          return args.some((v) => Boolean(v));
+        case 'NOT':
+          return !Boolean(args[0]);
+        case 'ROUND': {
+          const factor = Math.pow(10, nums[1] ?? 0);
+          return Math.round((nums[0] ?? 0) * factor) / factor;
+        }
+        case 'ROUNDUP': {
+          const factor = Math.pow(10, nums[1] ?? 0);
+          return Math.ceil((nums[0] ?? 0) * factor) / factor;
+        }
+        case 'ROUNDDOWN': {
+          const factor = Math.pow(10, nums[1] ?? 0);
+          return Math.floor((nums[0] ?? 0) * factor) / factor;
+        }
+        case 'INT':
+          return Math.floor(nums[0] ?? 0);
+        case 'ABS':
+          return Math.abs(nums[0] ?? 0);
+        case 'SQRT':
+          return Math.sqrt(Math.max(0, nums[0] ?? 0));
+        case 'POWER':
+          return Math.pow(nums[0] ?? 0, nums[1] ?? 1);
+        case 'MOD':
+          return nums[1] ? (nums[0] ?? 0) % nums[1] : '#DIV/0!';
+        // Financial functions: PMT(rate, nper, pv), FV(rate, nper, pmt, pv), PV(rate, nper, pmt)
+        case 'PMT': {
+          const [rate = 0, nper = 1, pv = 0] = nums;
+          if (rate === 0) return -(pv / nper);
+          return -(pv * rate) / (1 - Math.pow(1 + rate, -nper));
+        }
+        case 'FV': {
+          const [rate = 0, nper = 1, pmt = 0, pv = 0] = nums;
+          if (rate === 0) return -(pv + pmt * nper);
+          const pow = Math.pow(1 + rate, nper);
+          return -(pv * pow + pmt * ((pow - 1) / rate));
+        }
+        case 'PV': {
+          const [rate = 0, nper = 1, pmt = 0] = nums;
+          if (rate === 0) return -(pmt * nper);
+          return -(pmt * (1 - Math.pow(1 + rate, -nper))) / rate;
+        }
+        // String functions
+        case 'CONCAT':
+        case 'CONCATENATE':
+          return args.map((v) => String(v)).join('');
+        case 'UPPER':
+          return String(args[0] ?? '').toUpperCase();
+        case 'LOWER':
+          return String(args[0] ?? '').toLowerCase();
+        case 'PROPER':
+          return String(args[0] ?? '').replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+        case 'TRIM':
+          return String(args[0] ?? '').trim().replace(/\s+/g, ' ');
+        case 'LEN':
+          return String(args[0] ?? '').length;
+        case 'LEFT':
+          return String(args[0] ?? '').slice(0, Math.max(0, nums[0] ?? 1));
+        case 'RIGHT': {
+          const s = String(args[0] ?? '');
+          const n = Math.max(0, nums[0] ?? 1);
+          return s.slice(Math.max(0, s.length - n));
+        }
+        case 'MID': {
+          const s = String(args[0] ?? '');
+          const start = Math.max(1, toNumber(args[1] ?? 1)) - 1;
+          const len = Math.max(0, toNumber(args[2] ?? 1));
+          return s.slice(start, start + len);
+        }
+        case 'SUBSTITUTE':
+          return String(args[0] ?? '').split(String(args[1] ?? '')).join(String(args[2] ?? ''));
+        default:
+          return '#NAME?';
+      }
+    };
+
+    const parsePrimary = (): EvalValue => {
+      const tok = peek();
+      if (!tok) return 0;
+      if (tok.type === 'number') {
+        consume();
+        return Number(tok.value);
+      }
+      if (tok.type === 'string') {
+        consume();
+        return tok.value;
+      }
+      if (tok.type === 'lparen') {
+        consume();
+        const val = parseComparison();
+        if (peek()?.type === 'rparen') consume();
+        return val;
+      }
+      if (tok.type === 'op' && (tok.value === '-' || tok.value === '+')) {
+        consume();
+        const val = toNumber(parsePrimary()) || 0;
+        return tok.value === '-' ? -val : val;
+      }
+      if (tok.type === 'ident') {
+        consume();
+        if (peek()?.type === 'lparen') {
+          return callFunction(tok.value);
+        }
+        const upper = tok.value.toUpperCase();
+        if (upper === 'TRUE') return true;
+        if (upper === 'FALSE') return false;
+        if (parseCellRef(upper)) {
+          const val = evalRef(upper);
+          return val === '' ? 0 : val;
+        }
+        return tok.value;
+      }
+      return 0;
+    };
+
+    const parsePower = (): EvalValue => {
+      let left = parsePrimary();
+      while (peek()?.type === 'op' && peek()?.value === '^') {
+        consume();
+        const right = parsePrimary();
+        left = Math.pow(toNumber(left) || 0, toNumber(right) || 0);
+      }
+      return left;
+    };
+
+    const parseTerm = (): EvalValue => {
+      let left = parsePower();
+      while (peek()?.type === 'op' && (peek()?.value === '*' || peek()?.value === '/')) {
+        const op = consume().value;
+        const right = parsePower();
+        if (op === '*') {
+          left = (toNumber(left) || 0) * (toNumber(right) || 0);
+        } else {
+          const r = toNumber(right) || 0;
+          if (r === 0) return '#DIV/0!';
+          left = (toNumber(left) || 0) / r;
+        }
+      }
+      return left;
+    };
+
+    const parseAdditive = (): EvalValue => {
+      let left = parseTerm();
+      while (peek()?.type === 'op' && (peek()?.value === '+' || peek()?.value === '-' || peek()?.value === '&')) {
+        const op = consume().value;
+        const right = parseTerm();
+        if (op === '&') {
+          left = `${left}${right}`;
+        } else if (op === '+') {
+          left = (toNumber(left) || 0) + (toNumber(right) || 0);
+        } else {
+          left = (toNumber(left) || 0) - (toNumber(right) || 0);
+        }
+      }
+      return left;
+    };
+
+    const parseComparison = (): EvalValue => {
+      let left = parseAdditive();
+      while (
+        peek()?.type === 'op' &&
+        ['=', '>', '<', '>=', '<=', '<>', '!='].includes(peek()!.value)
+      ) {
+        const op = consume().value;
+        const right = parseAdditive();
+        const ln = toNumber(left);
+        const rn = toNumber(right);
+        const bothNum =
+          !Number.isNaN(ln) && !Number.isNaN(rn) && typeof left !== 'string' && typeof right !== 'string';
+        switch (op) {
+          case '=':
+            left = bothNum ? ln === rn : String(left) === String(right);
+            break;
+          case '<>':
+          case '!=':
+            left = bothNum ? ln !== rn : String(left) !== String(right);
+            break;
+          case '>':
+            left = ln > rn;
+            break;
+          case '<':
+            left = ln < rn;
+            break;
+          case '>=':
+            left = ln >= rn;
+            break;
+          case '<=':
+            left = ln <= rn;
+            break;
+        }
+      }
+      return left;
+    };
+
+    const result = parseComparison();
+    if (typeof result === 'number' && !Number.isFinite(result)) return '#ERROR!';
+    return result;
+  } catch {
+    return '#ERROR!';
+  }
+}
+
+export function formatCellValue(
+  value: EvalValue,
+  format: CellFormatType = 'general',
+  decimals?: number
+): string {
+  if (value === '' || value === undefined || value === null) return '';
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  if (typeof value === 'string') return value;
+
+  const frac = decimals !== undefined ? Math.max(0, Math.min(6, decimals)) : undefined;
+
+  switch (format) {
+    case 'vnd':
+      return `${value.toLocaleString('vi-VN', {
+        minimumFractionDigits: frac ?? 0,
+        maximumFractionDigits: frac ?? 0,
+      })} ₫`;
+    case 'accounting':
+      return value < 0
+        ? `(${Math.abs(value).toLocaleString('vi-VN', {
+            minimumFractionDigits: frac ?? 0,
+            maximumFractionDigits: frac ?? 0,
+          })} ₫)`
+        : `${value.toLocaleString('vi-VN', {
+            minimumFractionDigits: frac ?? 0,
+            maximumFractionDigits: frac ?? 0,
+          })} ₫`;
+    case 'usd':
+      return value.toLocaleString('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        minimumFractionDigits: frac ?? 2,
+        maximumFractionDigits: frac ?? 2,
+      });
+    case 'percent':
+      return `${(value * 100).toFixed(frac ?? 1)}%`;
+    case 'number':
+      return value.toLocaleString('vi-VN', {
+        minimumFractionDigits: frac ?? 2,
+        maximumFractionDigits: frac ?? 2,
+      });
+    default:
+      if (frac !== undefined) {
+        return value.toLocaleString('vi-VN', {
+          minimumFractionDigits: frac,
+          maximumFractionDigits: frac,
+        });
+      }
+      return Number.isInteger(value)
+        ? value.toLocaleString('vi-VN')
+        : value.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+  }
+}
+
+export const EXCEL_FUNCTION_CATALOG = [
+  { name: 'SUM', syntax: '=SUM(B2:B6)', descVi: 'Tính tổng một vùng ô số' },
+  { name: 'AVERAGE', syntax: '=AVERAGE(B2:B6)', descVi: 'Tính trung bình cộng' },
+  { name: 'MEDIAN', syntax: '=MEDIAN(B2:B6)', descVi: 'Tìm giá trị trung vị' },
+  { name: 'MIN / MAX', syntax: '=MAX(B2:B6)', descVi: 'Tìm giá trị nhỏ nhất / lớn nhất' },
+  { name: 'IF', syntax: '=IF(G2>0.3,"Vượt","Đạt")', descVi: 'Kiểm tra điều kiện rẽ nhánh' },
+  { name: 'IFERROR', syntax: '=IFERROR(B2/C2,0)', descVi: 'Thay thế lỗi chia 0 hoặc #N/A' },
+  { name: 'SUMIF', syntax: '=SUMIF(H2:H6,"Vượt mục tiêu",F2:F6)', descVi: 'Tính tổng theo điều kiện' },
+  { name: 'COUNTIF', syntax: '=COUNTIF(H2:H6,"Vượt mục tiêu")', descVi: 'Đếm số ô thỏa điều kiện' },
+  { name: 'AVERAGEIF', syntax: '=AVERAGEIF(H2:H6,"Vượt mục tiêu",F2:F6)', descVi: 'Trung bình cộng có điều kiện' },
+  { name: 'VLOOKUP', syntax: '=VLOOKUP("Hà Nội",A2:F6,6,0)', descVi: 'Tra cứu dữ liệu theo cột dọc' },
+  { name: 'INDEX / MATCH', syntax: '=INDEX(F2:F6,MATCH("Đà Nẵng",A2:A6,0))', descVi: 'Tra cứu linh hoạt 2 chiều' },
+  { name: 'RANK', syntax: '=RANK(F2,F2:F6)', descVi: 'Xếp hạng giá trị trong danh sách' },
+  { name: 'PMT', syntax: '=PMT(0.08/12,60,-500000000)', descVi: 'Tính tiền trả góp hàng tháng (vay ngân hàng)' },
+  { name: 'FV', syntax: '=FV(0.07/12,36,-5000000,0)', descVi: 'Tính giá trị tương lai khoản tiết kiệm' },
+  { name: 'NPV', syntax: '=NPV(0.1,B2:E2)', descVi: 'Giá trị hiện tại ròng dòng tiền dự án' },
+  { name: 'STDEV', syntax: '=STDEV(B2:B6)', descVi: 'Độ lệch chuẩn mẫu số liệu' },
+  { name: 'ROUND', syntax: '=ROUND(G2*100,1)', descVi: 'Làm tròn số thập phân' },
+  { name: 'CONCAT', syntax: '=CONCAT(A2," - ",H2)', descVi: 'Ghép nhiều chuỗi văn bản' },
+  { name: 'DOCSO', syntax: '=DOCSO(F7)', descVi: 'Đọc số tiền thành chữ tiếng Việt (Hóa đơn / Phiếu thu)' },
+  { name: 'THUETNCN', syntax: '=THUETNCN(E2)', descVi: 'Tính thuế TNCN Việt Nam lũy tiến 7 bậc tự động' },
+  { name: 'XLOOKUP', syntax: '=XLOOKUP("Hà Nội",A2:A6,F2:F6,"Không có")', descVi: 'Tra cứu hiện đại Excel 365 linh hoạt trái/phải' },
+  { name: 'SUMIFS', syntax: '=SUMIFS(F2:F6,H2:H6,"Vượt mục tiêu",B2:B6,">100000000")', descVi: 'Tính tổng theo nhiều điều kiện cùng lúc' },
+  { name: 'COUNTIFS', syntax: '=COUNTIFS(H2:H6,"Vượt mục tiêu",F2:F6,">0")', descVi: 'Đếm số dòng thỏa mãn nhiều điều kiện' },
+  { name: 'AVERAGEIFS', syntax: '=AVERAGEIFS(F2:F6,H2:H6,"Vượt mục tiêu")', descVi: 'Tính trung bình nhiều điều kiện' },
+  { name: 'TEXTJOIN', syntax: '=TEXTJOIN(", ",TRUE,A2:A6)', descVi: 'Nối nhiều ô kèm dấu phân cách, tự bỏ ô trống' },
+  { name: 'UNIQUE', syntax: '=UNIQUE(A2:A10)', descVi: 'Lọc danh sách giá trị duy nhất không trùng lặp' },
+  { name: 'FILTER', syntax: '=FILTER(A2:A6,H2:H6,"Vượt mục tiêu")', descVi: 'Trích xuất các mục thỏa điều kiện lọc' },
+  { name: 'EOMONTH', syntax: '=EOMONTH("01/03/2026",1)', descVi: 'Tìm ngày cuối tháng sau N tháng' },
+  { name: 'DATEDIF', syntax: '=DATEDIF("01/01/2025","01/01/2026","M")', descVi: 'Tính số ngày/tháng/năm giữa 2 mốc thời gian' },
+  { name: 'CONVERT', syntax: '=CONVERT(100,"km","mi")', descVi: 'Chuyển đổi đơn vị đo (km/m/cm/kg/lb/C/F/ha/m2)' },
+  { name: 'VND2USD', syntax: '=VND2USD(F7,25450)', descVi: 'Quy đổi tiền VNĐ sang USD theo tỷ giá' },
+  { name: 'USD2VND', syntax: '=USD2VND(1000,25450)', descVi: 'Quy đổi USD sang tiền VNĐ theo tỷ giá' },
+  { name: 'IRR', syntax: '=IRR(B2:F2)', descVi: 'Tỷ suất hoàn vốn nội bộ dự án đầu tư' },
+  { name: 'TODAY / NOW', syntax: '=TODAY()', descVi: 'Lấy ngày giờ hiện tại tự động' },
+];

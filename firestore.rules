@@ -1,0 +1,302 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'tmn26101980@gmail.com'
+      );
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredLang', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'preferredLang', 'plan', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.preferredLang in ['vi', 'en']
+        && data.plan in ['free', 'sme', 'enterprise']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollaboratorList(listVal) {
+      return listVal is list
+        && listVal.size() <= 20
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 3 && listVal[0].size() <= 160));
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerName', 'title', 'type', 'folder',
+          'starred', 'confidential', 'shareMode', 'collaboratorEmails',
+          'payload', 'lastEditedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerName', 'title', 'type', 'folder',
+          'starred', 'confidential', 'shareMode', 'collaboratorEmails',
+          'payload', 'lastEditedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.type in ['word', 'excel', 'ppt']
+        && data.folder is string && data.folder.size() <= 60
+        && data.starred is bool
+        && data.confidential is bool
+        && data.shareMode in ['private', 'team_view', 'team_edit']
+        && isValidCollaboratorList(data.collaboratorEmails)
+        && data.payload is map
+        && data.lastEditedBy is string && data.lastEditedBy.size() >= 1 && data.lastEditedBy.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data, parentDocId) {
+      return data.keys().hasAll(['docId', 'authorId', 'authorName', 'text', 'resolved', 'createdAt'])
+        && data.keys().hasOnly(['docId', 'authorId', 'authorName', 'text', 'resolved', 'createdAt'])
+        && data.docId == parentDocId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.resolved is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVersion(data, parentDocId) {
+      return data.keys().hasAll(['docId', 'authorId', 'authorName', 'label', 'payload', 'createdAt'])
+        && data.keys().hasOnly(['docId', 'authorId', 'authorName', 'label', 'payload', 'createdAt'])
+        && data.docId == parentDocId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.payload is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['userId', 'userName', 'subject', 'message', 'priority', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'userName', 'subject', 'message', 'priority', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 4000
+        && data.priority in ['normal', 'high', 'urgent']
+        && data.status in ['open', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Relationship Helpers ---
+    function canReadDocData(docData) {
+      return docData.ownerId == request.auth.uid
+        || (isVerified() && request.auth.token.email in docData.collaboratorEmails)
+        || docData.shareMode in ['team_view', 'team_edit'];
+    }
+
+    function canEditDocData(docData) {
+      return docData.ownerId == request.auth.uid
+        || (isVerified() && request.auth.token.email in docData.collaboratorEmails)
+        || docData.shareMode == 'team_edit';
+    }
+
+    function parentDocExists(docId) {
+      return exists(/databases/$(database)/documents/documents/$(docId));
+    }
+
+    function getParentDoc(docId) {
+      return get(/databases/$(database)/documents/documents/$(docId)).data;
+    }
+
+    // --- Collection: /users/{userId} (Strict PII Isolation) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().plan == 'free'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().plan == existing().plan
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'preferredLang', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- Collection: /documents/{docId} ---
+    match /documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && (canReadDocData(existing()) || isAdmin());
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid
+        || (isVerified() && request.auth.token.email in existing().collaboratorEmails)
+        || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(docId)
+        && isValidDocument(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(docId)
+        && isValidDocument(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().type == existing().type
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            // Tier 1: Owner full metadata & content update
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'folder', 'starred', 'confidential', 'shareMode',
+              'collaboratorEmails', 'payload', 'lastEditedBy', 'updatedAt'
+            ])
+          )
+          || (
+            // Tier 2: Collaborator content-only update
+            canEditDocData(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'payload', 'lastEditedBy', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(docId) && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // --- Subcollection: /documents/{docId}/comments/{commentId} (Master Gate) ---
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(commentId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow list: if isSignedIn() && isValidId(docId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(docId)
+          && isValidId(commentId)
+          && isValidComment(incoming(), docId)
+          && incoming().authorId == request.auth.uid
+          && incoming().resolved == false
+          && incoming().createdAt == request.time
+          && parentDocExists(docId)
+          && canReadDocData(getParentDoc(docId));
+        allow update: if isVerified()
+          && isValidId(docId)
+          && isValidId(commentId)
+          && isValidComment(incoming(), docId)
+          && incoming().docId == existing().docId
+          && incoming().authorId == existing().authorId
+          && incoming().createdAt == existing().createdAt
+          && parentDocExists(docId)
+          && (
+            isAdmin()
+            || (
+              (existing().authorId == request.auth.uid || getParentDoc(docId).ownerId == request.auth.uid)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'text'])
+            )
+          );
+        allow delete: if isVerified() && isValidId(docId) && isValidId(commentId)
+          && parentDocExists(docId)
+          && (existing().authorId == request.auth.uid || getParentDoc(docId).ownerId == request.auth.uid || isAdmin());
+      }
+
+      // --- Subcollection: /documents/{docId}/versions/{versionId} (Master Gate) ---
+      match /versions/{versionId} {
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(versionId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow list: if isSignedIn() && isValidId(docId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(docId)
+          && isValidId(versionId)
+          && isValidVersion(incoming(), docId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && parentDocExists(docId)
+          && canEditDocData(getParentDoc(docId));
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(docId) && isValidId(versionId)
+          && parentDocExists(docId)
+          && (getParentDoc(docId).ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // --- Collection: /supportTickets/{ticketId} ---
+    match /supportTickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            // Terminal State Lock: Non-admins cannot update once status is 'resolved'
+            existing().status != 'resolved'
+            && existing().userId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['message', 'priority', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // --- Connection validation sentinel (read-only) ---
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+  }
+}

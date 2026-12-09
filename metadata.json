@@ -1,0 +1,8 @@
+{
+  "name": "VinaOffice AI",
+  "description": "Bộ ứng dụng văn phòng đám mây Word, Excel, PowerPoint tích hợp AI song ngữ Việt - Anh, đồng bộ thời gian thực, hỗ trợ ngoại tuyến và bảo mật cấp doanh nghiệp.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
