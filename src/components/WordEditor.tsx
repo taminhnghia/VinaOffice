@@ -126,6 +126,7 @@ import type {
   WordInlineComment,
   WordLiveExcelLink,
   WordPageNumberFormat,
+  WordPageNumberPosition,
   WordPayload,
   WordProtectionConfig,
   WordQuickPart,
@@ -141,7 +142,7 @@ import {
   exportWordPaginatedPdf,
   exportWordToDocx,
   importDocxToHtml,
-  printHtmlSafely,
+  printDocumentReliable,
   resolveWordMarginsCm,
   sanitizeFilename,
 } from '../utils/officeIO';
@@ -196,6 +197,12 @@ import {
   WordArtModal,
   WordCountPropertiesModal,
 } from './WordOriginalFeaturesModals';
+import { WordHelpCenterModal, type WordHelpActionItem } from './WordHelpCenterModal';
+import {
+  detectSpeechLanguage,
+  getSpeechLangMeta,
+  SmartSpeechPlayer,
+} from '../utils/speechReader';
 import {
   computeActiveTableMetrics,
   ensureTableColGroup,
@@ -340,6 +347,33 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [measuredPaperHeight, setMeasuredPaperHeight] = useState(1123);
   const [showPageJump, setShowPageJump] = useState(false);
   const [pageJumpVal, setPageJumpVal] = useState('1');
+  const [showPageNumMenu, setShowPageNumMenu] = useState(false);
+  const [rulerGuideCm, setRulerGuideCm] = useState<number | null>(null);
+
+  // Dedicated React Undo/Redo History Stack (replaces unreliable browser contentEditable undo)
+  const historyStackRef = useRef<string[]>([payload.html]);
+  const historyIndexRef = useRef<number>(0);
+  const historyTimerRef = useRef<number | null>(null);
+  const isApplyingHistoryRef = useRef<boolean>(false);
+  const [historyMeta, setHistoryMeta] = useState({
+    canUndo: false,
+    canRedo: false,
+    undoCount: 0,
+    redoCount: 0,
+  });
+
+  // Live Active Formatting States for Home Ribbon buttons
+  const [activeFormats, setActiveFormats] = useState({
+    bold: false,
+    italic: false,
+    underline: false,
+    strike: false,
+    sub: false,
+    sup: false,
+    ul: false,
+    ol: false,
+    align: 'left' as 'left' | 'center' | 'right' | 'full',
+  });
 
   const [formatBrush, setFormatBrush] = useState<{
     bold: boolean;
@@ -405,6 +439,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showWordCountModal, setShowWordCountModal] = useState(false);
   const [tellMeQuery, setTellMeQuery] = useState('');
   const [tellMeOpen, setTellMeOpen] = useState(false);
+  const [showHelpCenter, setShowHelpCenter] = useState(false);
+  const [helpQuickQuery, setHelpQuickQuery] = useState('');
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [recordingMacro, setRecordingMacro] = useState(false);
   const [macroSteps, setMacroSteps] = useState<{ command: string; value?: string }[]>([]);
   const [busyExport, setBusyExport] = useState(false);
@@ -440,12 +477,117 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     onChange({ ...payload, html, localVersions: nextVersions });
   };
 
+  const syncHistoryMeta = () => {
+    const idx = historyIndexRef.current;
+    const len = historyStackRef.current.length;
+    setHistoryMeta({
+      canUndo: idx > 0,
+      canRedo: idx < len - 1,
+      undoCount: idx,
+      redoCount: Math.max(0, len - 1 - idx),
+    });
+  };
+
+  const getCleanEditorHtml = (): string => {
+    const el = editorRef.current;
+    if (!el) return payload.html;
+    const clone = el.cloneNode(true) as HTMLDivElement;
+    clone.querySelectorAll('.word-page-break, .word-section-break').forEach((node) => {
+      const pb = node as HTMLElement;
+      pb.style.removeProperty('margin-top');
+      pb.style.removeProperty('margin-bottom');
+    });
+    return clone.innerHTML;
+  };
+
+  const pushHistorySnapshot = (html: string, immediate = false) => {
+    if (isApplyingHistoryRef.current) return;
+    const commit = () => {
+      const stack = historyStackRef.current;
+      const idx = historyIndexRef.current;
+      if (stack[idx] === html) return;
+      const nextStack = stack.slice(0, idx + 1);
+      nextStack.push(html);
+      if (nextStack.length > 80) {
+        nextStack.shift();
+      }
+      historyStackRef.current = nextStack;
+      historyIndexRef.current = nextStack.length - 1;
+      syncHistoryMeta();
+    };
+    if (historyTimerRef.current !== null) {
+      window.clearTimeout(historyTimerRef.current);
+      historyTimerRef.current = null;
+    }
+    if (immediate) {
+      commit();
+    } else {
+      historyTimerRef.current = window.setTimeout(() => {
+        historyTimerRef.current = null;
+        commit();
+      }, 360);
+    }
+  };
+
+  const handleUndo = () => {
+    if (historyTimerRef.current !== null) {
+      window.clearTimeout(historyTimerRef.current);
+      historyTimerRef.current = null;
+      const curHtml = getCleanEditorHtml();
+      if (historyStackRef.current[historyIndexRef.current] !== curHtml) {
+        pushHistorySnapshot(curHtml, true);
+      }
+    }
+    if (historyIndexRef.current <= 0) {
+      notify(lang === 'vi' ? 'Đã về trạng thái ban đầu (không còn bước Hoàn tác).' : 'Nothing left to undo.');
+      return;
+    }
+    historyIndexRef.current -= 1;
+    const prevHtml = historyStackRef.current[historyIndexRef.current];
+    isApplyingHistoryRef.current = true;
+    if (editorRef.current) {
+      editorRef.current.innerHTML = sanitizeDocumentHtml(prevHtml);
+      editorRef.current.focus();
+    }
+    lastHtmlRef.current = prevHtml;
+    onChange({ ...payload, html: prevHtml });
+    syncHistoryMeta();
+    requestAnimationFrame(() => {
+      isApplyingHistoryRef.current = false;
+      refreshActiveFormats();
+    });
+  };
+
+  const handleRedo = () => {
+    if (historyIndexRef.current >= historyStackRef.current.length - 1) {
+      notify(lang === 'vi' ? 'Không còn bước Làm lại (Redo).' : 'Nothing left to redo.');
+      return;
+    }
+    historyIndexRef.current += 1;
+    const nextHtml = historyStackRef.current[historyIndexRef.current];
+    isApplyingHistoryRef.current = true;
+    if (editorRef.current) {
+      editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+      editorRef.current.focus();
+    }
+    lastHtmlRef.current = nextHtml;
+    onChange({ ...payload, html: nextHtml });
+    syncHistoryMeta();
+    requestAnimationFrame(() => {
+      isApplyingHistoryRef.current = false;
+      refreshActiveFormats();
+    });
+  };
+
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
-    if (payload.html !== lastHtmlRef.current && el.innerHTML !== payload.html) {
+    if (payload.html !== lastHtmlRef.current && getCleanEditorHtml() !== payload.html) {
       el.innerHTML = sanitizeDocumentHtml(payload.html);
       lastHtmlRef.current = payload.html;
+      if (!isApplyingHistoryRef.current) {
+        pushHistorySnapshot(payload.html, true);
+      }
     }
   }, [payload.html]);
 
@@ -453,19 +595,83 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     if (editorRef.current && !editorRef.current.innerHTML) {
       editorRef.current.innerHTML = sanitizeDocumentHtml(payload.html);
     }
+    historyStackRef.current = [payload.html];
+    historyIndexRef.current = 0;
+    syncHistoryMeta();
     return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
+      if (historyTimerRef.current !== null) {
+        window.clearTimeout(historyTimerRef.current);
       }
+      speechPlayerRef.current?.stop();
     };
   }, []);
 
-  // Global Keyboard Shortcuts: Ctrl+S (Save + Version Snapshot), Ctrl+P (Print Preview), Ctrl+F (Find)
+  const refreshActiveFormats = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !editorRef.current?.contains(sel.anchorNode)) return;
+    try {
+      const align: 'left' | 'center' | 'right' | 'full' = document.queryCommandState('justifyCenter')
+        ? 'center'
+        : document.queryCommandState('justifyRight')
+        ? 'right'
+        : document.queryCommandState('justifyFull')
+        ? 'full'
+        : 'left';
+      setActiveFormats({
+        bold: document.queryCommandState('bold'),
+        italic: document.queryCommandState('italic'),
+        underline: document.queryCommandState('underline'),
+        strike: document.queryCommandState('strikeThrough'),
+        sub: document.queryCommandState('subscript'),
+        sup: document.queryCommandState('superscript'),
+        ul: document.queryCommandState('insertUnorderedList'),
+        ol: document.queryCommandState('insertOrderedList'),
+        align,
+      });
+      const anchorEl =
+        sel.anchorNode?.nodeType === Node.ELEMENT_NODE
+          ? (sel.anchorNode as HTMLElement)
+          : sel.anchorNode?.parentElement;
+      if (anchorEl && editorRef.current.contains(anchorEl)) {
+        const pxSize = parseFloat(window.getComputedStyle(anchorEl).fontSize || '0');
+        if (pxSize > 0) {
+          const pt = Math.round(pxSize * 0.75);
+          if (pt >= 8 && pt <= 72) setSelectedFontSize(pt);
+        }
+      }
+    } catch {
+      // Ignore queryCommandState errors on detached nodes
+    }
+  };
+
+  useEffect(() => {
+    const onSelChange = () => {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && editorRef.current?.contains(sel.anchorNode)) {
+        savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
+        refreshActiveFormats();
+      }
+    };
+    document.addEventListener('selectionchange', onSelChange);
+    return () => document.removeEventListener('selectionchange', onSelChange);
+  }, []);
+
+  // Global Keyboard Shortcuts: Ctrl+Z (Undo), Ctrl+Y/Ctrl+Shift+Z (Redo), Ctrl+S (Save), Ctrl+P (Print), Ctrl+F (Find)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
+      const targetTag = ((e.target as HTMLElement)?.tagName || '').toUpperCase();
+      const isFormControl = targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
       const k = e.key.toLowerCase();
-      if (k === 'p') {
+
+      if (k === 'z' && !isFormControl) {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if (k === 'y' && !isFormControl) {
+        e.preventDefault();
+        handleRedo();
+      } else if (k === 'p') {
         e.preventDefault();
         setBackstageTab('print');
       } else if (k === 's') {
@@ -489,20 +695,90 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     }
   };
 
-  const syncFromDom = (extraPatch?: Partial<WordPayload>) => {
+  const restoreSelection = (): boolean => {
+    const editor = editorRef.current;
+    if (!editor) return false;
+    editor.focus();
+    const sel = window.getSelection();
+    if (!sel) return false;
+    if (sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+      return true;
+    }
+    if (savedSelectionRef.current && editor.contains(savedSelectionRef.current.commonAncestorContainer)) {
+      sel.removeAllRanges();
+      sel.addRange(savedSelectionRef.current);
+      return true;
+    }
+    return false;
+  };
+
+  const syncFromDom = (extraPatch?: Partial<WordPayload>, immediateHistory = false) => {
     if (!editorRef.current) return;
-    const html = editorRef.current.innerHTML;
+    const html = getCleanEditorHtml();
     lastHtmlRef.current = html;
+    pushHistorySnapshot(html, immediateHistory);
     onChange({ ...payload, ...(extraPatch || {}), html });
   };
 
   const exec = (command: string, value?: string) => {
-    editorRef.current?.focus();
-    document.execCommand(command, false, value);
+    if (command === 'undo') {
+      handleUndo();
+      return;
+    }
+    if (command === 'redo') {
+      handleRedo();
+      return;
+    }
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, 'true');
+    } catch {
+      // Ignore if browser rejects styleWithCSS
+    }
+
+    if (command === 'copy' || command === 'cut') {
+      const selText = window.getSelection()?.toString() || '';
+      const ok = document.execCommand(command, false, value);
+      if (!ok && selText && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(selText).catch(() => {});
+        if (command === 'cut') {
+          document.execCommand('delete');
+        }
+      }
+      if (command === 'copy' && selText) {
+        notify(lang === 'vi' ? 'Đã sao chép văn bản đã chọn!' : 'Copied selection!');
+      }
+      if (command === 'cut') syncFromDom(undefined, true);
+      saveSelection();
+      refreshActiveFormats();
+      return;
+    }
+
+    if (command === 'hiliteColor') {
+      const applied = document.execCommand('hiliteColor', false, value);
+      if (!applied) {
+        document.execCommand('backColor', false, value);
+      }
+    } else if (command === 'removeFormat') {
+      document.execCommand('removeFormat', false, undefined);
+      document.execCommand('unlink', false, undefined);
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+        const plain = sel.toString();
+        if (plain) {
+          document.execCommand('insertText', false, plain);
+        }
+      }
+    } else {
+      document.execCommand(command, false, value);
+    }
+
     if (recordingMacro) {
       setMacroSteps((prev) => [...prev, { command, value }]);
     }
-    syncFromDom();
+    saveSelection();
+    syncFromDom(undefined, true);
+    refreshActiveFormats();
   };
 
   const replayMacro = () => {
@@ -510,19 +786,20 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       notify(lang === 'vi' ? 'Chưa có thao tác Macro nào được ghi.' : 'No recorded macro steps.');
       return;
     }
-    editorRef.current?.focus();
+    restoreSelection();
     macroSteps.forEach((step) => document.execCommand(step.command, false, step.value));
-    syncFromDom();
+    syncFromDom(undefined, true);
     notify(lang === 'vi' ? `Đã phát lại Macro (${macroSteps.length} bước)!` : `Replayed ${macroSteps.length} macro steps!`);
   };
 
   const applyDropCap = () => {
+    restoreSelection();
     const sel = window.getSelection();
     const node = sel?.anchorNode;
     const block = node?.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node?.parentElement?.closest('p, div');
     if (block && editorRef.current?.contains(block)) {
       block.classList.toggle('word-dropcap');
-      syncFromDom();
+      syncFromDom(undefined, true);
       notify(lang === 'vi' ? 'Đã bật/tắt Chữ cái lớn đầu đoạn (Drop Cap)!' : 'Toggled Drop Cap!');
     } else {
       notify(lang === 'vi' ? 'Hãy đặt con trỏ vào đoạn văn muốn tạo Drop Cap.' : 'Place cursor inside a paragraph first.');
@@ -639,6 +916,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   };
 
   const applyFontFamily = (fontId: string) => {
+    restoreSelection();
     const sel = window.getSelection();
     if (sel && sel.rangeCount > 0 && !sel.isCollapsed && editorRef.current?.contains(sel.anchorNode)) {
       exec('fontName', fontId);
@@ -650,19 +928,47 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const applyFontSizePt = (pt: number) => {
     const clamped = Math.min(72, Math.max(8, pt));
     setSelectedFontSize(clamped);
+    restoreSelection();
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !editorRef.current?.contains(sel.anchorNode)) {
+    if (!sel || sel.rangeCount === 0 || !editorRef.current?.contains(sel.anchorNode)) {
       return;
     }
-    const text = sel.toString();
-    if (!text) return;
-    document.execCommand('insertHTML', false, `<span style="font-size:${clamped}pt">${text}</span>`);
-    syncFromDom();
+    if (sel.isCollapsed) {
+      const span = document.createElement('span');
+      span.style.fontSize = `${clamped}pt`;
+      span.innerHTML = '&#8203;';
+      const range = sel.getRangeAt(0);
+      range.insertNode(span);
+      const nextRange = document.createRange();
+      nextRange.setStart(span.firstChild || span, 1);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+      saveSelection();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    const extracted = range.extractContents();
+    const wrapper = document.createElement('span');
+    wrapper.style.fontSize = `${clamped}pt`;
+    wrapper.appendChild(extracted);
+    range.insertNode(wrapper);
+    const nextRange = document.createRange();
+    nextRange.selectNodeContents(wrapper);
+    sel.removeAllRanges();
+    sel.addRange(nextRange);
+    saveSelection();
+    syncFromDom(undefined, true);
   };
 
   const applyTextCase = (mode: 'upper' | 'lower' | 'title' | 'sentence') => {
+    restoreSelection();
     const sel = window.getSelection();
-    if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !editorRef.current?.contains(sel.anchorNode)) return;
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed || !editorRef.current?.contains(sel.anchorNode)) {
+      notify(lang === 'vi' ? 'Hãy bôi đen đoạn chữ muốn đổi kiểu chữ HOA / thường.' : 'Select text first to change case.');
+      setShowColorMenu(null);
+      return;
+    }
     const text = sel.toString();
     const transformed =
       mode === 'upper'
@@ -673,11 +979,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         ? text.charAt(0).toUpperCase() + text.slice(1).toLowerCase()
         : text.replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
     document.execCommand('insertText', false, transformed);
-    syncFromDom();
+    saveSelection();
+    syncFromDom(undefined, true);
     setShowColorMenu(null);
   };
 
   const sortSelectedParagraphs = () => {
+    restoreSelection();
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || !editorRef.current?.contains(sel.anchorNode)) {
       notify(lang === 'vi' ? 'Hãy bôi đen các dòng muốn sắp xếp A → Z.' : 'Highlight lines to sort A → Z.');
@@ -687,10 +995,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     if (lines.length < 2) return;
     lines.sort((a, b) => a.localeCompare(b, lang === 'vi' ? 'vi' : 'en'));
     document.execCommand('insertHTML', false, lines.map((l) => `<p>${l}</p>`).join(''));
-    syncFromDom();
+    syncFromDom(undefined, true);
   };
 
   const captureFormatBrush = (lockMulti: boolean) => {
+    restoreSelection();
     const sel = window.getSelection();
     const node = sel?.anchorNode;
     const parentEl =
@@ -1256,6 +1565,42 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           range.collapse(false);
           sel?.removeAllRanges();
           sel?.addRange(range);
+        }
+      } else {
+        // Outside tables: honor interactive Ruler Tab Stops (or standard 1.27cm tab indent)
+        e.preventDefault();
+        if (e.shiftKey) {
+          exec('outdent');
+          return;
+        }
+        const zoom = Math.max(0.25, (payload.zoom || 100) / 100);
+        const paperRect = pagePaperRef.current?.getBoundingClientRect();
+        let caretCm = marginsCm.left;
+        if (sel && sel.rangeCount > 0 && paperRect) {
+          const r = sel.getRangeAt(0).cloneRange();
+          const rect = r.getBoundingClientRect();
+          if (rect.left > 0) {
+            caretCm = Math.max(0, (rect.left - paperRect.left) / zoom / CM_TO_PX);
+          }
+        }
+        const stops = [...(payload.tabStops || [])].sort((a, b) => a.cm - b.cm);
+        const nextStop = stops.find((ts) => ts.cm > caretCm + 0.18);
+        if (nextStop) {
+          const gapPx = Math.max(22, Math.round((nextStop.cm - caretCm) * CM_TO_PX));
+          const leaderCls =
+            nextStop.leader === 'dots'
+              ? 'word-tab-leader-dots'
+              : nextStop.leader === 'dashes'
+              ? 'word-tab-leader-dashes'
+              : nextStop.leader === 'underline'
+              ? 'word-tab-leader-underline'
+              : '';
+          const barCls = nextStop.align === 'bar' ? 'word-tab-bar' : '';
+          insertHtmlAtCursor(
+            `<span class="word-tab-stop ${leaderCls} ${barCls}" contenteditable="false" data-tab-cm="${nextStop.cm}" data-tab-align="${nextStop.align}" data-tab-leader="${nextStop.leader}" style="width:${gapPx}px;">&nbsp;</span>&#8203;`
+          );
+        } else {
+          insertHtmlAtCursor(`<span class="word-tab-stop" contenteditable="false" style="width:48px;">&nbsp;</span>&#8203;`);
         }
       }
     }
@@ -2165,7 +2510,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       }
     }
 
-    syncFromDom(extraPatch);
+    syncFromDom(extraPatch, true);
   };
 
   // Floating Objects CRUD (Textboxes, Resizable Images, Signatures, Stamps, Shapes)
@@ -2339,11 +2684,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     `);
   };
 
-  const insertAutoTableOfContents = () => {
-    if (headings.length === 0) {
-      notify(lang === 'vi' ? 'Chưa có thẻ Tiêu đề (H1/H2/H3) trong văn bản để tạo Mục lục.' : 'Add H1/H2/H3 headings first to build a Table of Contents.');
-      return;
-    }
+  const buildTocInnerHtml = () => {
     const items = headings
       .map(
         (h, i) =>
@@ -2352,9 +2693,32 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           }</p>`
       )
       .join('');
-    insertHtmlAtCursor(
-      `<div class="word-callout"><strong>${lang === 'vi' ? 'MỤC LỤC TỰ ĐỘNG' : 'TABLE OF CONTENTS'}</strong>${items}</div><p></p>`
-    );
+    return `<strong>${lang === 'vi' ? 'MỤC LỤC TỰ ĐỘNG' : 'TABLE OF CONTENTS'}</strong>${items}`;
+  };
+
+  const insertAutoTableOfContents = () => {
+    if (headings.length === 0) {
+      notify(lang === 'vi' ? 'Chưa có thẻ Tiêu đề (H1/H2/H3) trong văn bản để tạo Mục lục.' : 'Add H1/H2/H3 headings first to build a Table of Contents.');
+      return;
+    }
+    insertHtmlAtCursor(`<div class="word-callout word-toc" data-word-toc="1">${buildTocInnerHtml()}</div><p></p>`);
+    notify('Đã chèn Mục lục tự động!');
+  };
+
+  const refreshAutoTableOfContents = () => {
+    if (!editorRef.current) return;
+    if (headings.length === 0) {
+      notify('Chưa có Tiêu đề (H1–H3) để cập nhật Mục lục.');
+      return;
+    }
+    const existing = editorRef.current.querySelector('[data-word-toc="1"], .word-toc');
+    if (existing) {
+      existing.innerHTML = buildTocInnerHtml();
+      syncFromDom();
+      notify('Đã cập nhật lại Mục lục tự động!');
+    } else {
+      insertAutoTableOfContents();
+    }
   };
 
   const insertFootnote = () => {
@@ -2365,7 +2729,212 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         lang === 'vi' ? 'Nội dung chú thích chân trang...' : 'Footnote reference text...'
       }</p>`;
       syncFromDom();
+      notify(`Đã chèn Footnote [${num}]!`);
     }
+  };
+
+  const insertEndnoteDirect = () => {
+    const romanList = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii'];
+    const existingCount = (payload.html.match(/data-endnote="1"/g) || []).length;
+    const marker = romanList[existingCount] || String(existingCount + 1);
+    insertHtmlAtCursor(`<sup data-endnote="1">[${marker}]</sup>`);
+    if (editorRef.current) {
+      let section = editorRef.current.querySelector('[data-endnotes-box="1"]') as HTMLElement | null;
+      if (!section) {
+        section = document.createElement('div');
+        section.setAttribute('data-endnotes-box', '1');
+        section.className = 'word-callout';
+        section.innerHTML = `<strong>${lang === 'vi' ? 'GHI CHÚ CUỐI TÀI LIỆU (ENDNOTES)' : 'ENDNOTES'}</strong>`;
+        editorRef.current.appendChild(section);
+      }
+      const p = document.createElement('p');
+      p.style.fontSize = '10.5pt';
+      p.style.marginBottom = '4px';
+      p.innerHTML = `<strong>[${marker}]</strong> ${lang === 'vi' ? 'Nhập nội dung chú thích cuối tài liệu...' : 'Enter endnote text...'}`;
+      section.appendChild(p);
+      syncFromDom();
+      notify(`Đã thêm Endnote [${marker}]!`);
+    }
+  };
+
+  const insertListOfTables = () => {
+    if (!editorRef.current) return;
+    const tables = Array.from(editorRef.current.querySelectorAll('table')).filter(
+      (tb) => !tb.closest('[data-word-toc="1"]')
+    );
+    if (tables.length === 0) {
+      notify('Chưa có bảng biểu nào trong tài liệu để tạo Danh mục Bảng.');
+      return;
+    }
+    const rows = tables
+      .map((tb, idx) => {
+        const firstHeader = (tb.querySelector('th, td')?.textContent || '').trim().slice(0, 56) || `Bảng số liệu ${idx + 1}`;
+        return `<p style="margin-bottom:4px;"><strong>Bảng ${idx + 1}:</strong> ${firstHeader} ............................ Trang ${Math.max(1, Math.ceil((idx + 1) / 2))}</p>`;
+      })
+      .join('');
+    insertHtmlAtCursor(`<div class="word-callout"><strong>DANH MỤC BẢNG BIỂU (${tables.length} bảng)</strong>${rows}</div><p></p>`);
+    notify(`Đã tạo Danh mục ${tables.length} bảng biểu!`);
+  };
+
+  const insertListOfFigures = () => {
+    if (!editorRef.current) return;
+    const imgs = Array.from(editorRef.current.querySelectorAll('img'));
+    if (imgs.length === 0) {
+      notify('Chưa có hình ảnh nào trong tài liệu để lập Danh mục Hình ảnh.');
+      return;
+    }
+    const rows = imgs
+      .map((img, idx) => {
+        const label = (img.getAttribute('alt') || '').trim() || `Hình minh họa ${idx + 1}`;
+        return `<p style="margin-bottom:4px;"><strong>Hình ${idx + 1}:</strong> ${label} ............................ Trang ${Math.max(1, Math.ceil((idx + 1) / 2))}</p>`;
+      })
+      .join('');
+    insertHtmlAtCursor(`<div class="word-callout"><strong>DANH MỤC HÌNH ẢNH (${imgs.length} hình)</strong>${rows}</div><p></p>`);
+    notify(`Đã tạo Danh mục ${imgs.length} hình ảnh!`);
+  };
+
+  const insertAbbreviationsList = () => {
+    if (!editorRef.current) return;
+    const text = editorRef.current.innerText || '';
+    const matches = Array.from(new Set((text.match(/\b[A-ZĐÂĂÊÔƠƯ]{2,7}(?:-[A-Z0-9]{2,5})?\b/g) || [])))
+      .filter((w) => !['CHXHCN', 'II', 'III', 'IV', 'VI', 'VII', 'VIII'].includes(w))
+      .slice(0, 20);
+    const knownMeanings: Record<string, string> = {
+      'NĐ-CP': 'Nghị định Chính phủ',
+      BHXH: 'Bảo hiểm xã hội',
+      BHYT: 'Bảo hiểm y tế',
+      TNCN: 'Thuế thu nhập cá nhân',
+      GTGT: 'Giá trị gia tăng (VAT)',
+      VAT: 'Thuế giá trị gia tăng',
+      VNĐ: 'Việt Nam Đồng',
+      KPI: 'Chỉ số đo lường hiệu suất (Key Performance Indicator)',
+      OKR: 'Mục tiêu và Kết quả then chốt (Objectives & Key Results)',
+      SLA: 'Cam kết chất lượng dịch vụ (Service Level Agreement)',
+      SOP: 'Quy trình vận hành chuẩn (Standard Operating Procedure)',
+      NDA: 'Thỏa thuận bảo mật thông tin (Non-Disclosure Agreement)',
+      GPA: 'Điểm trung bình tích lũy (Grade Point Average)',
+      AI: 'Trí tuệ nhân tạo (Artificial Intelligence)',
+      SME: 'Doanh nghiệp vừa và nhỏ',
+      CNTT: 'Công nghệ thông tin',
+      UBND: 'Ủy ban Nhân dân',
+      HĐQT: 'Hội đồng Quản trị',
+      BGĐ: 'Ban Giám đốc',
+      HCNS: 'Hành chính Nhân sự',
+    };
+    const finalList = matches.length > 0 ? matches : ['NĐ-CP', 'BHXH', 'TNCN', 'KPI', 'AI'];
+    const tbody = finalList
+      .map(
+        (abbr) =>
+          `<tr><td><strong>${abbr}</strong></td><td>${knownMeanings[abbr] || 'Nhập giải nghĩa thuật ngữ viết tắt...'}</td></tr>`
+      )
+      .join('');
+    insertHtmlAtCursor(`
+      <h3>DANH MỤC TỪ VIẾT TẮT</h3>
+      <table style="width:100%;table-layout:fixed;">
+        <colgroup><col style="width:24%"/><col style="width:76%"/></colgroup>
+        <thead><tr><th>Từ viết tắt</th><th>Giải nghĩa đầy đủ</th></tr></thead>
+        <tbody>${tbody}</tbody>
+      </table><p></p>
+    `);
+    notify(`Đã quét và tạo Danh mục ${finalList.length} từ viết tắt!`);
+  };
+
+  const insertLegalCitation = (lawKey: string) => {
+    const laws: Record<string, string> = {
+      nd30: 'Căn cứ Nghị định số 30/2020/NĐ-CP ngày 05/03/2020 của Chính phủ về công tác văn thư;',
+      bll2019: 'Căn cứ Bộ luật Lao động số 45/2019/QH14 được Quốc hội thông qua ngày 20/11/2019;',
+      blds2015: 'Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015 của nước CHXHCN Việt Nam;',
+      ldn2020: 'Căn cứ Luật Doanh nghiệp số 59/2020/QH14 ngày 17/06/2020 và các văn bản hướng dẫn thi hành;',
+      nd13: 'Căn cứ Nghị định số 13/2023/NĐ-CP ngày 17/04/2023 của Chính phủ về bảo vệ dữ liệu cá nhân;',
+    };
+    const txt = laws[lawKey];
+    if (!txt) return;
+    insertHtmlAtCursor(`<p style="font-style:italic;">${txt}</p>`);
+    notify('Đã chèn căn cứ trích dẫn pháp lý chuẩn!');
+  };
+
+  const applyDocumentColorPalette = (primary: string, secondary: string, tintBg: string, label: string) => {
+    if (!editorRef.current) return;
+    editorRef.current.querySelectorAll('h1').forEach((el) => {
+      (el as HTMLElement).style.color = primary;
+    });
+    editorRef.current.querySelectorAll('h2, h3').forEach((el) => {
+      (el as HTMLElement).style.color = secondary;
+    });
+    editorRef.current.querySelectorAll('th').forEach((el) => {
+      (el as HTMLElement).style.backgroundColor = tintBg;
+      (el as HTMLElement).style.color = primary;
+    });
+    editorRef.current.querySelectorAll('.word-callout').forEach((el) => {
+      (el as HTMLElement).style.borderColor = secondary;
+      (el as HTMLElement).style.backgroundColor = tintBg;
+    });
+    syncFromDom();
+    notify(`Đã áp dụng bảng màu "${label}" cho toàn bộ tài liệu!`);
+  };
+
+  const applyAllTablesDesign = (mode: 'office_blue' | 'finance_green' | 'nd30_classic' | 'zebra_modern') => {
+    if (!editorRef.current) return;
+    const tables = Array.from(editorRef.current.querySelectorAll('table'));
+    if (tables.length === 0) {
+      notify('Chưa có bảng nào trong tài liệu để định dạng.');
+      return;
+    }
+    tables.forEach((tb) => {
+      const ths = Array.from(tb.querySelectorAll('th'));
+      const trs = Array.from(tb.querySelectorAll('tbody tr'));
+      if (mode === 'office_blue') {
+        ths.forEach((th) => {
+          th.style.backgroundColor = '#1d4ed8';
+          th.style.color = '#ffffff';
+          th.style.borderColor = '#1e40af';
+        });
+        trs.forEach((tr, i) => {
+          Array.from(tr.children).forEach((td) => {
+            (td as HTMLElement).style.backgroundColor = i % 2 === 1 ? '#eff6ff' : '#ffffff';
+            (td as HTMLElement).style.borderColor = '#bfdbfe';
+          });
+        });
+      } else if (mode === 'finance_green') {
+        ths.forEach((th) => {
+          th.style.backgroundColor = '#065f46';
+          th.style.color = '#ffffff';
+          th.style.borderColor = '#047857';
+        });
+        trs.forEach((tr, i) => {
+          Array.from(tr.children).forEach((td) => {
+            (td as HTMLElement).style.backgroundColor = i % 2 === 1 ? '#ecfdf5' : '#ffffff';
+            (td as HTMLElement).style.borderColor = '#a7f3d0';
+          });
+        });
+      } else if (mode === 'nd30_classic') {
+        ths.forEach((th) => {
+          th.style.backgroundColor = '#f8fafc';
+          th.style.color = '#0f172a';
+          th.style.borderColor = '#334155';
+        });
+        trs.forEach((tr) => {
+          Array.from(tr.children).forEach((td) => {
+            (td as HTMLElement).style.backgroundColor = '#ffffff';
+            (td as HTMLElement).style.borderColor = '#334155';
+          });
+        });
+      } else {
+        ths.forEach((th) => {
+          th.style.backgroundColor = '#0f172a';
+          th.style.color = '#ffffff';
+          th.style.borderColor = '#1e293b';
+        });
+        trs.forEach((tr, i) => {
+          Array.from(tr.children).forEach((td) => {
+            (td as HTMLElement).style.backgroundColor = i % 2 === 1 ? '#f1f5f9' : '#ffffff';
+            (td as HTMLElement).style.borderColor = '#cbd5e1';
+          });
+        });
+      }
+    });
+    syncFromDom();
+    notify(`Đã đồng bộ thiết kế cho ${tables.length} bảng trong tài liệu!`);
   };
 
   const insertVietnameseDate = () => {
@@ -2418,21 +2987,35 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     syncFromDom();
   };
 
+  const speechPlayerRef = useRef<SmartSpeechPlayer | null>(null);
+  if (!speechPlayerRef.current) {
+    speechPlayerRef.current = new SmartSpeechPlayer();
+  }
+
   const toggleReadAloud = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     if (isSpeaking) {
-      window.speechSynthesis.cancel();
+      speechPlayerRef.current?.stop();
       setIsSpeaking(false);
       return;
     }
     const text = editorRef.current?.innerText?.trim();
     if (!text) return;
-    const utter = new SpeechSynthesisUtterance(text.slice(0, 4000));
-    utter.lang = lang === 'vi' ? 'vi-VN' : 'en-US';
-    utter.onend = () => setIsSpeaking(false);
-    utter.onerror = () => setIsSpeaking(false);
+    const detected = detectSpeechLanguage(text, lang === 'en' ? 'en-US' : 'vi-VN');
+    const meta = getSpeechLangMeta(detected);
     setIsSpeaking(true);
-    window.speechSynthesis.speak(utter);
+    notify(
+      lang === 'vi'
+        ? `Đang đọc to · Tự nhận diện: ${meta.labelVi}`
+        : `Reading aloud · Auto-detected: ${meta.labelEn}`
+    );
+    void speechPlayerRef.current?.start(text, {
+      langMode: 'auto',
+      fallbackLang: detected,
+      rate: 1,
+      onStatus: (st) => {
+        setIsSpeaking(st.speaking);
+      },
+    });
   };
 
   const stats = useMemo(() => {
@@ -2467,10 +3050,49 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     }
   };
 
-  // Build printable HTML combining body + floating textboxes/images/signatures/stamps
+  // Normalize blank Enter lines so browser printing NEVER collapses empty lines or trailing blank pages
+  const normalizeHtmlPreservingBlankLines = (rawHtml: string) => {
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(rawHtml || '<p></p>', 'text/html');
+      const out: string[] = [];
+      Array.from(doc.body.childNodes).forEach((node) => {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          const el = node as HTMLElement;
+          const tag = el.tagName.toUpperCase();
+          if (el.classList.contains('word-page-break') || el.classList.contains('word-section-break')) {
+            out.push('<div class="word-page-break">&nbsp;</div><p class="vina-blank-line" style="min-height:1em;margin:0;">&nbsp;</p>');
+          } else if (tag === 'BR') {
+            out.push('<p class="vina-blank-line" style="min-height:1em;margin:0 0 0.55em 0;">&nbsp;</p>');
+          } else if (
+            (tag === 'P' || tag === 'DIV') &&
+            !el.querySelector('img, table, hr, svg') &&
+            (el.textContent || '').replace(/\u00a0/g, '').trim() === ''
+          ) {
+            const brCount = Math.max(1, el.querySelectorAll('br').length);
+            for (let i = 0; i < brCount; i++) {
+              out.push('<p class="vina-blank-line" style="min-height:1em;margin:0 0 0.55em 0;">&nbsp;</p>');
+            }
+          } else {
+            out.push(el.outerHTML);
+          }
+        } else if (node.textContent && node.textContent.trim()) {
+          out.push(`<p>${node.textContent}</p>`);
+        }
+      });
+      return out.join('') || '<p class="vina-blank-line" style="min-height:1em;">&nbsp;</p>';
+    } catch {
+      return rawHtml || '<p class="vina-blank-line" style="min-height:1em;">&nbsp;</p>';
+    }
+  };
+
+  // Build printable HTML combining body + floating textboxes/images/signatures/stamps + exact blank page count preservation
   const buildPrintableHtml = (overrideBodyHtml?: string) => {
-    const body = overrideBodyHtml ?? payload.html;
+    const rawBody = overrideBodyHtml ?? (editorRef.current ? getCleanEditorHtml() : payload.html);
+    const body = normalizeHtmlPreservingBlankLines(rawBody);
     const cssFont = resolveFontCss(payload.fontFamily);
+    const usablePageHeightMm = Math.max(80, Math.round((pageHeightCm - marginsCm.top - marginsCm.bottom) * 10));
+    const exactMinPrintHeightMm = Math.max(usablePageHeightMm - 6, totalPages * usablePageHeightMm - 8);
     const objHtml = objects
       .map((o) => {
         const baseStyle = `position:absolute;left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px;transform:${
@@ -2490,7 +3112,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       .join('');
 
     return `
-      <div style="position:relative;font-family:${cssFont};line-height:${payload.lineSpacing || 1.65};min-height:950px;">
+      <div class="vina-print-content" style="position:relative;font-family:${cssFont};font-size:15px;line-height:${payload.lineSpacing || 1.65};min-height:${exactMinPrintHeightMm}mm;">
         ${payload.headerText ? `<div style="font-size:11px;color:#64748b;border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:16px;">${payload.headerText}</div>` : ''}
         <div>${body}</div>
         ${objHtml}
@@ -2501,12 +3123,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
   const handlePrintNow = () => {
     const cssFont = resolveFontCss(payload.fontFamily);
-    printHtmlSafely(
-      title || 'VinaOffice Word',
-      buildPrintableHtml(),
-      `body { font-family: ${cssFont}; line-height: ${payload.lineSpacing || 1.65}; }`
+    printDocumentReliable({
+      title: title || 'VinaOffice Word',
+      bodyHtml: buildPrintableHtml(),
+      pageSize: payload.pageSize || 'A4',
+      orientation: payload.orientation || 'portrait',
+      marginsCm,
+      extraCss: `body { font-family: ${cssFont}; font-size: 15px; line-height: ${payload.lineSpacing || 1.65}; }`,
+    });
+    notify(
+      lang === 'vi'
+        ? `Đã mở hộp thoại in chuẩn ${payload.pageSize} (${totalPages} trang)!`
+        : `Opened standard ${payload.pageSize} print dialog (${totalPages} pages)!`
     );
-    notify(lang === 'vi' ? 'Đã mở hộp thoại in tài liệu!' : 'Opened print dialog!');
   };
 
   const handleExportPdf = async () => {
@@ -2645,23 +3274,123 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       ? 27.94
       : 29.7;
   const pageHeightPx = Math.round(pageHeightCm * CM_TO_PX);
+  const SHEET_GAP_PX = 36;
+  const pageSizeSpecLabel = useMemo(() => {
+    const dims =
+      payload.pageSize === 'A5'
+        ? payload.orientation === 'landscape'
+          ? '210×148 mm'
+          : '148×210 mm'
+        : payload.pageSize === 'Letter'
+        ? payload.orientation === 'landscape'
+          ? '279×216 mm'
+          : '216×279 mm'
+        : payload.orientation === 'landscape'
+        ? '297×210 mm'
+        : '210×297 mm';
+    const orientTxt = payload.orientation === 'landscape' ? (lang === 'vi' ? 'Ngang' : 'Landscape') : '';
+    return `${payload.pageSize}${orientTxt ? ` ${orientTxt}` : ''} (${dims})`;
+  }, [payload.pageSize, payload.orientation, lang]);
 
-  // Measure live paper height for accurate standard pagination guides & Page X / Y counter
+  // True Physical A5 / A4 / Letter Standard Page Break Layout Engine:
+  // Pads every manual .word-page-break to the EXACT physical bottom edge of the active A5/A4/Letter sheet!
   useEffect(() => {
-    const el = pagePaperRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const updateH = () => {
-      const h = el.scrollHeight || pageHeightPx;
-      setMeasuredPaperHeight((prev) => (Math.abs(prev - h) > 6 ? h : prev));
-    };
-    updateH();
-    const ro = new ResizeObserver(updateH);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [pageHeightPx, payload.html, payload.pageSize, payload.orientation, payload.margins]);
+    const editor = editorRef.current;
+    const paper = pagePaperRef.current;
+    if (!editor || !paper) return;
 
-  const heightBasedPages = Math.max(1, Math.ceil(Math.max(1, measuredPaperHeight - 40) / pageHeightPx));
+    const raf = requestAnimationFrame(() => {
+      const breaks = Array.from(editor.querySelectorAll('.word-page-break, .word-section-break')) as HTMLElement[];
+      if (breaks.length === 0) return;
+
+      const isPrintLayout = (payload.viewMode || 'print') === 'print';
+      const zoomFactor = Math.max(0.25, (payload.zoom || 100) / 100);
+      const sheetStride = pageHeightPx + SHEET_GAP_PX;
+      const topMarginPx = Math.round(marginsCm.top * CM_TO_PX);
+
+      // Reset computed screen padding first so measurements stay accurate when typing/deleting above a break
+      breaks.forEach((pb) => {
+        pb.style.marginTop = '';
+        pb.style.marginBottom = '';
+      });
+
+      const paperTop = paper.getBoundingClientRect().top;
+      breaks.forEach((pb, idx) => {
+        const label =
+          lang === 'vi'
+            ? `✂ Hết Trang ${idx + 1} · ${pageSizeSpecLabel} ── Qua Trang ${idx + 2} · Nhấn đúp để xóa`
+            : `✂ End of Page ${idx + 1} · ${pageSizeSpecLabel} ── Page ${idx + 2} · Double-click to remove`;
+        pb.setAttribute('data-break-label', label);
+
+        if (!isPrintLayout) {
+          pb.style.marginTop = '16px';
+          pb.style.marginBottom = '16px';
+          return;
+        }
+
+        const curTopUnscaled = (pb.getBoundingClientRect().top - paperTop) / zoomFactor;
+        const posInCurrentSheet = ((curTopUnscaled % sheetStride) + sheetStride) % sheetStride;
+        const remainingToSheetBottom = Math.max(12, Math.round(pageHeightPx - posInCurrentSheet));
+        pb.style.marginTop = `${remainingToSheetBottom}px`;
+        pb.style.marginBottom = `${Math.max(24, topMarginPx)}px`;
+      });
+
+      const h = paper.scrollHeight || pageHeightPx;
+      setMeasuredPaperHeight((prev) => (Math.abs(prev - h) > 6 ? h : prev));
+    });
+
+    return () => cancelAnimationFrame(raf);
+  }, [
+    payload.html,
+    payload.pageSize,
+    payload.orientation,
+    payload.margins,
+    payload.customMargins,
+    payload.viewMode,
+    payload.lineSpacing,
+    payload.columns,
+    payload.zoom,
+    pageHeightPx,
+    marginsCm.top,
+    pageSizeSpecLabel,
+    lang,
+  ]);
+
+  // Measure natural content height from editorRef (excluding snapped sheet minHeight) so standard pagination auto-grows & shrinks cleanly as lines fill a page
+  useEffect(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const measureContent = () => {
+      const padBottom = Math.round(marginsCm.bottom * CM_TO_PX);
+      const lastChild = ed.lastElementChild as HTMLElement | null;
+      const contentBottom = lastChild
+        ? lastChild.offsetTop + lastChild.offsetHeight + padBottom + 36
+        : ed.scrollHeight;
+      const naturalH = Math.max(pageHeightPx, contentBottom);
+      setMeasuredPaperHeight((prev) => (Math.abs(prev - naturalH) > 4 ? naturalH : prev));
+    };
+    measureContent();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measureContent);
+    ro.observe(ed);
+    return () => ro.disconnect();
+  }, [pageHeightPx, marginsCm.bottom, payload.html, payload.pageSize, payload.orientation, payload.margins, payload.lineSpacing]);
+
+  const sheetStridePx = pageHeightPx + SHEET_GAP_PX;
+  const heightBasedPages = Math.max(1, Math.ceil(Math.max(1, measuredPaperHeight - 16) / pageHeightPx));
   const totalPages = Math.max(1, stats.manualBreaks + 1, heightBasedPages);
+  const snappedTotalPaperHeightPx =
+    (payload.viewMode || 'print') === 'print'
+      ? totalPages * pageHeightPx + Math.max(0, totalPages - 1) * SHEET_GAP_PX
+      : pageHeightPx;
+
+  // Split document HTML into discrete physical A5/A4/Letter pages for Two-Page Spread View
+  const splitSpreadPages = useMemo(() => {
+    const raw = payload.html || '<p></p>';
+    const parts = raw.split(/<div[^>]*class="[^"]*(?:word-page-break|word-section-break)[^"]*"[^>]*>[\s\S]*?<\/div>/gi);
+    const cleaned = parts.map((p) => p.trim() || '<p>&nbsp;</p>');
+    return cleaned.length > 0 ? cleaned : ['<p>&nbsp;</p>'];
+  }, [payload.html]);
 
   // Track active page while scrolling
   useEffect(() => {
@@ -2669,20 +3398,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     if (!scroller) return;
     const onScroll = () => {
       const zoomFactor = (payload.zoom || 100) / 100;
-      const scaledPageH = Math.max(200, pageHeightPx * zoomFactor);
+      const scaledPageH = Math.max(200, sheetStridePx * zoomFactor);
       const next = Math.min(totalPages, Math.max(1, Math.floor((scroller.scrollTop + scaledPageH * 0.35) / scaledPageH) + 1));
       setCurrentPage((prev) => (prev === next ? prev : next));
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => scroller.removeEventListener('scroll', onScroll);
-  }, [pageHeightPx, payload.zoom, totalPages]);
+  }, [sheetStridePx, payload.zoom, totalPages]);
 
   const scrollToPage = (targetPage: number) => {
     const clamped = Math.max(1, Math.min(totalPages, targetPage));
     setCurrentPage(clamped);
     const scroller = paperScrollRef.current;
     if (!scroller) return;
-    // Prefer jumping directly to the corresponding manual page break if present
     const manualBreakEls = editorRef.current?.querySelectorAll('.word-page-break, .word-section-break');
     if (clamped === 1) {
       scroller.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2694,15 +3422,33 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       return;
     }
     const zoomFactor = (payload.zoom || 100) / 100;
-    const targetTop = Math.max(0, (clamped - 1) * pageHeightPx * zoomFactor);
+    const targetTop = Math.max(0, (clamped - 1) * sheetStridePx * zoomFactor);
     scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+  };
+
+  const applySmartZoom = (mode: 'fit_width' | 'fit_page') => {
+    const scroller = paperScrollRef.current;
+    if (!scroller) return;
+    if (mode === 'fit_width') {
+      const availW = Math.max(360, scroller.clientWidth - 72);
+      const pct = Math.max(55, Math.min(150, Math.round((availW / pageWidthPx) * 100)));
+      onChange({ ...payload, zoom: pct });
+    } else {
+      const availH = Math.max(360, scroller.clientHeight - 72);
+      const pct = Math.max(50, Math.min(130, Math.round((availH / pageHeightPx) * 100)));
+      onChange({ ...payload, zoom: pct });
+    }
   };
 
   const maxWClass =
     payload.orientation === 'landscape'
-      ? 'max-w-[1122px]'
+      ? payload.pageSize === 'A5'
+        ? 'max-w-[794px]'
+        : payload.pageSize === 'Letter'
+        ? 'max-w-[1056px]'
+        : 'max-w-[1123px]'
       : payload.pageSize === 'A5'
-      ? 'max-w-[560px]'
+      ? 'max-w-[559px]'
       : payload.pageSize === 'Letter'
       ? 'max-w-[816px]'
       : 'max-w-[794px]';
@@ -2712,6 +3458,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       ? 'bg-[#FDFBF5] text-stone-900'
       : payload.pageColor === 'sky'
       ? 'bg-[#F3F8FF] text-slate-900'
+      : payload.pageColor === 'sepia'
+      ? 'bg-[#F7EFE1] text-[#3B2F2F]'
       : payload.pageColor === 'dark'
       ? 'bg-slate-900 text-slate-100'
       : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100';
@@ -2721,6 +3469,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       ? 'border-2 border-slate-800 dark:border-slate-300'
       : payload.pageBorder === 'double'
       ? 'border-4 border-double border-blue-900 dark:border-blue-400'
+      : payload.pageBorder === 'dashed'
+      ? 'border-2 border-dashed border-slate-600 dark:border-slate-400'
+      : payload.pageBorder === 'ornate'
+      ? 'border-[6px] border-double border-amber-700 ring-1 ring-inset ring-amber-400/60 shadow-lg'
       : payload.pageBorder === 'shadow'
       ? 'border border-slate-300 shadow-2xl'
       : 'border border-slate-200 dark:border-slate-800 shadow-sm';
@@ -2811,7 +3563,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   }, [tellMeQuery, tellMeActions]);
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-slate-100 dark:bg-slate-950 relative">
+    <div className="flex flex-col flex-1 min-h-0 w-full max-w-full overflow-x-hidden bg-slate-100 dark:bg-slate-950 relative">
       {/* Toast feedback */}
       {toastMsg && (
         <div className="no-print fixed bottom-12 right-5 z-50 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-lg border border-slate-700">
@@ -2831,24 +3583,74 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         </button>
       )}
 
-      {/* Authentic Microsoft Word Blue Ribbon Tab Bar + Tell Me Command Search */}
-      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} flex-wrap items-center justify-between gap-2 px-3 pt-1.5 bg-[#2B579A] text-white shrink-0 relative z-30`}>
-        <div className="flex flex-wrap items-center gap-0.5">
+      {/* Authentic Microsoft Word Blue Ribbon Tab Bar — Single-Row Clean & Scrollable on Mobile */}
+      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center justify-between gap-1.5 px-2 sm:px-3 pt-1.5 bg-[#2B579A] text-white shrink-0 relative z-30`}>
+        <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
+          {/* Quick Access Toolbar (Undo / Redo / Page Break — always accessible on every Ribbon tab!) */}
+          <div
+            onMouseDown={(e) => e.preventDefault()}
+            className="hidden md:flex items-center gap-0.5 mr-1.5 pb-1 pr-1.5 border-r border-white/20 shrink-0"
+          >
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={!historyMeta.canUndo}
+              title={
+                lang === 'vi'
+                  ? `Hoàn tác (Ctrl+Z) · ${historyMeta.undoCount} bước`
+                  : `Undo (Ctrl+Z) · ${historyMeta.undoCount} steps`
+              }
+              className="flex items-center gap-0.5 px-1.5 py-1 rounded bg-white/10 hover:bg-white/25 disabled:opacity-35 disabled:cursor-not-allowed text-white text-[11px] font-semibold"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              {historyMeta.undoCount > 0 && <span className="hidden sm:inline text-[10px] font-mono opacity-90">{historyMeta.undoCount}</span>}
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={!historyMeta.canRedo}
+              title={
+                lang === 'vi'
+                  ? `Làm lại (Ctrl+Y) · ${historyMeta.redoCount} bước`
+                  : `Redo (Ctrl+Y) · ${historyMeta.redoCount} steps`
+              }
+              className="flex items-center gap-0.5 px-1.5 py-1 rounded bg-white/10 hover:bg-white/25 disabled:opacity-35 disabled:cursor-not-allowed text-white text-[11px] font-semibold"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+              {historyMeta.redoCount > 0 && <span className="hidden sm:inline text-[10px] font-mono opacity-90">{historyMeta.redoCount}</span>}
+            </button>
+            <button
+              type="button"
+              onClick={() => insertStandardPageBreak('page')}
+              title={lang === 'vi' ? `Ngắt 1 trang tiêu chuẩn ${pageSizeSpecLabel} (Ctrl+Enter)` : 'Insert Standard Page Break (Ctrl+Enter)'}
+              className="hidden sm:inline-flex p-1 rounded bg-white/10 hover:bg-white/25 text-white"
+            >
+              <SeparatorHorizontal className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
           {/* Authentic Microsoft Word FILE Backstage Tab */}
           <button
             type="button"
             onClick={() => setBackstageTab('new')}
-            className="px-3.5 py-1.5 mr-1 text-xs font-bold rounded-t-md bg-[#1B3E74] hover:bg-[#142F59] text-white transition-colors whitespace-nowrap"
+            className="px-2.5 sm:px-3.5 py-1.5 mr-1 text-xs font-bold rounded-t-md bg-[#1B3E74] hover:bg-[#142F59] text-white transition-colors whitespace-nowrap shrink-0"
           >
-            {lang === 'vi' ? 'Tệp (File)' : 'File'}
+            {lang === 'vi' ? 'Tệp' : 'File'}
           </button>
 
           {ribbonTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setRibbonTab(tab.id)}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap ${
+              onClick={() => {
+                if (ribbonTab === tab.id) {
+                  setMobileToolsOpen((v) => !v);
+                } else {
+                  setRibbonTab(tab.id);
+                  setMobileToolsOpen(true);
+                }
+              }}
+              className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap shrink-0 ${
                 ribbonTab === tab.id
                   ? 'bg-slate-50 dark:bg-slate-900 text-[#2B579A] dark:text-blue-400'
                   : 'text-blue-100 hover:bg-white/10 hover:text-white'
@@ -2916,7 +3718,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           <button
             type="button"
             onClick={() => setShowVoiceBar((v) => !v)}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+            className={`hidden sm:flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
               showVoiceBar ? 'bg-red-500 text-white' : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
             title={lang === 'vi' ? 'Nghe giọng viết chữ (Voice Dictation)' : 'Voice Dictation'}
@@ -2928,11 +3730,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           <button
             type="button"
             onClick={() => setBackstageTab('print')}
-            className="flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap"
+            className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap"
             title={lang === 'vi' ? 'Xem trước khi in & Canh lề (Ctrl+P)' : 'Print Preview & Page Setup'}
           >
             <Printer className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{lang === 'vi' ? 'Xem trước & In' : 'Print'}</span>
+            <span className="hidden md:inline">{lang === 'vi' ? 'Xem trước & In' : 'Print'}</span>
           </button>
 
           <div className="relative">
@@ -2940,10 +3742,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               type="button"
               disabled={busyExport}
               onClick={() => setShowExportMenu((v) => !v)}
-              className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded bg-white text-[#2B579A] hover:bg-blue-50 whitespace-nowrap"
+              className="flex items-center gap-1 px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded bg-white text-[#2B579A] hover:bg-blue-50 whitespace-nowrap"
             >
               {busyExport ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-              <span>{t(lang, 'export')}</span>
+              <span className="hidden sm:inline">{t(lang, 'export')}</span>
+              <span className="sm:hidden">{lang === 'vi' ? 'Xuất' : 'Export'}</span>
               <ChevronDown className="w-3 h-3" />
             </button>
             {showExportMenu && (
@@ -2975,8 +3778,18 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         </div>
       </div>
 
-      {/* Classic Microsoft Word Grouped Ribbon Toolbar (Wraps cleanly inside viewport — zero clipping!) */}
-      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} flex-wrap items-stretch gap-x-2.5 gap-y-2 px-3 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-20`}>
+      {/* Classic Microsoft Word Grouped Ribbon Toolbar — Collapsible & Clean on Mobile, Always Open on Desktop */}
+      <div
+        onMouseDown={(e) => {
+          const tag = ((e.target as HTMLElement)?.tagName || '').toUpperCase();
+          if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA' && tag !== 'OPTION') {
+            e.preventDefault();
+          }
+        }}
+        className={`word-ribbon-tray no-print ${
+          deepFocusMode ? 'hidden' : mobileToolsOpen ? 'flex' : 'hidden md:flex'
+        } flex-nowrap md:flex-wrap items-stretch gap-x-2.5 gap-y-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-20 overflow-x-auto md:overflow-visible no-scrollbar`}
+      >
         {ribbonTab === 'home' && (
           <>
             {/* Group 1: Clipboard */}
@@ -2993,23 +3806,35 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     }
                   }}
                   className="flex flex-col items-center justify-center px-2 py-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
-                  title="Paste"
+                  title="Paste (Ctrl+V)"
                 >
                   <Clipboard className="w-4 h-4 text-amber-600" />
                   <span className="text-[10px] mt-0.5">{lang === 'vi' ? 'Dán' : 'Paste'}</span>
                 </button>
                 <div className="flex flex-col gap-0.5">
                   <div className="flex items-center gap-0.5">
-                    <button type="button" onClick={() => exec('cut')} className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Cut">
+                    <button type="button" onClick={() => exec('cut')} className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Cut (Ctrl+X)">
                       <Scissors className="w-3.5 h-3.5" />
                     </button>
-                    <button type="button" onClick={() => exec('copy')} className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Copy">
+                    <button type="button" onClick={() => exec('copy')} className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Copy (Ctrl+C)">
                       <Copy className="w-3.5 h-3.5" />
                     </button>
-                    <button type="button" onClick={() => exec('undo')} className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Undo">
+                    <button
+                      type="button"
+                      onClick={handleUndo}
+                      disabled={!historyMeta.canUndo}
+                      className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed"
+                      title={lang === 'vi' ? `Hoàn tác (Ctrl+Z · ${historyMeta.undoCount} bước)` : `Undo (Ctrl+Z)`}
+                    >
                       <Undo2 className="w-3.5 h-3.5" />
                     </button>
-                    <button type="button" onClick={() => exec('redo')} className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Redo">
+                    <button
+                      type="button"
+                      onClick={handleRedo}
+                      disabled={!historyMeta.canRedo}
+                      className="p-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed"
+                      title={lang === 'vi' ? `Làm lại (Ctrl+Y · ${historyMeta.redoCount} bước)` : `Redo (Ctrl+Y)`}
+                    >
                       <Redo2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -3046,7 +3871,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <div className="text-[10px] text-center text-slate-400 mt-1">Clipboard</div>
             </div>
 
-            {/* Group 2: Font (2-row Microsoft Word style) */}
+            {/* Group 2: Font (2-row Microsoft Word style with Live Active Format Highlight) */}
             <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
               <div className="space-y-1">
                 <div className="flex items-center gap-1">
@@ -3121,12 +3946,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 </div>
 
                 <div className="flex items-center gap-0.5">
-                  <button type="button" onClick={() => exec('bold')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Bold"><Bold className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('italic')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Italic"><Italic className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('underline')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Underline"><Underline className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('strikeThrough')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Strikethrough"><Strikethrough className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('subscript')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Subscript"><Subscript className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('superscript')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Superscript"><Superscript className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('bold')} className={`p-1.5 rounded ${activeFormats.bold ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Bold (Ctrl+B)"><Bold className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('italic')} className={`p-1.5 rounded ${activeFormats.italic ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Italic (Ctrl+I)"><Italic className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('underline')} className={`p-1.5 rounded ${activeFormats.underline ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Underline (Ctrl+U)"><Underline className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('strikeThrough')} className={`p-1.5 rounded ${activeFormats.strike ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Strikethrough"><Strikethrough className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('subscript')} className={`p-1.5 rounded ${activeFormats.sub ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Subscript"><Subscript className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('superscript')} className={`p-1.5 rounded ${activeFormats.sup ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Superscript"><Superscript className="w-3.5 h-3.5" /></button>
 
                   <div className="relative ml-1">
                     <button type="button" onClick={() => setShowColorMenu(showColorMenu === 'bg' ? null : 'bg')} className="px-1.5 py-0.5 rounded bg-yellow-200 text-slate-900 text-[11px] font-bold" title="Highlight">ab</button>
@@ -3154,12 +3979,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <div className="text-[10px] text-center text-slate-400 mt-1">Font</div>
             </div>
 
-            {/* Group 3: Paragraph (2-row Microsoft Word style) */}
+            {/* Group 3: Paragraph (2-row Microsoft Word style with Live Active Format Highlight) */}
             <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
               <div className="space-y-1">
                 <div className="flex items-center gap-0.5">
-                  <button type="button" onClick={() => exec('insertUnorderedList')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Bullets"><List className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('insertOrderedList')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Numbering"><ListOrdered className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('insertUnorderedList')} className={`p-1.5 rounded ${activeFormats.ul ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Bullets"><List className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('insertOrderedList')} className={`p-1.5 rounded ${activeFormats.ol ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Numbering"><ListOrdered className="w-3.5 h-3.5" /></button>
                   <button type="button" onClick={() => insertHtmlAtCursor('<p>☐ Hạng mục công việc...</p>')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Checklist"><CheckSquare className="w-3.5 h-3.5" /></button>
                   <button type="button" onClick={() => exec('outdent')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Decrease Indent"><Outdent className="w-3.5 h-3.5" /></button>
                   <button type="button" onClick={() => exec('indent')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Increase Indent"><Indent className="w-3.5 h-3.5" /></button>
@@ -3174,10 +3999,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   </button>
                 </div>
                 <div className="flex items-center gap-0.5">
-                  <button type="button" onClick={() => exec('justifyLeft')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Align Left"><AlignLeft className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('justifyCenter')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Center"><AlignCenter className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('justifyRight')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Align Right"><AlignRight className="w-3.5 h-3.5" /></button>
-                  <button type="button" onClick={() => exec('justifyFull')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200" title="Justify"><AlignJustify className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('justifyLeft')} className={`p-1.5 rounded ${activeFormats.align === 'left' ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Align Left"><AlignLeft className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('justifyCenter')} className={`p-1.5 rounded ${activeFormats.align === 'center' ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Center"><AlignCenter className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('justifyRight')} className={`p-1.5 rounded ${activeFormats.align === 'right' ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Align Right"><AlignRight className="w-3.5 h-3.5" /></button>
+                  <button type="button" onClick={() => exec('justifyFull')} className={`p-1.5 rounded ${activeFormats.align === 'full' ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 ring-1 ring-blue-300' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'}`} title="Justify"><AlignJustify className="w-3.5 h-3.5" /></button>
                   <select
                     aria-label="Line Spacing"
                     value={payload.lineSpacing || 1.65}
@@ -3613,10 +4438,162 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <span>Bảng Excel sống</span>
             </button>
 
-            <button type="button" onClick={() => insertHtmlAtCursor('<div class="word-section-break"></div><p></p>')} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800 hover:bg-blue-50 text-xs font-medium whitespace-nowrap shrink-0">
+            <button type="button" onClick={() => insertStandardPageBreak('page')} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800 hover:bg-blue-50 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0" title="Ngắt 1 trang tiêu chuẩn (Ctrl+Enter)">
               <SeparatorHorizontal className="w-3.5 h-3.5 text-blue-600" />
-              <span>Ngắt phần</span>
+              <span>Ngắt trang ({payload.pageSize})</span>
             </button>
+
+            {/* Authentic Microsoft Word Page Number Picker (Header / Footer × Left / Center / Right) */}
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowPageNumMenu((v) => !v)}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap ${
+                  payload.showPageNumbers ?? true
+                    ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                }`}
+                title="Đánh số trang chuẩn Microsoft Word (Bố trí ở Header hoặc Footer · Trái / Giữa / Phải)"
+              >
+                <Hash className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'Số trang' : 'Page Number'}</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {showPageNumMenu && (
+                <div className="absolute left-0 top-full mt-1 w-72 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 text-xs space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800 dark:text-slate-100">
+                      {lang === 'vi' ? 'Đánh số trang (Header / Footer)' : 'Page Number Placement'}
+                    </span>
+                    <button type="button" onClick={() => setShowPageNumMenu(false)} className="text-slate-400 hover:text-slate-700">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Đầu trang (Top of Page · Header)
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'header_left', label: 'Trái', hint: '1 ···' },
+                          { id: 'header_center', label: 'Giữa (NĐ30)', hint: '· 1 ·' },
+                          { id: 'header_right', label: 'Phải', hint: '··· 1' },
+                        ] as const
+                      ).map((pos) => (
+                        <button
+                          key={pos.id}
+                          type="button"
+                          onClick={() => {
+                            onChange({ ...payload, showPageNumbers: true, pageNumberPosition: pos.id });
+                            setShowPageNumMenu(false);
+                            notify(`Đã đặt số trang ở Đầu trang (${pos.label})!`);
+                          }}
+                          className={`p-1.5 rounded-lg border text-center transition-colors ${
+                            (payload.showPageNumbers ?? true) && (payload.pageNumberPosition || 'footer_right') === pos.id
+                              ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <div className="text-[10px] font-mono text-blue-600 dark:text-blue-400 border-b border-dashed border-slate-300 pb-0.5 mb-0.5">
+                            {pos.hint}
+                          </div>
+                          <div className="text-[10px]">{pos.label}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Chân trang (Bottom of Page · Footer)
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'footer_left', label: 'Trái', hint: '1 ···' },
+                          { id: 'footer_center', label: 'Giữa', hint: '· 1 ·' },
+                          { id: 'footer_right', label: 'Phải', hint: '··· 1' },
+                        ] as const
+                      ).map((pos) => (
+                        <button
+                          key={pos.id}
+                          type="button"
+                          onClick={() => {
+                            onChange({ ...payload, showPageNumbers: true, pageNumberPosition: pos.id });
+                            setShowPageNumMenu(false);
+                            notify(`Đã đặt số trang ở Chân trang (${pos.label})!`);
+                          }}
+                          className={`p-1.5 rounded-lg border text-center transition-colors ${
+                            (payload.showPageNumbers ?? true) && (payload.pageNumberPosition || 'footer_right') === pos.id
+                              ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <div className="text-[10px] mb-0.5">{pos.label}</div>
+                          <div className="text-[10px] font-mono text-blue-600 dark:text-blue-400 border-t border-dashed border-slate-300 pt-0.5">
+                            {pos.hint}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200 dark:border-slate-800">
+                    <select
+                      value={payload.pageNumberFormat || 'page_of_total'}
+                      onChange={(e) =>
+                        onChange({
+                          ...payload,
+                          showPageNumbers: true,
+                          pageNumberFormat: e.target.value as WordPageNumberFormat,
+                        })
+                      }
+                      className="h-7 px-1.5 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    >
+                      <option value="arabic">1, 2, 3</option>
+                      <option value="page_of_total">Trang 1 / N</option>
+                      <option value="roman_lower">i, ii, iii</option>
+                      <option value="roman_upper">I, II, III</option>
+                    </select>
+                    <label className="flex items-center gap-1 px-1.5 h-7 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-[11px]">
+                      <span className="text-slate-500">Từ:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={999}
+                        value={payload.pageNumberStartAt || 1}
+                        onChange={(e) => onChange({ ...payload, pageNumberStartAt: Math.max(1, Number(e.target.value) || 1) })}
+                        className="w-12 bg-transparent font-mono text-center outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="flex items-center gap-1.5 text-[11px] cursor-pointer text-slate-600 dark:text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(payload.differentFirstPage)}
+                      onChange={(e) => onChange({ ...payload, differentFirstPage: e.target.checked })}
+                      className="accent-blue-600"
+                    />
+                    <span>Ẩn số trang ở Trang đầu (Trang bìa / NĐ 30)</span>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange({ ...payload, showPageNumbers: false });
+                      setShowPageNumMenu(false);
+                      notify('Đã gỡ hiển thị số trang!');
+                    }}
+                    className="w-full py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 text-[11px] font-semibold"
+                  >
+                    Gỡ số trang (Tắt đánh số)
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button type="button" onClick={() => insertHtmlAtCursor('<div class="word-landscape-section" data-section-orientation="landscape"><h3>PHỤ LỤC BẢNG BIỂU KHỔ NGANG (LANDSCAPE BAND)</h3><p>Nhập hoặc dán bảng số liệu nhiều cột tại đây...</p></div><p></p>')} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap shrink-0">
               <span>Khối Khổ Ngang</span>
@@ -3683,89 +4660,224 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         )}
 
         {ribbonTab === 'design' && (
-          <div className="flex flex-wrap items-center gap-2 w-full">
-            {/* Visual Microsoft Word Style Set Gallery Cards (Matches Design Tab Screenshot!) */}
-            <div className="flex flex-wrap items-center gap-1.5 pr-2.5 border-r border-slate-200 dark:border-slate-700">
-              {(
-                [
-                  { id: 'default', label: 'Chuẩn Office', titleCls: 'text-slate-900 font-bold', h1Cls: 'text-blue-600', swatch: '#2563eb' },
-                  { id: 'nd30_official', label: 'Hành chính NĐ 30', titleCls: 'text-slate-900 font-serif font-bold uppercase', h1Cls: 'text-slate-800 font-serif', swatch: '#0f172a' },
-                  { id: 'corporate_blue', label: 'Doanh nghiệp', titleCls: 'text-blue-900 font-extrabold', h1Cls: 'text-blue-700 underline', swatch: '#1d4ed8' },
-                  { id: 'academic_thesis', label: 'Luận văn', titleCls: 'text-stone-900 font-serif font-semibold', h1Cls: 'text-amber-900 font-serif', swatch: '#7c2d12' },
-                  { id: 'modern_minimal', label: 'Tối giản', titleCls: 'text-slate-950 font-black tracking-tight', h1Cls: 'text-emerald-600', swatch: '#059669' },
-                  { id: 'editorial_press', label: 'Tạp chí / Ấn phẩm', titleCls: 'text-amber-950 font-serif italic font-bold', h1Cls: 'text-orange-800', swatch: '#9a3412' },
-                ] as const
-              ).map((th) => (
-                <button
-                  key={th.id}
-                  type="button"
-                  onClick={() => applyDocumentTheme(th.id)}
-                  className={`flex flex-col items-start px-2.5 py-1.5 rounded-md border text-left transition-all min-w-[100px] ${
-                    (payload.documentTheme || 'default') === th.id
-                      ? 'border-blue-600 ring-1 ring-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-400'
-                  }`}
-                >
-                  <span className={`text-[11px] leading-tight dark:text-slate-100 ${th.titleCls}`}>Title</span>
-                  <span className={`text-[9px] leading-tight ${th.h1Cls}`}>Heading 1</span>
-                  <span className="text-[10px] font-semibold text-slate-500 mt-1 flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: th.swatch }} />
-                    {th.label}
-                  </span>
-                </button>
-              ))}
+          <div className="flex flex-col gap-2 w-full">
+            {/* Row 1: Style Set Cards + Color Palettes + Font Pairing Sets */}
+            <div className="flex flex-wrap items-center gap-2 w-full">
+              {/* Visual Microsoft Word Style Set Gallery Cards */}
+              <div className="flex flex-wrap items-center gap-1.5 pr-2.5 border-r border-slate-200 dark:border-slate-700">
+                {(
+                  [
+                    { id: 'default', label: 'Chuẩn Office', titleCls: 'text-slate-900 font-bold', h1Cls: 'text-blue-600', swatch: '#2563eb' },
+                    { id: 'nd30_official', label: 'Hành chính NĐ 30', titleCls: 'text-slate-900 font-serif font-bold uppercase', h1Cls: 'text-slate-800 font-serif', swatch: '#0f172a' },
+                    { id: 'corporate_blue', label: 'Doanh nghiệp', titleCls: 'text-blue-900 font-extrabold', h1Cls: 'text-blue-700 underline', swatch: '#1d4ed8' },
+                    { id: 'academic_thesis', label: 'Luận văn', titleCls: 'text-stone-900 font-serif font-semibold', h1Cls: 'text-amber-900 font-serif', swatch: '#7c2d12' },
+                    { id: 'modern_minimal', label: 'Tối giản', titleCls: 'text-slate-950 font-black tracking-tight', h1Cls: 'text-emerald-600', swatch: '#059669' },
+                    { id: 'editorial_press', label: 'Ấn phẩm', titleCls: 'text-amber-950 font-serif italic font-bold', h1Cls: 'text-orange-800', swatch: '#9a3412' },
+                  ] as const
+                ).map((th) => (
+                  <button
+                    key={th.id}
+                    type="button"
+                    onClick={() => applyDocumentTheme(th.id)}
+                    className={`flex flex-col items-start px-2.5 py-1 rounded-md border text-left transition-all min-w-[92px] ${
+                      (payload.documentTheme || 'default') === th.id
+                        ? 'border-blue-600 ring-1 ring-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-400'
+                    }`}
+                  >
+                    <span className={`text-[10.5px] leading-tight dark:text-slate-100 ${th.titleCls}`}>Title</span>
+                    <span className={`text-[9px] leading-tight ${th.h1Cls}`}>Heading 1</span>
+                    <span className="text-[9.5px] font-semibold text-slate-500 mt-0.5 flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: th.swatch }} />
+                      {th.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Color Palettes (Recolors Headings, Table Headers & Callouts) */}
+              <div className="flex items-center gap-1 pr-2.5 border-r border-slate-200 dark:border-slate-700">
+                <span className="text-[10px] font-semibold text-slate-500 mr-0.5">Bảng màu:</span>
+                {[
+                  { label: 'Xanh Office', p: '#1d4ed8', s: '#2563eb', bg: '#eff6ff' },
+                  { label: 'Navy Doanh nghiệp', p: '#0f172a', s: '#1e3a8a', bg: '#f1f5f9' },
+                  { label: 'Lục bảo Tài chính', p: '#065f46', s: '#059669', bg: '#ecfdf5' },
+                  { label: 'Đỏ Đô Trang trọng', p: '#991b1b', s: '#b91c1c', bg: '#fef2f2' },
+                  { label: 'Tím Học thuật', p: '#4c1d95', s: '#6d28d9', bg: '#f5f3ff' },
+                  { label: 'Nâu Cổ điển', p: '#78350f', s: '#92400e', bg: '#fffbeb' },
+                ].map((pal) => (
+                  <button
+                    key={pal.label}
+                    type="button"
+                    title={`Áp dụng bảng màu ${pal.label} cho tiêu đề & bảng`}
+                    onClick={() => applyDocumentColorPalette(pal.p, pal.s, pal.bg, pal.label)}
+                    className="flex items-center p-0.5 rounded-md border border-slate-200 dark:border-slate-700 hover:border-blue-500 bg-white dark:bg-slate-800"
+                  >
+                    <span className="w-3.5 h-4 rounded-l-xs" style={{ backgroundColor: pal.p }} />
+                    <span className="w-2.5 h-4 rounded-r-xs" style={{ backgroundColor: pal.s }} />
+                  </button>
+                ))}
+              </div>
+
+              {/* Font Pairing Sets */}
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v) {
+                    onChange({ ...payload, fontFamily: v });
+                    notify(`Đã đổi bộ phông chữ tài liệu sang ${v}!`);
+                  }
+                  e.target.value = '';
+                }}
+                className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                title="Bộ phông chữ tài liệu"
+              >
+                <option value="" disabled>Bộ Phông chữ...</option>
+                <option value="Times New Roman">Hành chính NĐ 30 (Times New Roman)</option>
+                <option value="Plus Jakarta Sans">Doanh nghiệp Hiện đại (Jakarta Sans)</option>
+                <option value="Lora">Học thuật / Sách (Lora Serif)</option>
+                <option value="Inter">Startup Tối giản (Inter)</option>
+                <option value="Georgia">Báo chí / Editorial (Georgia)</option>
+              </select>
+
+              {/* Batch Table Design Styler */}
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const v = e.target.value as 'office_blue' | 'finance_green' | 'nd30_classic' | 'zebra_modern';
+                  if (v) applyAllTablesDesign(v);
+                  e.target.value = '';
+                }}
+                className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                title="Đồng bộ kiểu dáng tất cả Bảng trong tài liệu"
+              >
+                <option value="" disabled>Thiết kế toàn bộ Bảng...</option>
+                <option value="office_blue">Bảng Xanh Doanh nghiệp</option>
+                <option value="finance_green">Bảng Lục bảo Tài chính</option>
+                <option value="nd30_classic">Bảng Hành chính NĐ 30 (Đen/Trắng)</option>
+                <option value="zebra_modern">Bảng Tối giản Sọc xám (Zebra)</option>
+              </select>
             </div>
 
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                const v = e.target.value;
-                if (v === 'compact') applyParagraphFormatting({ lineSpacing: 1.15, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 4 });
-                else if (v === 'tight') applyParagraphFormatting({ lineSpacing: 1.3, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 6 });
-                else if (v === 'open') applyParagraphFormatting({ lineSpacing: 1.5, paragraphSpaceBeforePt: 2, paragraphSpaceAfterPt: 10 });
-                else if (v === 'relaxed') applyParagraphFormatting({ lineSpacing: 1.75, paragraphSpaceBeforePt: 4, paragraphSpaceAfterPt: 12 });
-                else if (v === 'double') applyParagraphFormatting({ lineSpacing: 2.0, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 12 });
-                e.target.value = '';
-              }}
-              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-              title="Paragraph Spacing Presets"
-            >
-              <option value="" disabled>Giãn đoạn nhanh...</option>
-              <option value="compact">Gọn chặt (1.15× · 4pt)</option>
-              <option value="tight">Hành chính NĐ 30 (1.3× · 6pt)</option>
-              <option value="open">Thoáng (1.5× · 10pt)</option>
-              <option value="relaxed">Rộng rãi (1.75× · 12pt)</option>
-              <option value="double">Giãn đôi Luận văn (2.0×)</option>
-            </select>
+            {/* Row 2: Paragraph Spacing · Page Color · Pro Page Border + Color · Quick Watermark Presets + Opacity */}
+            <div className="flex flex-wrap items-center gap-2 w-full pt-1.5 border-t border-slate-200/70 dark:border-slate-800">
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === 'compact') applyParagraphFormatting({ lineSpacing: 1.15, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 4 });
+                  else if (v === 'tight') applyParagraphFormatting({ lineSpacing: 1.3, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 6 });
+                  else if (v === 'open') applyParagraphFormatting({ lineSpacing: 1.5, paragraphSpaceBeforePt: 2, paragraphSpaceAfterPt: 10 });
+                  else if (v === 'relaxed') applyParagraphFormatting({ lineSpacing: 1.75, paragraphSpaceBeforePt: 4, paragraphSpaceAfterPt: 12 });
+                  else if (v === 'double') applyParagraphFormatting({ lineSpacing: 2.0, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 12 });
+                  e.target.value = '';
+                }}
+                className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                title="Giãn cách đoạn văn (Paragraph Spacing)"
+              >
+                <option value="" disabled>Giãn đoạn nhanh...</option>
+                <option value="compact">Gọn chặt (1.15× · 4pt)</option>
+                <option value="tight">Hành chính NĐ 30 (1.3× · 6pt)</option>
+                <option value="open">Thoáng (1.5× · 10pt)</option>
+                <option value="relaxed">Rộng rãi (1.75× · 12pt)</option>
+                <option value="double">Giãn đôi Luận văn (2.0×)</option>
+              </select>
 
-            <select
-              value={payload.pageColor || 'white'}
-              onChange={(e) => onChange({ ...payload, pageColor: e.target.value as WordPayload['pageColor'] })}
-              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-            >
-              <option value="white">{lang === 'vi' ? 'Nền giấy Trắng' : 'White Page'}</option>
-              <option value="ivory">{lang === 'vi' ? 'Nền Kem đọc sách' : 'Warm Ivory'}</option>
-              <option value="sky">{lang === 'vi' ? 'Nền Xanh dịu mắt' : 'Soft Blue'}</option>
-              <option value="dark">{lang === 'vi' ? 'Nền Tối ban đêm' : 'Dark Mode'}</option>
-            </select>
+              <select
+                value={payload.pageColor || 'white'}
+                onChange={(e) => onChange({ ...payload, pageColor: e.target.value as WordPayload['pageColor'] })}
+                className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value="white">{lang === 'vi' ? 'Nền giấy Trắng' : 'White Page'}</option>
+                <option value="ivory">{lang === 'vi' ? 'Nền Kem đọc sách' : 'Warm Ivory'}</option>
+                <option value="sky">{lang === 'vi' ? 'Nền Xanh dịu mắt' : 'Soft Blue'}</option>
+                <option value="sepia">{lang === 'vi' ? 'Nền Sepia cổ điển' : 'Classic Sepia'}</option>
+                <option value="dark">{lang === 'vi' ? 'Nền Tối ban đêm' : 'Dark Mode'}</option>
+              </select>
 
-            <select
-              value={payload.pageBorder || 'none'}
-              onChange={(e) => onChange({ ...payload, pageBorder: e.target.value as WordPayload['pageBorder'] })}
-              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-            >
-              <option value="none">{lang === 'vi' ? 'Không viền trang' : 'No Page Border'}</option>
-              <option value="thin">{lang === 'vi' ? 'Viền đơn trang trọng' : 'Single Border'}</option>
-              <option value="double">{lang === 'vi' ? 'Viền đôi (Bằng khen / Công văn)' : 'Double Certificate Border'}</option>
-              <option value="shadow">{lang === 'vi' ? 'Viền nổi bóng đổ' : 'Shadow Box'}</option>
-            </select>
+              <div className="flex items-center gap-1">
+                <select
+                  value={payload.pageBorder || 'none'}
+                  onChange={(e) => onChange({ ...payload, pageBorder: e.target.value as WordPayload['pageBorder'] })}
+                  className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                >
+                  <option value="none">Không viền trang</option>
+                  <option value="thin">Viền đơn trang trọng</option>
+                  <option value="double">Viền đôi (Bằng khen / Bìa)</option>
+                  <option value="ornate">Khung Bằng khen Vàng đồng</option>
+                  <option value="dashed">Viền đứt nét sáng tạo</option>
+                  <option value="shadow">Viền nổi bóng đổ 3D</option>
+                </select>
+                {payload.pageBorder && payload.pageBorder !== 'none' && (
+                  <input
+                    type="color"
+                    value={payload.pageBorderColor || '#1e3a8a'}
+                    onChange={(e) => onChange({ ...payload, pageBorderColor: e.target.value })}
+                    title="Chọn màu khung viền trang"
+                    className="h-8 w-8 p-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white cursor-pointer"
+                  />
+                )}
+              </div>
 
-            <input
-              value={payload.watermarkText || ''}
-              onChange={(e) => onChange({ ...payload, watermarkText: e.target.value })}
-              placeholder={lang === 'vi' ? 'Chữ chìm Watermark (VD: BẢN NHÁP / MẬT)...' : 'Watermark text...'}
-              className="h-8 px-2.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 w-52 max-w-full"
-            />
+              {/* Quick Watermark Presets + Custom Input + Opacity */}
+              <div className="flex flex-wrap items-center gap-1 pl-2 border-l border-slate-200 dark:border-slate-700">
+                <span className="text-[10px] font-semibold text-slate-500">Chữ chìm:</span>
+                {['BẢN NHÁP', 'MẬT', 'NỘI BỘ', 'BẢN SAO'].map((wm) => (
+                  <button
+                    key={wm}
+                    type="button"
+                    onClick={() => onChange({ ...payload, watermarkText: payload.watermarkText === wm ? '' : wm })}
+                    className={`px-2 py-1 rounded text-[10.5px] font-semibold border ${
+                      payload.watermarkText === wm
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {wm}
+                  </button>
+                ))}
+                <input
+                  value={payload.watermarkText || ''}
+                  onChange={(e) => onChange({ ...payload, watermarkText: e.target.value })}
+                  placeholder="Tự nhập chữ chìm..."
+                  className="h-7 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 w-36"
+                />
+                {payload.watermarkText && (
+                  <label className="flex items-center gap-1 text-[10px] text-slate-500" title="Độ đậm chữ chìm">
+                    <span>Độ đậm</span>
+                    <input
+                      type="range"
+                      min={8}
+                      max={45}
+                      value={payload.watermarkOpacity ?? 22}
+                      onChange={(e) => onChange({ ...payload, watermarkOpacity: Number(e.target.value) })}
+                      className="w-16 accent-blue-600"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onChange({
+                    ...payload,
+                    documentTheme: 'default',
+                    pageColor: 'white',
+                    pageBorder: 'none',
+                    pageBorderColor: undefined,
+                    watermarkText: '',
+                    fontFamily: 'Plus Jakarta Sans',
+                    lineSpacing: 1.5,
+                  });
+                  notify('Đã khôi phục thiết kế mặc định!');
+                }}
+                className="ml-auto px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+              >
+                Khôi phục mặc định
+              </button>
+            </div>
           </div>
         )}
 
@@ -3774,11 +4886,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             <select
               value={payload.pageSize}
               onChange={(e) => onChange({ ...payload, pageSize: e.target.value as WordPayload['pageSize'] })}
-              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              className="h-8 px-2 text-xs font-semibold rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800"
             >
-              <option value="A4">Khổ A4</option>
-              <option value="Letter">US Letter</option>
-              <option value="A5">Khổ A5</option>
+              <option value="A4">Khổ A4 (210 × 297 mm)</option>
+              <option value="A5">Khổ A5 (148 × 210 mm)</option>
+              <option value="Letter">US Letter (216 × 279 mm)</option>
             </select>
 
             <select
@@ -3954,15 +5066,37 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </select>
 
             <select
+              value={(payload.showPageNumbers ?? true) ? (payload.pageNumberPosition || 'footer_right') : 'off'}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === 'off') {
+                  onChange({ ...payload, showPageNumbers: false });
+                } else {
+                  onChange({ ...payload, showPageNumbers: true, pageNumberPosition: v as WordPageNumberPosition });
+                }
+              }}
+              className="h-8 px-2 text-xs font-medium rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800"
+              title="Bố trí vị trí đánh số trang ở Header hoặc Footer"
+            >
+              <option value="header_left">Số trang: Header Trái</option>
+              <option value="header_center">Số trang: Header Giữa (NĐ30)</option>
+              <option value="header_right">Số trang: Header Phải</option>
+              <option value="footer_left">Số trang: Footer Trái</option>
+              <option value="footer_center">Số trang: Footer Giữa</option>
+              <option value="footer_right">Số trang: Footer Phải</option>
+              <option value="off">Số trang: Tắt</option>
+            </select>
+
+            <select
               value={payload.pageNumberFormat || 'page_of_total'}
               onChange={(e) => onChange({ ...payload, showPageNumbers: true, pageNumberFormat: e.target.value as WordPageNumberFormat })}
               className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
               title="Định dạng đánh số trang"
             >
-              <option value="page_of_total">Số trang: Trang 1 / N</option>
-              <option value="arabic">Số trang: 1, 2, 3</option>
-              <option value="roman_lower">Số trang: i, ii, iii</option>
-              <option value="roman_upper">Số trang: I, II, III</option>
+              <option value="page_of_total">Kiểu: Trang 1 / N</option>
+              <option value="arabic">Kiểu: 1, 2, 3</option>
+              <option value="roman_lower">Kiểu: i, ii, iii</option>
+              <option value="roman_upper">Kiểu: I, II, III</option>
             </select>
 
             <label className="flex items-center gap-1 px-2 h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] whitespace-nowrap">
@@ -4064,64 +5198,161 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         )}
 
         {ribbonTab === 'references' && (
-          <div className="flex flex-wrap items-center gap-2 w-full">
-            <button
-              type="button"
-              onClick={insertAutoTableOfContents}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <ListTree className="w-4 h-4" />
-              <span>{lang === 'vi' ? 'Chèn Mục lục tự động' : 'Insert Table of Contents'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCitationModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <BookMarked className="w-4 h-4" />
-              <span>Trích dẫn & Tài liệu tham khảo ({payload.citations?.length || 0})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCaptionModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>{lang === 'vi' ? 'Chú thích Hình/Bảng & Danh mục' : 'Captions & Figure Lists'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCrossRefModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <Link2 className="w-4 h-4" />
-              <span>Tham chiếu chéo · Index · Endnotes</span>
-            </button>
-            <button
-              type="button"
-              onClick={insertFootnote}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
-            >
-              <BookMarked className="w-4 h-4 text-blue-600" />
-              <span>{lang === 'vi' ? 'Chèn Footnote' : 'Insert Footnote'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => applyHeadingNumbering(payload.headingNumbering && payload.headingNumbering !== 'none' ? payload.headingNumbering : 'decimal')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
-              title="Cập nhật lại toàn bộ đánh số đề mục H1–H3"
-            >
-              <RefreshCw className="w-3.5 h-3.5 text-blue-600" />
-              <span>Cập nhật Đề mục</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowOutline((v) => !v)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium whitespace-nowrap"
-            >
-              <ListTree className="w-4 h-4" />
-              <span>{lang === 'vi' ? 'Điều hướng 3-in-1' : '3-in-1 Navigation Pane'}</span>
-            </button>
+          <div className="flex flex-col gap-1.5 w-full">
+            {/* Row 1: Table of Contents · Captions/Figures/Tables · Abbreviations · Footnotes & Endnotes */}
+            <div className="flex flex-wrap items-center gap-1.5 w-full">
+              <button
+                type="button"
+                onClick={insertAutoTableOfContents}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
+              >
+                <ListTree className="w-3.5 h-3.5" />
+                <span>Mục lục tự động</span>
+              </button>
+              <button
+                type="button"
+                onClick={refreshAutoTableOfContents}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap"
+                title="Cập nhật lại Mục lục hiện có theo các tiêu đề mới nhất"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Cập nhật Mục lục</span>
+              </button>
+
+              <span className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+
+              <button
+                type="button"
+                onClick={insertListOfTables}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+                title="Tự động quét các bảng biểu để tạo Danh mục Bảng"
+              >
+                <Table className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Danh mục Bảng</span>
+              </button>
+              <button
+                type="button"
+                onClick={insertListOfFigures}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+                title="Tự động quét các hình ảnh để tạo Danh mục Hình"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Danh mục Hình</span>
+              </button>
+              <button
+                type="button"
+                onClick={insertAbbreviationsList}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+                title="Quét toàn văn bản để lập Bảng Danh mục Từ viết tắt"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <span>Danh mục Từ viết tắt</span>
+              </button>
+
+              <span className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+
+              <button
+                type="button"
+                onClick={insertFootnote}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+              >
+                <BookMarked className="w-3.5 h-3.5 text-blue-600" />
+                <span>Chú thích chân trang (Footnote)</span>
+              </button>
+              <button
+                type="button"
+                onClick={insertEndnoteDirect}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5 text-violet-600" />
+                <span>Chú thích cuối bài (Endnote)</span>
+              </button>
+            </div>
+
+            {/* Row 2: Citations (APA/IEEE/TCVN) · Legal Citations VN · Captions · Cross-Ref/Index · Heading Numbering */}
+            <div className="flex flex-wrap items-center gap-1.5 w-full pt-1.5 border-t border-slate-200/70 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setShowCitationModal(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+              >
+                <BookMarked className="w-3.5 h-3.5" />
+                <span>Trích dẫn & TLTK ({payload.citations?.length || 0})</span>
+              </button>
+
+              <select
+                value={payload.citationStyle || 'APA'}
+                onChange={(e) => {
+                  onChange({ ...payload, citationStyle: e.target.value as WordPayload['citationStyle'] });
+                  notify(`Đã chọn chuẩn trích dẫn ${e.target.value}!`);
+                }}
+                className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-medium"
+                title="Chuẩn trích dẫn tài liệu tham khảo"
+              >
+                <option value="APA">Chuẩn APA 7th</option>
+                <option value="IEEE">Chuẩn IEEE [1]</option>
+                <option value="MLA">Chuẩn MLA</option>
+                <option value="TCVN">Chuẩn TCVN (ĐH VN)</option>
+              </select>
+
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) insertLegalCitation(e.target.value);
+                  e.target.value = '';
+                }}
+                className="h-8 px-2 text-xs rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 font-semibold"
+                title="Chèn nhanh căn cứ văn bản pháp luật Việt Nam"
+              >
+                <option value="" disabled>+ Trích dẫn Luật / NĐ VN...</option>
+                <option value="nd30">Nghị định 30/2020/NĐ-CP (Văn thư)</option>
+                <option value="bll2019">Bộ luật Lao động 2019</option>
+                <option value="blds2015">Bộ luật Dân sự 2015</option>
+                <option value="ldn2020">Luật Doanh nghiệp 2020</option>
+                <option value="nd13">Nghị định 13/2023/NĐ-CP (Dữ liệu cá nhân)</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setShowCaptionModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Chèn Chú thích Hình/Bảng</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCrossRefModal(true)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold whitespace-nowrap"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Tham chiếu chéo & Bảng tra cứu (Index)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  applyHeadingNumbering(
+                    payload.headingNumbering && payload.headingNumbering !== 'none' ? payload.headingNumbering : 'decimal'
+                  )
+                }
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+                title="Đánh số đề mục tự động 1., 1.1., 1.1.1."
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-blue-600" />
+                <span>Đánh số Đề mục</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowOutline((v) => !v)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium whitespace-nowrap"
+              >
+                <ListTree className="w-3.5 h-3.5" />
+                <span>Điều hướng 3-in-1</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -4447,19 +5678,20 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
         {ribbonTab === 'view' && (
           <div className="flex flex-wrap items-center gap-2 w-full">
-            {/* Views Group (Read Mode · Print Layout · Web Layout · Draft) */}
+            {/* Views Group (Read Mode · Print Layout · 2-Page Book Spread · Web Layout · Draft) */}
             <div className="flex items-center gap-1 pr-2 border-r border-slate-200 dark:border-slate-700">
               <button
                 type="button"
                 onClick={() => setShowImmersiveReader(true)}
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
               >
-                <Focus className="w-3.5 h-3.5" />
+                <BookOpen className="w-3.5 h-3.5" />
                 <span>Chế độ Đọc</span>
               </button>
               {(
                 [
                   { id: 'print', label: 'Bố cục In' },
+                  { id: 'two_page', label: 'Xem 2 Trang' },
                   { id: 'web', label: 'Bố cục Web' },
                   { id: 'draft', label: 'Bản nháp' },
                 ] as const
@@ -4476,6 +5708,33 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 >
                   {vm.label}
                 </button>
+              ))}
+            </div>
+
+            {/* Paper Theme Quick Swatches */}
+            <div className="flex items-center gap-1 pr-2 border-r border-slate-200 dark:border-slate-700">
+              <span className="text-[10px] font-semibold text-slate-400 mr-0.5 hidden sm:inline">Giấy:</span>
+              {(
+                [
+                  { id: 'white', bg: '#ffffff', title: 'Trắng sáng' },
+                  { id: 'ivory', bg: '#FDFBF5', title: 'Kem ngà' },
+                  { id: 'sky', bg: '#F3F8FF', title: 'Xanh dịu mắt' },
+                  { id: 'sepia', bg: '#F7EFE1', title: 'Sepia cổ điển' },
+                  { id: 'dark', bg: '#0f172a', title: 'Nền tối ban đêm' },
+                ] as const
+              ).map((sw) => (
+                <button
+                  key={sw.id}
+                  type="button"
+                  onClick={() => onChange({ ...payload, pageColor: sw.id })}
+                  title={sw.title}
+                  style={{ backgroundColor: sw.bg }}
+                  className={`w-5 h-5 rounded-full border transition-transform ${
+                    (payload.pageColor || 'white') === sw.id
+                      ? 'border-blue-600 ring-2 ring-blue-300 scale-110'
+                      : 'border-slate-300 dark:border-slate-600 hover:scale-105'
+                  }`}
+                />
               ))}
             </div>
 
@@ -4594,6 +5853,22 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </button>
 
             <div className="flex items-center gap-1 ml-auto">
+              <button
+                type="button"
+                onClick={() => applySmartZoom('fit_page')}
+                className="px-2 py-1 rounded text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-blue-50"
+                title={lang === 'vi' ? 'Thu vừa trọn 1 trang giấy trên màn hình' : 'Fit Whole Page'}
+              >
+                Vừa trang
+              </button>
+              <button
+                type="button"
+                onClick={() => applySmartZoom('fit_width')}
+                className="px-2 py-1 rounded text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-blue-50"
+                title={lang === 'vi' ? 'Thu phóng vừa chiều rộng màn hình' : 'Fit Page Width'}
+              >
+                Vừa rộng
+              </button>
               {[75, 100, 125].map((z) => (
                 <button
                   key={z}
@@ -4611,23 +5886,105 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         )}
 
         {ribbonTab === 'help' && (
-          <div className="flex flex-wrap items-center gap-2 w-full text-xs">
-            <span className="flex items-center gap-1.5 font-bold text-blue-700 dark:text-blue-300">
-              <HelpCircle className="w-4 h-4" /> Phím tắt chuẩn Microsoft Word:
-            </span>
-            {[
-              ['Ctrl+S', 'Lưu & Chụp phiên bản'],
-              ['Ctrl+P', 'Xem trước & In'],
-              ['Ctrl+F', 'Tìm & Thay thế'],
-              ['Ctrl+B / I / U', 'Đậm / Nghiêng / Gạch chân'],
-              ['Tab trong Bảng', 'Sang ô kế & Tự thêm hàng'],
-              ['/chxh + Space', 'Gõ tắt AutoCorrect'],
-            ].map(([k, desc]) => (
-              <span key={k} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-                <kbd className="font-mono font-bold text-blue-700 dark:text-blue-300">{k}</kbd>
-                <span className="text-slate-500">· {desc}</span>
-              </span>
-            ))}
+          <div className="flex flex-col gap-2 w-full text-xs">
+            <div className="flex flex-wrap items-center gap-2 w-full">
+              <button
+                type="button"
+                onClick={() => setShowHelpCenter(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold whitespace-nowrap"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>Trung tâm Hướng dẫn & Phím tắt</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowInspectorModal(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 font-medium whitespace-nowrap"
+              >
+                <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Kiểm tra Sức khỏe Tài liệu</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowTemplateLib50(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 font-medium whitespace-nowrap"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-blue-600" />
+                <span>Kho 80 Biểu mẫu Đa ngành</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowStudentPackModal(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 font-medium whitespace-nowrap"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Gói Sinh viên & Luận văn</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowImmersiveReader(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 font-medium whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-violet-600" />
+                <span>Chế độ Đọc tập trung</span>
+              </button>
+
+              {/* Inline Tell-Me Command Search right inside Help tab */}
+              <div className="relative flex-1 min-w-[200px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={helpQuickQuery}
+                  onChange={(e) => setHelpQuickQuery(e.target.value)}
+                  placeholder="Tìm lệnh nhanh: số trang, mục lục, ngắt trang, pdf, tab..."
+                  className="w-full h-8 pl-8 pr-3 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+
+            {helpQuickQuery.trim() ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                <span className="text-[11px] text-slate-500 font-medium">Lệnh khớp:</span>
+                {[
+                  { label: 'Chèn Ngắt trang (Ctrl+Enter)', kw: 'ngắt trang qua trang break a4 a5', run: () => insertStandardPageBreak('page') },
+                  { label: 'Đặt Số trang Header/Footer', kw: 'số trang page number header footer', run: () => setRibbonTab('insert') },
+                  { label: 'Chèn Mục lục tự động', kw: 'mục lục toc heading', run: insertAutoTableOfContents },
+                  { label: 'Tạo Danh mục Từ viết tắt', kw: 'viết tắt acronym bảng', run: insertAbbreviationsList },
+                  { label: 'Mở Chế độ Đọc sách', kw: 'đọc sách read mode immersive', run: () => setShowImmersiveReader(true) },
+                  { label: 'Bật / Tắt Thước cm & Tab', kw: 'thước tab ruler leader', run: () => onChange({ ...payload, showRuler: !(payload.showRuler ?? true) }) },
+                  { label: 'Xuất PDF chuẩn khổ giấy', kw: 'pdf in print xuất', run: handleExportPdf },
+                  { label: 'Xuất Word (.docx)', kw: 'docx word tải xuống', run: () => exportDocument('docx') },
+                  { label: 'Mở Kho 80 Biểu mẫu', kw: 'mẫu template luận văn hợp đồng công văn', run: () => setShowTemplateLib50(true) },
+                  { label: 'Đổi Khổ giấy A5 / A4 / Letter', kw: 'khổ giấy a5 a4 letter lề', run: () => setRibbonTab('layout') },
+                  { label: 'Thiết kế Viền trang & Watermark', kw: 'viền trang watermark màu giấy thiết kế', run: () => setRibbonTab('design') },
+                ]
+                  .filter((x) => `${x.label} ${x.kw}`.toLowerCase().includes(helpQuickQuery.trim().toLowerCase()))
+                  .map((cmd) => (
+                    <button
+                      key={cmd.label}
+                      type="button"
+                      onClick={() => {
+                        cmd.run();
+                        setHelpQuickQuery('');
+                      }}
+                      className="px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 font-semibold text-[11px]"
+                    >
+                      {cmd.label}
+                    </button>
+                  ))}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                <span><kbd className="font-mono font-bold text-slate-700 dark:text-slate-200">Ctrl+Z / Y</kbd> Hoàn tác / Làm lại</span>
+                <span><kbd className="font-mono font-bold text-slate-700 dark:text-slate-200">Ctrl+Enter</kbd> Ngắt trang A5/A4/Letter</span>
+                <span><kbd className="font-mono font-bold text-slate-700 dark:text-slate-200">Tab</kbd> Nhảy điểm Tab thước cm</span>
+                <span><kbd className="font-mono font-bold text-slate-700 dark:text-slate-200">Ctrl+F</kbd> Tìm &amp; Thay thế</span>
+                <span><kbd className="font-mono font-bold text-slate-700 dark:text-slate-200">Esc</kbd> Thoát Chế độ Đọc</span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -5021,64 +6378,186 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           {/* Paginated Word Paper */}
           <div
             ref={paperScrollRef}
-            className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8"
+            className="flex-1 overflow-y-auto overflow-x-hidden md:overflow-x-auto px-2 sm:px-8 py-2.5 sm:py-8"
             onMouseDown={() => setSelectedObjId(null)}
           >
-            {/* Interactive Draggable Centimeter Ruler (Left/Right Margins & First-Line Indent) */}
-            {(payload.showRuler ?? true) && (
-              <WordInteractiveRuler
-                widthPx={pageWidthPx}
-                widthCm={pageWidthCm}
-                marginsCm={marginsCm}
-                firstLineIndentCm={payload.firstLineIndentCm || 0}
-                lang={lang}
-                onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
-                onChangeFirstLineIndent={(cm) => onChange({ ...payload, firstLineIndentCm: cm })}
-                onInsertTabLeaderLine={(tabCm, align) => {
-                  const html =
-                    align === 'leader'
-                      ? `<p class="word-tab-leader" style="display:flex;align-items:baseline;gap:6px;margin:4px 0;"><span>Họ và tên / Hạng mục:</span><span style="flex:1;border-bottom:1px dotted #475569;">&nbsp;</span><span>Giá trị (${tabCm}cm)</span></p><p></p>`
-                      : `<p style="display:flex;justify-content:${align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'space-between'};margin:4px 0;"><span>Mục bên trái</span><span>Mục tại mốc ${tabCm}cm</span></p><p></p>`;
-                  insertHtmlAtCursor(html);
-                  notify(`Đã chèn dòng Tab Stop tại mốc ${tabCm} cm!`);
-                }}
-              />
+            {/* Dynamic @page Print Spec matching selected A5 / A4 / Letter & Portrait / Landscape */}
+            <style>{`@media print { @page { size: ${payload.pageSize} ${payload.orientation || 'portrait'}; margin: ${marginsCm.top}cm ${marginsCm.right}cm ${marginsCm.bottom}cm ${marginsCm.left}cm; } }`}</style>
+
+            {/* Interactive Draggable Centimeter Ruler (Desktop/Tablet only so mobile stays 100% viewport-fitted) */}
+            {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && (
+              <div className="hidden md:block">
+                <WordInteractiveRuler
+                  widthPx={pageWidthPx}
+                  widthCm={pageWidthCm}
+                  marginsCm={marginsCm}
+                  firstLineIndentCm={payload.firstLineIndentCm || 0}
+                  tabStops={payload.tabStops || []}
+                  lang={lang}
+                  onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
+                  onChangeFirstLineIndent={(cm) => onChange({ ...payload, firstLineIndentCm: cm })}
+                  onChangeTabStops={(nextTabs) => onChange({ ...payload, tabStops: nextTabs })}
+                  onActiveGuideChange={setRulerGuideCm}
+                  onInsertTabLeaderLine={(tabCm, align, leader) => {
+                    const borderStyle =
+                      leader === 'dashes'
+                        ? '1px dashed #475569'
+                        : leader === 'underline'
+                        ? '1px solid #475569'
+                        : leader === 'dots'
+                        ? '1px dotted #475569'
+                        : 'none';
+                    const html =
+                      leader !== 'none'
+                        ? `<p class="word-tab-leader" style="display:flex;align-items:baseline;gap:6px;margin:4px 0;"><span>Hạng mục / Tiêu đề:</span><span style="flex:1;border-bottom:${borderStyle};">&nbsp;</span><span>Giá trị (${tabCm}cm)</span></p><p></p>`
+                        : `<p style="display:flex;justify-content:${align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'space-between'};margin:4px 0;"><span>Mục bên trái</span><span>Mục tại mốc ${tabCm}cm</span></p><p></p>`;
+                    insertHtmlAtCursor(html);
+                    notify(`Đã chèn dòng Tab Stop (${tabCm} cm · ${leader})!`);
+                  }}
+                />
+              </div>
+            )}
+
+            {/* Side-by-Side 2-Page Physical Sheet Spread View (A5 / A4 / Letter) */}
+            {payload.viewMode === 'two_page' && (
+              <div className="max-w-7xl mx-auto mb-6">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs">
+                  <div className="flex items-center gap-2 font-semibold text-slate-700 dark:text-slate-200">
+                    <Columns2 className="w-4 h-4 text-blue-600" />
+                    <span>
+                      {lang === 'vi'
+                        ? `Chế độ Xem 2 Trang Song Song · Chuẩn ${pageSizeSpecLabel} (${splitSpreadPages.length} trang)`
+                        : `Two-Page Spread · ${pageSizeSpecLabel} (${splitSpreadPages.length} pages)`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange({ ...payload, viewMode: 'print' });
+                        setTimeout(() => insertStandardPageBreak('page'), 50);
+                      }}
+                      className="px-2.5 py-1 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100"
+                    >
+                      + Ngắt thêm trang {payload.pageSize}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChange({ ...payload, viewMode: 'print' })}
+                      className="px-2.5 py-1 rounded bg-blue-600 text-white font-semibold hover:bg-blue-700"
+                    >
+                      Quay về soạn thảo chuẩn
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+                  {splitSpreadPages.map((pgHtml, idx) => (
+                    <div
+                      key={`spread_${idx}`}
+                      onClick={() => {
+                        onChange({ ...payload, viewMode: 'print' });
+                        setTimeout(() => scrollToPage(idx + 1), 80);
+                      }}
+                      style={{
+                        aspectRatio: `${pageWidthCm} / ${pageHeightCm}`,
+                        fontFamily: resolveFontCss(payload.fontFamily),
+                      }}
+                      className={`relative rounded-sm shadow-md overflow-hidden cursor-pointer group ${pageBgClass} ${pageBorderClass} hover:ring-2 hover:ring-blue-500 transition-all flex flex-col`}
+                    >
+                      <div className="px-5 py-2 border-b border-dashed border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>{payload.headerText || title}</span>
+                        <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
+                          Trang {idx + 1}/{splitSpreadPages.length} · {payload.pageSize}
+                        </span>
+                      </div>
+                      <div
+                        className="flex-1 overflow-y-auto px-7 py-5 word-editor-canvas text-[13px]"
+                        style={{ lineHeight: payload.lineSpacing || 1.55 }}
+                        dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(pgHtml) }}
+                      />
+                      <div className="px-5 py-2 border-t border-dashed border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>{pageSizeSpecLabel}</span>
+                        <span className="opacity-0 group-hover:opacity-100 text-blue-600 font-semibold transition-opacity">
+                          Bấm để chỉnh sửa trang {idx + 1} →
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                  {splitSpreadPages.length === 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange({ ...payload, viewMode: 'print' });
+                        setTimeout(() => insertStandardPageBreak('page'), 50);
+                      }}
+                      style={{ aspectRatio: `${pageWidthCm} / ${pageHeightCm}` }}
+                      className="rounded-sm border-2 border-dashed border-slate-300 dark:border-slate-700 bg-white/40 dark:bg-slate-900/30 hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/20 flex flex-col items-center justify-center gap-2 text-slate-500 hover:text-blue-600 transition-colors p-6"
+                    >
+                      <SeparatorHorizontal className="w-7 h-7" />
+                      <span className="text-sm font-bold">
+                        {lang === 'vi' ? `+ Thêm Trang 2 chuẩn ${payload.pageSize}` : `+ Add Page 2 (${payload.pageSize})`}
+                      </span>
+                      <span className="text-xs text-slate-400">
+                        {lang === 'vi' ? 'Hoặc nhấn Ctrl+Enter bất cứ lúc nào khi đang gõ' : 'Or press Ctrl+Enter anytime while typing'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
 
             <div
               ref={pagePaperRef}
               className={`print-only-page relative mx-auto ${
+                payload.viewMode === 'two_page' ? 'hidden' : ''
+              } ${
                 payload.viewMode === 'web' ? 'max-w-full w-full' : maxWClass
               } ${pageBgClass} ${
                 payload.viewMode === 'print' || !payload.viewMode ? pageBorderClass : 'border border-slate-200 dark:border-slate-800'
               } ${payload.showGridlines ? 'word-gridlines' : ''} transition-transform origin-top`}
               style={{
-                minHeight: `${pageHeightPx}px`,
+                width: payload.viewMode === 'web' ? '100%' : `min(100%, ${pageWidthPx}px)`,
+                minHeight: `${snappedTotalPaperHeightPx}px`,
                 transform: `scale(${(payload.zoom || 100) / 100})`,
                 fontFamily: resolveFontCss(payload.fontFamily),
+                borderColor: payload.pageBorder && payload.pageBorder !== 'none' ? payload.pageBorderColor : undefined,
                 ['--word-margin-left' as string]: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
                 ['--word-margin-right' as string]: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
               }}
             >
-              {/* Automatic Standard Page Overflow Guides (Print Layout) */}
+              {/* Live Vertical Alignment Guide Line while dragging Ruler Tab Stop or Margin */}
+              {rulerGuideCm !== null && (
+                <div
+                  aria-hidden="true"
+                  className="no-print pointer-events-none absolute top-0 bottom-0 z-40 border-l border-dashed border-blue-500/80"
+                  style={{ left: `${(rulerGuideCm / pageWidthCm) * 100}%` }}
+                />
+              )}
+
+              {/* Automatic Standard A5/A4/Letter Physical Page Overflow Seams (Triggers automatically when lines fill a page — including blank Enter lines!) */}
               {(payload.viewMode === 'print' || !payload.viewMode) &&
-                heightBasedPages > 1 &&
-                Array.from({ length: heightBasedPages - 1 }, (_, idx) => {
-                  const yPos = (idx + 1) * pageHeightPx;
+                totalPages > 1 &&
+                Array.from({ length: totalPages - 1 }, (_, idx) => {
+                  const yPos = (idx + 1) * pageHeightPx + idx * SHEET_GAP_PX;
                   return (
                     <div
                       key={`auto_pg_${idx}`}
                       aria-hidden="true"
-                      className="word-auto-page-divider no-print absolute left-0 right-0 z-20 flex items-center justify-between px-4"
+                      className="word-auto-page-divider no-print pointer-events-none absolute left-0 right-0 z-20 flex items-center justify-between px-4"
                       style={{ top: `${yPos}px` }}
                     >
-                      <div className="flex-1 border-t border-dashed border-blue-400/70 dark:border-blue-500/60" />
-                      <span className="mx-2 px-2.5 py-0.5 rounded-full bg-slate-100/95 dark:bg-slate-800/95 border border-blue-200 dark:border-blue-800 text-[10px] font-semibold text-blue-700 dark:text-blue-300 shadow-2xs">
-                        {lang === 'vi'
-                          ? `Hết trang ${idx + 1} · Qua trang ${idx + 2} (${payload.pageSize} chuẩn)`
-                          : `End of Page ${idx + 1} · Page ${idx + 2}`}
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                        {lang === 'vi' ? `Hết trang ${idx + 1}` : `End of Page ${idx + 1}`}
                       </span>
-                      <div className="flex-1 border-t border-dashed border-blue-400/70 dark:border-blue-500/60" />
+                      <span className="px-2.5 py-0.5 rounded-full bg-white/95 dark:bg-slate-800/95 border border-slate-300 dark:border-slate-700 text-[10px] font-semibold text-blue-700 dark:text-blue-300 shadow-2xs">
+                        {lang === 'vi'
+                          ? `Trang ${idx + 2} / ${totalPages} · ${pageSizeSpecLabel}`
+                          : `Page ${idx + 2} / ${totalPages} · ${pageSizeSpecLabel}`}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                        {formatPageNumberDisplay(idx + 2, totalPages)}
+                      </span>
                     </div>
                   );
                 })}
@@ -5086,19 +6565,56 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               {/* Watermark */}
               {(confidential || payload.watermarkText) && (
                 <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
-                  <span className="text-5xl sm:text-6xl font-extrabold tracking-widest text-slate-300/35 dark:text-slate-700/35 -rotate-30 uppercase text-center px-6">
+                  <span
+                    className="text-5xl sm:text-6xl font-extrabold tracking-widest text-slate-400 dark:text-slate-600 -rotate-30 uppercase text-center px-6"
+                    style={{ opacity: (payload.watermarkOpacity ?? 22) / 100 }}
+                  >
                     {payload.watermarkText || (lang === 'vi' ? 'TÀI LIỆU MẬT' : 'CONFIDENTIAL')}
                   </span>
                 </div>
               )}
 
-              {/* Header (hidden on page 1 when Different First Page is active or Draft mode) */}
-              {payload.headerText && !payload.differentFirstPage && payload.viewMode !== 'draft' && (
-                <div className="px-12 pt-5 pb-2 text-[11px] text-slate-400 border-b border-dashed border-slate-200 dark:border-slate-800 flex justify-between">
-                  <span>{payload.headerText}</span>
-                  <span>{title}</span>
-                </div>
-              )}
+              {/* Word-Style 3-Column Header (Header Text + Positioned Page Number at Left / Center / Right) */}
+              {(() => {
+                const pos = payload.pageNumberPosition || 'footer_right';
+                const showNums = payload.showPageNumbers ?? true;
+                const isHeaderNum = showNums && pos.startsWith('header_');
+                const shouldShowHeader =
+                  payload.viewMode !== 'draft' &&
+                  (!payload.differentFirstPage || currentPage > 1) &&
+                  (Boolean(payload.headerText) || isHeaderNum);
+                if (!shouldShowHeader) return null;
+                const numLabel = formatPageNumberDisplay(currentPage, totalPages);
+                return (
+                  <div
+                    onClick={() => setRibbonTab('layout')}
+                    title="Header đầu trang — Bấm để chỉnh sửa ở tab Bố cục"
+                    className="px-10 pt-4 pb-2 text-[11px] text-slate-500 dark:text-slate-400 border-b border-dashed border-slate-200 dark:border-slate-800 grid grid-cols-3 items-center gap-2 cursor-pointer hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors"
+                  >
+                    <div className="text-left truncate">
+                      {isHeaderNum && pos === 'header_left' ? (
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                      ) : (
+                        <span>{payload.headerText || ''}</span>
+                      )}
+                    </div>
+                    <div className="text-center truncate">
+                      {isHeaderNum && pos === 'header_center' ? (
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                      ) : null}
+                    </div>
+                    <div className="text-right truncate">
+                      {isHeaderNum && pos === 'header_right' ? (
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                      ) : isHeaderNum && pos === 'header_left' ? (
+                        <span>{payload.headerText || ''}</span>
+                      ) : payload.headerText ? (
+                        <span className="opacity-70">{title}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Legal Margin Line Numbers Gutter (A9) */}
               {payload.showLineNumbers && (
@@ -5198,15 +6714,45 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 onDelete={deleteFloatingObject}
               />
 
-              {/* Footer */}
-              {(payload.footerText || payload.showPageNumbers) && !payload.differentFirstPage && payload.viewMode !== 'draft' && (
-                <div className="px-12 pb-5 pt-2 text-[11px] text-slate-400 border-t border-dashed border-slate-200 dark:border-slate-800 flex justify-between">
-                  <span>{payload.footerText || 'VinaOffice AI'}</span>
-                  {(payload.showPageNumbers ?? true) && (
-                    <span>{formatPageNumberDisplay(currentPage, totalPages)}</span>
-                  )}
-                </div>
-              )}
+              {/* Word-Style 3-Column Footer (Footer Text + Positioned Page Number at Left / Center / Right) */}
+              {(() => {
+                const pos = payload.pageNumberPosition || 'footer_right';
+                const showNums = payload.showPageNumbers ?? true;
+                const isFooterNum = showNums && pos.startsWith('footer_');
+                const shouldShowFooter =
+                  payload.viewMode !== 'draft' &&
+                  (!payload.differentFirstPage || currentPage > 1) &&
+                  (Boolean(payload.footerText) || isFooterNum);
+                if (!shouldShowFooter) return null;
+                const numLabel = formatPageNumberDisplay(currentPage, totalPages);
+                return (
+                  <div
+                    onClick={() => setRibbonTab('layout')}
+                    title="Footer chân trang — Bấm để chỉnh sửa ở tab Bố cục"
+                    className="px-10 pb-4 pt-2 text-[11px] text-slate-500 dark:text-slate-400 border-t border-dashed border-slate-200 dark:border-slate-800 grid grid-cols-3 items-center gap-2 cursor-pointer hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors"
+                  >
+                    <div className="text-left truncate">
+                      {isFooterNum && pos === 'footer_left' ? (
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                      ) : (
+                        <span>{payload.footerText || ''}</span>
+                      )}
+                    </div>
+                    <div className="text-center truncate">
+                      {isFooterNum && pos === 'footer_center' ? (
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                      ) : null}
+                    </div>
+                    <div className="text-right truncate">
+                      {isFooterNum && pos === 'footer_right' ? (
+                        <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                      ) : isFooterNum && pos === 'footer_left' ? (
+                        <span>{payload.footerText || ''}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -5431,6 +6977,101 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         )}
       </div>
 
+      {/* Frosted Mobile Bottom Quick-Format Dock (< md) */}
+      <div className="no-print md:hidden flex items-center justify-between gap-1 px-2 py-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 shrink-0 w-full max-w-full overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={!historyMeta.canUndo}
+            className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+            title="Hoàn tác"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={!historyMeta.canRedo}
+            className="w-7 h-7 rounded-lg flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+            title="Làm lại"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => exec('bold')}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs ${
+              activeFormats.bold
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+            }`}
+            title="In đậm"
+          >
+            <Bold className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => exec('italic')}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+              activeFormats.italic
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+            }`}
+            title="In nghiêng"
+          >
+            <Italic className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => exec('insertUnorderedList')}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+              activeFormats.ul
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+            }`}
+            title="Danh sách"
+          >
+            <List className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => insertStandardPageBreak('page')}
+            className="h-7 px-1.5 rounded-lg flex items-center gap-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold whitespace-nowrap"
+            title="Ngắt trang"
+          >
+            <SeparatorHorizontal className="w-3.5 h-3.5 text-blue-600" />
+            <span>Trang</span>
+          </button>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowImmersiveReader(true)}
+            className="h-7 px-2 rounded-lg flex items-center gap-1 bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 text-[11px] font-semibold whitespace-nowrap"
+            title="Chế độ Đọc"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Đọc</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileToolsOpen((v) => !v)}
+            className={`h-7 px-2 rounded-lg flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap ${
+              mobileToolsOpen
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>{mobileToolsOpen ? 'Ẩn' : 'Công cụ'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* Microsoft Word 365 Bottom Status Bar */}
       <footer className="no-print h-8 px-4 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
         <div className="flex items-center gap-2 tabular-nums whitespace-nowrap relative">
@@ -5531,10 +7172,58 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {/* Quick View Mode Switcher (Word Status Bar style) */}
+          <div className="hidden md:flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 rounded px-1 py-0.5">
+            <button
+              type="button"
+              onClick={() => setShowImmersiveReader(true)}
+              className="px-1.5 py-0.5 rounded hover:bg-white dark:hover:bg-slate-700"
+              title="Chế độ Đọc sách (Read Mode)"
+            >
+              <BookOpen className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ ...payload, viewMode: 'print' })}
+              className={`px-1.5 py-0.5 rounded ${
+                (payload.viewMode || 'print') === 'print'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 font-semibold shadow-2xs'
+                  : 'hover:bg-white/70 dark:hover:bg-slate-700'
+              }`}
+              title="Bố cục In chuẩn 1 trang"
+            >
+              <FileText className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ ...payload, viewMode: 'two_page' })}
+              className={`px-1.5 py-0.5 rounded ${
+                payload.viewMode === 'two_page'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 font-semibold shadow-2xs'
+                  : 'hover:bg-white/70 dark:hover:bg-slate-700'
+              }`}
+              title="Xem 2 Trang Song Song (Book Spread)"
+            >
+              <Columns2 className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ ...payload, viewMode: 'web' })}
+              className={`px-1.5 py-0.5 rounded ${
+                payload.viewMode === 'web'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 font-semibold shadow-2xs'
+                  : 'hover:bg-white/70 dark:hover:bg-slate-700'
+              }`}
+              title="Bố cục Web (Web Layout)"
+            >
+              <Globe className="w-3 h-3" />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setShowOutline((v) => !v)}
-            className={`hidden md:flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 ${showOutline ? 'text-blue-600 font-semibold' : ''}`}
+            className={`hidden lg:flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 ${showOutline ? 'text-blue-600 font-semibold' : ''}`}
             title="Thanh Điều hướng 3-in-1"
           >
             <ListTree className="w-3 h-3" />
@@ -5542,36 +7231,43 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowImmersiveReader(true)}
-            className="hidden md:flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-            title="Đọc tập trung (Focus Mode)"
-          >
-            <Focus className="w-3 h-3" />
-            <span>Focus</span>
-          </button>
-          <button
-            type="button"
             onClick={() => setSplitView((v) => !v)}
-            className={`hidden md:flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 ${splitView ? 'text-indigo-600 font-semibold' : ''}`}
+            className={`hidden lg:flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 ${splitView ? 'text-indigo-600 font-semibold' : ''}`}
             title="Chia đôi màn hình (Split View)"
           >
             <SplitSquareVertical className="w-3 h-3" />
             <span>Split</span>
           </button>
+
+          <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
+
+          {/* Quick Standard Paper Size Switcher (A5 / A4 / Letter) */}
+          <select
+            aria-label="Khổ giấy chuẩn"
+            value={payload.pageSize}
+            onChange={(e) => {
+              const sz = e.target.value as WordPayload['pageSize'];
+              onChange({ ...payload, pageSize: sz });
+              notify(lang === 'vi' ? `Đã chuyển sang khổ giấy chuẩn ${sz}!` : `Switched paper size to ${sz}!`);
+            }}
+            className="hidden sm:inline-block h-5 px-1 text-[11px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+            title="Đổi nhanh khổ giấy chuẩn A5 / A4 / Letter"
+          >
+            <option value="A4">A4</option>
+            <option value="A5">A5</option>
+            <option value="Letter">Letter</option>
+          </select>
+
+          <button type="button" onClick={() => onChange({ ...payload, zoom: Math.max(55, (payload.zoom || 100) - 10) })} className="p-0.5 hover:text-slate-900"><ZoomOut className="w-3.5 h-3.5" /></button>
           <button
             type="button"
-            onClick={() => setShowVersionHistory(true)}
-            className="hidden lg:flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800"
-            title="Lịch sử Phiên bản"
+            onClick={() => onChange({ ...payload, zoom: 100 })}
+            className="font-mono tabular-nums w-9 text-center hover:text-blue-600"
+            title="Bấm để đặt lại 100%"
           >
-            <History className="w-3 h-3" />
-            <span>Lịch sử</span>
+            {payload.zoom || 100}%
           </button>
-          <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
-          <span className="hidden sm:inline">{activeFontValue} · {payload.pageSize}</span>
-          <button type="button" onClick={() => onChange({ ...payload, zoom: Math.max(70, (payload.zoom || 100) - 10) })} className="p-0.5 hover:text-slate-900"><ZoomOut className="w-3.5 h-3.5" /></button>
-          <span className="font-mono tabular-nums w-9 text-center">{payload.zoom || 100}%</span>
-          <button type="button" onClick={() => onChange({ ...payload, zoom: Math.min(140, (payload.zoom || 100) + 10) })} className="p-0.5 hover:text-slate-900"><ZoomIn className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => onChange({ ...payload, zoom: Math.min(150, (payload.zoom || 100) + 10) })} className="p-0.5 hover:text-slate-900"><ZoomIn className="w-3.5 h-3.5" /></button>
         </div>
       </footer>
 
@@ -5926,9 +7622,38 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       {showImmersiveReader && (
         <ImmersiveReaderOverlay
           title={title}
-          html={payload.html}
+          html={editorRef.current ? getCleanEditorHtml() : payload.html}
           lang={lang}
           onClose={() => setShowImmersiveReader(false)}
+        />
+      )}
+
+      {showHelpCenter && (
+        <WordHelpCenterModal
+          lang={lang}
+          html={editorRef.current ? getCleanEditorHtml() : payload.html}
+          pageSize={payload.pageSize}
+          showPageNumbers={payload.showPageNumbers ?? true}
+          wordCount={stats.words}
+          pageCount={totalPages}
+          quickActions={
+            [
+              { id: 'open_templates', label: 'Mở Kho 80 Biểu mẫu Đa ngành', category: 'Mẫu tài liệu', keywords: 'template mẫu công văn hợp đồng luận văn', run: () => setShowTemplateLib50(true) },
+              { id: 'open_student_pack', label: 'Mở Gói Sinh viên & Luận văn 1-Click', category: 'Sinh viên', keywords: 'luận văn tiểu luận sinh viên gpa', run: () => setShowStudentPackModal(true) },
+              { id: 'insert_page_break', label: 'Chèn Ngắt trang tiêu chuẩn (A5/A4/Letter)', category: 'Bố cục trang', keywords: 'ngắt trang qua trang page break', run: () => insertStandardPageBreak('page') },
+              { id: 'enable_page_numbers', label: 'Bật Đánh số trang Header / Footer', category: 'Chèn', keywords: 'số trang page number footer header', run: () => { onChange({ ...payload, showPageNumbers: true }); setRibbonTab('insert'); } },
+              { id: 'insert_toc', label: 'Chèn / Cập nhật Mục lục tự động', category: 'Tham chiếu', keywords: 'mục lục toc heading', run: refreshAutoTableOfContents },
+              { id: 'list_abbr', label: 'Tạo Danh mục Từ viết tắt tự động', category: 'Tham chiếu', keywords: 'từ viết tắt acronym', run: insertAbbreviationsList },
+              { id: 'list_tables', label: 'Tạo Danh mục Bảng biểu', category: 'Tham chiếu', keywords: 'bảng biểu table', run: insertListOfTables },
+              { id: 'toggle_ruler', label: 'Bật / Tắt Thước cm & Tab Stops', category: 'Xem', keywords: 'thước tab ruler', run: () => onChange({ ...payload, showRuler: !(payload.showRuler ?? true) }) },
+              { id: 'read_mode', label: 'Mở Chế độ Đọc tập trung (Read Mode)', category: 'Xem', keywords: 'đọc sách read mode', run: () => setShowImmersiveReader(true) },
+              { id: 'open_inspector', label: 'Kiểm tra Sức khỏe & Trợ năng Tài liệu', category: 'Xem lại', keywords: 'inspector lỗi alt', run: () => setShowInspectorModal(true) },
+              { id: 'cleanup_whitespace', label: 'Dọn sạch khoảng trắng thừa 1-Click', category: 'Công cụ', keywords: 'khoảng trắng dọn dẹp', run: cleanupDocumentWhitespace },
+              { id: 'export_pdf', label: 'Xuất bản PDF chuẩn A5/A4/Letter', category: 'Xuất tệp', keywords: 'pdf in ấn', run: handleExportPdf },
+              { id: 'export_docx', label: 'Xuất tệp Microsoft Word (.docx)', category: 'Xuất tệp', keywords: 'docx word tải về', run: () => exportDocument('docx') },
+            ] as WordHelpActionItem[]
+          }
+          onClose={() => setShowHelpCenter(false)}
         />
       )}
 

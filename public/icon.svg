@@ -1,7 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#1D4ED8"/>
-  <rect x="88" y="96" width="104" height="320" rx="22" fill="#FFFFFF"/>
-  <rect x="212" y="96" width="104" height="200" rx="22" fill="#34D399"/>
-  <rect x="212" y="316" width="212" height="100" rx="22" fill="#FB923C"/>
-  <rect x="336" y="96" width="88" height="200" rx="22" fill="#93C5FD"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+    <linearGradient id="leftWing" x1="112" y1="120" x2="256" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="rightWing" x1="400" y1="120" x2="256" y2="392" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDBA74"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <path d="M108 134H202L256 260L224 384L108 134Z" fill="url(#leftWing)"/>
+  <path d="M404 134H310L256 260L288 384L404 134Z" fill="url(#rightWing)"/>
+  <path d="M202 134L256 260L310 134L288 384H224L202 134Z" fill="#FFFFFF" fill-opacity="0.96"/>
 </svg>

@@ -39,6 +39,29 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+let cachedTtsClient: GoogleGenAI | null = null;
+let cachedTtsKey = '';
+function getTtsGeminiClient(): GoogleGenAI {
+  const rawKey = (process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim();
+  const apiKey = rawKey === 'MY_GEMINI_API_KEY' ? '' : rawKey;
+  if (!apiKey) {
+    throw new MissingApiKeyError();
+  }
+  if (!cachedTtsClient || cachedTtsKey !== apiKey) {
+    cachedTtsKey = apiKey;
+    cachedTtsClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsClient;
+}
+
 function getHttpStatus(error: unknown): number {
   if (error instanceof MissingApiKeyError) return 503;
   const numericStatus = (error as { status?: unknown })?.status;
@@ -938,6 +961,58 @@ async function startServer() {
       res.json({ html: raw || '<p></p>' });
     } catch (error) {
       sendAiError(res, 'AI OCR Extract Error', error, 'OCR extraction failed');
+    }
+  });
+
+  // 12. Multi-Language Natural Text-to-Speech (Read Aloud Neural Fallback via gemini-3.8-flash-lite-tts)
+  app.post('/api/ai/tts', async (req, res) => {
+    try {
+      const { text = '', langCode = 'vi-VN', styleHint = '', voiceName = 'Kore' } = req.body ?? {};
+      const cleanedText = String(text).trim().slice(0, 1000);
+      if (!cleanedText) {
+        return res.status(400).json({ error: 'Nội dung cần đọc đang trống.' });
+      }
+      const ttsAi = getTtsGeminiClient();
+      const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+      const safeVoice = allowedVoices.has(String(voiceName)) ? String(voiceName) : 'Kore';
+      const style =
+        String(styleHint || '').trim() ||
+        (String(langCode).toLowerCase().startsWith('vi')
+          ? 'Read smoothly and naturally in native Vietnamese with accurate tones.'
+          : `Read clearly and naturally in native ${String(langCode)} pronunciation.`);
+
+      const response = await ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanedText,
+                speechMetadata: {
+                  style,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: safeVoice },
+            },
+          },
+        },
+      });
+
+      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        return res.status(502).json({ error: 'Không nhận được dữ liệu âm thanh TTS.' });
+      }
+      return res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+    } catch (error) {
+      sendAiError(res, 'AI TTS Error', error, 'Text-to-speech generation failed');
     }
   });
 

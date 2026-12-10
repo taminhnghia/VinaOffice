@@ -2,9 +2,13 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  Footer,
+  Header,
   HeadingLevel,
   ImageRun,
   Packer,
+  PageNumber,
+  PageOrientation,
   Paragraph,
   Table,
   TableCell,
@@ -108,7 +112,10 @@ export function printDocumentReliable(opts: PrintOptions): 'printed' | 'sandbox_
     #vinaoffice-print-mount th { background: #f1f5f9; font-weight: 600; }
     #vinaoffice-print-mount img { max-width: 100%; height: auto; }
     #vinaoffice-print-mount .word-page-break,
-    #vinaoffice-print-mount .word-section-break { page-break-after: always; break-after: page; height: 0; margin: 0; padding: 0; border: none; visibility: hidden; }
+    #vinaoffice-print-mount .word-section-break { page-break-after: always; break-after: page; height: 1px; margin: 0; padding: 0; border: none; visibility: hidden; }
+    #vinaoffice-print-mount .vina-blank-line { min-height: 1em; margin: 0 0 0.55em 0; }
+    #vinaoffice-print-mount p { min-height: 1em; margin: 0 0 0.55em 0; }
+    #vinaoffice-print-mount p:empty::before { content: "\\00a0"; display: inline-block; }
     #vinaoffice-print-mount .word-callout { padding: 12px 14px; border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 6px; margin: 12px 0; }
     ${opts.extraCss || ''}
   `;
@@ -251,16 +258,28 @@ export async function exportWordPaginatedPdf(
       ((node as HTMLElement).classList.contains('word-page-break') ||
         (node as HTMLElement).classList.contains('word-section-break'))
     ) {
-      sections.push(bucket.join('') || '<p>&nbsp;</p>');
+      sections.push(bucket.join('') || '<p style="min-height:1em;margin:0 0 0.55em 0;">&nbsp;</p>');
       bucket = [];
     } else if (node.nodeType === Node.ELEMENT_NODE) {
-      bucket.push((node as HTMLElement).outerHTML);
+      const el = node as HTMLElement;
+      const tag = el.tagName.toUpperCase();
+      if (tag === 'BR') {
+        bucket.push('<p style="min-height:1em;margin:0 0 0.55em 0;">&nbsp;</p>');
+      } else if (
+        (tag === 'P' || tag === 'DIV') &&
+        !el.querySelector('img, table, hr, svg') &&
+        (el.textContent || '').replace(/\u00a0/g, '').trim() === ''
+      ) {
+        bucket.push('<p style="min-height:1em;margin:0 0 0.55em 0;">&nbsp;</p>');
+      } else {
+        bucket.push(el.outerHTML);
+      }
     } else if (node.textContent && node.textContent.trim()) {
       bucket.push(`<p>${node.textContent}</p>`);
     }
   });
   if (bucket.length > 0 || sections.length === 0) {
-    sections.push(bucket.join('') || '<p>&nbsp;</p>');
+    sections.push(bucket.join('') || '<p style="min-height:1em;margin:0 0 0.55em 0;">&nbsp;</p>');
   }
 
   const pdf = new jsPDF({
@@ -325,36 +344,67 @@ export async function exportWordPaginatedPdf(
         const sliceMmH = sliceH / pxPerMm;
         pdf.addImage(imgData, 'JPEG', mLeftMm, mTopMm, contentWMm, sliceMmH, undefined, 'FAST');
 
-        // Header / Footer & Standard Page Numbering
-        const hideOnFirst = Boolean(payload.differentFirstPage) && pageIndex === 1;
-        if (!hideOnFirst && payload.headerText) {
-          pdf.setFontSize(8.5);
-          pdf.setTextColor(120, 130, 145);
-          pdf.text(payload.headerText.slice(0, 90), mLeftMm, Math.max(8, mTopMm - 5));
-        }
-
         offsetY += slicePxH;
         if (canvas.height === 0) break;
       }
     }
 
-    // Stamp total page numbers on every page footer
+    // Stamp Header/Footer text & Standard Word Page Numbering at chosen Header/Footer position (Left/Center/Right)
+    const toRoman = (num: number): string => {
+      const pairs: [number, string][] = [
+        [1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'],
+        [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I'],
+      ];
+      let n = Math.max(1, num);
+      let res = '';
+      for (const [val, sym] of pairs) {
+        while (n >= val) { res += sym; n -= val; }
+      }
+      return res;
+    };
+    const formatPdfPageNum = (pNum: number, total: number): string => {
+      const fmt = payload.pageNumberFormat || 'page_of_total';
+      if (fmt === 'arabic') return String(pNum);
+      if (fmt === 'roman_lower') return toRoman(pNum).toLowerCase();
+      if (fmt === 'roman_upper') return toRoman(pNum);
+      return `${pNum} / ${total}`;
+    };
+
     const totalPages = pdf.getNumberOfPages();
-    const startNum = payload.pageNumberStartAt || 1;
+    const startNum = Math.max(1, payload.pageNumberStartAt || 1);
+    const numPos = payload.pageNumberPosition || 'footer_right';
+    const isHeaderNum = numPos.startsWith('header_');
+    const numAlign = numPos.endsWith('_left') ? 'left' : numPos.endsWith('_center') ? 'center' : 'right';
+    const numX =
+      numAlign === 'left'
+        ? mLeftMm
+        : numAlign === 'center'
+        ? pdfW / 2
+        : pdfW - mRightMm;
+
     for (let p = 1; p <= totalPages; p++) {
       const hideOnFirst = Boolean(payload.differentFirstPage) && p === 1;
       if (hideOnFirst) continue;
       pdf.setPage(p);
       pdf.setFontSize(8.5);
       pdf.setTextColor(110, 120, 135);
+      const headerY = Math.max(8, mTopMm - 5);
       const footerY = pdfH - Math.max(7, mBottomMm / 2);
+
+      if (payload.headerText) {
+        const hdrAlign = isHeaderNum && numAlign === 'left' ? 'right' : 'left';
+        const hdrX = hdrAlign === 'right' ? pdfW - mRightMm : mLeftMm;
+        pdf.text(payload.headerText.slice(0, 80), hdrX, headerY, { align: hdrAlign });
+      }
       if (payload.footerText) {
-        pdf.text(payload.footerText.slice(0, 80), mLeftMm, footerY);
+        const ftrAlign = !isHeaderNum && numAlign === 'left' ? 'right' : 'left';
+        const ftrX = ftrAlign === 'right' ? pdfW - mRightMm : mLeftMm;
+        pdf.text(payload.footerText.slice(0, 80), ftrX, footerY, { align: ftrAlign });
       }
       if (payload.showPageNumbers ?? true) {
         const displayNum = startNum + p - 1;
-        const label = `${displayNum} / ${totalPages + startNum - 1}`;
-        pdf.text(label, pdfW - mRightMm, footerY, { align: 'right' });
+        const label = formatPdfPageNum(displayNum, totalPages + startNum - 1);
+        pdf.text(label, numX, isHeaderNum ? headerY : footerY, { align: numAlign });
       }
     }
   } finally {
@@ -530,6 +580,31 @@ export async function buildWordDocxBlob(title: string, payload: WordPayload): Pr
       }
     }
 
+    if (tag === 'BR') {
+      children.push(new Paragraph({ children: [new TextRun({ text: '' })], spacing: { after: 120 } }));
+      return;
+    }
+
+    const isBlankBlock =
+      (tag === 'P' || tag === 'DIV') &&
+      !el.querySelector('img, table, hr, svg') &&
+      (el.textContent || '').replace(/\u00a0/g, '').trim() === '';
+
+    if (isBlankBlock) {
+      // Preserve every blank Enter line cleanly as a standard empty paragraph in Word (.docx)
+      const brCount = Math.max(1, el.querySelectorAll('br').length);
+      for (let i = 0; i < brCount; i++) {
+        children.push(
+          new Paragraph({
+            alignment: parseAlign(el),
+            children: [new TextRun({ text: '' })],
+            spacing: { after: 120 },
+          })
+        );
+      }
+      return;
+    }
+
     const runs = extractInlineRuns(el);
     if (runs.length > 0) {
       children.push(
@@ -600,11 +675,81 @@ export async function buildWordDocxBlob(title: string, payload: WordPayload): Pr
   const marginsCm = resolveWordMarginsCm(payload);
   const cmToTwips = (cm: number) => Math.round(cm * 567);
 
+  // Exact Standard Physical Paper Size for A5 / A4 / Letter (in twips: 1 cm = 567 twips)
+  const baseWcm = payload.pageSize === 'A5' ? 14.8 : payload.pageSize === 'Letter' ? 21.59 : 21.0;
+  const baseHcm = payload.pageSize === 'A5' ? 21.0 : payload.pageSize === 'Letter' ? 27.94 : 29.7;
+  const isLandscape = payload.orientation === 'landscape';
+
+  // Native Word Header & Footer with Page Number positioning (Header/Footer × Left/Center/Right)
+  const numPos = payload.pageNumberPosition || 'footer_right';
+  const showNums = payload.showPageNumbers ?? true;
+  const isHeaderNum = numPos.startsWith('header_');
+  const numAlignDocx = numPos.endsWith('_left')
+    ? AlignmentType.LEFT
+    : numPos.endsWith('_center')
+    ? AlignmentType.CENTER
+    : AlignmentType.RIGHT;
+
+  const pageNumRuns =
+    payload.pageNumberFormat === 'page_of_total' || !payload.pageNumberFormat
+      ? [
+          new TextRun({ text: 'Trang ', size: 18, color: '64748B' }),
+          new TextRun({ children: [PageNumber.CURRENT], size: 18, color: '64748B' }),
+          new TextRun({ text: ' / ', size: 18, color: '64748B' }),
+          new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 18, color: '64748B' }),
+        ]
+      : [new TextRun({ children: [PageNumber.CURRENT], size: 18, color: '64748B' })];
+
+  const headerParagraphs: Paragraph[] = [];
+  if (payload.headerText) {
+    headerParagraphs.push(
+      new Paragraph({
+        alignment: isHeaderNum && numPos === 'header_left' ? AlignmentType.RIGHT : AlignmentType.LEFT,
+        children: [new TextRun({ text: payload.headerText, size: 18, color: '64748B' })],
+      })
+    );
+  }
+  if (showNums && isHeaderNum) {
+    headerParagraphs.push(
+      new Paragraph({
+        alignment: numAlignDocx,
+        children: pageNumRuns,
+      })
+    );
+  }
+
+  const footerParagraphs: Paragraph[] = [];
+  if (payload.footerText) {
+    footerParagraphs.push(
+      new Paragraph({
+        alignment: !isHeaderNum && numPos === 'footer_left' ? AlignmentType.RIGHT : AlignmentType.LEFT,
+        children: [new TextRun({ text: payload.footerText, size: 18, color: '64748B' })],
+      })
+    );
+  }
+  if (showNums && !isHeaderNum) {
+    footerParagraphs.push(
+      new Paragraph({
+        alignment: numAlignDocx,
+        children: pageNumRuns,
+      })
+    );
+  }
+
   const doc = new Document({
     sections: [
       {
         properties: {
+          titlePage: Boolean(payload.differentFirstPage),
           page: {
+            size: {
+              width: cmToTwips(isLandscape ? baseHcm : baseWcm),
+              height: cmToTwips(isLandscape ? baseWcm : baseHcm),
+              orientation: isLandscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT,
+            },
+            pageNumbers: {
+              start: Math.max(1, payload.pageNumberStartAt || 1),
+            },
             margin: {
               top: cmToTwips(marginsCm.top),
               right: cmToTwips(marginsCm.right),
@@ -613,6 +758,8 @@ export async function buildWordDocxBlob(title: string, payload: WordPayload): Pr
             },
           },
         },
+        headers: headerParagraphs.length > 0 ? { default: new Header({ children: headerParagraphs }) } : undefined,
+        footers: footerParagraphs.length > 0 ? { default: new Footer({ children: footerParagraphs }) } : undefined,
         children: children.length > 0 ? children : [new Paragraph('')],
       },
     ],

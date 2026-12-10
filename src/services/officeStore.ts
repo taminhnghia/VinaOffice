@@ -28,7 +28,13 @@ import type {
   UserRole,
 } from '../types';
 
-export const SUPER_ADMIN_EMAIL = 'tmn26101980@gmail.com';
+export const SUPER_ADMIN_EMAILS = ['tmn26101980@gmail.com', 'taminhnghia.com@gmail.com'] as const;
+export const SUPER_ADMIN_EMAIL = SUPER_ADMIN_EMAILS[0];
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (SUPER_ADMIN_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+}
 const MAX_FIRESTORE_PAYLOAD_BYTES = 940_000;
 
 export const DEFAULT_CMS_CONFIG: CmsConfigData = {
@@ -121,7 +127,7 @@ function prepareCleanPayload(payload: OfficeDocument['payload']): Record<string,
 
 function mapUserProfile(id: string, data: Record<string, unknown>): UserAccountProfile {
   const email = String(data.email || '');
-  const isSuper = email.toLowerCase() === SUPER_ADMIN_EMAIL;
+  const isSuper = isSuperAdminEmail(email);
   return {
     uid: String(data.uid || id),
     displayName: String(data.displayName || email || 'Thành viên'),
@@ -138,7 +144,7 @@ function mapUserProfile(id: string, data: Record<string, unknown>): UserAccountP
 }
 
 export async function checkUserIsAdmin(user: User): Promise<boolean> {
-  if (user.emailVerified && user.email?.toLowerCase() === SUPER_ADMIN_EMAIL) {
+  if (user.emailVerified && isSuperAdminEmail(user.email)) {
     return true;
   }
   try {
@@ -178,7 +184,7 @@ export async function ensureUserProfile(user: User, preferredLang: AppLanguage):
         photoURL: nextPhoto || undefined,
         preferredLang,
         plan: 'student_free',
-        role: user.email?.toLowerCase() === SUPER_ADMIN_EMAIL ? 'admin' : 'member',
+        role: isSuperAdminEmail(user.email) ? 'admin' : 'member',
         accountStatus: 'active',
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -317,7 +323,7 @@ export async function adminUpdateUserAccount(
         grantedBy: clampString(actor.email || actor.displayName || 'Super Admin', 160),
         createdAt: serverTimestamp(),
       });
-    } else if (patch.role === 'member' && targetUser.email.toLowerCase() !== SUPER_ADMIN_EMAIL) {
+    } else if (patch.role === 'member' && !isSuperAdminEmail(targetUser.email)) {
       await deleteDoc(doc(db, 'admins', safeUid)).catch(() => {});
     }
   } catch (error) {

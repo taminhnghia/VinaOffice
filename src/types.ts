@@ -117,8 +117,24 @@ export type WordDocumentTheme =
   | 'editorial_press';
 
 export type WordPageNumberFormat = 'arabic' | 'page_of_total' | 'roman_lower' | 'roman_upper';
-export type WordViewMode = 'print' | 'web' | 'draft';
+export type WordPageNumberPosition =
+  | 'header_left'
+  | 'header_center'
+  | 'header_right'
+  | 'footer_left'
+  | 'footer_center'
+  | 'footer_right';
+export type WordViewMode = 'print' | 'two_page' | 'web' | 'draft';
 export type WordCitationStyle = 'APA' | 'IEEE' | 'MLA' | 'TCVN';
+export type WordTabAlign = 'left' | 'center' | 'right' | 'decimal' | 'bar';
+export type WordTabLeader = 'none' | 'dots' | 'dashes' | 'underline';
+
+export interface WordTabStop {
+  id: string;
+  cm: number;
+  align: WordTabAlign;
+  leader: WordTabLeader;
+}
 
 export interface WordBookmark {
   id: string;
@@ -172,14 +188,17 @@ export interface WordPayload {
   viewMode?: WordViewMode;
   showGridlines?: boolean;
   highlightMergeFields?: boolean;
-  pageColor?: 'white' | 'ivory' | 'sky' | 'dark';
-  pageBorder?: 'none' | 'thin' | 'double' | 'shadow';
+  pageColor?: 'white' | 'ivory' | 'sky' | 'sepia' | 'dark';
+  pageBorder?: 'none' | 'thin' | 'double' | 'shadow' | 'dashed' | 'ornate';
+  pageBorderColor?: string;
+  tabStops?: WordTabStop[];
   documentTheme?: WordDocumentTheme;
   headerText?: string;
   footerText?: string;
   differentFirstPage?: boolean;
   showPageNumbers?: boolean;
   pageNumberFormat?: WordPageNumberFormat;
+  pageNumberPosition?: WordPageNumberPosition;
   pageNumberStartAt?: number;
   showRuler?: boolean;
   showFormattingMarks?: boolean;
@@ -202,6 +221,7 @@ export interface WordPayload {
   liveExcelLinks?: WordLiveExcelLink[];
   zoom: number;
   watermarkText?: string;
+  watermarkOpacity?: number;
   objects?: WordFloatingObject[];
 }
 

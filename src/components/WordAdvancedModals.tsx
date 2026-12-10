@@ -25,6 +25,9 @@ import type {
   WordCustomMargins,
   WordLiveExcelLink,
   WordPayload,
+  WordTabAlign,
+  WordTabLeader,
+  WordTabStop,
   WordTrackedChange,
 } from '../types';
 import { colIndexToLetter, evaluateCell, parseCellRef } from '../utils/formulaEngine';
@@ -118,17 +121,60 @@ export const WORD_ND30_TEMPLATES: Record<string, { title: string; html: string }
 // ---------------------------------------------------------------------------
 // 2. Interactive Draggable Centimeter Ruler (Left Margin, Right Margin, Indent)
 // ---------------------------------------------------------------------------
-export type RulerTabAlign = 'left' | 'center' | 'right' | 'leader';
+export type RulerTabAlign = WordTabAlign | 'leader';
 
 interface WordInteractiveRulerProps {
   widthPx: number;
   widthCm: number;
   marginsCm: WordCustomMargins;
   firstLineIndentCm: number;
+  tabStops?: WordTabStop[];
   lang: AppLanguage;
   onChangeMargins: (next: WordCustomMargins) => void;
   onChangeFirstLineIndent: (cm: number) => void;
-  onInsertTabLeaderLine?: (tabCm: number, align: RulerTabAlign) => void;
+  onChangeTabStops?: (next: WordTabStop[]) => void;
+  onActiveGuideChange?: (cm: number | null) => void;
+  onInsertTabLeaderLine?: (tabCm: number, align: WordTabAlign, leader: WordTabLeader) => void;
+}
+
+const TAB_ALIGN_ORDER: WordTabAlign[] = ['left', 'center', 'right', 'decimal', 'bar'];
+const TAB_LEADER_ORDER: WordTabLeader[] = ['none', 'dots', 'dashes', 'underline'];
+
+function getTabAlignSymbol(align: WordTabAlign): string {
+  switch (align) {
+    case 'left':
+      return 'L';
+    case 'center':
+      return '⊥';
+    case 'right':
+      return '⅃';
+    case 'decimal':
+      return '⟘';
+    case 'bar':
+      return '|';
+  }
+}
+
+function getTabAlignLabel(align: WordTabAlign, lang: AppLanguage): string {
+  if (lang === 'vi') {
+    if (align === 'left') return 'Tab Trái (L)';
+    if (align === 'center') return 'Tab Giữa (⊥)';
+    if (align === 'right') return 'Tab Phải (⅃)';
+    if (align === 'decimal') return 'Tab Thập phân (⟘)';
+    return 'Tab Thanh dọc (|)';
+  }
+  if (align === 'left') return 'Left Tab (L)';
+  if (align === 'center') return 'Center Tab (⊥)';
+  if (align === 'right') return 'Right Tab (⅃)';
+  if (align === 'decimal') return 'Decimal Tab (⟘)';
+  return 'Bar Tab (|)';
+}
+
+function getTabLeaderSymbol(leader: WordTabLeader): string {
+  if (leader === 'dots') return '····';
+  if (leader === 'dashes') return '----';
+  if (leader === 'underline') return '____';
+  return '—';
 }
 
 export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
@@ -136,15 +182,33 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
   widthCm,
   marginsCm,
   firstLineIndentCm,
+  tabStops: controlledTabStops,
   lang,
   onChangeMargins,
   onChangeFirstLineIndent,
+  onChangeTabStops,
+  onActiveGuideChange,
   onInsertTabLeaderLine,
 }) => {
   const barRef = useRef<HTMLDivElement | null>(null);
-  const [dragging, setDragging] = useState<'left' | 'right' | 'indent' | null>(null);
-  const [tabMode, setTabMode] = useState<RulerTabAlign>('leader');
-  const [tabStops, setTabStops] = useState<{ cm: number; align: RulerTabAlign }[]>([]);
+  const [localTabStops, setLocalTabStops] = useState<WordTabStop[]>([]);
+  const tabStops = controlledTabStops ?? localTabStops;
+  const updateTabStops = (next: WordTabStop[]) => {
+    const sorted = [...next].sort((a, b) => a.cm - b.cm);
+    if (onChangeTabStops) onChangeTabStops(sorted);
+    else setLocalTabStops(sorted);
+  };
+
+  const [dragging, setDragging] = useState<
+    | { kind: 'left' | 'right' | 'indent' }
+    | { kind: 'tab'; id: string; startX: number; moved: boolean; tearingOff: boolean }
+    | null
+  >(null);
+  const [liveBadgeCm, setLiveBadgeCm] = useState<number | null>(null);
+  const [tabAlign, setTabAlign] = useState<WordTabAlign>('left');
+  const [tabLeader, setTabLeader] = useState<WordTabLeader>('dots');
+  const [showTabPopover, setShowTabPopover] = useState(false);
+  const [manualCmInput, setManualCmInput] = useState('10.0');
 
   useEffect(() => {
     if (!dragging) return;
@@ -154,78 +218,152 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
       const relPx = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
       const cmPos = Number(((relPx / rect.width) * widthCm).toFixed(1));
 
-      if (dragging === 'left') {
-        const clamped = Math.max(0.5, Math.min(widthCm - marginsCm.right - 4, cmPos));
+      if (dragging.kind === 'left') {
+        const clamped = Math.max(0.5, Math.min(widthCm - marginsCm.right - 3, cmPos));
+        setLiveBadgeCm(clamped);
+        onActiveGuideChange?.(clamped);
         onChangeMargins({ ...marginsCm, left: clamped });
-      } else if (dragging === 'right') {
+      } else if (dragging.kind === 'right') {
         const rightCm = Number((widthCm - cmPos).toFixed(1));
-        const clamped = Math.max(0.5, Math.min(widthCm - marginsCm.left - 4, rightCm));
+        const clamped = Math.max(0.5, Math.min(widthCm - marginsCm.left - 3, rightCm));
+        const guideCm = Number((widthCm - clamped).toFixed(1));
+        setLiveBadgeCm(guideCm);
+        onActiveGuideChange?.(guideCm);
         onChangeMargins({ ...marginsCm, right: clamped });
-      } else if (dragging === 'indent') {
-        const indent = Number(Math.max(0, Math.min(5, cmPos - marginsCm.left)).toFixed(1));
+      } else if (dragging.kind === 'indent') {
+        const indent = Number(Math.max(0, Math.min(6, cmPos - marginsCm.left)).toFixed(1));
+        const absCm = Number((marginsCm.left + indent).toFixed(1));
+        setLiveBadgeCm(absCm);
+        onActiveGuideChange?.(absCm);
         onChangeFirstLineIndent(indent);
+      } else if (dragging.kind === 'tab') {
+        const dy = Math.abs(e.clientY - (rect.top + rect.height / 2));
+        const tearingOff = dy > 30;
+        const moved = dragging.moved || Math.abs(e.clientX - dragging.startX) > 3;
+        const minCm = Number((marginsCm.left + 0.3).toFixed(1));
+        const maxCm = Number((widthCm - marginsCm.right - 0.2).toFixed(1));
+        const clampedCm = Number(Math.max(minCm, Math.min(maxCm, Math.round(cmPos * 5) / 5)).toFixed(1));
+        setDragging((prev) => (prev && prev.kind === 'tab' ? { ...prev, moved, tearingOff } : prev));
+        setLiveBadgeCm(tearingOff ? null : clampedCm);
+        onActiveGuideChange?.(tearingOff ? null : clampedCm);
+        if (!tearingOff) {
+          updateTabStops(tabStops.map((ts) => (ts.id === dragging.id ? { ...ts, cm: clampedCm } : ts)));
+        }
       }
     };
-    const onUp = () => setDragging(null);
+    const onUp = () => {
+      if (dragging.kind === 'tab' && dragging.tearingOff) {
+        updateTabStops(tabStops.filter((ts) => ts.id !== dragging.id));
+      }
+      setDragging(null);
+      setLiveBadgeCm(null);
+      onActiveGuideChange?.(null);
+    };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     return () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [dragging, widthCm, marginsCm, onChangeMargins, onChangeFirstLineIndent]);
+  }, [dragging, widthCm, marginsCm, tabStops, onChangeMargins, onChangeFirstLineIndent, onActiveGuideChange]);
 
   const leftPct = (marginsCm.left / widthCm) * 100;
   const rightPct = (marginsCm.right / widthCm) * 100;
   const indentPct = ((marginsCm.left + firstLineIndentCm) / widthCm) * 100;
   const ticks = Math.floor(widthCm);
 
-  const cycleTabMode = () => {
-    const order: RulerTabAlign[] = ['leader', 'left', 'center', 'right'];
-    setTabMode(order[(order.indexOf(tabMode) + 1) % order.length]);
+  const cycleTabAlign = () => {
+    setTabAlign(TAB_ALIGN_ORDER[(TAB_ALIGN_ORDER.indexOf(tabAlign) + 1) % TAB_ALIGN_ORDER.length]);
   };
 
-  const tabSymbol = (align: RulerTabAlign) =>
-    align === 'left' ? 'L' : align === 'center' ? '⊥' : align === 'right' ? '⅃' : '···';
+  const cycleTabLeader = () => {
+    setTabLeader(TAB_LEADER_ORDER[(TAB_LEADER_ORDER.indexOf(tabLeader) + 1) % TAB_LEADER_ORDER.length]);
+  };
 
   const handleRulerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (dragging) return;
     const rect = barRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
     const relPx = e.clientX - rect.left;
-    const cmPos = Number(((relPx / rect.width) * widthCm).toFixed(1));
-    if (cmPos <= marginsCm.left + 0.3 || cmPos >= widthCm - marginsCm.right - 0.3) return;
-    setTabStops((prev) => {
-      const existing = prev.find((t) => Math.abs(t.cm - cmPos) < 0.4);
-      if (existing) return prev.filter((t) => t !== existing);
-      return [...prev, { cm: cmPos, align: tabMode }].sort((a, b) => a.cm - b.cm);
-    });
+    const rawCm = (relPx / rect.width) * widthCm;
+    const cmPos = Number((Math.round(rawCm * 5) / 5).toFixed(1));
+    if (cmPos <= marginsCm.left + 0.25 || cmPos >= widthCm - marginsCm.right - 0.2) return;
+    const existing = tabStops.find((t) => Math.abs(t.cm - cmPos) < 0.35);
+    if (existing) return; // Drag or double-click existing tab stop to edit/remove
+    const nextStop: WordTabStop = {
+      id: `tab_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      cm: cmPos,
+      align: tabAlign,
+      leader: tabLeader,
+    };
+    updateTabStops([...tabStops, nextStop]);
+  };
+
+  const addManualTabStop = () => {
+    const val = Number(parseFloat(manualCmInput).toFixed(1));
+    if (!Number.isFinite(val)) return;
+    const clamped = Number(
+      Math.max(marginsCm.left + 0.3, Math.min(widthCm - marginsCm.right - 0.2, val)).toFixed(1)
+    );
+    const filtered = tabStops.filter((ts) => Math.abs(ts.cm - clamped) >= 0.25);
+    updateTabStops([
+      ...filtered,
+      {
+        id: `tab_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        cm: clamped,
+        align: tabAlign,
+        leader: tabLeader,
+      },
+    ]);
   };
 
   return (
-    <div style={{ maxWidth: `${widthPx}px` }} className="no-print mx-auto w-full mb-2 flex items-center gap-1.5 select-none">
-      {/* Tab Stop Selector Button (just like Microsoft Word top-left ruler box) */}
+    <div
+      style={{ maxWidth: `${widthPx}px` }}
+      className="no-print mx-auto w-full mb-2 flex items-center gap-1 select-none relative"
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'SELECT') {
+          e.preventDefault();
+        }
+      }}
+    >
+      {/* 1. Microsoft Word Top-Left Tab Type Selector (5 types: L / ⊥ / ⅃ / ⟘ / |) */}
       <button
         type="button"
-        onClick={cycleTabMode}
+        onClick={cycleTabAlign}
         title={
           lang === 'vi'
-            ? `Kiểu Tab đang chọn: ${tabMode === 'leader' ? 'Tab chấm dẫn (....)' : tabMode === 'left' ? 'Tab Trái (L)' : tabMode === 'center' ? 'Tab Giữa (⊥)' : 'Tab Phải (⅃)'} — Bấm để đổi, bấm lên thước để đặt mốc Tab`
-            : `Active Tab Stop: ${tabMode} — click to cycle, click ruler to place`
+            ? `${getTabAlignLabel(tabAlign, lang)} — Bấm để đổi kiểu Tab (Trái · Giữa · Phải · Thập phân · Thanh dọc), rồi bấm lên thước để đặt!`
+            : `${getTabAlignLabel(tabAlign, lang)} — Click to cycle tab type, then click ruler to place`
         }
-        className="w-6 h-6 shrink-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-50 flex items-center justify-center shadow-xs"
+        className="w-6 h-6 shrink-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-extrabold text-blue-700 dark:text-blue-300 hover:bg-blue-50 flex items-center justify-center shadow-2xs"
       >
-        {tabSymbol(tabMode)}
+        {getTabAlignSymbol(tabAlign)}
       </button>
 
+      {/* 2. Tab Leader Selector (None / Dots / Dashes / Underline) */}
+      <button
+        type="button"
+        onClick={cycleTabLeader}
+        title={
+          lang === 'vi'
+            ? `Đường dẫn Tab (Leader): ${tabLeader === 'dots' ? 'Chấm dẫn (....)' : tabLeader === 'dashes' ? 'Gạch nối (----)' : tabLeader === 'underline' ? 'Gạch chân (____)' : 'Không có'} — Bấm để đổi`
+            : `Tab Leader: ${tabLeader} — click to cycle`
+        }
+        className="h-6 px-1.5 shrink-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 flex items-center justify-center shadow-2xs"
+      >
+        {getTabLeaderSymbol(tabLeader)}
+      </button>
+
+      {/* 3. Interactive Centimeter Ruler Bar */}
       <div
         ref={barRef}
         onClick={handleRulerClick}
         className="flex-1 h-6 bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded relative overflow-visible cursor-crosshair"
         title={
           lang === 'vi'
-            ? 'Kéo mũi tên xanh để canh lề/thụt đầu dòng · Bấm lên vùng trắng để đặt/xóa điểm dừng Tab (Tab Stop)'
-            : 'Drag blue handles for margins/indent · Click ruler to add/remove Tab Stops'
+            ? 'Bấm vào vùng trắng để đặt Tab Stop · Kéo Tab sang trái/phải để chỉnh mốc · Kéo xuống dưới hoặc nhấn đúp để gỡ'
+            : 'Click white ruler to add Tab Stop · Drag left/right to move · Drag down or double-click to remove'
         }
       >
         {/* Active Printable White Area */}
@@ -234,38 +372,80 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
           style={{ left: `${leftPct}%`, right: `${rightPct}%` }}
         />
 
-        {/* Centimeter Ticks */}
-        <div className="absolute inset-0 flex justify-between items-end px-1 pointer-events-none">
+        {/* Centimeter + Half-Centimeter Ticks */}
+        <div className="absolute inset-0 pointer-events-none">
           {Array.from({ length: ticks + 1 }, (_, i) => (
-            <div key={i} className="flex flex-col items-center">
+            <div
+              key={i}
+              style={{ left: `${(i / widthCm) * 100}%` }}
+              className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center"
+            >
               <span className="text-[8px] font-mono text-slate-500 leading-none mb-0.5">{i}</span>
               <span className="w-px h-1.5 bg-slate-400" />
             </div>
           ))}
+          {Array.from({ length: ticks }, (_, i) => (
+            <span
+              key={`half_${i}`}
+              style={{ left: `${((i + 0.5) / widthCm) * 100}%` }}
+              className="absolute bottom-0 w-px h-1 bg-slate-300 dark:bg-slate-600"
+            />
+          ))}
         </div>
 
-        {/* Placed Interactive Tab Stop Markers */}
-        {tabStops.map((ts) => (
-          <button
-            key={ts.cm}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setTabStops((prev) => prev.filter((item) => item.cm !== ts.cm));
-            }}
-            style={{ left: `${(ts.cm / widthCm) * 100}%` }}
-            title={`Tab Stop ${ts.cm} cm (${ts.align}) — Bấm để gỡ`}
-            className="absolute bottom-0 -translate-x-1/2 px-0.5 text-[10px] font-extrabold text-indigo-700 dark:text-indigo-300 bg-indigo-100/90 dark:bg-indigo-950/90 rounded-t leading-tight z-30 hover:bg-rose-100 hover:text-rose-700"
+        {/* Live cm Drag Tooltip */}
+        {liveBadgeCm !== null && (
+          <div
+            style={{ left: `${(liveBadgeCm / widthCm) * 100}%` }}
+            className="absolute -top-6 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-mono font-bold shadow-md z-40 pointer-events-none whitespace-nowrap"
           >
-            {tabSymbol(ts.align)}
-          </button>
-        ))}
+            {liveBadgeCm.toFixed(1)} cm
+          </div>
+        )}
+
+        {/* Placed Draggable Tab Stop Markers */}
+        {tabStops.map((ts) => {
+          const isBeingDragged = dragging?.kind === 'tab' && dragging.id === ts.id;
+          const isTearing = isBeingDragged && dragging.tearingOff;
+          return (
+            <button
+              key={ts.id}
+              type="button"
+              onMouseDown={(e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                setDragging({ kind: 'tab', id: ts.id, startX: e.clientX, moved: false, tearingOff: false });
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                updateTabStops(tabStops.filter((item) => item.id !== ts.id));
+              }}
+              style={{ left: `${(ts.cm / widthCm) * 100}%` }}
+              title={
+                lang === 'vi'
+                  ? `${getTabAlignLabel(ts.align, lang)} tại ${ts.cm} cm (Leader: ${ts.leader}) · Kéo để dời · Nhấn đúp hoặc kéo xuống để gỡ`
+                  : `${getTabAlignLabel(ts.align, lang)} at ${ts.cm} cm · Drag to move · Double-click or drag off to remove`
+              }
+              className={`absolute bottom-0 -translate-x-1/2 px-1 text-[10px] font-extrabold rounded-t leading-tight z-30 cursor-ew-resize transition-colors ${
+                isTearing
+                  ? 'bg-rose-600 text-white scale-110'
+                  : isBeingDragged
+                  ? 'bg-blue-600 text-white shadow'
+                  : 'text-indigo-700 dark:text-indigo-300 bg-indigo-100/95 dark:bg-indigo-950/95 hover:bg-blue-600 hover:text-white'
+              }`}
+            >
+              {getTabAlignSymbol(ts.align)}
+            </button>
+          );
+        })}
 
         {/* Left Margin Handle */}
         <div
           onMouseDown={(e) => {
             e.stopPropagation();
-            setDragging('left');
+            e.preventDefault();
+            setDragging({ kind: 'left' });
           }}
           style={{ left: `${leftPct}%` }}
           title={`Lề trái: ${marginsCm.left} cm`}
@@ -276,7 +456,8 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
         <div
           onMouseDown={(e) => {
             e.stopPropagation();
-            setDragging('indent');
+            e.preventDefault();
+            setDragging({ kind: 'indent' });
           }}
           style={{ left: `${indentPct}%` }}
           title={`Thụt đầu dòng: ${firstLineIndentCm} cm`}
@@ -287,7 +468,8 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
         <div
           onMouseDown={(e) => {
             e.stopPropagation();
-            setDragging('right');
+            e.preventDefault();
+            setDragging({ kind: 'right' });
           }}
           style={{ right: `${rightPct}%` }}
           title={`Lề phải: ${marginsCm.right} cm`}
@@ -295,19 +477,154 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
         />
       </div>
 
-      {/* 1-Click Dot Leader Line Button */}
+      {/* 4. Quick Tabs Manager Popover & 1-Click Tab Leader Row */}
+      <button
+        type="button"
+        onClick={() => setShowTabPopover((v) => !v)}
+        title={lang === 'vi' ? 'Quản lý các điểm dừng Tab trên thước' : 'Manage Ruler Tab Stops'}
+        className={`h-6 px-2 shrink-0 rounded border text-[10px] font-semibold whitespace-nowrap ${
+          showTabPopover || tabStops.length > 0
+            ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
+        }`}
+      >
+        Tabs{tabStops.length > 0 ? ` (${tabStops.length})` : '...'}
+      </button>
+
       {onInsertTabLeaderLine && (
         <button
           type="button"
           onClick={() => {
             const target = tabStops[tabStops.length - 1];
-            onInsertTabLeaderLine(target ? target.cm : Number((widthCm - marginsCm.right - 1).toFixed(1)), target ? target.align : tabMode);
+            onInsertTabLeaderLine(
+              target ? target.cm : Number((widthCm - marginsCm.right - 1).toFixed(1)),
+              target ? target.align : tabAlign,
+              target ? target.leader : tabLeader
+            );
           }}
-          title={lang === 'vi' ? 'Chèn dòng Tab có chấm dẫn (Họ và tên: ............)' : 'Insert dotted Tab Leader line'}
-          className="h-6 px-2 shrink-0 rounded border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 whitespace-nowrap"
+          title={lang === 'vi' ? 'Chèn 1 dòng Tab chấm dẫn chuẩn (Họ tên ......... Giá trị)' : 'Insert Tab Leader Row'}
+          className="h-6 px-2 shrink-0 rounded border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 text-[10px] font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap"
         >
-          {tabStops.length > 0 ? `+ Tab (${tabStops[tabStops.length - 1].cm}cm)` : '+ Tab ····'}
+          + Dòng Tab
         </button>
+      )}
+
+      {/* Tabs Popover Panel */}
+      {showTabPopover && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          className="absolute right-0 top-7 z-50 w-72 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl text-xs space-y-2.5"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-slate-800 dark:text-slate-100">
+              {lang === 'vi' ? 'Quản lý Tab Stops trên thước' : 'Ruler Tab Stops'}
+            </span>
+            <button type="button" onClick={() => setShowTabPopover(false)} className="text-slate-400 hover:text-slate-700">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              step={0.5}
+              min={marginsCm.left + 0.5}
+              max={Number((widthCm - marginsCm.right - 0.2).toFixed(1))}
+              value={manualCmInput}
+              onChange={(e) => setManualCmInput(e.target.value)}
+              className="w-16 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+            />
+            <span className="text-[11px] text-slate-500">cm</span>
+            <button
+              type="button"
+              onClick={addManualTabStop}
+              className="ml-auto px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold"
+            >
+              + Đặt mốc
+            </button>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1">
+            {TAB_ALIGN_ORDER.map((al) => (
+              <button
+                key={al}
+                type="button"
+                onClick={() => setTabAlign(al)}
+                className={`py-1 rounded text-[11px] font-bold border ${
+                  tabAlign === al
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+                title={getTabAlignLabel(al, lang)}
+              >
+                {getTabAlignSymbol(al)}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-4 gap-1">
+            {(
+              [
+                { id: 'none', label: 'Trống' },
+                { id: 'dots', label: '····' },
+                { id: 'dashes', label: '----' },
+                { id: 'underline', label: '____' },
+              ] as const
+            ).map((ld) => (
+              <button
+                key={ld.id}
+                type="button"
+                onClick={() => setTabLeader(ld.id)}
+                className={`py-1 rounded text-[10px] font-mono font-semibold border ${
+                  tabLeader === ld.id
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {ld.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-2 max-h-36 overflow-y-auto space-y-1">
+            {tabStops.length === 0 ? (
+              <div className="text-[11px] text-slate-400 text-center py-2">
+                {lang === 'vi'
+                  ? 'Chưa đặt Tab nào. Bấm trực tiếp lên thước cm hoặc nhấn "+ Đặt mốc". Sau đó nhấn phím Tab khi gõ!'
+                  : 'No tab stops yet. Click ruler or add one above.'}
+              </div>
+            ) : (
+              tabStops.map((ts) => (
+                <div
+                  key={ts.id}
+                  className="flex items-center justify-between px-2 py-1 rounded bg-slate-50 dark:bg-slate-800/70 text-[11px]"
+                >
+                  <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                    {getTabAlignSymbol(ts.align)} {ts.cm.toFixed(1)} cm
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-mono">{getTabLeaderSymbol(ts.leader)}</span>
+                  <button
+                    type="button"
+                    onClick={() => updateTabStops(tabStops.filter((item) => item.id !== ts.id))}
+                    className="text-rose-500 hover:text-rose-700 font-semibold"
+                  >
+                    Xóa
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          {tabStops.length > 0 && (
+            <button
+              type="button"
+              onClick={() => updateTabStops([])}
+              className="w-full py-1 rounded border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[11px] font-semibold"
+            >
+              {lang === 'vi' ? 'Xóa toàn bộ Tab Stops' : 'Clear All Tab Stops'}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

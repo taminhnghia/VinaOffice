@@ -1,6 +1,14 @@
 import { numberToVietnameseWords } from '../utils/vietnameseTextUtils';
 
-export type VnTemplateCategory = 'admin' | 'hr' | 'accounting' | 'business' | 'personal';
+export type VnTemplateCategory =
+  | 'admin'
+  | 'hr'
+  | 'accounting'
+  | 'business'
+  | 'personal'
+  | 'student'
+  | 'startup_mkt'
+  | 'legal_property';
 
 export interface VnOfficeTemplateItem {
   id: string;
@@ -25,11 +33,14 @@ export interface VnTemplateFillFields {
 }
 
 export const VN_TEMPLATE_CATEGORIES: { id: VnTemplateCategory | 'all'; label: string }[] = [
-  { id: 'all', label: 'Tất cả (52 mẫu)' },
-  { id: 'admin', label: 'Hành chính – Công văn (12)' },
+  { id: 'all', label: 'Tất cả (80 mẫu)' },
+  { id: 'admin', label: 'Hành chính – NĐ 30 (12)' },
   { id: 'hr', label: 'Nhân sự – Lao động (11)' },
   { id: 'accounting', label: 'Kế toán – Tài chính (11)' },
   { id: 'business', label: 'Kinh doanh – Hợp đồng (10)' },
+  { id: 'student', label: 'Sinh viên – Luận văn (10)' },
+  { id: 'startup_mkt', label: 'Marketing – Startup (9)' },
+  { id: 'legal_property', label: 'Pháp lý – BĐS (9)' },
   { id: 'personal', label: 'Đơn từ – Cá nhân (8)' },
 ];
 
@@ -1057,5 +1068,553 @@ ${nd30Header(f, 'XNBL')}
 </table>
 <p><strong>Thu nhập trung bình bằng chữ:</strong> <em>${numberToVietnameseWords(f.amount, 'vnd')}</em></p>
 ${nd30SignBlock(f)}`,
+  },
+
+  // ==================== 6. SINH VIÊN – HỌC THUẬT – LUẬN VĂN (10) ====================
+  {
+    id: 'stu_khoaluan_full',
+    category: 'student',
+    title: 'Khung Khóa luận / Luận văn Tốt nghiệp chuẩn ĐH',
+    subtitle: 'Trang bìa, Lời cam đoan, Lời cảm ơn, Mục lục & 3 Chương',
+    codePrefix: 'KLTN',
+    docTypeLabel: 'KHÓA LUẬN TỐT NGHIỆP',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>BỘ GIÁO DỤC VÀ ĐÀO TẠO</strong><br/><strong>${f.company.toUpperCase()}</strong></p>
+<p style="text-align:center;margin-top:28px;"><strong>KHÓA LUẬN TỐT NGHIỆP ĐẠI HỌC</strong></p>
+<h1 style="text-align:center;margin-top:16px;">${f.subject.toUpperCase()}</h1>
+<table style="width:82%;margin:24px auto;border-collapse:collapse;">
+  <tbody>
+    <tr><td style="border:none;padding:4px;width:42%;"><strong>Sinh viên thực hiện:</strong></td><td style="border:none;padding:4px;">${f.counterparty}</td></tr>
+    <tr><td style="border:none;padding:4px;"><strong>Mã số sinh viên:</strong></td><td style="border:none;padding:4px;">SV${f.docNumber.replace(/\D/g, '') || '2026001'}</td></tr>
+    <tr><td style="border:none;padding:4px;"><strong>Giảng viên hướng dẫn:</strong></td><td style="border:none;padding:4px;">${f.signerName} (${f.signerTitle})</td></tr>
+  </tbody>
+</table>
+<p style="text-align:center;margin-top:32px;"><em>${f.city}, ${f.dateStr}</em></p>
+<div class="word-page-break" contenteditable="false"></div>
+<h2>LỜI CAM ĐOAN</h2>
+<p>Tôi xin cam đoan khóa luận tốt nghiệp với đề tài "<strong>${f.subject}</strong>" là công trình nghiên cứu độc lập của bản thân dưới sự hướng dẫn của ${f.signerName}. Các số liệu, kết quả trình bày là trung thực và chưa từng công bố trước đây.</p>
+<h2>LỜI CẢM ƠN</h2>
+<p>Em xin gửi lời cảm ơn chân thành tới quý Thầy/Cô ${f.company} và đặc biệt là ${f.signerName} đã tận tình định hướng trong suốt quá trình nghiên cứu.</p>
+<div class="word-page-break" contenteditable="false"></div>
+<h1>CHƯƠNG 1. TỔNG QUAN NGHIÊN CỨU</h1>
+<h2>1.1. Tính cấp thiết của đề tài</h2>
+<p>Trình bày bối cảnh thực tiễn, lý do chọn đề tài và khoảng trống nghiên cứu hiện nay.</p>
+<h2>1.2. Mục tiêu, đối tượng và phạm vi nghiên cứu</h2>
+<ul><li><strong>Mục tiêu:</strong> Phân tích thực trạng và đề xuất giải pháp nâng cao hiệu quả cho ${f.subject}.</li><li><strong>Phương pháp:</strong> Định tính kết hợp khảo sát định lượng &amp; phân tích số liệu.</li></ul>
+<h1>CHƯƠNG 2. CƠ SỞ LÝ LUẬN VÀ PHÂN TÍCH THỰC TRẠNG</h1>
+<p>Hệ thống hóa khái niệm nền tảng, mô hình nghiên cứu và tổng hợp bảng số liệu khảo sát thực tế.</p>
+<h1>CHƯƠNG 3. GIẢI PHÁP VÀ KIẾN NGHỊ</h1>
+<p>Đề xuất lộ trình triển khai, đánh giá tác động và hướng nghiên cứu tiếp theo.</p>
+<h2>TÀI LIỆU THAM KHẢO</h2>
+<p>[1] Nguyễn Văn A (2025). <em>Phương pháp Nghiên cứu Khoa học trong Kinh tế &amp; Công nghệ</em>. NXB Đại học Quốc gia.</p>`,
+  },
+  {
+    id: 'stu_tieuluan_apa',
+    category: 'student',
+    title: 'Tiểu luận Môn học chuẩn APA / IEEE',
+    subtitle: 'Tóm tắt (Abstract), Từ khóa, Nội dung & Tài liệu tham khảo',
+    codePrefix: 'TL',
+    docTypeLabel: 'TIỂU LUẬN MÔN HỌC',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>${f.company.toUpperCase()}</strong><br/><em>BÀI TIỂU LUẬN KẾT THÚC HỌC PHẦN</em></p>
+<h1 style="text-align:center;">${f.subject}</h1>
+<p style="text-align:center;"><strong>Sinh viên:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>GVHD:</strong> ${f.signerName} &nbsp;|&nbsp; ${f.dateStr}</p>
+<div class="word-callout"><strong>Tóm tắt (Abstract):</strong> Bài tiểu luận phân tích chuyên sâu chủ đề ${f.subject}, tổng hợp dữ liệu thực nghiệm và đưa ra khuyến nghị ứng dụng thực tiễn.<br/><strong>Từ khóa:</strong> Nghiên cứu, Phân tích, Đổi mới, ${f.city}.</div>
+<h2>1. Đặt vấn đề</h2>
+<p>Nêu bối cảnh và câu hỏi nghiên cứu trọng tâm của học phần.</p>
+<h2>2. Phân tích &amp; Thảo luận</h2>
+<p>Trình bày lập luận khoa học, dẫn chứng thực tế và so sánh các quan điểm học thuật.</p>
+<h2>3. Kết luận</h2>
+<p>Tổng kết phát hiện chính và bài học ứng dụng.</p>
+<h2>Tài liệu tham khảo (Chuẩn APA 7th)</h2>
+<p>Trần, M. H. (2025). <em>Chuyển đổi số và quản trị hiện đại</em>. NXB Khoa học &amp; Kỹ thuật.</p>`,
+  },
+  {
+    id: 'stu_baocao_thuctap',
+    category: 'student',
+    title: 'Báo cáo Thực tập Doanh nghiệp cuối khóa',
+    subtitle: 'Kèm phiếu nhận xét của Đơn vị thực tập & Giảng viên',
+    codePrefix: 'BCTT',
+    docTypeLabel: 'BÁO CÁO THỰC TẬP',
+    buildBody: (f) => `
+<h1 style="text-align:center;">BÁO CÁO THỰC TẬP TỐT NGHIỆP</h1>
+<p style="text-align:center;"><strong>Đề tài:</strong> ${f.subject}</p>
+<p><strong>Sinh viên thực tập:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>Đơn vị tiếp nhận:</strong> ${f.company}</p>
+<h2>PHẦN 1. GIỚI THIỆU TỔNG QUAN ĐƠN VỊ THỰC TẬP</h2>
+<p>Lịch sử hình thành, cơ cấu tổ chức phòng ban, lĩnh vực hoạt động và thành tựu nổi bật của ${f.company}.</p>
+<h2>PHẦN 2. NỘI DUNG CÔNG VIỆC THỰC TẬP</h2>
+<p>Mô tả chi tiết quy trình nghiệp vụ đã tham gia liên quan đến <strong>${f.subject}</strong>, công cụ sử dụng và kết quả định lượng đạt được.</p>
+<h2>PHẦN 3. NHẬN XÉT &amp; KIẾN NGHỊ HOÀN THIỆN</h2>
+<p>Đánh giá ưu điểm, hạn chế quan sát được và đề xuất giải pháp cải tiến cho doanh nghiệp.</p>
+<h2>PHIẾU NHẬN XÉT CỦA ĐƠN VỊ THỰC TẬP</h2>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:45%"/><col style="width:20%"/><col style="width:35%"/></colgroup>
+  <thead><tr><th>Tiêu chí đánh giá</th><th>Điểm (/10)</th><th>Nhận xét chi tiết</th></tr></thead>
+  <tbody>
+    <tr><td>Ý thức kỷ luật &amp; tác phong công sở</td><td>9.5</td><td>Đi làm đúng giờ, chủ động phối hợp</td></tr>
+    <tr><td>Năng lực chuyên môn &amp; hoàn thành nhiệm vụ</td><td>9.0</td><td>Nắm bắt nhanh quy trình nghiệp vụ</td></tr>
+  </tbody>
+</table>
+${dualSignBlock('Sinh viên thực tập', f.counterparty, 'Xác nhận của Đơn vị thực tập', f.signerName)}`,
+  },
+  {
+    id: 'stu_don_thuctap',
+    category: 'student',
+    title: 'Đơn xin Thực tập tại Doanh nghiệp',
+    subtitle: 'Trình bày mục tiêu, thời gian & cam kết bảo mật',
+    codePrefix: 'ĐXTT',
+    docTypeLabel: 'ĐƠN XIN THỰC TẬP',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>
+<h2 style="text-align:center;">ĐƠN XIN THỰC TẬP TỐT NGHIỆP</h2>
+<p><strong>Kính gửi:</strong> Ban Giám đốc &amp; Phòng Nhân sự — ${f.company}</p>
+<p>Em tên là: <strong>${f.counterparty}</strong>, hiện là sinh viên năm cuối chuyên ngành liên quan đến <strong>${f.subject}</strong>.</p>
+<p>Với mong muốn được trải nghiệm môi trường làm việc thực tế và vận dụng kiến thức đã học, em làm đơn này kính đề nghị Quý Công ty xem xét tiếp nhận em vào thực tập trong thời gian 03 tháng kể từ ${f.dateStr}.</p>
+<p>Em cam kết chấp hành nghiêm nội quy lao động, bảo mật tuyệt đối thông tin nội bộ và hoàn thành tốt mọi nhiệm vụ được giao.</p>
+<p style="text-align:right;"><em>${f.city}, ${f.dateStr}</em><br/><strong>Người làm đơn</strong><br/><br/><strong>${f.counterparty}</strong></p>`,
+  },
+  {
+    id: 'stu_don_baoluu',
+    category: 'student',
+    title: 'Đơn xin Bảo lưu kết quả / Gia hạn học phí',
+    subtitle: 'Gửi Phòng Đào tạo / Ban Giám hiệu nhà trường',
+    codePrefix: 'ĐBL',
+    docTypeLabel: 'ĐƠN XIN BẢO LƯU',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>
+<h2 style="text-align:center;">ĐƠN XIN BẢO LƯU KẾT QUẢ HỌC TẬP</h2>
+<p><strong>Kính gửi:</strong> Ban Giám hiệu &amp; Phòng Công tác Sinh viên — ${f.company}</p>
+<p>Em tên là: <strong>${f.counterparty}</strong>. Lý do đề nghị: <strong>${f.subject}</strong>.</p>
+<p>Kính mong Quý Nhà trường xem xét chấp thuận cho em được bảo lưu kết quả học tập 01 học kỳ để ổn định điều kiện cá nhân và quay lại hoàn thành chương trình đúng quy chế.</p>
+${dualSignBlock('Ý kiến Phụ huynh / Cố vấn học tập', f.signerName, 'Sinh viên làm đơn', f.counterparty)}`,
+  },
+  {
+    id: 'stu_don_phuckhao',
+    category: 'student',
+    title: 'Đơn xin Phúc khảo bài thi kết thúc học phần',
+    subtitle: 'Chuẩn Phòng Khảo thí đại học',
+    codePrefix: 'ĐPK',
+    docTypeLabel: 'ĐƠN PHÚC KHẢO',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>
+<h2 style="text-align:center;">ĐƠN ĐỀ NGHỊ PHÚC KHẢO BÀI THI</h2>
+<p><strong>Kính gửi:</strong> Phòng Khảo thí &amp; Đảm bảo Chất lượng — ${f.company}</p>
+<p><strong>Họ tên sinh viên:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>Học phần đề nghị phúc khảo:</strong> ${f.subject}</p>
+<p>Sau khi xem kết quả điểm công bố, em nhận thấy điểm số chưa phản ánh đúng phần bài làm của mình. Kính đề nghị Quý Phòng xem xét chấm phúc khảo theo quy định hiện hành.</p>
+<p style="text-align:right;"><em>${f.city}, ${f.dateStr}</em><br/><strong>${f.counterparty}</strong></p>`,
+  },
+  {
+    id: 'stu_nckh',
+    category: 'student',
+    title: 'Thuyết minh Đề tài Nghiên cứu Khoa học Sinh viên',
+    subtitle: 'Mục tiêu, tiến độ thực hiện & dự trù kinh phí',
+    codePrefix: 'NCKH',
+    docTypeLabel: 'THUYẾT MINH NCKH',
+    buildBody: (f) => `
+<h1 style="text-align:center;">THUYẾT MINH ĐỀ TÀI NGHIÊN CỨU KHOA HỌC SINH VIÊN</h1>
+<p><strong>Tên đề tài:</strong> ${f.subject}</p>
+<p><strong>Chủ nhiệm đề tài:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>GV Hướng dẫn:</strong> ${f.signerName} &nbsp;|&nbsp; <strong>Đơn vị:</strong> ${f.company}</p>
+<h3>1. Tính mới và Mục tiêu nghiên cứu</h3>
+<p>Giải quyết bài toán thực tiễn với phương pháp tiếp cận định lượng hiện đại và khả năng nhân rộng cao.</p>
+<h3>2. Tiến độ thực hiện (06 tháng)</h3>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:20%"/><col style="width:50%"/><col style="width:30%"/></colgroup>
+  <thead><tr><th>Giai đoạn</th><th>Nội dung công việc</th><th>Sản phẩm đầu ra</th></tr></thead>
+  <tbody>
+    <tr><td>Tháng 1–2</td><td>Tổng quan tài liệu &amp; thiết kế bảng hỏi</td><td>Đề cương &amp; Bộ công cụ</td></tr>
+    <tr><td>Tháng 3–4</td><td>Thu thập dữ liệu &amp; phân tích mô hình</td><td>Bộ dữ liệu &amp; Kết quả xử lý</td></tr>
+    <tr><td>Tháng 5–6</td><td>Viết báo cáo tổng kết &amp; nghiệm thu</td><td>Báo cáo toàn văn &amp; Slide</td></tr>
+  </tbody>
+</table>
+<p><strong>Kinh phí dự trù:</strong> <strong>${f.amount}</strong> (<em>${numberToVietnameseWords(f.amount, 'vnd')}</em>).</p>`,
+  },
+  {
+    id: 'stu_cv_fresher',
+    category: 'student',
+    title: 'CV Sinh viên Mới ra trường / Thực tập sinh (ATS)',
+    subtitle: 'Bố cục tối ưu hệ thống lọc CV, nhấn mạnh GPA & Đồ án',
+    codePrefix: 'CV-SV',
+    docTypeLabel: 'CV SINH VIÊN',
+    buildBody: (f) => `
+<h1 style="margin-bottom:2px;">${f.counterparty.toUpperCase()}</h1>
+<p><strong>Ứng tuyển:</strong> Thực tập sinh / Fresher ${f.subject} &nbsp;|&nbsp; <strong>Khu vực:</strong> ${f.city} &nbsp;|&nbsp; <strong>Email:</strong> sinhvien@email.edu.vn</p>
+<hr/>
+<h3>HỌC VẤN</h3>
+<p><strong>${f.company}</strong> — GPA: 3.65/4.0 (Loại Giỏi) · Chứng chỉ IELTS 7.0 &amp; MOS Excel Expert.</p>
+<h3>ĐỒ ÁN &amp; HOẠT ĐỘNG NỔI BẬT</h3>
+<ul>
+  <li><strong>Nhóm trưởng Đồ án ${f.subject}:</strong> Phân tích dữ liệu và trình bày giải pháp đạt điểm 9.5/10.</li>
+  <li><strong>CLB Học thuật &amp; Tình nguyện:</strong> Điều phối sự kiện quy mô 300 sinh viên, quản lý ngân sách ${f.amount}.</li>
+</ul>
+<h3>KỸ NĂNG CHUYÊN MÔN</h3>
+<p>Microsoft Word chuẩn NĐ 30, Excel nâng cao (Pivot, VLOOKUP, Dashboard), PowerPoint thuyết trình &amp; tư duy làm việc nhóm.</p>`,
+  },
+  {
+    id: 'stu_thu_gioithieu',
+    category: 'student',
+    title: 'Thư giới thiệu Học bổng / Du học (Recommendation)',
+    subtitle: 'Thư xác nhận năng lực từ Giảng viên / Quản lý',
+    codePrefix: 'LOR',
+    docTypeLabel: 'THƯ GIỚI THIỆU',
+    buildBody: (f) => `
+<p><strong>${f.company.toUpperCase()}</strong><br/><em>${f.city}, ${f.dateStr}</em></p>
+<h2 style="text-align:center;">THƯ GIỚI THIỆU (LETTER OF RECOMMENDATION)</h2>
+<p><strong>Kính gửi:</strong> Hội đồng Xét tuyển Học bổng &amp; Tuyển sinh</p>
+<p>Tôi là <strong>${f.signerName}</strong> (${f.signerTitle} tại ${f.company}). Tôi rất hân hạnh viết thư này để trân trọng giới thiệu ứng viên <strong>${f.counterparty}</strong> cho chương trình <strong>${f.subject}</strong>.</p>
+<p>Trong quá trình học tập và nghiên cứu, ${f.counterparty} luôn thể hiện tư duy phân tích sắc bén, tinh thần chủ động và phẩm chất lãnh đạo nổi bật trong top 5% sinh viên xuất sắc nhất.</p>
+<p>Tôi hoàn toàn tin tưởng ứng viên sẽ gặt hái nhiều thành công và đóng góp giá trị tích cực cho chương trình.</p>
+<p style="text-align:right;"><strong>Trân trọng,</strong><br/><strong>${f.signerName}</strong><br/><em>${f.signerTitle}</em></p>`,
+  },
+  {
+    id: 'stu_hop_nhom',
+    category: 'student',
+    title: 'Biên bản Họp nhóm & Đánh giá % Đóng góp Bài tập lớn',
+    subtitle: 'Bảng phân công deadline & chấm điểm chéo thành viên',
+    codePrefix: 'BBN',
+    docTypeLabel: 'BIÊN BẢN NHÓM',
+    buildBody: (f) => `
+<h2 style="text-align:center;">BIÊN BẢN PHÂN CÔNG &amp; ĐÁNH GIÁ NHÓM BÀI TẬP LỚN</h2>
+<p><strong>Học phần / Đề tài:</strong> ${f.subject} &nbsp;|&nbsp; <strong>Nhóm trưởng:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>Ngày họp:</strong> ${f.dateStr}</p>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:26%"/><col style="width:36%"/><col style="width:18%"/><col style="width:20%"/></colgroup>
+  <thead><tr><th>Thành viên</th><th>Nhiệm vụ phụ trách</th><th>Deadline</th><th>% Hoàn thành</th></tr></thead>
+  <tbody>
+    <tr><td>${f.counterparty} (Nhóm trưởng)</td><td>Tổng hợp khung đề tài, biên tập Word &amp; rà soát</td><td>Thứ 6</td><td>100%</td></tr>
+    <tr><td>Thành viên 2</td><td>Thu thập số liệu thực tế &amp; xử lý bảng Excel</td><td>Thứ 5</td><td>100%</td></tr>
+    <tr><td>Thành viên 3</td><td>Thiết kế Slide PowerPoint &amp; thuyết trình</td><td>Thứ 7</td><td>100%</td></tr>
+  </tbody>
+</table>
+<p>Tất cả thành viên thống nhất mức phân chia điểm đóng góp và ký xác nhận bên dưới.</p>`,
+  },
+
+  // ==================== 7. MARKETING – STARTUP – QUẢN TRỊ DỰ ÁN (9) ====================
+  {
+    id: 'mkt_imc_plan',
+    category: 'startup_mkt',
+    title: 'Kế hoạch Chiến dịch Marketing Tổng thể (IMC Plan)',
+    subtitle: 'Mục tiêu, Chân dung KH, Thông điệp, Kênh & Ngân sách KPI',
+    codePrefix: 'IMC',
+    docTypeLabel: 'KẾ HOẠCH MARKETING',
+    buildBody: (f) => `
+<h1 style="text-align:center;">KẾ HOẠCH CHIẾN DỊCH MARKETING (IMC PLAN)</h1>
+<p style="text-align:center;"><strong>Chiến dịch:</strong> ${f.subject} &nbsp;|&nbsp; <strong>Đơn vị:</strong> ${f.company} &nbsp;|&nbsp; <strong>Ngân sách:</strong> ${f.amount}</p>
+<h2>1. Mục tiêu chiến dịch (SMART)</h2>
+<ul><li>Tăng độ nhận diện thương hiệu đạt 500.000 lượt tiếp cận tự nhiên &amp; trả phí.</li><li>Chuyển đổi tối thiểu 1.500 khách hàng tiềm năng (MQL) với ROAS &ge; 4.0x.</li></ul>
+<h2>2. Phân bổ Kênh &amp; Ngân sách</h2>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:28%"/><col style="width:22%"/><col style="width:25%"/><col style="width:25%"/></colgroup>
+  <thead><tr><th>Kênh triển khai</th><th>Tỷ trọng</th><th>Nội dung chủ đạo</th><th>KPI cam kết</th></tr></thead>
+  <tbody>
+    <tr><td>Facebook / TikTok Ads</td><td>45%</td><td>Video ngắn case-study &amp; ưu đãi</td><td>1.000 Leads</td></tr>
+    <tr><td>SEO / Content / PR</td><td>30%</td><td>Bài chuyên sâu &amp; Landing Page</td><td>20.000 Traffic</td></tr>
+    <tr><td>Email / CRM / Sự kiện</td><td>25%</td><td>Webinar &amp; chăm sóc giữ chân</td><td>Tỷ lệ chốt 18%</td></tr>
+  </tbody>
+</table>
+${dualSignBlock('Trưởng nhóm Marketing', f.counterparty, 'Phê duyệt ngân sách', f.signerName)}`,
+  },
+  {
+    id: 'mkt_okr_quarter',
+    category: 'startup_mkt',
+    title: 'Bảng Mục tiêu & Kết quả then chốt (OKR Quý)',
+    subtitle: 'Căn chỉnh Objective – Key Results – Tỷ lệ hoàn thành',
+    codePrefix: 'OKR',
+    docTypeLabel: 'BẢNG OKR QUÝ',
+    buildBody: (f) => `
+<h1 style="text-align:center;">BẢNG QUẢN TRỊ MỤC TIÊU OKR QUÝ</h1>
+<p><strong>Đơn vị / Team:</strong> ${f.company} &nbsp;|&nbsp; <strong>Phụ trách:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>Trọng tâm:</strong> ${f.subject}</p>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:28%"/><col style="width:42%"/><col style="width:15%"/><col style="width:15%"/></colgroup>
+  <thead><tr><th>Objective (Mục tiêu)</th><th>Key Results (Kết quả đo lường)</th><th>Mục tiêu</th><th>Tiến độ</th></tr></thead>
+  <tbody>
+    <tr><td rowspan="2"><strong>O1:</strong> Tăng trưởng đột phá ${f.subject}</td><td>KR1: Doanh thu mới đạt ${f.amount}</td><td>100%</td><td>75%</td></tr>
+    <tr><td>KR2: Chỉ số hài lòng NPS khách hàng &ge; 65</td><td>65 điểm</td><td>82%</td></tr>
+    <tr><td><strong>O2:</strong> Tối ưu hiệu suất vận hành</td><td>KR1: Giảm 30% thời gian xử lý quy trình nội bộ</td><td>-30%</td><td>90%</td></tr>
+  </tbody>
+</table>`,
+  },
+  {
+    id: 'mkt_prd_spec',
+    category: 'startup_mkt',
+    title: 'Tài liệu Đặc tả Sản phẩm (PRD – Product Spec)',
+    subtitle: 'Bối cảnh, User Stories, Tiêu chí nghiệm thu & Lộ trình',
+    codePrefix: 'PRD',
+    docTypeLabel: 'ĐẶC TẢ SẢN PHẨM',
+    buildBody: (f) => `
+<h1>PRODUCT REQUIREMENTS DOCUMENT (PRD)</h1>
+<p><strong>Tính năng / Sản phẩm:</strong> ${f.subject} &nbsp;|&nbsp; <strong>Product Owner:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>Ngày cập nhật:</strong> ${f.dateStr}</p>
+<h2>1. Vấn đề cần giải quyết (Problem Statement)</h2>
+<p>Người dùng gặp khó khăn trong việc đồng bộ quy trình và tốn thời gian thao tác thủ công. Phiên bản này tự động hóa luồng cốt lõi.</p>
+<h2>2. User Stories &amp; Tiêu chí nghiệm thu (Acceptance Criteria)</h2>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:15%"/><col style="width:45%"/><col style="width:40%"/></colgroup>
+  <thead><tr><th>Mã</th><th>User Story</th><th>Tiêu chí nghiệm thu (AC)</th></tr></thead>
+  <tbody>
+    <tr><td>US-01</td><td>Là người dùng, tôi muốn tạo mẫu nhanh trong 1 chạm</td><td>Phản hồi &lt; 300ms, hoạt động mượt trên cả Desktop &amp; Mobile</td></tr>
+    <tr><td>US-02</td><td>Là quản trị viên, tôi muốn xuất báo cáo PDF/DOCX</td><td>Giữ nguyên bố cục chuẩn A4, không lỗi font tiếng Việt</td></tr>
+  </tbody>
+</table>
+<h2>3. Chỉ số đo lường thành công (Success Metrics)</h2>
+<p>Tỷ lệ kích hoạt tính năng đạt &ge; 60% người dùng hoạt động trong 30 ngày đầu ra mắt.</p>`,
+  },
+  {
+    id: 'mkt_sop_process',
+    category: 'startup_mkt',
+    title: 'Quy trình Vận hành Chuẩn (SOP Doanh nghiệp)',
+    subtitle: 'Phạm vi áp dụng, Lưu đồ 5 bước & Trách nhiệm RACI',
+    codePrefix: 'SOP',
+    docTypeLabel: 'QUY TRÌNH CHUẨN SOP',
+    buildBody: (f) => `
+${nd30Header(f, 'SOP')}
+<h2 style="text-align:center;">QUY TRÌNH VẬN HÀNH CHUẨN (SOP)</h2>
+<p style="text-align:center;"><strong>Tên quy trình:</strong> ${f.subject}</p>
+<p><strong>1. Mục đích &amp; Phạm vi:</strong> Chuẩn hóa thao tác nghiệp vụ, giảm sai sót dưới 1% trên toàn bộ bộ phận thuộc ${f.company}.</p>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:14%"/><col style="width:36%"/><col style="width:25%"/><col style="width:25%"/></colgroup>
+  <thead><tr><th>Bước</th><th>Nội dung thực hiện</th><th>Người phụ trách</th><th>SLA thời gian</th></tr></thead>
+  <tbody>
+    <tr><td>Bước 1</td><td>Tiếp nhận yêu cầu &amp; phân loại hồ sơ</td><td>${f.counterparty}</td><td>Trong 02 giờ</td></tr>
+    <tr><td>Bước 2</td><td>Thẩm định chuyên môn &amp; kiểm tra chéo</td><td>Trưởng nhóm</td><td>Trong 04 giờ</td></tr>
+    <tr><td>Bước 3</td><td>Phê duyệt ban hành &amp; lưu trữ hệ thống</td><td>${f.signerName}</td><td>Trong 01 ngày</td></tr>
+  </tbody>
+</table>
+${nd30SignBlock(f)}`,
+  },
+  {
+    id: 'mkt_press_release',
+    category: 'startup_mkt',
+    title: 'Thông cáo Báo chí (Press Release)',
+    subtitle: 'Cấu trúc chuẩn PR, Trích dẫn Lãnh đạo & Liên hệ Truyền thông',
+    codePrefix: 'PR',
+    docTypeLabel: 'THÔNG CÁO BÁO CHÍ',
+    buildBody: (f) => `
+<p style="text-align:right;"><strong>THÔNG CÁO BÁO CHÍ · PHÁT HÀNH NGAY</strong></p>
+<h1>${f.company.toUpperCase()} CHÍNH THỨC RA MẮT ${f.subject.toUpperCase()}</h1>
+<p><em>${f.city}, ${f.dateStr}</em> — Hôm nay, <strong>${f.company}</strong> công bố cột mốc quan trọng với việc triển khai <strong>${f.subject}</strong>, hướng tới tối ưu trải nghiệm khách hàng và nâng cao năng suất doanh nghiệp Việt Nam.</p>
+<blockquote>"Sứ mệnh của chúng tôi là mang đến giải pháp đột phá, đơn giản nhưng mạnh mẽ, đồng hành cùng sự phát triển bền vững của đối tác." — <strong>${f.signerName}</strong>, ${f.signerTitle} ${f.company} chia sẻ.</blockquote>
+<h3>Về ${f.company}</h3>
+<p>${f.company} là đơn vị tiên phong trong lĩnh vực công nghệ và dịch vụ doanh nghiệp. <strong>Liên hệ truyền thông:</strong> ${f.counterparty}.</p>`,
+  },
+  {
+    id: 'mkt_agile_sprint',
+    category: 'startup_mkt',
+    title: 'Biên bản Họp Agile Sprint Review & Retrospective',
+    subtitle: 'What Went Well · What to Improve · Action Items',
+    codePrefix: 'SPR',
+    docTypeLabel: 'SPRINT RETROSPECTIVE',
+    buildBody: (f) => `
+<h2 style="text-align:center;">BIÊN BẢN SPRINT REVIEW &amp; RETROSPECTIVE</h2>
+<p><strong>Dự án / Sprint:</strong> ${f.subject} &nbsp;|&nbsp; <strong>Scrum Master:</strong> ${f.counterparty} &nbsp;|&nbsp; <strong>Ngày:</strong> ${f.dateStr}</p>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:33%"/><col style="width:33%"/><col style="width:34%"/></colgroup>
+  <thead><tr><th>Điểm làm tốt (Start/Keep)</th><th>Cần cải thiện (Stop/Fix)</th><th>Hành động Sprint tới (Action)</th></tr></thead>
+  <tbody>
+    <tr><td>Hoàn thành 95% story points đúng hạn</td><td>Kiểm thử giao diện mobile cần sớm hơn</td><td>Tự động chạy checklist QA trước khi merge</td></tr>
+  </tbody>
+</table>`,
+  },
+  {
+    id: 'mkt_event_brief',
+    category: 'startup_mkt',
+    title: 'Kế hoạch Tổ chức Sự kiện / Hội thảo (Event Brief)',
+    subtitle: 'Timeline chương trình, Checklist hậu cần & Ngân sách',
+    codePrefix: 'EVT',
+    docTypeLabel: 'KẾ HOẠCH SỰ KIỆN',
+    buildBody: (f) => `
+<h1 style="text-align:center;">KẾ HOẠCH TỔ CHỨC SỰ KIỆN / HỘI THẢO</h1>
+<p><strong>Tên sự kiện:</strong> ${f.subject} &nbsp;|&nbsp; <strong>Đơn vị tổ chức:</strong> ${f.company} &nbsp;|&nbsp; <strong>Dự toán:</strong> ${f.amount}</p>
+<h3>Kịch bản Timeline Chương trình</h3>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:20%"/><col style="width:50%"/><col style="width:30%"/></colgroup>
+  <thead><tr><th>Khung giờ</th><th>Hạng mục nội dung</th><th>Phụ trách</th></tr></thead>
+  <tbody>
+    <tr><td>08:00 – 08:30</td><td>Đón tiếp khách mời, Check-in &amp; Teabreak</td><td>Lễ tân &amp; Hậu cần</td></tr>
+    <tr><td>08:30 – 09:00</td><td>Phát biểu khai mạc của ${f.signerName}</td><td>Ban Tổ chức</td></tr>
+    <tr><td>09:00 – 11:00</td><td>Tọa đàm chuyên sâu &amp; Hỏi đáp Q&amp;A</td><td>${f.counterparty}</td></tr>
+  </tbody>
+</table>`,
+  },
+  {
+    id: 'mkt_swot_analysis',
+    category: 'startup_mkt',
+    title: 'Báo cáo Phân tích Chiến lược SWOT & Đối thủ',
+    subtitle: 'Ma trận 4 góc Điểm mạnh – Điểm yếu – Cơ hội – Thách thức',
+    codePrefix: 'SWOT',
+    docTypeLabel: 'PHÂN TÍCH SWOT',
+    buildBody: (f) => `
+<h1 style="text-align:center;">PHÂN TÍCH CHIẾN LƯỢC SWOT</h1>
+<p style="text-align:center;"><strong>Đối tượng phân tích:</strong> ${f.subject} — ${f.company} (${f.dateStr})</p>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:50%"/><col style="width:50%"/></colgroup>
+  <thead><tr><th>ĐIỂM MẠNH (STRENGTHS)</th><th>ĐIỂM YẾU (WEAKNESSES)</th></tr></thead>
+  <tbody>
+    <tr><td>Sản phẩm tối ưu riêng cho người dùng Việt, chi phí linh hoạt, tốc độ phản hồi nhanh.</td><td>Độ phủ thương hiệu ở phân khúc mới cần tiếp tục mở rộng.</td></tr>
+    <tr><th>CƠ HỘI (OPPORTUNITIES)</th><th>THÁCH THỨC (THREATS)</th></tr>
+    <tr><td>Xu hướng chuyển đổi số mạnh mẽ ở khối doanh nghiệp SME và sinh viên.</td><td>Cạnh tranh gay gắt về giá và tốc độ cập nhật công nghệ.</td></tr>
+  </tbody>
+</table>`,
+  },
+  {
+    id: 'mkt_company_profile',
+    category: 'startup_mkt',
+    title: 'Hồ sơ Giới thiệu Năng lực Doanh nghiệp (Profile)',
+    subtitle: 'Tầm nhìn, Sứ mệnh, Dịch vụ lõi & Khách hàng tiêu biểu',
+    codePrefix: 'PRO',
+    docTypeLabel: 'HỒ SƠ NĂNG LỰC',
+    buildBody: (f) => `
+<h1 style="text-align:center;">HỒ SƠ NĂNG LỰC DOANH NGHIỆP</h1>
+<p style="text-align:center;"><strong>${f.company.toUpperCase()}</strong> · <em>${f.city}</em></p>
+<h2>1. Giới thiệu chung</h2>
+<p>${f.company} cung cấp giải pháp toàn diện trong lĩnh vực <strong>${f.subject}</strong> với đội ngũ chuyên gia giàu kinh nghiệm và quy trình đạt chuẩn quốc tế.</p>
+<h2>2. Tầm nhìn – Sứ mệnh – Giá trị cốt lõi</h2>
+<ul><li><strong>Tầm nhìn:</strong> Trở thành đối tác công nghệ &amp; dịch vụ tin cậy hàng đầu khu vực.</li><li><strong>Giá trị cốt lõi:</strong> Tận tâm · Minh bạch · Đổi mới liên tục.</li></ul>
+<p><strong>Đại diện liên hệ hợp tác:</strong> ${f.signerName} (${f.signerTitle}).</p>`,
+  },
+
+  // ==================== 8. PHÁP LÝ – BẤT ĐỘNG SẢN – GIAO DỊCH (9) ====================
+  {
+    id: 'leg_thue_nha',
+    category: 'legal_property',
+    title: 'Hợp đồng Thuê nhà ở / Căn hộ chung cư',
+    subtitle: 'Đầy đủ điều khoản đặt cọc, điện nước, sửa chữa & chấm dứt',
+    codePrefix: 'HĐTN',
+    docTypeLabel: 'HỢP ĐỒNG THUÊ NHÀ',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>
+<h2 style="text-align:center;">HỢP ĐỒNG THUÊ NHÀ Ở / CĂN HỘ</h2>
+<p>Hôm nay, ${f.dateStr}, tại ${f.city}, chúng tôi gồm:</p>
+<p><strong>BÊN CHO THUÊ (Bên A):</strong> Ông/Bà ${f.signerName} — Chủ sở hữu hợp pháp căn hộ/nhà tại: ${f.subject}.</p>
+<p><strong>BÊN THUÊ (Bên B):</strong> Ông/Bà ${f.counterparty}.</p>
+<p><strong>Điều 1. Giá thuê &amp; Tiền đặt cọc:</strong> Giá thuê hàng tháng là <strong>${f.amount}</strong> (<em>Bằng chữ: ${numberToVietnameseWords(f.amount, 'vnd')}</em>), thanh toán vào ngày 05 hàng tháng. Bên B đặt cọc 02 tháng tiền thuê để đảm bảo thực hiện hợp đồng.</p>
+<p><strong>Điều 2. Quyền &amp; Nghĩa vụ hai bên:</strong> Bên A bàn giao nhà và trang thiết bị đúng hiện trạng; Bên B sử dụng đúng mục đích để ở, thanh toán chi phí điện, nước, internet theo thực tế và giữ gìn vệ sinh, an ninh trật tự.</p>
+${dualSignBlock('Bên Thuê (Bên B)', f.counterparty, 'Bên Cho Thuê (Bên A)', f.signerName)}`,
+  },
+  {
+    id: 'leg_datcoc_bds',
+    category: 'legal_property',
+    title: 'Hợp đồng Đặt cọc Mua bán Nhà đất / Bất động sản',
+    subtitle: 'Quy định rõ phạt cọc, thời hạn công chứng & nghĩa vụ thuế',
+    codePrefix: 'HĐĐC',
+    docTypeLabel: 'HỢP ĐỒNG ĐẶT CỌC',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>
+<h2 style="text-align:center;">HỢP ĐỒNG ĐẶT CỌC CHUYỂN NHƯỢNG BẤT ĐỘNG SẢN</h2>
+<p><strong>Bên Nhận Đặt Cọc (Bên A):</strong> ${f.signerName} &nbsp;|&nbsp; <strong>Bên Đặt Cọc (Bên B):</strong> ${f.counterparty}</p>
+<p><strong>Điều 1. Tài sản giao dịch:</strong> Bất động sản tọa lạc tại <strong>${f.subject}</strong> đảm bảo pháp lý sạch, không tranh chấp, không kê biên.</p>
+<p><strong>Điều 2. Số tiền đặt cọc:</strong> <strong>${f.amount}</strong> (<em>Bằng chữ: ${numberToVietnameseWords(f.amount, 'vnd')}</em>). Thời hạn ký hợp đồng công chứng mua bán trong vòng 30 ngày kể từ ${f.dateStr}.</p>
+<p><strong>Điều 3. Xử lý tiền cọc:</strong> Nếu Bên B từ chối mua sẽ mất tiền cọc; nếu Bên A từ chối bán sẽ hoàn trả tiền cọc và bồi thường số tiền tương đương tiền cọc theo Bộ luật Dân sự 2015.</p>
+${dualSignBlock('Bên Đặt Cọc (Bên B)', f.counterparty, 'Bên Nhận Cọc (Bên A)', f.signerName)}`,
+  },
+  {
+    id: 'leg_muaban_xe',
+    category: 'legal_property',
+    title: 'Hợp đồng Mua bán Xe máy / Ô tô cá nhân',
+    subtitle: 'Ghi rõ biển số, số khung/máy, cam kết nguồn gốc hợp pháp',
+    codePrefix: 'HĐMBX',
+    docTypeLabel: 'MUA BÁN PHƯƠNG TIỆN',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>
+<h2 style="text-align:center;">HỢP ĐỒNG MUA BÁN PHƯƠNG TIỆN GIAO THÔNG</h2>
+<p><strong>Bên Bán:</strong> ${f.signerName} &nbsp;|&nbsp; <strong>Bên Mua:</strong> ${f.counterparty}</p>
+<p><strong>Thông tin phương tiện:</strong> ${f.subject} (Giấy đăng ký xe chính chủ, đầy đủ hồ sơ sang tên).</p>
+<p><strong>Giá chuyển nhượng:</strong> <strong>${f.amount}</strong> (<em>Bằng chữ: ${numberToVietnameseWords(f.amount, 'vnd')}</em>).</p>
+<p>Bên Bán cam kết xe thuộc quyền sở hữu hợp pháp, không cầm cố thế chấp và chịu trách nhiệm mọi vi phạm phát sinh trước thời điểm bàn giao (${f.dateStr}).</p>
+${dualSignBlock('Bên Mua', f.counterparty, 'Bên Bán', f.signerName)}`,
+  },
+  {
+    id: 'leg_uy_quyen',
+    category: 'legal_property',
+    title: 'Giấy Ủy quyền Cá nhân / Doanh nghiệp',
+    subtitle: 'Phạm vi ủy quyền, thời hạn & trách nhiệm pháp lý rõ ràng',
+    codePrefix: 'GUQ',
+    docTypeLabel: 'GIẤY ỦY QUYỀN',
+    buildBody: (f) => `
+${nd30Header(f, 'GUQ')}
+<h2 style="text-align:center;">GIẤY ỦY QUYỀN</h2>
+<p><strong>Bên Ủy quyền:</strong> ${f.signerName} (${f.signerTitle} — ${f.company}).</p>
+<p><strong>Bên Được Ủy quyền:</strong> Ông/Bà <strong>${f.counterparty}</strong>.</p>
+<p><strong>Nội dung &amp; Phạm vi ủy quyền:</strong> Thay mặt Bên Ủy quyền thực hiện các thủ tục, ký nhận hồ sơ liên quan đến: <strong>${f.subject}</strong> theo đúng quy định pháp luật.</p>
+<p><strong>Thời hạn ủy quyền:</strong> Có hiệu lực kể từ ${f.dateStr} cho đến khi hoàn tất công việc được ủy quyền.</p>
+${dualSignBlock('Bên Được Ủy quyền', f.counterparty, 'Bên Ủy quyền', f.signerName)}`,
+  },
+  {
+    id: 'leg_nda_bilingual',
+    category: 'legal_property',
+    title: 'Thỏa thuận Bảo mật Thông tin Song ngữ (NDA)',
+    subtitle: 'Bảo vệ bí mật kinh doanh, mã nguồn & dữ liệu khách hàng',
+    codePrefix: 'NDA',
+    docTypeLabel: 'THỎA THUẬN BẢO MẬT',
+    buildBody: (f) => `
+<h2 style="text-align:center;">THỎA THUẬN BẢO MẬT THÔNG TIN (NON-DISCLOSURE AGREEMENT)</h2>
+<p>Hôm nay, ${f.dateStr}, giữa <strong>${f.company}</strong> (Bên Tiết lộ / Disclosing Party) và <strong>${f.counterparty}</strong> (Bên Tiếp nhận / Receiving Party) cùng thỏa thuận bảo mật đối với dự án: <strong>${f.subject}</strong>.</p>
+<p><strong>1. Thông tin mật (Confidential Information):</strong> Bao gồm toàn bộ tài liệu kỹ thuật, mã nguồn, danh sách khách hàng, báo giá và chiến lược kinh doanh được trao đổi dưới mọi hình thức.</p>
+<p><strong>2. Nghĩa vụ bảo mật (Confidentiality Obligations):</strong> Bên Tiếp nhận cam kết không sao chép, tiết lộ hoặc sử dụng Thông tin mật cho bên thứ ba trong suốt thời gian hợp tác và tối thiểu 03 năm sau khi kết thúc.</p>
+${dualSignBlock('Bên Tiếp nhận (Receiving Party)', f.counterparty, 'Bên Tiết lộ (Disclosing Party)', f.signerName)}`,
+  },
+  {
+    id: 'leg_bcc_hoptac',
+    category: 'legal_property',
+    title: 'Hợp đồng Hợp tác Kinh doanh & Chia lợi nhuận (BCC)',
+    subtitle: 'Tỷ lệ góp vốn, cơ chế quản trị & phân chia doanh thu',
+    codePrefix: 'BCC',
+    docTypeLabel: 'HỢP TÁC KINH DOANH',
+    buildBody: (f) => `
+${nd30Header(f, 'BCC')}
+<h2 style="text-align:center;">HỢP ĐỒNG HỢP TÁC KINH DOANH (BCC)</h2>
+<p>Giữa <strong>${f.company}</strong> (Bên A) và <strong>${f.counterparty}</strong> (Bên B) cùng hợp tác đầu tư và vận hành dự án: <strong>${f.subject}</strong>.</p>
+<p><strong>Tổng vốn góp hợp tác:</strong> <strong>${f.amount}</strong> (<em>Bằng chữ: ${numberToVietnameseWords(f.amount, 'vnd')}</em>). Lợi nhuận sau thuế được quyết toán định kỳ hàng quý và phân chia theo đúng tỷ lệ vốn góp thực tế của mỗi bên.</p>
+${dualSignBlock('Đại diện Bên B', f.counterparty, 'Đại diện Bên A', f.signerName)}`,
+  },
+  {
+    id: 'leg_bangiao_canho',
+    category: 'legal_property',
+    title: 'Biên bản Bàn giao Căn hộ & Danh mục Nội thất',
+    subtitle: 'Ghi chỉ số điện nước, chìa khóa, thẻ từ & tình trạng thiết bị',
+    codePrefix: 'BBBG-CH',
+    docTypeLabel: 'BÀN GIAO CĂN HỘ',
+    buildBody: (f) => `
+<h2 style="text-align:center;">BIÊN BẢN BÀN GIAO CĂN HỘ &amp; TRANG THIẾT BỊ</h2>
+<p>Hôm nay, ${f.dateStr}, <strong>${f.signerName}</strong> tiến hành bàn giao căn hộ tại <strong>${f.subject}</strong> cho Ông/Bà <strong>${f.counterparty}</strong>:</p>
+<table style="width:100%;table-layout:fixed;">
+  <colgroup><col style="width:12%"/><col style="width:44%"/><col style="width:16%"/><col style="width:28%"/></colgroup>
+  <thead><tr><th>STT</th><th>Hạng mục bàn giao</th><th>Số lượng</th><th>Tình trạng hiện tại</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Chìa khóa cửa chính &amp; Thẻ từ thang máy</td><td>02 bộ</td><td>Hoạt động tốt</td></tr>
+    <tr><td>2</td><td>Điều hòa, Máy giặt, Tủ lạnh, Bếp từ</td><td>04 máy</td><td>Nguyên vẹn, chạy ổn định</td></tr>
+    <tr><td>3</td><td>Chỉ số công tơ Điện / Nước bàn giao</td><td>Chốt số</td><td>Điện: _____ kWh · Nước: _____ m³</td></tr>
+  </tbody>
+</table>
+${dualSignBlock('Bên Nhận bàn giao', f.counterparty, 'Bên Bàn giao', f.signerName)}`,
+  },
+  {
+    id: 'leg_khieunai_baohanh',
+    category: 'legal_property',
+    title: 'Đơn Khiếu nại / Yêu cầu Bảo hành & Đổi trả',
+    subtitle: 'Bảo vệ quyền lợi người tiêu dùng & đối tác dịch vụ',
+    codePrefix: 'ĐKN-BH',
+    docTypeLabel: 'YÊU CẦU BẢO HÀNH',
+    buildBody: (f) => `
+<p style="text-align:center;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong></p>
+<h2 style="text-align:center;">ĐƠN YÊU CẦU BẢO HÀNH &amp; GIẢI QUYẾT KHIẾU NẠI</h2>
+<p><strong>Kính gửi:</strong> Bộ phận Chăm sóc Khách hàng — ${f.company}</p>
+<p>Tôi tên là: <strong>${f.counterparty}</strong>. Tôi đã mua/sử dụng sản phẩm dịch vụ: <strong>${f.subject}</strong> với giá trị <strong>${f.amount}</strong>.</p>
+<p>Hiện sản phẩm gặp lỗi kỹ thuật không đúng cam kết. Tôi đề nghị Quý Công ty kiểm tra, tiến hành bảo hành hoặc đổi mới trong vòng 05 ngày làm việc kể từ ${f.dateStr}.</p>
+<p style="text-align:right;"><em>${f.city}, ${f.dateStr}</em><br/><strong>${f.counterparty}</strong></p>`,
+  },
+  {
+    id: 'leg_camket_ip',
+    category: 'legal_property',
+    title: 'Cam kết Sở hữu Trí tuệ & Không cạnh tranh (IP/NC)',
+    subtitle: 'Dành cho nhân sự chủ chốt, lập trình viên & nhà thiết kế',
+    codePrefix: 'CK-IP',
+    docTypeLabel: 'CAM KẾT SỞ HỮU TRÍ TUỆ',
+    buildBody: (f) => `
+${nd30Header(f, 'CK-IP')}
+<h2 style="text-align:center;">BẢN CAM KẾT SỞ HỮU TRÍ TUỆ &amp; BẢO MẬT</h2>
+<p>Tôi là <strong>${f.counterparty}</strong>, nhân sự thực hiện dự án <strong>${f.subject}</strong> tại <strong>${f.company}</strong>, tự nguyện cam kết:</p>
+<ol>
+  <li>Toàn bộ sản phẩm trí tuệ, thiết kế, tài liệu và mã nguồn phát sinh trong quá trình thực hiện công việc thuộc quyền sở hữu hợp pháp của ${f.company}.</li>
+  <li>Không sao chép, chuyển giao tài liệu mật hoặc lôi kéo khách hàng của Công ty trong thời gian 12 tháng sau khi kết thúc hợp tác.</li>
+</ol>
+${dualSignBlock('Người cam kết', f.counterparty, 'Xác nhận của Công ty', f.signerName)}`,
   },
 ];

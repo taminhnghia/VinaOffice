@@ -20,10 +20,12 @@ import {
   Play,
   Plus,
   Printer,
+  Redo2,
   Sparkles,
   Square,
   Trash2,
   Type as TypeIcon,
+  Undo2,
   X,
 } from 'lucide-react';
 import type {
@@ -141,32 +143,93 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     origY: number;
   } | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const undoStackRef = useRef<PptPayload[]>([]);
+  const redoStackRef = useRef<PptPayload[]>([]);
+  const [, setHistoryTick] = useState(0);
+
+  const commitChange = (next: PptPayload) => {
+    undoStackRef.current = [...undoStackRef.current.slice(-39), payload];
+    redoStackRef.current = [];
+    setHistoryTick((n) => n + 1);
+    onChange(next);
+  };
+
+  const handleUndo = () => {
+    if (undoStackRef.current.length === 0) return;
+    const prev = undoStackRef.current[undoStackRef.current.length - 1];
+    undoStackRef.current = undoStackRef.current.slice(0, -1);
+    redoStackRef.current = [...redoStackRef.current.slice(-39), payload];
+    setHistoryTick((n) => n + 1);
+    onChange(prev);
+  };
+
+  const handleRedo = () => {
+    if (redoStackRef.current.length === 0) return;
+    const next = redoStackRef.current[redoStackRef.current.length - 1];
+    redoStackRef.current = redoStackRef.current.slice(0, -1);
+    undoStackRef.current = [...undoStackRef.current.slice(-39), payload];
+    setHistoryTick((n) => n + 1);
+    onChange(next);
+  };
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const targetTag = ((e.target as HTMLElement)?.tagName || '').toUpperCase();
+      const isForm = targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !isForm) {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if (k === 'y' && !isForm) {
+        e.preventDefault();
+        handleRedo();
+      } else if (k === 's') {
         e.preventDefault();
         onSaveNow?.();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
+      } else if (k === 'p') {
         e.preventDefault();
         setBackstageTab('print');
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [onSaveNow]);
+  }, [onSaveNow, payload]);
 
-  // AI State
+  // AI & Responsive Mobile Stage State
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiSlideCount, setAiSlideCount] = useState(5);
   const [aiLang, setAiLang] = useState<'vi' | 'en' | 'bilingual'>(lang);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [mobileNotesOpen, setMobileNotesOpen] = useState(false);
+  const stageWrapRef = useRef<HTMLDivElement | null>(null);
+  const [stageScale, setStageScale] = useState(1);
 
   const slides = payload.slides.length ? payload.slides : [];
   const activeIdx = Math.min(Math.max(0, payload.activeSlideIndex || 0), Math.max(0, slides.length - 1));
   const activeSlide = slides[activeIdx];
   const theme = THEMES[payload.theme] || THEMES.navy;
+
+  // Compute exact 16:9 stage scale so 920x517.5 desktop slides fit any mobile viewport with zero clipped text
+  useEffect(() => {
+    const wrap = stageWrapRef.current;
+    if (!wrap) return;
+    const recalc = () => {
+      const availW = Math.max(240, wrap.clientWidth - 16);
+      const availH = Math.max(160, wrap.clientHeight - 16);
+      const scaleW = availW / 920;
+      const scaleH = availH / 517.5;
+      setStageScale(Math.max(0.28, Math.min(1, scaleW, scaleH)));
+    };
+    recalc();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(recalc);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, [showAiPanel, mobileToolsOpen, mobileNotesOpen]);
 
   useEffect(() => {
     if (activeSlide) {
@@ -194,7 +257,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
 
   const updateSlide = (slideIdx: number, updater: (s: SlideItem) => SlideItem) => {
     const nextSlides = slides.map((s, i) => (i === slideIdx ? updater(s) : s));
-    onChange({ ...payload, slides: nextSlides });
+    commitChange({ ...payload, slides: nextSlides });
   };
 
   const updateElement = (elId: string, patch: Partial<SlideElement>) => {
@@ -838,13 +901,77 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 bg-slate-100 dark:bg-slate-950">
-      {/* PowerPoint Ribbon Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
+    <div className="flex flex-col flex-1 min-h-0 w-full max-w-full overflow-x-hidden bg-slate-100 dark:bg-slate-950">
+      {/* Compact Single-Row Mobile Action Header (< md) */}
+      <div className="md:hidden flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => setBackstageTab('new')}
+            className="px-2.5 py-1.5 rounded-lg bg-[#B7472A] text-white text-xs font-bold whitespace-nowrap shrink-0"
+          >
+            {lang === 'vi' ? 'Tệp' : 'File'}
+          </button>
+          <button
+            type="button"
+            onClick={addSlide}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 text-xs font-semibold whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Slide</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoStackRef.current.length === 0}
+            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+            title="Hoàn tác"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStackRef.current.length === 0}
+            className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+            title="Làm lại"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileToolsOpen((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border ${
+              mobileToolsOpen
+                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            {mobileToolsOpen ? 'Ẩn' : 'Công cụ'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setPresenting(true)}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold whitespace-nowrap"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            <span>Chiếu</span>
+          </button>
+        </div>
+      </div>
+
+      {/* PowerPoint Ribbon Toolbar (Desktop full bar; Mobile clean single-row scrollable tray when opened) */}
+      <div
+        className={`${
+          mobileToolsOpen ? 'flex' : 'hidden md:flex'
+        } flex-nowrap md:flex-wrap items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50 md:bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto no-scrollbar`}
+      >
         <button
           type="button"
           onClick={() => setBackstageTab('new')}
-          className="px-3 py-1.5 rounded-md bg-[#B7472A] hover:bg-[#993920] text-white text-xs font-bold whitespace-nowrap shrink-0"
+          className="hidden md:inline-flex px-3 py-1.5 rounded-md bg-[#B7472A] hover:bg-[#993920] text-white text-xs font-bold whitespace-nowrap shrink-0"
         >
           {lang === 'vi' ? 'Tệp (File)' : 'File'}
         </button>
@@ -852,7 +979,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         <button
           type="button"
           onClick={addSlide}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 hover:bg-orange-100 text-xs font-medium whitespace-nowrap shrink-0"
+          className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 hover:bg-orange-100 text-xs font-medium whitespace-nowrap shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>{t(lang, 'pptAddSlide')}</span>
@@ -861,34 +988,54 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         <button
           type="button"
           onClick={duplicateSlide}
-          className="p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
+          className="p-1.5 sm:p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
           title={t(lang, 'pptDuplicate')}
         >
           <Copy className="w-4 h-4" />
         </button>
 
-        <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
+        <div className="hidden md:block h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
 
-        <button type="button" onClick={() => addElement('heading')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+        <button type="button" onClick={() => addElement('heading')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
           <TypeIcon className="w-3.5 h-3.5" />
           <span>{t(lang, 'pptInsertHeading')}</span>
         </button>
-        <button type="button" onClick={() => addElement('text')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+        <div className="hidden md:flex items-center gap-0.5 pr-1 mr-1 border-r border-slate-200 dark:border-slate-700 shrink-0">
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={undoStackRef.current.length === 0}
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed"
+            title={lang === 'vi' ? 'Hoàn tác (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleRedo}
+            disabled={redoStackRef.current.length === 0}
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed"
+            title={lang === 'vi' ? 'Làm lại (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <button type="button" onClick={() => addElement('text')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
           <span>{t(lang, 'pptInsertText')}</span>
         </button>
-        <button type="button" onClick={() => addElement('bullets')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+        <button type="button" onClick={() => addElement('bullets')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
           <List className="w-3.5 h-3.5" />
           <span>{t(lang, 'pptInsertBullets')}</span>
         </button>
-        <button type="button" onClick={() => addElement('kpi')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+        <button type="button" onClick={() => addElement('kpi')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
           <Hash className="w-3.5 h-3.5" />
           <span>{t(lang, 'pptInsertKpi')}</span>
         </button>
-        <button type="button" onClick={() => addElement('shape')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+        <button type="button" onClick={() => addElement('shape')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
           <Square className="w-3.5 h-3.5" />
           <span>{t(lang, 'pptInsertShape')}</span>
         </button>
-        <label className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0">
+        <label className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0">
           <ImageIcon className="w-3.5 h-3.5" />
           <span>{t(lang, 'pptInsertImage')}</span>
           <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
@@ -943,7 +1090,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           <button
             type="button"
             onClick={() => setPresenting(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold whitespace-nowrap"
+            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold whitespace-nowrap"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
             <span>{t(lang, 'pptPresent')}</span>
@@ -1110,51 +1257,72 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           })}
         </aside>
 
-        {/* Center Slide Canvas & Speaker Notes */}
+        {/* Center Slide Canvas & Speaker Notes (Proportional 16:9 Fit-to-Screen Scaling) */}
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           <div
-            className="flex-1 overflow-auto p-4 sm:p-8 flex items-center justify-center"
+            ref={stageWrapRef}
+            className="flex-1 overflow-hidden p-2 sm:p-6 flex items-center justify-center"
             onClick={() => setSelectedElId(null)}
             onPointerMove={handlePointerMove}
             onPointerUp={() => setDragging(null)}
           >
             {activeSlide && (
               <div
-                ref={canvasRef}
-                className="relative w-full max-w-[920px] aspect-video rounded-lg border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden select-none"
-                style={{ backgroundColor: activeSlide.bgOverride || theme.bg }}
+                style={{
+                  width: `${Math.round(920 * stageScale)}px`,
+                  height: `${Math.round(517.5 * stageScale)}px`,
+                }}
+                className="relative shrink-0"
               >
-                {/* Top subtle brand bar */}
                 <div
-                  className="absolute top-0 inset-x-0 h-1"
-                  style={{ backgroundColor: theme.accent }}
-                />
-
-                {activeSlide.elements.map((el) => renderSlideElement(el, true))}
-
-                <div
-                  className="absolute bottom-2.5 right-4 text-[11px] font-mono tabular-nums opacity-50"
-                  style={{ color: theme.textColor }}
+                  ref={canvasRef}
+                  className="relative rounded-lg border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden select-none origin-top-left"
+                  style={{
+                    width: '920px',
+                    height: '517.5px',
+                    transform: `scale(${stageScale})`,
+                    backgroundColor: activeSlide.bgOverride || theme.bg,
+                  }}
                 >
-                  {activeIdx + 1} / {slides.length}
+                  {/* Top subtle brand bar */}
+                  <div
+                    className="absolute top-0 inset-x-0 h-1.5"
+                    style={{ backgroundColor: theme.accent }}
+                  />
+
+                  {activeSlide.elements.map((el) => renderSlideElement(el, true))}
+
+                  <div
+                    className="absolute bottom-2.5 right-4 text-[12px] font-mono tabular-nums opacity-55"
+                    style={{ color: theme.textColor }}
+                  >
+                    {activeIdx + 1} / {slides.length}
+                  </div>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Mobile slide switcher + Speaker Notes */}
-          <div className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 p-3 shrink-0">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t(lang, 'pptSpeakerNotes')}
-              </span>
-              <div className="flex items-center gap-2 md:hidden">
+          {/* Mobile Collapsible Speaker Notes + Compact Slide Stepper */}
+          <div className="bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 px-3 py-2 sm:p-3 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileNotesOpen((v) => !v)}
+                className="text-xs font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1.5"
+              >
+                <span>{t(lang, 'pptSpeakerNotes')}</span>
+                <span className="md:hidden text-[10px] font-medium text-orange-600 dark:text-orange-400">
+                  {mobileNotesOpen ? 'Thu gọn' : 'Mở rộng'}
+                </span>
+              </button>
+              <div className="flex items-center gap-1.5 md:hidden shrink-0">
                 <button
                   type="button"
                   onClick={() => onChange({ ...payload, activeSlideIndex: Math.max(0, activeIdx - 1) })}
-                  className="p-1 rounded border border-slate-200 dark:border-slate-700"
+                  className="p-1 rounded-md border border-slate-200 dark:border-slate-700"
                 >
-                  <ChevronLeft className="w-4 h-4" />
+                  <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
                 <span className="text-xs font-mono tabular-nums">
                   {activeIdx + 1}/{slides.length}
@@ -1162,9 +1330,9 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 <button
                   type="button"
                   onClick={() => onChange({ ...payload, activeSlideIndex: Math.min(slides.length - 1, activeIdx + 1) })}
-                  className="p-1 rounded border border-slate-200 dark:border-slate-700"
+                  className="p-1 rounded-md border border-slate-200 dark:border-slate-700"
                 >
-                  <ChevronRight className="w-4 h-4" />
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
@@ -1179,8 +1347,47 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   ? 'Ghi chú thuyết trình cho diễn giả (chỉ hiển thị khi trình chiếu)...'
                   : 'Add speaker notes for this slide...'
               }
-              className="w-full px-3 py-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-orange-500 resize-none"
+              className={`${
+                mobileNotesOpen ? 'block mt-2' : 'hidden md:block md:mt-1.5'
+              } w-full px-3 py-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-orange-500 resize-none`}
             />
+          </div>
+
+          {/* Mobile Horizontal Slide Filmstrip (< md) */}
+          <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-2.5 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
+            {slides.map((s, idx) => {
+              const isActive = idx === activeIdx;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...payload, activeSlideIndex: idx });
+                    setSelectedElId(null);
+                  }}
+                  className={`shrink-0 w-24 rounded-lg border p-1.5 text-left transition-all ${
+                    isActive
+                      ? 'border-orange-500 ring-1 ring-orange-400/60 bg-orange-50/50 dark:bg-orange-950/30'
+                      : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono font-bold text-slate-500 mb-0.5">
+                    <span>#{idx + 1}</span>
+                  </div>
+                  <div className="text-[10px] font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    {s.title || `Slide ${idx + 1}`}
+                  </div>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => addSlide()}
+              className="shrink-0 h-11 px-3 rounded-lg border border-dashed border-orange-400 text-orange-600 dark:text-orange-400 text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Slide</span>
+            </button>
           </div>
         </div>
 

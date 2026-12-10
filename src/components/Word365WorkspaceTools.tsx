@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { localWordCopilot } from '../utils/localOfficeEngine';
 import {
   ArrowDown,
   ArrowUp,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Clock,
+  Columns2,
   FileCheck2,
   FileText,
   Focus,
@@ -28,176 +31,737 @@ import type {
   WordVersionSnapshot,
 } from '../types';
 import { sanitizeDocumentHtml } from '../utils/sanitizeHtml';
+import {
+  detectSpeechLanguage,
+  getSpeechLangMeta,
+  SmartSpeechPlayer,
+  SUPPORTED_SPEECH_LANGS,
+  type SpeechLangCode,
+  type SpeechLangMode,
+} from '../utils/speechReader';
 
 // ===========================================================================
-// 5. Focus Mode / Immersive Reader Overlay (Line Focus Ruler + Themes + TTS)
+// 5. Focus Mode / Immersive Reader Overlay (Scroll · 2-Page Book · Single Page + Themes + Line Focus + TTS)
 // ===========================================================================
+type ReaderTheme = 'paper' | 'sepia' | 'sage' | 'dark';
+type ReaderLayout = 'scroll' | 'book' | 'single';
+
+function splitHtmlIntoReaderPages(rawHtml: string, charsPerPage = 1650): string[] {
+  const safe = sanitizeDocumentHtml(rawHtml || '');
+  if (typeof window === 'undefined' || !safe.trim()) {
+    return [safe || '<p><em>Tài liệu chưa có nội dung.</em></p>'];
+  }
+  const doc = new DOMParser().parseFromString(`<div>${safe}</div>`, 'text/html');
+  const root = doc.body.firstElementChild;
+  if (!root) return [safe];
+
+  const pages: string[] = [];
+  let bucket: string[] = [];
+  let bucketChars = 0;
+
+  const flush = () => {
+    const joined = bucket.join('').trim();
+    if (joined) pages.push(joined);
+    bucket = [];
+    bucketChars = 0;
+  };
+
+  Array.from(root.childNodes).forEach((node) => {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const el = node as HTMLElement;
+      if (el.classList.contains('word-page-break') || el.classList.contains('word-section-break')) {
+        flush();
+        return;
+      }
+      const textLen = (el.textContent || '').trim().length;
+      const weight = el.tagName === 'TABLE' ? Math.max(textLen, 450) : Math.max(textLen, 40);
+      if (bucket.length > 0 && bucketChars + weight > charsPerPage) {
+        flush();
+      }
+      bucket.push(el.outerHTML);
+      bucketChars += weight;
+    } else if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
+      const txt = node.textContent.trim();
+      bucket.push(`<p>${txt}</p>`);
+      bucketChars += txt.length;
+    }
+  });
+  flush();
+  return pages.length > 0 ? pages : ['<p><em>Tài liệu chưa có nội dung.</em></p>'];
+}
+
 export const ImmersiveReaderOverlay: React.FC<{
   title: string;
   html: string;
   lang: AppLanguage;
   onClose: () => void;
 }> = ({ title, html, lang, onClose }) => {
-  const [theme, setTheme] = useState<'paper' | 'sepia' | 'sage' | 'dark'>('sepia');
-  const [fontSize, setFontSize] = useState(19);
+  const [theme, setTheme] = useState<ReaderTheme>('paper');
+  const [layout, setLayout] = useState<ReaderLayout>('scroll');
+  const [fontSize, setFontSize] = useState(17);
+  const [colWidth, setColWidth] = useState<'narrow' | 'standard' | 'wide'>('standard');
   const [wideSpacing, setWideSpacing] = useState(false);
-  const [rulerLines, setRulerLines] = useState<0 | 1 | 3>(1);
-  const [rulerY, setRulerY] = useState(280);
+  const [rulerLines, setRulerLines] = useState<0 | 1 | 3>(0);
+  const [rulerY, setRulerY] = useState(300);
+  const [showToc, setShowToc] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [speechLoading, setSpeechLoading] = useState(false);
+  const [speechRate, setSpeechRate] = useState<number>(1);
+  const [speechLangMode, setSpeechLangMode] = useState<SpeechLangMode>('auto');
+  const [activeSpeechLang, setActiveSpeechLang] = useState<SpeechLangCode>('vi-VN');
+  const [activeVoiceLabel, setActiveVoiceLabel] = useState('');
+  const [scrollProgress, setScrollProgress] = useState(0);
+  const [pageIdx, setPageIdx] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(56);
 
-  const themeClass = {
-    paper: 'bg-white text-slate-900',
-    sepia: 'bg-[#f8f1e3] text-[#3d2f1e]',
-    sage: 'bg-[#eef6f0] text-[#1d3528]',
-    dark: 'bg-[#0f172a] text-slate-100',
+  const headerRef = useRef<HTMLDivElement>(null);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const speechPlayerRef = useRef<SmartSpeechPlayer | null>(null);
+  if (!speechPlayerRef.current) {
+    speechPlayerRef.current = new SmartSpeechPlayer();
+  }
+
+  const sanitizedHtml = useMemo(() => {
+    const clean = sanitizeDocumentHtml(html || '');
+    return clean.trim() ? clean : '<p style="opacity:0.65;font-style:italic;">Tài liệu hiện đang trống. Quay lại trình soạn thảo để nhập nội dung.</p>';
+  }, [html]);
+
+  const { plainText, speechText, detectedDocLang, wordCount, readMinutes, headings } = useMemo(() => {
+    if (typeof window === 'undefined') {
+      return {
+        plainText: '',
+        speechText: '',
+        detectedDocLang: 'vi-VN' as SpeechLangCode,
+        wordCount: 0,
+        readMinutes: 1,
+        headings: [] as { id: string; text: string; level: number }[],
+      };
+    }
+    const parsed = new DOMParser().parseFromString(sanitizedHtml, 'text/html');
+    const txt = (parsed.body.textContent || '').replace(/\s+/g, ' ').trim();
+    // Preserve block-level line breaks so per-paragraph language auto-detection switches voices cleanly
+    const blocks = Array.from(parsed.body.querySelectorAll('h1, h2, h3, h4, p, li, blockquote, tr'))
+      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const structuredSpeech = blocks.length > 0 ? blocks.join('\n') : txt;
+    const detected = detectSpeechLanguage(structuredSpeech, lang === 'en' ? 'en-US' : 'vi-VN');
+    const words = txt ? txt.split(/\s+/).filter(Boolean).length : 0;
+    const hList: { id: string; text: string; level: number }[] = [];
+    parsed.body.querySelectorAll('h1, h2, h3').forEach((el, idx) => {
+      const t = (el.textContent || '').trim();
+      if (t) {
+        hList.push({
+          id: `reader-h-${idx}`,
+          text: t,
+          level: Number(el.tagName.replace('H', '')) || 1,
+        });
+      }
+    });
+    return {
+      plainText: txt,
+      speechText: structuredSpeech,
+      detectedDocLang: detected,
+      wordCount: words,
+      readMinutes: Math.max(1, Math.ceil(words / 220)),
+      headings: hList,
+    };
+  }, [sanitizedHtml, lang]);
+
+  // Add stable anchors to headings for TOC jumping in scroll mode
+  const anchoredHtml = useMemo(() => {
+    if (typeof window === 'undefined') return sanitizedHtml;
+    const parsed = new DOMParser().parseFromString(sanitizedHtml, 'text/html');
+    parsed.body.querySelectorAll('h1, h2, h3').forEach((el, idx) => {
+      el.setAttribute('data-reader-heading', `reader-h-${idx}`);
+    });
+    return parsed.body.innerHTML;
+  }, [sanitizedHtml]);
+
+  const readerPages = useMemo(
+    () => splitHtmlIntoReaderPages(sanitizedHtml, layout === 'book' ? 1450 : 1850),
+    [sanitizedHtml, layout]
+  );
+
+  const pageStep = layout === 'book' ? 2 : 1;
+  const safePageIdx = Math.min(pageIdx, Math.max(0, readerPages.length - 1));
+
+  useEffect(() => {
+    const updateH = () => {
+      if (headerRef.current) setHeaderHeight(headerRef.current.offsetHeight);
+    };
+    updateH();
+    window.addEventListener('resize', updateH);
+    return () => window.removeEventListener('resize', updateH);
+  }, []);
+
+  // Stop speech playback cleanly on unmount
+  useEffect(() => {
+    return () => {
+      speechPlayerRef.current?.stop();
+    };
+  }, []);
+
+  // Update playback rate dynamically while reading
+  useEffect(() => {
+    speechPlayerRef.current?.setRate(speechRate);
+  }, [speechRate]);
+
+  // Keyboard shortcuts: Escape closes, Left/Right flips pages in Book / Single mode
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        speechPlayerRef.current?.stop();
+        onClose();
+      } else if (layout !== 'scroll' && e.key === 'ArrowRight') {
+        setPageIdx((p) => Math.min(Math.max(0, readerPages.length - 1), p + pageStep));
+      } else if (layout !== 'scroll' && e.key === 'ArrowLeft') {
+        setPageIdx((p) => Math.max(0, p - pageStep));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, layout, readerPages.length, pageStep]);
+
+  const themeStyle = {
+    paper: {
+      shell: 'bg-[#f1f5f9] text-slate-900',
+      paper: 'bg-white text-slate-900 border-slate-200/90 shadow-lg',
+      bar: 'bg-white/95 text-slate-800 border-slate-200',
+      select: 'bg-white text-slate-800 border-slate-300',
+      muted: 'text-slate-500',
+    },
+    sepia: {
+      shell: 'bg-[#ebe1ce] text-[#3b2e1e]',
+      paper: 'bg-[#faf4e8] text-[#3b2e1e] border-[#dfd1b8] shadow-lg',
+      bar: 'bg-[#f4ebd9] text-[#3b2e1e] border-[#dfd1b8]',
+      select: 'bg-[#faf4e8] text-[#3b2e1e] border-[#cdb999]',
+      muted: 'text-[#745d42]',
+    },
+    sage: {
+      shell: 'bg-[#dcebe1] text-[#1b3326]',
+      paper: 'bg-[#eef7f1] text-[#1b3326] border-[#c4decb] shadow-lg',
+      bar: 'bg-[#e4f2e8] text-[#1b3326] border-[#c4decb]',
+      select: 'bg-[#eef7f1] text-[#1b3326] border-[#a8ccb4]',
+      muted: 'text-[#426652]',
+    },
+    dark: {
+      shell: 'bg-[#090f1d] text-slate-100',
+      paper: 'bg-[#111c32] text-slate-100 border-slate-700/80 shadow-2xl',
+      bar: 'bg-[#0f172a] text-slate-100 border-slate-800',
+      select: 'bg-slate-800 text-slate-100 border-slate-700',
+      muted: 'text-slate-400',
+    },
   }[theme];
 
+  const widthClass = {
+    narrow: 'max-w-2xl',
+    standard: 'max-w-4xl',
+    wide: 'max-w-6xl',
+  }[colWidth];
+
   const toggleReadAloud = () => {
-    if (!('speechSynthesis' in window)) return;
     if (speaking) {
-      window.speechSynthesis.cancel();
+      speechPlayerRef.current?.stop();
       setSpeaking(false);
+      setSpeechLoading(false);
       return;
     }
-    const plain = new DOMParser().parseFromString(html || '', 'text/html').body.textContent || '';
-    if (!plain.trim()) return;
-    const utter = new SpeechSynthesisUtterance(plain.slice(0, 6000));
-    utter.lang = lang === 'vi' ? 'vi-VN' : 'en-US';
-    utter.onend = () => setSpeaking(false);
-    utter.onerror = () => setSpeaking(false);
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utter);
+    const textToRead = (speechText || plainText).trim();
+    if (!textToRead) return;
     setSpeaking(true);
+    setActiveSpeechLang(speechLangMode === 'auto' ? detectedDocLang : speechLangMode);
+    void speechPlayerRef.current?.start(textToRead, {
+      langMode: speechLangMode,
+      fallbackLang: detectedDocLang,
+      rate: speechRate,
+      onStatus: (st) => {
+        setSpeaking(st.speaking);
+        setSpeechLoading(st.loading);
+        setActiveSpeechLang(st.activeLang);
+        setActiveVoiceLabel(st.voiceLabel);
+      },
+    });
   };
 
-  const bandHeight = rulerLines === 1 ? fontSize * 2.1 : fontSize * 5.2;
+  const jumpToHeading = (headingId: string) => {
+    setLayout('scroll');
+    setTimeout(() => {
+      const target = scrollAreaRef.current?.querySelector(`[data-reader-heading="${headingId}"]`);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 30);
+  };
+
+  const bandHeight = rulerLines === 1 ? fontSize * 2.2 : fontSize * 5.2;
+  const effectiveRulerTop = Math.max(0, rulerY - headerHeight - bandHeight / 2);
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex flex-col ${themeClass} transition-colors`}
+      className={`fixed inset-0 z-[95] flex flex-col ${themeStyle.shell} transition-colors`}
       onMouseMove={(e) => {
         if (rulerLines > 0) setRulerY(e.clientY);
       }}
     >
-      {/* Immersive Top Controls */}
-      <div className="px-5 py-3 border-b border-black/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-black/5">
-        <div className="flex items-center gap-2 font-bold text-sm">
-          <Focus className="w-4 h-4 text-blue-600" />
-          <span className="truncate max-w-xs">{title}</span>
-          <span className="text-[11px] font-medium opacity-70">· Chế độ Đọc tập trung (Immersive Reader)</span>
+      {/* Scoped Reader Typography & Theme Safety CSS */}
+      <style>{`
+        .immersive-reader-content {
+          font-size: ${fontSize}px !important;
+          line-height: ${wideSpacing ? 2.05 : 1.72} !important;
+          letter-spacing: ${wideSpacing ? '0.04em' : 'normal'} !important;
+          word-spacing: ${wideSpacing ? '0.14em' : 'normal'} !important;
+        }
+        .immersive-reader-content p,
+        .immersive-reader-content li,
+        .immersive-reader-content td,
+        .immersive-reader-content th,
+        .immersive-reader-content blockquote,
+        .immersive-reader-content span {
+          font-size: inherit;
+          line-height: inherit;
+        }
+        .immersive-reader-content img {
+          max-width: 100%;
+          height: auto;
+          border-radius: 6px;
+        }
+        .immersive-reader-content table {
+          width: 100% !important;
+          border-collapse: collapse;
+        }
+        .immersive-reader-content .word-page-break,
+        .immersive-reader-content .word-section-break {
+          height: 1px !important;
+          margin: 28px 0 !important;
+          border: none !important;
+          border-top: 1px dashed rgba(148, 163, 184, 0.55) !important;
+          background: transparent !important;
+          box-shadow: none !important;
+        }
+        .immersive-reader-content .word-page-break::before,
+        .immersive-reader-content .word-section-break::before {
+          display: none !important;
+          content: none !important;
+        }
+        ${
+          theme === 'dark'
+            ? `
+          .immersive-reader-content,
+          .immersive-reader-content p,
+          .immersive-reader-content div,
+          .immersive-reader-content span,
+          .immersive-reader-content li,
+          .immersive-reader-content h1,
+          .immersive-reader-content h2,
+          .immersive-reader-content h3,
+          .immersive-reader-content h4,
+          .immersive-reader-content td,
+          .immersive-reader-content th,
+          .immersive-reader-content strong,
+          .immersive-reader-content em {
+            color: #e2e8f0 !important;
+            background-color: transparent !important;
+            border-color: #334155 !important;
+          }
+          .immersive-reader-content th {
+            background-color: rgba(51, 65, 85, 0.45) !important;
+          }
+          .immersive-reader-content a {
+            color: #60a5fa !important;
+          }
+        `
+            : theme === 'sepia'
+            ? `
+          .immersive-reader-content,
+          .immersive-reader-content p,
+          .immersive-reader-content li,
+          .immersive-reader-content span {
+            color: #3b2e1e !important;
+          }
+        `
+            : theme === 'sage'
+            ? `
+          .immersive-reader-content,
+          .immersive-reader-content p,
+          .immersive-reader-content li,
+          .immersive-reader-content span {
+            color: #1b3326 !important;
+          }
+        `
+            : ''
+        }
+      `}</style>
+
+      {/* Top Reader Controls Bar */}
+      <div
+        ref={headerRef}
+        className={`relative z-30 px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${themeStyle.bar}`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <BookOpen className="w-4 h-4 text-blue-600 shrink-0" />
+          <span className="font-bold text-sm truncate max-w-[200px] sm:max-w-xs">{title}</span>
+          <span className={`hidden md:inline text-[11px] font-medium ${themeStyle.muted}`}>
+            · {wordCount.toLocaleString('vi-VN')} từ · ~{readMinutes} phút đọc
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {/* Themes */}
-          {(
-            [
-              { id: 'paper', label: 'Trắng', dot: '#ffffff' },
-              { id: 'sepia', label: 'Sepia', dot: '#f3e5c7' },
-              { id: 'sage', label: 'Xanh dịu', dot: '#d8eedf' },
-              { id: 'dark', label: 'Ban đêm', dot: '#0f172a' },
-            ] as const
-          ).map((t) => (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {/* Layout Mode Switcher */}
+          <div className="flex items-center rounded-lg border border-black/15 dark:border-white/15 overflow-hidden">
+            {(
+              [
+                { id: 'scroll', label: 'Cuộn trang' },
+                { id: 'book', label: 'Sách 2 trang' },
+                { id: 'single', label: 'Từng trang' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setLayout(m.id);
+                  setPageIdx(0);
+                }}
+                className={`px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  layout === m.id ? 'bg-blue-600 text-white' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {/* TOC Drawer Toggle */}
+          {headings.length > 0 && (
             <button
-              key={t.id}
               type="button"
-              onClick={() => setTheme(t.id)}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md border ${
-                theme === t.id ? 'border-blue-600 ring-1 ring-blue-600 font-semibold' : 'border-black/15'
+              onClick={() => setShowToc((v) => !v)}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-semibold ${
+                showToc ? 'bg-blue-600 text-white border-blue-600' : 'border-black/15 dark:border-white/15'
               }`}
+              title="Mục lục tài liệu"
             >
-              <span className="w-3 h-3 rounded-full border border-black/20" style={{ backgroundColor: t.dot }} />
-              <span>{t.label}</span>
+              <ListTree className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Mục lục</span>
             </button>
-          ))}
+          )}
 
-          <button
-            type="button"
-            onClick={() => setFontSize((s) => Math.max(14, s - 2))}
-            className="px-2 py-1 rounded border border-black/15 font-bold"
-          >
-            A−
-          </button>
-          <span className="font-mono text-[11px]">{fontSize}px</span>
-          <button
-            type="button"
-            onClick={() => setFontSize((s) => Math.min(30, s + 2))}
-            className="px-2 py-1 rounded border border-black/15 font-bold"
-          >
-            A+
-          </button>
+          {/* Paper Themes */}
+          <div className="flex items-center gap-1 px-1">
+            {(
+              [
+                { id: 'paper', label: 'Trắng', dot: '#ffffff' },
+                { id: 'sepia', label: 'Sepia', dot: '#f3e5c7' },
+                { id: 'sage', label: 'Xanh dịu', dot: '#d8eedf' },
+                { id: 'dark', label: 'Tối', dot: '#0f172a' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTheme(t.id)}
+                title={`Nền ${t.label}`}
+                className={`flex items-center gap-1 px-1.5 py-1 rounded-md border text-[11px] ${
+                  theme === t.id
+                    ? 'border-blue-600 ring-1 ring-blue-600 font-semibold'
+                    : 'border-black/15 dark:border-white/15'
+                }`}
+              >
+                <span className="w-3 h-3 rounded-full border border-black/25 shrink-0" style={{ backgroundColor: t.dot }} />
+                <span className="hidden lg:inline">{t.label}</span>
+              </button>
+            ))}
+          </div>
 
+          {/* Font Size Controls */}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setFontSize((s) => Math.max(13, s - 2))}
+              className="px-2 py-1 rounded border border-black/15 dark:border-white/15 font-bold hover:bg-black/5"
+              title="Thu nhỏ cỡ chữ"
+            >
+              A−
+            </button>
+            <span className="font-mono text-[11px] w-9 text-center tabular-nums">{fontSize}px</span>
+            <button
+              type="button"
+              onClick={() => setFontSize((s) => Math.min(30, s + 2))}
+              className="px-2 py-1 rounded border border-black/15 dark:border-white/15 font-bold hover:bg-black/5"
+              title="Phóng to cỡ chữ"
+            >
+              A+
+            </button>
+          </div>
+
+          {/* Column Width (Scroll mode) */}
+          {layout === 'scroll' && (
+            <select
+              value={colWidth}
+              onChange={(e) => setColWidth(e.target.value as 'narrow' | 'standard' | 'wide')}
+              className={`px-2 py-1 rounded border text-[11px] ${themeStyle.select}`}
+              title="Độ rộng khung đọc"
+            >
+              <option value="narrow">Cột hẹp</option>
+              <option value="standard">Cột chuẩn</option>
+              <option value="wide">Cột rộng</option>
+            </select>
+          )}
+
+          {/* Spacing & Line Focus Ruler */}
           <button
             type="button"
             onClick={() => setWideSpacing((v) => !v)}
-            className={`px-2.5 py-1 rounded border ${wideSpacing ? 'bg-blue-600 text-white border-blue-600' : 'border-black/15'}`}
+            className={`px-2 py-1 rounded border text-[11px] font-medium ${
+              wideSpacing ? 'bg-blue-600 text-white border-blue-600' : 'border-black/15 dark:border-white/15'
+            }`}
           >
-            Giãn chữ rộng
+            Giãn dòng
           </button>
 
           <select
             value={rulerLines}
             onChange={(e) => setRulerLines(Number(e.target.value) as 0 | 1 | 3)}
-            className="px-2 py-1 rounded border border-black/15 bg-transparent"
+            className={`px-2 py-1 rounded border text-[11px] ${themeStyle.select}`}
+            title="Thước tập trung dòng đọc"
           >
-            <option value={0}>Tắt thước đọc</option>
-            <option value={1}>Thước đọc 1 dòng</option>
-            <option value={3}>Thước đọc 3 dòng</option>
+            <option value={0}>Thước đọc: Tắt</option>
+            <option value={1}>Tập trung 1 dòng</option>
+            <option value={3}>Tập trung 3 dòng</option>
+          </select>
+
+          {/* Read Aloud (Auto-Detect Language + Matching Voice) */}
+          <button
+            type="button"
+            onClick={toggleReadAloud}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-semibold whitespace-nowrap ${
+              speaking ? 'bg-rose-600 text-white border-rose-600' : 'border-black/15 dark:border-white/15'
+            }`}
+            title={
+              speaking && activeVoiceLabel
+                ? `Đang đọc (${getSpeechLangMeta(activeSpeechLang).labelVi} · ${activeVoiceLabel})`
+                : `Đọc to tự động nhận diện ngôn ngữ (${getSpeechLangMeta(detectedDocLang).labelVi})`
+            }
+          >
+            {speechLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : speaking ? (
+              <VolumeX className="w-3.5 h-3.5" />
+            ) : (
+              <Volume2 className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {speechLoading
+                ? 'Đang chuẩn bị...'
+                : speaking
+                ? `Dừng · ${getSpeechLangMeta(activeSpeechLang).shortLabel}`
+                : 'Đọc to'}
+            </span>
+          </button>
+
+          <select
+            value={speechLangMode}
+            onChange={(e) => {
+              const nextMode = e.target.value as SpeechLangMode;
+              setSpeechLangMode(nextMode);
+              if (speaking) {
+                speechPlayerRef.current?.stop();
+                setSpeaking(false);
+              }
+            }}
+            className={`px-1.5 py-1 rounded border text-[11px] max-w-[155px] ${themeStyle.select}`}
+            title="Ngôn ngữ giọng đọc (mặc định tự phát hiện ngôn ngữ từng đoạn văn)"
+          >
+            <option value="auto">
+              {`Tự động (${getSpeechLangMeta(detectedDocLang).labelVi})`}
+            </option>
+            {SUPPORTED_SPEECH_LANGS.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.labelVi}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={speechRate}
+            onChange={(e) => setSpeechRate(Number(e.target.value))}
+            className={`px-1.5 py-1 rounded border text-[11px] ${themeStyle.select}`}
+            title="Tốc độ đọc to"
+          >
+            <option value={0.85}>0.85x</option>
+            <option value={1}>1.0x</option>
+            <option value={1.25}>1.25x</option>
+            <option value={1.5}>1.5x</option>
           </select>
 
           <button
             type="button"
-            onClick={toggleReadAloud}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded border font-semibold ${
-              speaking ? 'bg-rose-600 text-white border-rose-600' : 'border-black/15'
-            }`}
-          >
-            {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            <span>{speaking ? 'Dừng đọc' : 'Đọc to'}</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => {
-              if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+              speechPlayerRef.current?.stop();
               onClose();
             }}
-            className="px-3 py-1 rounded-md bg-slate-900 text-white font-semibold hover:bg-slate-800"
+            className="flex items-center gap-1 px-3 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+            title="Thoát Chế độ Đọc (Esc)"
           >
-            Thoát Đọc tập trung
+            <X className="w-3.5 h-3.5" />
+            <span>Thoát</span>
           </button>
         </div>
       </div>
 
-      {/* Line Focus Spotlight Mask */}
+      {/* Reading Progress Indicator */}
+      <div className="h-1 w-full bg-black/10 shrink-0 relative z-20">
+        <div
+          className="h-full bg-blue-600 transition-all duration-150"
+          style={{
+            width: `${
+              layout === 'scroll'
+                ? scrollProgress
+                : Math.min(100, Math.round(((safePageIdx + pageStep) / Math.max(1, readerPages.length)) * 100))
+            }%`,
+          }}
+        />
+      </div>
+
+      {/* Optional Line Focus Spotlight Mask (dynamically aligned below actual header) */}
       {rulerLines > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 top-[54px] bottom-0 z-10">
+        <div
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-20"
+          style={{ top: headerHeight }}
+        >
           <div
             className="absolute inset-x-0 top-0 bg-black/35 transition-[height] duration-75"
-            style={{ height: Math.max(0, rulerY - 54 - bandHeight / 2) }}
+            style={{ height: effectiveRulerTop }}
           />
           <div
-            className="absolute inset-x-0 border-y-2 border-blue-500/50"
-            style={{ top: Math.max(0, rulerY - 54 - bandHeight / 2), height: bandHeight }}
+            className="absolute inset-x-0 border-y-2 border-blue-500/60"
+            style={{ top: effectiveRulerTop, height: bandHeight }}
           />
           <div
             className="absolute inset-x-0 bottom-0 bg-black/35 transition-[top] duration-75"
-            style={{ top: Math.max(0, rulerY - 54 + bandHeight / 2) }}
+            style={{ top: effectiveRulerTop + bandHeight }}
           />
         </div>
       )}
 
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto px-6 py-12">
-        <div
-          className="word-editor-canvas mx-auto max-w-3xl"
-          style={{
-            fontSize: `${fontSize}px`,
-            lineHeight: wideSpacing ? 2.1 : 1.75,
-            letterSpacing: wideSpacing ? '0.06em' : '0.01em',
-            wordSpacing: wideSpacing ? '0.2em' : 'normal',
-          }}
-          dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(html) }}
-        />
+      {/* Main Reading Stage */}
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+        {/* Optional TOC Sidebar */}
+        {showToc && headings.length > 0 && (
+          <aside className={`w-64 shrink-0 border-r overflow-y-auto p-4 space-y-1.5 z-10 ${themeStyle.bar}`}>
+            <div className="text-xs font-bold uppercase tracking-wider opacity-70 mb-2">Mục lục tài liệu</div>
+            {headings.map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => jumpToHeading(h.id)}
+                style={{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }}
+                className="w-full text-left py-1.5 pr-2 rounded-md text-xs hover:bg-blue-600/15 hover:text-blue-600 transition-colors truncate"
+              >
+                {h.text}
+              </button>
+            ))}
+          </aside>
+        )}
+
+        {/* Content Viewport */}
+        {layout === 'scroll' ? (
+          <div
+            ref={scrollAreaRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              const maxScroll = el.scrollHeight - el.clientHeight;
+              setScrollProgress(maxScroll > 0 ? Math.round((el.scrollTop / maxScroll) * 100) : 100);
+            }}
+            className="flex-1 overflow-y-auto px-4 sm:px-8 py-8 sm:py-10"
+          >
+            <article className={`mx-auto ${widthClass} rounded-xl border p-8 sm:p-12 md:p-16 ${themeStyle.paper}`}>
+              <div
+                className="word-editor-canvas immersive-reader-content"
+                dangerouslySetInnerHTML={{ __html: anchoredHtml }}
+              />
+            </article>
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6 flex items-start justify-center">
+              {layout === 'book' ? (
+                <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                  {[0, 1].map((offset) => {
+                    const idx = safePageIdx + offset;
+                    const content = readerPages[idx];
+                    return (
+                      <article
+                        key={idx}
+                        className={`rounded-xl border p-8 sm:p-10 min-h-[70vh] flex flex-col justify-between ${themeStyle.paper} ${
+                          !content ? 'opacity-40' : ''
+                        }`}
+                      >
+                        {content ? (
+                          <div
+                            className="word-editor-canvas immersive-reader-content flex-1"
+                            dangerouslySetInnerHTML={{ __html: content }}
+                          />
+                        ) : (
+                          <div className="flex-1 flex items-center justify-center text-xs opacity-60 italic">
+                            Hết tài liệu
+                          </div>
+                        )}
+                        <div className={`pt-4 mt-6 border-t border-black/10 text-[11px] flex items-center justify-between ${themeStyle.muted}`}>
+                          <span className="truncate max-w-[65%]">{title}</span>
+                          <span className="font-mono">
+                            Trang {idx + 1} / {readerPages.length}
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              ) : (
+                <article className={`w-full max-w-3xl rounded-xl border p-8 sm:p-12 min-h-[72vh] flex flex-col justify-between ${themeStyle.paper}`}>
+                  <div
+                    className="word-editor-canvas immersive-reader-content flex-1"
+                    dangerouslySetInnerHTML={{ __html: readerPages[safePageIdx] || '' }}
+                  />
+                  <div className={`pt-4 mt-6 border-t border-black/10 text-[11px] flex items-center justify-between ${themeStyle.muted}`}>
+                    <span className="truncate max-w-[65%]">{title}</span>
+                    <span className="font-mono">
+                      Trang {safePageIdx + 1} / {readerPages.length}
+                    </span>
+                  </div>
+                </article>
+              )}
+            </div>
+
+            {/* Book / Single Page Navigation Footer */}
+            <div className={`px-6 py-2.5 border-t flex items-center justify-center gap-4 text-xs shrink-0 ${themeStyle.bar}`}>
+              <button
+                type="button"
+                disabled={safePageIdx <= 0}
+                onClick={() => setPageIdx((p) => Math.max(0, p - pageStep))}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-black/15 dark:border-white/15 font-semibold disabled:opacity-35 hover:bg-blue-600/10"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Trang trước</span>
+              </button>
+              <span className="font-mono text-xs tabular-nums flex items-center gap-1.5">
+                <Columns2 className="w-3.5 h-3.5 text-blue-600" />
+                {layout === 'book'
+                  ? `Trang ${safePageIdx + 1}–${Math.min(readerPages.length, safePageIdx + 2)} / ${readerPages.length}`
+                  : `Trang ${safePageIdx + 1} / ${readerPages.length}`}
+              </span>
+              <button
+                type="button"
+                disabled={safePageIdx + pageStep >= readerPages.length}
+                onClick={() => setPageIdx((p) => Math.min(Math.max(0, readerPages.length - 1), p + pageStep))}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-black/15 dark:border-white/15 font-semibold disabled:opacity-35 hover:bg-blue-600/10"
+              >
+                <span>Trang sau</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

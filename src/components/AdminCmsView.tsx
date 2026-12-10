@@ -37,9 +37,9 @@ import {
   adminUpdateTicketStatus,
   adminUpdateUserAccount,
   getPlanDisplayLabel,
+  isSuperAdminEmail,
   normalizePlanId,
   saveCmsConfig,
-  SUPER_ADMIN_EMAIL,
 } from '../services/officeStore';
 
 interface AdminCmsViewProps {
@@ -105,7 +105,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       const adminUidSet = new Set(aList.map((a) => a.uid));
       const mergedUsers = uList.map((u) => ({
         ...u,
-        role: (u.email.toLowerCase() === SUPER_ADMIN_EMAIL || adminUidSet.has(u.uid) || u.role === 'admin'
+        role: (isSuperAdminEmail(u.email) || adminUidSet.has(u.uid) || u.role === 'admin'
           ? 'admin'
           : 'member') as UserRole,
       }));
@@ -168,7 +168,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
     target: UserAccountProfile,
     patch: { plan?: SubscriptionPlanId; role?: UserRole; accountStatus?: 'active' | 'suspended' }
   ) => {
-    if (patch.role === 'member' && target.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
+    if (patch.role === 'member' && isSuperAdminEmail(target.email)) {
       showToast(lang === 'vi' ? 'Không thể hạ quyền Super Admin hệ thống.' : 'Cannot demote system Super Admin.');
       return;
     }
@@ -533,7 +533,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                     {filteredUsers.map((u) => {
-                      const isSuper = u.email.toLowerCase() === SUPER_ADMIN_EMAIL;
+                      const isSuper = isSuperAdminEmail(u.email);
                       const isBusy = busyUid === u.uid;
                       return (
                         <tr key={u.uid} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">

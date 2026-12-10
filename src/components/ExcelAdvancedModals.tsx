@@ -155,6 +155,304 @@ export function buildVnExcelTemplate(templateId: string): ExcelSheet {
     };
   }
 
+  if (templateId === 'vn_cashflow') {
+    const cells: Record<string, string> = {
+      A1: 'Khoản mục P&L',
+      B1: 'Quý 1',
+      C1: 'Quý 2',
+      D1: 'Quý 3',
+      E1: 'Quý 4',
+      F1: 'Cả năm',
+      A2: 'Doanh thu thuần',
+      B2: '1250000000',
+      C2: '1480000000',
+      D2: '1620000000',
+      E2: '1950000000',
+      F2: '=SUM(B2:E2)',
+      A3: 'Giá vốn hàng bán (COGS)',
+      B3: '520000000',
+      C3: '610000000',
+      D3: '650000000',
+      E3: '760000000',
+      F3: '=SUM(B3:E3)',
+      A4: 'Lợi nhuận gộp',
+      B4: '=B2-B3',
+      C4: '=C2-C3',
+      D4: '=D2-D3',
+      E4: '=E2-E3',
+      F4: '=SUM(B4:E4)',
+      A5: 'Chi phí Marketing & Bán hàng',
+      B5: '210000000',
+      C5: '240000000',
+      D5: '260000000',
+      E5: '310000000',
+      F5: '=SUM(B5:E5)',
+      A6: 'Chi phí Quản lý & Nhân sự',
+      B6: '280000000',
+      C6: '295000000',
+      D6: '310000000',
+      E6: '330000000',
+      F6: '=SUM(B6:E6)',
+      A7: 'LỢI NHUẬN TRƯỚC THUẾ (EBT)',
+      B7: '=B4-B5-B6',
+      C7: '=C4-C5-C6',
+      D7: '=D4-D5-D6',
+      E7: '=E4-E5-E6',
+      F7: '=SUM(B7:E7)',
+      A8: 'Biên lợi nhuận (%)',
+      B8: '=B7/B2',
+      C8: '=C7/C2',
+      D8: '=D7/D2',
+      E8: '=E7/E2',
+      F8: '=F7/F2',
+    };
+    const styles: Record<string, CellStyle> = {};
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((k) => {
+      styles[k] = { bold: true, bg: '#ecfdf5', color: '#065f46', align: 'center' };
+    });
+    for (let r = 2; r <= 8; r++) {
+      ['B', 'C', 'D', 'E', 'F'].forEach((col) => {
+        styles[`${col}${r}`] = {
+          format: r === 8 ? 'percent' : 'vnd',
+          align: 'right',
+          bold: r === 4 || r === 7 || col === 'F',
+          bg: r === 7 ? '#d1fae5' : r === 4 ? '#f8fafc' : undefined,
+        };
+      });
+    }
+    styles['A7'] = { bold: true, bg: '#d1fae5', color: '#065f46' };
+    return {
+      id,
+      name: 'Dòng tiền & P&L Quý',
+      cells,
+      styles,
+      freezeRow1: true,
+      colWidths: { A: 210, B: 125, C: 125, D: 125, E: 125, F: 145 },
+    };
+  }
+
+  if (templateId === 'vn_inventory') {
+    const cells: Record<string, string> = {
+      A1: 'Mã SKU',
+      B1: 'Tên hàng hóa',
+      C1: 'Tồn đầu kỳ',
+      D1: 'Nhập kho',
+      E1: 'Xuất kho',
+      F1: 'Tồn cuối kỳ',
+      G1: 'Định mức tối thiểu',
+      H1: 'Trạng thái Kho',
+      A2: 'SP-001',
+      B2: 'Giấy in A4 Double A 80gsm',
+      C2: '120',
+      D2: '200',
+      E2: '185',
+      F2: '=C2+D2-E2',
+      G2: '80',
+      H2: '=IF(F2<G2,"Cần nhập gấp","An toàn")',
+      A3: 'SP-002',
+      B3: 'Mực in Laser HP 85A',
+      C3: '35',
+      D3: '20',
+      E3: '42',
+      F3: '=C3+D3-E3',
+      G3: '20',
+      H3: '=IF(F3<G3,"Cần nhập gấp","An toàn")',
+      A4: 'SP-003',
+      B4: 'Laptop Dell Latitude 5440',
+      C4: '18',
+      D4: '10',
+      E4: '12',
+      F4: '=C4+D4-E4',
+      G4: '10',
+      H4: '=IF(F4<G4,"Cần nhập gấp","An toàn")',
+      A5: 'TỔNG SỐ LƯỢNG',
+      C5: '=SUM(C2:C4)',
+      D5: '=SUM(D2:D4)',
+      E5: '=SUM(E2:E4)',
+      F5: '=SUM(F2:F4)',
+    };
+    const styles: Record<string, CellStyle> = {};
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1', 'G1', 'H1'].forEach((k) => {
+      styles[k] = { bold: true, bg: '#eff6ff', color: '#1e3a8a', align: 'center' };
+    });
+    styles['A5'] = { bold: true, bg: '#f1f5f9' };
+    ['C5', 'D5', 'E5', 'F5'].forEach((k) => {
+      styles[k] = { bold: true, bg: '#f1f5f9', align: 'right' };
+    });
+    return {
+      id,
+      name: 'Quản lý Xuất-Nhập-Tồn',
+      cells,
+      styles,
+      freezeRow1: true,
+      colWidths: { A: 90, B: 220, C: 95, D: 95, E: 95, F: 100, G: 130, H: 125 },
+    };
+  }
+
+  if (templateId === 'vn_student_budget') {
+    const cells: Record<string, string> = {
+      A1: 'Nhóm chi tiêu',
+      B1: 'Hạng mục',
+      C1: 'Dự kiến (VNĐ)',
+      D1: 'Thực chi (VNĐ)',
+      E1: 'Chênh lệch',
+      F1: 'Đánh giá',
+      A2: 'Thiết yếu (50%)',
+      B2: 'Tiền trọ + Điện nước',
+      C2: '2800000',
+      D2: '2750000',
+      E2: '=C2-D2',
+      F2: '=IF(E2>=0,"Trong hạn mức","Vượt ngân sách")',
+      A3: 'Thiết yếu (50%)',
+      B3: 'Ăn uống & đi lại',
+      C3: '2200000',
+      D3: '2350000',
+      E3: '=C3-D3',
+      F3: '=IF(E3>=0,"Trong hạn mức","Vượt ngân sách")',
+      A4: 'Học tập & Cá nhân (30%)',
+      B4: 'Sách, tài liệu, khóa học',
+      C4: '800000',
+      D4: '650000',
+      E4: '=C4-D4',
+      F4: '=IF(E4>=0,"Trong hạn mức","Vượt ngân sách")',
+      A5: 'Tiết kiệm (20%)',
+      B5: 'Quỹ dự phòng cá nhân',
+      C5: '1200000',
+      D5: '1200000',
+      E5: '=C5-D5',
+      F5: '=IF(E5>=0,"Đạt mục tiêu","Cần bù")',
+      A6: 'TỔNG CỘNG THÁNG',
+      C6: '=SUM(C2:C5)',
+      D6: '=SUM(D2:D5)',
+      E6: '=SUM(E2:E5)',
+    };
+    const styles: Record<string, CellStyle> = {};
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((k) => {
+      styles[k] = { bold: true, bg: '#fef3c7', color: '#92400e', align: 'center' };
+    });
+    for (let r = 2; r <= 6; r++) {
+      ['C', 'D', 'E'].forEach((col) => {
+        styles[`${col}${r}`] = { format: 'vnd', align: 'right', bold: r === 6, bg: r === 6 ? '#f1f5f9' : undefined };
+      });
+    }
+    return {
+      id,
+      name: 'Chi tiêu Sinh viên 50-30-20',
+      cells,
+      styles,
+      freezeRow1: true,
+      colWidths: { A: 160, B: 185, C: 125, D: 125, E: 120, F: 135 },
+    };
+  }
+
+  if (templateId === 'vn_student_gpa') {
+    const cells: Record<string, string> = {
+      A1: 'Học phần',
+      B1: 'Số tín chỉ',
+      C1: 'Điểm hệ 10',
+      D1: 'Điểm hệ 4',
+      E1: 'Tích phân (TC × Hệ 4)',
+      F1: 'Xếp loại môn',
+      A2: 'Kinh tế lượng ứng dụng',
+      B2: '3',
+      C2: '8.7',
+      D2: '=IF(C2>=8.5,4,IF(C2>=7.8,3.5,IF(C2>=7,3,IF(C2>=6.3,2.5,IF(C2>=5.5,2,1)))))',
+      E2: '=B2*D2',
+      F2: '=IF(D2>=3.5,"Giỏi/Xuất sắc",IF(D2>=3,"Khá","Trung bình"))',
+      A3: 'Quản trị Dự án CNTT',
+      B3: '3',
+      C3: '8.2',
+      D3: '=IF(C3>=8.5,4,IF(C3>=7.8,3.5,IF(C3>=7,3,IF(C3>=6.3,2.5,IF(C3>=5.5,2,1)))))',
+      E3: '=B3*D3',
+      F3: '=IF(D3>=3.5,"Giỏi/Xuất sắc",IF(D3>=3,"Khá","Trung bình"))',
+      A4: 'Tiếng Anh Thương mại',
+      B4: '4',
+      C4: '9.0',
+      D4: '=IF(C4>=8.5,4,IF(C4>=7.8,3.5,IF(C4>=7,3,IF(C4>=6.3,2.5,IF(C4>=5.5,2,1)))))',
+      E4: '=B4*D4',
+      F4: '=IF(D4>=3.5,"Giỏi/Xuất sắc",IF(D4>=3,"Khá","Trung bình"))',
+      A5: 'Phân tích Dữ liệu Kinh doanh',
+      B5: '3',
+      C5: '7.6',
+      D5: '=IF(C5>=8.5,4,IF(C5>=7.8,3.5,IF(C5>=7,3,IF(C5>=6.3,2.5,IF(C5>=5.5,2,1)))))',
+      E5: '=B5*D5',
+      F5: '=IF(D5>=3.5,"Giỏi/Xuất sắc",IF(D5>=3,"Khá","Trung bình"))',
+      A6: 'TỔNG TÍN CHỈ & GPA HỆ 4',
+      B6: '=SUM(B2:B5)',
+      C6: '=ROUND(AVERAGE(C2:C5),2)',
+      D6: '=ROUND(SUM(E2:E5)/B6,2)',
+      E6: '=SUM(E2:E5)',
+      F6: '=IF(D6>=3.6,"Xuất sắc",IF(D6>=3.2,"Giỏi",IF(D6>=2.5,"Khá","Trung bình")))',
+    };
+    const styles: Record<string, CellStyle> = {};
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((k) => {
+      styles[k] = { bold: true, bg: '#e0e7ff', color: '#1e3a8a', align: 'center' };
+    });
+    ['A6', 'B6', 'C6', 'D6', 'E6', 'F6'].forEach((k) => {
+      styles[k] = { bold: true, bg: '#eef2ff', color: '#1e3a8a' };
+    });
+    return {
+      id,
+      name: 'Tính điểm GPA Đại học',
+      cells,
+      styles,
+      freezeRow1: true,
+      colWidths: { A: 215, B: 90, C: 95, D: 95, E: 145, F: 130 },
+    };
+  }
+
+  if (templateId === 'vn_kpi_sales') {
+    const cells: Record<string, string> = {
+      A1: 'Nhân viên Kinh doanh',
+      B1: 'Chỉ tiêu (VNĐ)',
+      C1: 'Doanh số thực đạt',
+      D1: '% Hoàn thành',
+      E1: 'Hoa hồng (3%–5%)',
+      F1: 'Xếp hạng KPI',
+      A2: 'Nguyễn Minh Quân',
+      B2: '500000000',
+      C2: '620000000',
+      D2: '=C2/B2',
+      E2: '=IF(D2>=1.2,ROUND(C2*0.05,0),IF(D2>=1,ROUND(C2*0.035,0),ROUND(C2*0.02,0)))',
+      F2: '=IF(D2>=1.1,"Vượt xuất sắc",IF(D2>=1,"Đạt KPI","Cần hỗ trợ"))',
+      A3: 'Lê Ngọc Lan',
+      B3: '450000000',
+      C3: '480000000',
+      D3: '=C3/B3',
+      E3: '=IF(D3>=1.2,ROUND(C3*0.05,0),IF(D3>=1,ROUND(C3*0.035,0),ROUND(C3*0.02,0)))',
+      F3: '=IF(D3>=1.1,"Vượt xuất sắc",IF(D3>=1,"Đạt KPI","Cần hỗ trợ"))',
+      A4: 'Trần Quốc Bảo',
+      B4: '400000000',
+      C4: '370000000',
+      D4: '=C4/B4',
+      E4: '=IF(D4>=1.2,ROUND(C4*0.05,0),IF(D4>=1,ROUND(C4*0.035,0),ROUND(C4*0.02,0)))',
+      F4: '=IF(D4>=1.1,"Vượt xuất sắc",IF(D4>=1,"Đạt KPI","Cần hỗ trợ"))',
+      A5: 'TỔNG ĐỘI KINH DOANH',
+      B5: '=SUM(B2:B4)',
+      C5: '=SUM(C2:C4)',
+      D5: '=C5/B5',
+      E5: '=SUM(E2:E4)',
+    };
+    const styles: Record<string, CellStyle> = {};
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1'].forEach((k) => {
+      styles[k] = { bold: true, bg: '#ecfdf5', color: '#065f46', align: 'center' };
+    });
+    for (let r = 2; r <= 5; r++) {
+      styles[`B${r}`] = { format: 'vnd', align: 'right', bold: r === 5 };
+      styles[`C${r}`] = { format: 'vnd', align: 'right', bold: r === 5 };
+      styles[`D${r}`] = { format: 'percent', align: 'right', bold: r === 5 };
+      styles[`E${r}`] = { format: 'vnd', align: 'right', bold: true, bg: r === 5 ? '#d1fae5' : undefined };
+    }
+    return {
+      id,
+      name: 'KPI & Hoa hồng Sales',
+      cells,
+      styles,
+      freezeRow1: true,
+      colWidths: { A: 175, B: 135, C: 145, D: 110, E: 145, F: 125 },
+    };
+  }
+
   // Default: vn_invoice
   const cells: Record<string, string> = {
     A1: 'STT',

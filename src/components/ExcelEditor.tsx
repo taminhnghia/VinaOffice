@@ -250,6 +250,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showVnEncodingModal, setShowVnEncodingModal] = useState(false);
   const [showAesVaultModal, setShowAesVaultModal] = useState(false);
   const [formulaBarFocused, setFormulaBarFocused] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
 
@@ -1790,31 +1791,37 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
 
   return (
     <div
-      className="flex flex-col flex-1 min-h-0 bg-white dark:bg-slate-950"
+      className="flex flex-col flex-1 min-h-0 w-full max-w-full overflow-x-hidden bg-white dark:bg-slate-950"
       onMouseUp={() => setIsDraggingRange(false)}
     >
-      {/* Excel Ribbon Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-1.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <div className="flex flex-wrap items-center gap-1">
+      {/* Excel Ribbon Tabs (Single-row horizontal swipe on mobile + collapsible toolbar) */}
+      <div className="flex items-center justify-between gap-2 px-2.5 sm:px-3 pt-1.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setBackstageTab('new')}
-            className="px-3.5 py-1.5 mr-1 mb-1 rounded-md bg-[#1D6F42] hover:bg-[#165734] text-white text-xs font-bold whitespace-nowrap shadow-xs"
+            className="px-3 sm:px-3.5 py-1.5 mr-1 mb-1 rounded-md bg-[#1D6F42] hover:bg-[#165734] text-white text-xs font-bold whitespace-nowrap shadow-xs"
           >
-            {lang === 'vi' ? 'Tệp (File)' : 'File'}
+            {lang === 'vi' ? 'Tệp' : 'File'}
           </button>
           {(
             [
               { id: 'home', vi: 'Trang chủ', en: 'Home' },
-              { id: 'formulas', vi: 'Công thức (50+ hàm)', en: 'Formulas (50+)' },
-              { id: 'data', vi: 'Dữ liệu & Phân tích', en: 'Data & Analysis' },
+              { id: 'formulas', vi: 'Công thức', en: 'Formulas' },
+              { id: 'data', vi: 'Dữ liệu', en: 'Data' },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setExcelTab(tab.id)}
-              className={`px-3 py-1.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
+              onClick={() => {
+                if (excelTab === tab.id) setMobileToolsOpen((v) => !v);
+                else {
+                  setExcelTab(tab.id);
+                  setMobileToolsOpen(true);
+                }
+              }}
+              className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
                 excelTab === tab.id
                   ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
                   : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1828,13 +1835,24 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         <div className="flex items-center gap-1.5 pb-1 shrink-0">
           <button
             type="button"
+            onClick={() => setMobileToolsOpen((v) => !v)}
+            className={`md:hidden flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
+              mobileToolsOpen
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            <span>{mobileToolsOpen ? 'Ẩn thanh' : 'Công cụ'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setShowOcrModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 whitespace-nowrap"
+            className="hidden sm:flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 whitespace-nowrap"
           >
             <Camera className="w-3.5 h-3.5" />
             <span>{lang === 'vi' ? 'Quét hóa đơn AI' : 'AI Scan'}</span>
           </button>
-          <label className="flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap">
+          <label className="hidden sm:flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap">
             <Upload className="w-3.5 h-3.5" />
             <span>{lang === 'vi' ? 'Nhập .XLSX' : 'Import'}</span>
             <input type="file" accept=".xlsx,.xls,.csv,text/csv" onChange={handleImportWorkbook} className="hidden" />
@@ -1842,16 +1860,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           <button
             type="button"
             onClick={() => setBackstageTab('print')}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 whitespace-nowrap"
+            className="hidden sm:flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 whitespace-nowrap"
             title={lang === 'vi' ? 'Xem trước khi in & Cài đặt lề (Ctrl+P)' : 'Print Preview & Setup (Ctrl+P)'}
           >
             <Printer className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{lang === 'vi' ? 'Xem trước & In' : 'Print Preview'}</span>
+            <span className="hidden md:inline">{lang === 'vi' ? 'Xem trước & In' : 'Print Preview'}</span>
           </button>
           <button
             type="button"
             onClick={handleExportPdf}
-            className="flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            className="hidden md:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             <span>PDF</span>
@@ -1874,8 +1892,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         </div>
       </div>
 
-      {/* Contextual Ribbon Controls (Wraps cleanly inside viewport) */}
-      <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 bg-slate-50/80 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0">
+      {/* Contextual Ribbon Controls (Single-row horizontal swipe on Mobile, full wrap on Desktop) */}
+      <div className={`${mobileToolsOpen ? 'flex' : 'hidden md:flex'} flex-nowrap md:flex-wrap items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50/80 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto md:overflow-visible no-scrollbar`}>
         {excelTab === 'home' && (
           <>
             <button type="button" onClick={handleUndo} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0" title="Undo (Ctrl+Z)">
@@ -2346,10 +2364,15 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               }}
               className="h-8 px-2 text-xs font-semibold rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0"
             >
-              <option value="">{lang === 'vi' ? '+ Mẫu Kế toán VN...' : '+ VN Templates...'}</option>
+              <option value="">{lang === 'vi' ? '+ Kho 8 Mẫu Excel Pro...' : '+ 8 Excel Pro Templates...'}</option>
               <option value="vn_payroll">Bảng lương BHXH & Thuế TNCN 7 bậc</option>
+              <option value="vn_cashflow">Báo cáo Dòng tiền & P&L 4 Quý</option>
+              <option value="vn_inventory">Quản lý Xuất–Nhập–Tồn & Cảnh báo Kho</option>
+              <option value="vn_kpi_sales">Bảng KPI Doanh số & Hoa hồng Sales</option>
               <option value="vn_depreciation">Lịch Khấu hao TSCĐ (TT 45/BTC)</option>
               <option value="vn_invoice">Hóa đơn VAT & Hàm =DOCSO()</option>
+              <option value="vn_student_budget">Quản lý Chi tiêu Sinh viên 50/30/20</option>
+              <option value="vn_student_gpa">Bảng tính Điểm GPA Đại học (Hệ 4)</option>
             </select>
           </>
         )}
@@ -2750,8 +2773,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       )}
 
       {/* Formula Bar with Live Formula Auto-Complete & Syntax Tooltip */}
-      <div className="relative flex items-center gap-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-        <div className="min-w-20 px-2 py-1 text-xs font-mono font-semibold text-center rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 tabular-nums shrink-0">
+      <div className="relative flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 w-full max-w-full">
+        <div className="min-w-12 sm:min-w-20 px-1.5 sm:px-2 py-1 text-xs font-mono font-semibold text-center rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 tabular-nums shrink-0">
           {selectionLabel}
         </div>
         <button
@@ -2770,10 +2793,10 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           onChange={(e) => setCellRaw(anchorCell, e.target.value)}
           placeholder={
             lang === 'vi'
-              ? 'Nhập giá trị hoặc công thức (=SUM, =DOCTIEN, =XLOOKUP, =SUMIFS, =NETWORKDAYS, =TACHHO, =TACHTEN, =BODAU...)'
-              : 'Enter value or formula (=SUM, =DOCTIEN, =XLOOKUP, =SUMIFS, =NETWORKDAYS, =TEXTSPLIT...)'
+              ? 'Nhập giá trị hoặc công thức (=SUM, =DOCTIEN, =XLOOKUP...)'
+              : 'Enter value or formula (=SUM, =DOCTIEN, =XLOOKUP...)'
           }
-          className="flex-1 px-2.5 py-1 text-xs font-mono rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          className="flex-1 min-w-0 px-2 sm:px-2.5 py-1 text-xs font-mono rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
         />
         {formulaBarFocused && selectedRaw.startsWith('=') && (() => {
           const matchToken = selectedRaw.slice(1).match(/([A-Z_]+)$/i)?.[1]?.toUpperCase() || '';

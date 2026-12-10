@@ -1099,7 +1099,11 @@ export const TemplateLibrary50Modal: React.FC<TemplateLibrary50ModalProps> = ({
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900 dark:text-white">
             <FolderOpen className="w-4 h-4 text-blue-600" />
-            <span>{lang === 'vi' ? 'Kho 52 Biểu mẫu Hành chính – Kế toán – Nhân sự – Hợp đồng (Chuẩn NĐ 30)' : '52 Vietnamese Office Templates Library'}</span>
+            <span>
+              {lang === 'vi'
+                ? 'Kho 80 Biểu mẫu Đa ngành (Hành chính NĐ 30 · Sinh viên · Startup · Pháp lý · Kế toán)'
+                : '80 Multi-Domain Office Templates Library'}
+            </span>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600">
             <X className="w-4 h-4" />
@@ -1113,7 +1117,7 @@ export const TemplateLibrary50Modal: React.FC<TemplateLibrary50ModalProps> = ({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm nhanh: hợp đồng, báo giá, bảng lương, công văn, đơn nghỉ phép..."
+              placeholder="Tìm nhanh 80 mẫu: luận văn, CV, thuê nhà, đặt cọc, OKR, IMC, NDA, công văn, bảng lương..."
               className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
             />
           </div>

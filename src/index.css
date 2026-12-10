@@ -24,6 +24,86 @@
 .word-editor-canvas {
   outline: none;
   word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+@media screen and (max-width: 767px) {
+  .word-editor-canvas {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+    padding-top: 20px !important;
+    padding-bottom: 24px !important;
+    font-size: 14.5px !important;
+  }
+
+  .word-editor-canvas .word-page-break {
+    margin-left: -16px !important;
+    margin-right: -16px !important;
+  }
+
+  .word-editor-canvas h1 {
+    font-size: 1.5rem;
+    margin-top: 0.5rem;
+  }
+
+  .word-editor-canvas h2 {
+    font-size: 1.2rem;
+  }
+
+  /* Compact single-row horizontal-swipe ribbon on mobile across ALL Word tabs */
+  .word-ribbon-tray {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 6px 8px !important;
+    gap: 6px !important;
+    min-height: 44px;
+    max-height: 52px;
+  }
+
+  .word-ribbon-tray > div {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    width: max-content !important;
+    flex-shrink: 0 !important;
+    gap: 6px !important;
+    padding-right: 6px !important;
+  }
+
+  .word-ribbon-tray > div > div {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    width: auto !important;
+    flex-shrink: 0 !important;
+    border-top: none !important;
+    padding-top: 0 !important;
+    gap: 6px !important;
+  }
+
+  .word-ribbon-tray > div > div > div {
+    flex-wrap: nowrap !important;
+    flex-shrink: 0 !important;
+    gap: 4px !important;
+  }
+
+  .word-ribbon-tray button,
+  .word-ribbon-tray label,
+  .word-ribbon-tray select {
+    flex-shrink: 0 !important;
+    white-space: nowrap !important;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    font-size: 11px !important;
+  }
+
+  /* Hide desktop ribbon group captions on compact mobile bar */
+  .word-ribbon-tray > div > span:last-child {
+    display: none !important;
+  }
 }
 
 .word-editor-canvas h1 {
@@ -151,11 +231,11 @@
   align-items: center;
   justify-content: center;
   height: 36px;
-  margin: 26px calc(var(--word-margin-right, 76px) * -1) 26px calc(var(--word-margin-left, 76px) * -1);
+  margin: 24px calc(var(--word-margin-right, 76px) * -1) 24px calc(var(--word-margin-left, 76px) * -1);
   background: #e2e8f0;
   border-top: 1px solid #cbd5e1;
   border-bottom: 1px solid #cbd5e1;
-  box-shadow: inset 0 6px 8px -6px rgba(15, 23, 42, 0.14), inset 0 -6px 8px -6px rgba(15, 23, 42, 0.14);
+  box-shadow: inset 0 7px 9px -6px rgba(15, 23, 42, 0.16), inset 0 -7px 9px -6px rgba(15, 23, 42, 0.16);
   user-select: none;
   cursor: pointer;
   page-break-after: always;
@@ -163,7 +243,7 @@
 }
 
 .word-editor-canvas .word-page-break::before {
-  content: "✂ Ngắt trang (Page Break) · Ctrl+Enter · Nhấn đúp để xóa";
+  content: attr(data-break-label);
   font-family: "Plus Jakarta Sans", -apple-system, sans-serif;
   font-size: 10.5px;
   font-weight: 600;
@@ -174,6 +254,10 @@
   border-radius: 9999px;
   padding: 2px 12px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.word-editor-canvas .word-page-break:not([data-break-label])::before {
+  content: "✂ Ngắt trang tiêu chuẩn (Page Break) · Ctrl+Enter · Nhấn đúp để xóa";
 }
 
 .word-editor-canvas .word-page-break:hover::before {
@@ -246,6 +330,48 @@
   font-weight: 400;
   font-size: 0.85em;
   user-select: none;
+}
+
+/* Preserve exact 1-line height for blank Enter lines on screen & when printing */
+.word-editor-canvas p,
+.word-editor-canvas div:not([class]),
+#vinaoffice-print-mount p,
+#vinaoffice-print-mount div:not([class]) {
+  min-height: 1em;
+}
+
+.word-editor-canvas p:empty::before,
+.word-editor-canvas div:not([class]):empty::before,
+#vinaoffice-print-mount p:empty::before,
+#vinaoffice-print-mount div:not([class]):empty::before {
+  content: "\00a0";
+  display: inline-block;
+}
+
+.word-auto-page-divider {
+  height: 36px;
+  background: linear-gradient(
+    to bottom,
+    rgba(15, 23, 42, 0.08) 0px,
+    rgba(15, 23, 42, 0.02) 4px,
+    #e2e8f0 4px,
+    #e2e8f0 32px,
+    rgba(15, 23, 42, 0.08) 36px
+  );
+  border-top: 1px solid rgba(148, 163, 184, 0.55);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.55);
+}
+
+.dark .word-auto-page-divider {
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.45) 0px,
+    #0f172a 4px,
+    #0f172a 32px,
+    rgba(0, 0, 0, 0.45) 36px
+  );
+  border-top: 1px solid rgba(51, 65, 85, 0.8);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.8);
 }
 
 .word-editor-canvas img {
@@ -364,6 +490,50 @@
   gap: 0.35rem;
   width: 100%;
   margin-bottom: 0.45rem;
+}
+
+/* Interactive Ruler Tab Stop inline spans */
+.word-editor-canvas .word-tab-stop {
+  display: inline-block;
+  vertical-align: baseline;
+  user-select: all;
+  min-width: 18px;
+  height: 0.9em;
+  line-height: 1;
+}
+
+.word-editor-canvas .word-tab-leader-dots {
+  border-bottom: 1.5px dotted currentColor;
+  opacity: 0.72;
+  margin: 0 3px;
+}
+
+.word-editor-canvas .word-tab-leader-dashes {
+  border-bottom: 1.5px dashed currentColor;
+  opacity: 0.72;
+  margin: 0 3px;
+}
+
+.word-editor-canvas .word-tab-leader-underline {
+  border-bottom: 1.5px solid currentColor;
+  opacity: 0.72;
+  margin: 0 3px;
+}
+
+.word-editor-canvas .word-tab-bar {
+  border-left: 1.5px solid currentColor;
+  padding-left: 6px;
+  margin-left: 4px;
+}
+
+.word-editor-canvas.show-formatting-marks .word-tab-stop::after {
+  content: "→";
+  font-size: 10px;
+  color: #2563eb;
+  opacity: 0.7;
+  display: block;
+  text-align: center;
+  line-height: 1;
 }
 
 /* Word 365 1-Click Document Themes */
@@ -493,6 +663,24 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.7);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media screen and (max-width: 639px) {
+  .word-editor-canvas {
+    padding-left: 18px !important;
+    padding-right: 18px !important;
+    padding-top: 20px !important;
+    padding-bottom: 24px !important;
+  }
 }
 
 #vinaoffice-print-mount {

@@ -276,6 +276,21 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
       desc: 'Công thức động trích nộp 10.5% BHXH, giảm trừ gia cảnh & =THUETNCN().',
     },
     {
+      id: 'vn_cashflow',
+      title: 'Báo cáo Dòng tiền & P&L 4 Quý',
+      desc: 'Theo dõi doanh thu, giá vốn, chi phí vận hành, EBT & biên lợi nhuận %.',
+    },
+    {
+      id: 'vn_inventory',
+      title: 'Quản lý Xuất – Nhập – Tồn Kho',
+      desc: 'Tự động tính tồn cuối kỳ & cảnh báo =IF() hàng dưới định mức.',
+    },
+    {
+      id: 'vn_kpi_sales',
+      title: 'Bảng Doanh số KPI & Hoa hồng Sales',
+      desc: 'Tính % hoàn thành chỉ tiêu & bậc hoa hồng tự động theo doanh số.',
+    },
+    {
       id: 'vn_depreciation',
       title: 'Lịch Khấu hao Tài sản cố định',
       desc: 'Khấu hao đường thẳng theo TT 45/BTC kèm giá trị còn lại & =DOCSO().',
@@ -284,6 +299,16 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
       id: 'vn_invoice',
       title: 'Hóa đơn Bán hàng & Đọc số tiền thành chữ',
       desc: 'Tự động tính VAT 10%, tổng thanh toán và hàm =DOCSO() bằng chữ tiếng Việt.',
+    },
+    {
+      id: 'vn_student_budget',
+      title: 'Quản lý Chi tiêu Sinh viên 50/30/20',
+      desc: 'Phân bổ ngân sách thiết yếu – học tập – tiết kiệm kèm cảnh báo vượt mức.',
+    },
+    {
+      id: 'vn_student_gpa',
+      title: 'Bảng tính Điểm GPA Đại học (Hệ 4)',
+      desc: 'Tự động quy đổi điểm hệ 10 sang hệ 4 theo tín chỉ và xếp loại học lực.',
     },
   ];
 
