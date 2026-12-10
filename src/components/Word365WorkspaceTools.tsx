@@ -35,9 +35,13 @@ import {
   detectSpeechLanguage,
   getSpeechLangMeta,
   SmartSpeechPlayer,
+  STUDIO_STYLE_OPTIONS,
+  STUDIO_VOICE_OPTIONS,
   SUPPORTED_SPEECH_LANGS,
   type SpeechLangCode,
   type SpeechLangMode,
+  type StudioStyleId,
+  type StudioVoiceId,
 } from '../utils/speechReader';
 
 // ===========================================================================
@@ -108,6 +112,8 @@ export const ImmersiveReaderOverlay: React.FC<{
   const [speechLoading, setSpeechLoading] = useState(false);
   const [speechRate, setSpeechRate] = useState<number>(1);
   const [speechLangMode, setSpeechLangMode] = useState<SpeechLangMode>('auto');
+  const [studioVoice, setStudioVoice] = useState<StudioVoiceId>('Kore');
+  const [studioStyle, setStudioStyle] = useState<StudioStyleId>('studio_anchor');
   const [activeSpeechLang, setActiveSpeechLang] = useState<SpeechLangCode>('vi-VN');
   const [activeVoiceLabel, setActiveVoiceLabel] = useState('');
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -274,6 +280,8 @@ export const ImmersiveReaderOverlay: React.FC<{
       langMode: speechLangMode,
       fallbackLang: detectedDocLang,
       rate: speechRate,
+      voiceId: studioVoice,
+      studioStyle,
       onStatus: (st) => {
         setSpeaking(st.speaking);
         setSpeechLoading(st.loading);
@@ -558,6 +566,46 @@ export const ImmersiveReaderOverlay: React.FC<{
                 : 'Đọc to'}
             </span>
           </button>
+
+          <select
+            value={studioVoice}
+            onChange={(e) => {
+              setStudioVoice(e.target.value as StudioVoiceId);
+              if (speaking) {
+                speechPlayerRef.current?.stop();
+                setSpeaking(false);
+              }
+            }}
+            className={`px-1.5 py-1 rounded border text-[11px] max-w-[165px] ${themeStyle.select}`}
+            title="Chọn giọng đọc Studio AI (Kore, Zephyr, Puck, Charon, Fenrir) hoặc giọng thiết bị"
+          >
+            {STUDIO_VOICE_OPTIONS.map((v) => (
+              <option key={v.id} value={v.id}>
+                {lang === 'vi' ? v.labelVi : v.labelEn}
+              </option>
+            ))}
+          </select>
+
+          {studioVoice !== 'device' && (
+            <select
+              value={studioStyle}
+              onChange={(e) => {
+                setStudioStyle(e.target.value as StudioStyleId);
+                if (speaking) {
+                  speechPlayerRef.current?.stop();
+                  setSpeaking(false);
+                }
+              }}
+              className={`px-1.5 py-1 rounded border text-[11px] max-w-[145px] ${themeStyle.select}`}
+              title="Phong cách đọc Studio"
+            >
+              {STUDIO_STYLE_OPTIONS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {lang === 'vi' ? s.labelVi : s.labelEn}
+                </option>
+              ))}
+            </select>
+          )}
 
           <select
             value={speechLangMode}

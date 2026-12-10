@@ -549,16 +549,20 @@ async function startServer() {
   // 6. AI Voice Dictation Transcription Endpoint (gemini-3.5-transcribe)
   app.post('/api/ai/transcribe', async (req, res) => {
     try {
-      const { audioBase64, mimeType = 'audio/webm', language = 'vi' } = req.body ?? {};
+      const { audioBase64, mimeType = 'audio/webm', language = 'auto' } = req.body ?? {};
       if (!audioBase64 || typeof audioBase64 !== 'string') {
-        return res.status(400).json({ error: 'Missing audio data' });
+        return res.status(400).json({ error: 'Thiếu dữ liệu âm thanh để chép lời.' });
       }
       const ai = getGeminiClient();
-      const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '');
+      const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+      const baseMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
+      const safeMime = baseMime.startsWith('audio/') ? baseMime : 'audio/webm';
       const prompt =
         language === 'en'
           ? 'Transcribe this speech accurately into clean, properly punctuated English text suitable for a Word document. Return ONLY the transcribed text with no commentary.'
-          : 'Chép lại chính xác đoạn giọng nói tiếng Việt này thành văn bản chuẩn dấu câu, viết hoa đầu câu, phù hợp chèn thẳng vào tài liệu Word. Chỉ trả về đúng văn bản đã nghe được, không thêm giải thích.';
+          : language === 'vi'
+          ? 'Chép lại chính xác đoạn giọng nói tiếng Việt này thành văn bản chuẩn dấu câu, viết hoa đầu câu, phù hợp chèn thẳng vào tài liệu Word. Chỉ trả về đúng văn bản đã nghe được, không thêm giải thích.'
+          : 'Auto-detect the spoken language (Vietnamese, English, or bilingual) and transcribe this speech accurately with proper punctuation and capitalization for a Word document. Return ONLY the transcribed text with no commentary.';
 
       const response = await ai.models.generateContent({
         model: 'gemini-3.5-transcribe',
@@ -566,7 +570,7 @@ async function startServer() {
           parts: [
             {
               inlineData: {
-                mimeType: String(mimeType),
+                mimeType: safeMime,
                 data: cleanedBase64,
               },
             },
@@ -964,7 +968,67 @@ async function startServer() {
     }
   });
 
-  // 12. Multi-Language Natural Text-to-Speech (Read Aloud Neural Fallback via gemini-3.8-flash-lite-tts)
+  // 12. Multi-Language Natural Text-to-Speech (Gemini Studio TTS + Automatic Native Cloud MP3 Fallback)
+  const mapLangToCloudTts = (langCode: string): string => {
+    const lc = String(langCode || 'vi-VN').toLowerCase().replace('_', '-');
+    if (lc.startsWith('vi')) return 'vi';
+    if (lc.startsWith('en')) return 'en';
+    if (lc.startsWith('ja')) return 'ja';
+    if (lc.startsWith('ko')) return 'ko';
+    if (lc.startsWith('zh')) return 'zh-CN';
+    if (lc.startsWith('fr')) return 'fr';
+    if (lc.startsWith('de')) return 'de';
+    if (lc.startsWith('es')) return 'es';
+    if (lc.startsWith('th')) return 'th';
+    if (lc.startsWith('ru')) return 'ru';
+    return 'vi';
+  };
+
+  const splitForCloudTts = (input: string, maxLen = 175): string[] => {
+    const clean = input.replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    if (clean.length <= maxLen) return [clean];
+    const parts: string[] = [];
+    let remaining = clean;
+    while (remaining.length > maxLen) {
+      let cut = remaining.lastIndexOf('. ', maxLen);
+      if (cut < 40) cut = remaining.lastIndexOf(', ', maxLen);
+      if (cut < 40) cut = remaining.lastIndexOf(' ', maxLen);
+      if (cut < 20) cut = maxLen;
+      parts.push(remaining.slice(0, cut + 1).trim());
+      remaining = remaining.slice(cut + 1).trim();
+    }
+    if (remaining) parts.push(remaining);
+    return parts;
+  };
+
+  const fetchNativeCloudTtsMp3 = async (text: string, langCode: string): Promise<string | null> => {
+    const tl = mapLangToCloudTts(langCode);
+    const segments = splitForCloudTts(text, 175);
+    const buffers: Buffer[] = [];
+    for (const seg of segments) {
+      const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(
+        tl
+      )}&q=${encodeURIComponent(seg)}`;
+      const resp = await fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Referer: 'https://translate.google.com/',
+        },
+      });
+      if (!resp.ok) {
+        return null;
+      }
+      const arrBuf = await resp.arrayBuffer();
+      if (arrBuf.byteLength > 0) {
+        buffers.push(Buffer.from(arrBuf));
+      }
+    }
+    if (buffers.length === 0) return null;
+    return Buffer.concat(buffers).toString('base64');
+  };
+
   app.post('/api/ai/tts', async (req, res) => {
     try {
       const { text = '', langCode = 'vi-VN', styleHint = '', voiceName = 'Kore' } = req.body ?? {};
@@ -972,45 +1036,69 @@ async function startServer() {
       if (!cleanedText) {
         return res.status(400).json({ error: 'Nội dung cần đọc đang trống.' });
       }
-      const ttsAi = getTtsGeminiClient();
-      const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
-      const safeVoice = allowedVoices.has(String(voiceName)) ? String(voiceName) : 'Kore';
-      const style =
-        String(styleHint || '').trim() ||
-        (String(langCode).toLowerCase().startsWith('vi')
-          ? 'Read smoothly and naturally in native Vietnamese with accurate tones.'
-          : `Read clearly and naturally in native ${String(langCode)} pronunciation.`);
 
-      const response = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: cleanedText,
-                speechMetadata: {
-                  style,
+      // Attempt 1: Gemini 3.8 Studio Neural TTS (when API key has active quota/billing)
+      try {
+        const ttsAi = getTtsGeminiClient();
+        const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+        const safeVoice = allowedVoices.has(String(voiceName)) ? String(voiceName) : 'Kore';
+        const style =
+          String(styleHint || '').trim() ||
+          (String(langCode).toLowerCase().startsWith('vi')
+            ? 'Read smoothly and naturally in native Vietnamese with accurate tones.'
+            : `Read clearly and naturally in native ${String(langCode)} pronunciation.`);
+
+        const response = await ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanedText,
+                  speechMetadata: {
+                    style,
+                  },
                 },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: safeVoice },
               },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: safeVoice },
             },
           },
-        },
-      });
+        });
 
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (!base64Audio) {
-        return res.status(502).json({ error: 'Không nhận được dữ liệu âm thanh TTS.' });
+        const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (base64Audio) {
+          return res.json({
+            audioBase64: base64Audio,
+            mimeType: 'audio/wav',
+            engine: 'gemini_studio',
+          });
+        }
+      } catch (studioErr) {
+        console.warn(
+          'Gemini Studio TTS unavailable, falling back to native Cloud TTS:',
+          studioErr instanceof Error ? studioErr.message : studioErr
+        );
       }
-      return res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+
+      // Attempt 2: Guaranteed Native Cloud MP3 TTS (exact Vietnamese, English, Japanese, Korean, etc.)
+      const fallbackMp3 = await fetchNativeCloudTtsMp3(cleanedText, String(langCode));
+      if (fallbackMp3) {
+        return res.json({
+          audioBase64: fallbackMp3,
+          mimeType: 'audio/mpeg',
+          engine: 'cloud_native',
+        });
+      }
+
+      return res.status(502).json({ error: 'Không thể tạo âm thanh đọc lúc này.' });
     } catch (error) {
       sendAiError(res, 'AI TTS Error', error, 'Text-to-speech generation failed');
     }

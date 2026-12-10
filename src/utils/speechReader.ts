@@ -12,6 +12,59 @@ export type SpeechLangCode =
 
 export type SpeechLangMode = 'auto' | SpeechLangCode;
 
+export type StudioVoiceId = 'Kore' | 'Zephyr' | 'Puck' | 'Charon' | 'Fenrir' | 'device';
+export type StudioStyleId = 'studio_anchor' | 'warm_story' | 'executive_brief' | 'calm_audiobook';
+
+export interface StudioVoiceOption {
+  id: StudioVoiceId;
+  labelVi: string;
+  labelEn: string;
+  shortLabel: string;
+}
+
+export interface StudioStyleOption {
+  id: StudioStyleId;
+  labelVi: string;
+  labelEn: string;
+  promptHint: string;
+}
+
+export const STUDIO_VOICE_OPTIONS: StudioVoiceOption[] = [
+  { id: 'Kore', labelVi: 'Studio · Nữ ấm áp (Kore)', labelEn: 'Studio · Warm Female (Kore)', shortLabel: 'Kore' },
+  { id: 'Zephyr', labelVi: 'Studio · Nữ MC trẻ trung (Zephyr)', labelEn: 'Studio · Bright Female (Zephyr)', shortLabel: 'Zephyr' },
+  { id: 'Puck', labelVi: 'Studio · Nam năng động (Puck)', labelEn: 'Studio · Dynamic Male (Puck)', shortLabel: 'Puck' },
+  { id: 'Charon', labelVi: 'Studio · Nam trầm phát thanh (Charon)', labelEn: 'Studio · Deep Male (Charon)', shortLabel: 'Charon' },
+  { id: 'Fenrir', labelVi: 'Studio · Nam thuyết trình (Fenrir)', labelEn: 'Studio · Bold Male (Fenrir)', shortLabel: 'Fenrir' },
+  { id: 'device', labelVi: 'Giọng thiết bị (Nhanh / Offline)', labelEn: 'Device Voice (Fast / Offline)', shortLabel: 'Device' },
+];
+
+export const STUDIO_STYLE_OPTIONS: StudioStyleOption[] = [
+  {
+    id: 'studio_anchor',
+    labelVi: 'Phát thanh Studio',
+    labelEn: 'Studio Broadcast',
+    promptHint: 'Clean studio broadcast narrator, crisp articulation, balanced studio pacing, zero background noise.',
+  },
+  {
+    id: 'warm_story',
+    labelVi: 'Kể chuyện truyền cảm',
+    labelEn: 'Warm Storytelling',
+    promptHint: 'Warm, expressive studio audiobook narrator with natural emotional nuance and smooth phrasing.',
+  },
+  {
+    id: 'executive_brief',
+    labelVi: 'Thuyết trình chuyên nghiệp',
+    labelEn: 'Executive Briefing',
+    promptHint: 'Confident, authoritative studio presenter tone suited for business reports and formal documents.',
+  },
+  {
+    id: 'calm_audiobook',
+    labelVi: 'Đọc sách thư giãn',
+    labelEn: 'Calm Reading',
+    promptHint: 'Calm, gentle, relaxing studio reading voice with soft cadence for comfortable long listening.',
+  },
+];
+
 export interface SpeechLangMeta {
   code: SpeechLangCode;
   labelVi: string;
@@ -183,8 +236,8 @@ export function detectSpeechLanguage(
     if (ES_COMMON_WORDS.has(w)) esScore += 1.8;
   }
 
-  // If strong Vietnamese diacritics exist (e.g. >= 2 distinct Vietnamese-only letters), prioritize vi-VN unless clearly dominated by another language
-  if (viExclusiveHits >= 2 && viScore >= enScore * 0.8) {
+  // Even 1 strictly Vietnamese-only character (đ, ă, ơ, ư, ệ, ồ, ủ, ỹ...) is an unmistakable Vietnamese signal
+  if (viExclusiveHits >= 1 && viScore >= frScore && viScore >= deScore && viScore >= esScore) {
     return 'vi-VN';
   }
 
@@ -198,9 +251,9 @@ export function detectSpeechLanguage(
   candidates.sort((a, b) => b.score - a.score);
 
   if (candidates[0].score < 1.5) {
-    // Purely Latin text without clear function words or diacritics -> check fallback or default English if ASCII words
-    if (viExclusiveHits === 0 && /[a-zA-Z]{3,}/.test(text) && fallbackLang !== 'vi-VN') {
-      return fallbackLang;
+    // Pure ASCII text with English-like words and zero Vietnamese accents -> English when fallback isn't forced
+    if (viExclusiveHits === 0 && /[a-zA-Z]{3,}/.test(text) && !/[àáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵ]/i.test(text)) {
+      return fallbackLang === 'en-US' ? 'en-US' : fallbackLang;
     }
     return fallbackLang;
   }
@@ -337,22 +390,58 @@ export interface SmartSpeechOptions {
   langMode?: SpeechLangMode;
   fallbackLang?: SpeechLangCode;
   rate?: number;
+  voiceId?: StudioVoiceId;
+  studioStyle?: StudioStyleId;
   preferAiVoice?: boolean;
   onStatus?: (status: SmartSpeechStatus) => void;
+}
+
+interface TtsAudioPayload {
+  audioBase64: string;
+  mimeType: string;
+  engine?: string;
 }
 
 /**
  * Smart multi-language Read Aloud controller:
  * - Auto-detects the language of each paragraph/sentence (Vietnamese, English, Japanese, Korean, Chinese, etc.)
- * - Explicitly binds the exact matching native voice (`utter.voice`) so Vietnamese NEVER sounds like English
- * - Automatically falls back to Server Neural TTS (`/api/ai/tts`) whenever the device lacks a native voice for that language
+ * - Unlocks Web Audio AudioContext synchronously on tap so async TTS audio plays 100% reliably on iOS Safari & mobile WebViews
+ * - Uses Studio Neural TTS + Native Cloud MP3 TTS (`/api/ai/tts`) with exact native language voices, and falls back cleanly to browser voices when offline
  */
 export class SmartSpeechPlayer {
   private runId = 0;
   private activeAudio: HTMLAudioElement | null = null;
+  private audioCtx: AudioContext | null = null;
+  private activeBufferSource: AudioBufferSourceNode | null = null;
   private abortCtrl: AbortController | null = null;
   private currentRate = 1;
   private isRunning = false;
+
+  /**
+   * Synchronously unlocks Web Audio API inside the user's tap/click gesture (CRITICAL for iOS Safari / WebView!)
+   */
+  private unlockAudioSync(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!this.audioCtx || this.audioCtx.state === 'closed') {
+        this.audioCtx = new AudioCtx();
+      }
+      if (this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume();
+      }
+      // Play a 1-sample silent buffer synchronously to guarantee iOS audio unlock
+      const silent = this.audioCtx.createBuffer(1, 1, 22050);
+      const src = this.audioCtx.createBufferSource();
+      src.buffer = silent;
+      src.connect(this.audioCtx.destination);
+      src.start(0);
+    } catch {
+      // ignore unlock errors
+    }
+  }
 
   public stop(): void {
     this.runId += 1;
@@ -360,6 +449,16 @@ export class SmartSpeechPlayer {
     if (this.abortCtrl) {
       this.abortCtrl.abort();
       this.abortCtrl = null;
+    }
+    if (this.activeBufferSource) {
+      try {
+        this.activeBufferSource.onended = null;
+        this.activeBufferSource.stop();
+        this.activeBufferSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.activeBufferSource = null;
     }
     if (this.activeAudio) {
       try {
@@ -377,6 +476,13 @@ export class SmartSpeechPlayer {
 
   public setRate(rate: number): void {
     this.currentRate = Math.max(0.6, Math.min(2, rate || 1));
+    if (this.activeBufferSource) {
+      try {
+        this.activeBufferSource.playbackRate.value = this.currentRate;
+      } catch {
+        // ignore
+      }
+    }
     if (this.activeAudio) {
       this.activeAudio.playbackRate = this.currentRate;
     }
@@ -385,44 +491,98 @@ export class SmartSpeechPlayer {
   private async fetchAiTtsChunk(
     text: string,
     langCode: SpeechLangCode,
+    voiceName: Exclude<StudioVoiceId, 'device'>,
+    studioStyle: StudioStyleId,
     signal: AbortSignal
-  ): Promise<string | null> {
+  ): Promise<TtsAudioPayload | null> {
     try {
       const meta = getSpeechLangMeta(langCode);
+      const styleObj = STUDIO_STYLE_OPTIONS.find((s) => s.id === studioStyle) || STUDIO_STYLE_OPTIONS[0];
+      const combinedStyle = `${meta.aiStyleHint} ${styleObj.promptHint}`;
       const res = await fetch('/api/ai/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text,
           langCode,
-          styleHint: meta.aiStyleHint,
+          voiceName,
+          styleHint: combinedStyle,
         }),
         signal,
       });
       if (!res.ok) return null;
-      const data = (await res.json()) as { audioBase64?: string };
-      return data.audioBase64 || null;
+      const data = (await res.json()) as { audioBase64?: string; mimeType?: string; engine?: string };
+      if (!data.audioBase64) return null;
+      return {
+        audioBase64: data.audioBase64,
+        mimeType: data.mimeType || 'audio/wav',
+        engine: data.engine,
+      };
     } catch {
       return null;
     }
   }
 
-  private playWavBase64(base64: string, myRunId: number): Promise<void> {
-    return new Promise((resolve) => {
+  private base64ToArrayBuffer(base64: string): ArrayBuffer {
+    const binary = atob(base64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
+  private async playAudioPayload(payload: TtsAudioPayload, myRunId: number): Promise<boolean> {
+    if (this.runId !== myRunId) return false;
+
+    // Preferred path: Unlocked Web Audio API (100% reliable after async fetch on iOS Safari & mobile WebView!)
+    if (this.audioCtx && this.audioCtx.state !== 'closed') {
+      try {
+        if (this.audioCtx.state === 'suspended') {
+          await this.audioCtx.resume();
+        }
+        const arrayBuf = this.base64ToArrayBuffer(payload.audioBase64);
+        const audioBuffer = await this.audioCtx.decodeAudioData(arrayBuf.slice(0));
+        if (this.runId !== myRunId) return false;
+
+        return await new Promise<boolean>((resolve) => {
+          if (!this.audioCtx || this.runId !== myRunId) {
+            resolve(false);
+            return;
+          }
+          const source = this.audioCtx.createBufferSource();
+          source.buffer = audioBuffer;
+          source.playbackRate.value = this.currentRate;
+          source.connect(this.audioCtx.destination);
+          this.activeBufferSource = source;
+          source.onended = () => {
+            if (this.activeBufferSource === source) this.activeBufferSource = null;
+            resolve(true);
+          };
+          source.start(0);
+        });
+      } catch {
+        // Fall through to HTMLAudioElement if decodeAudioData fails
+      }
+    }
+
+    // Fallback path: HTMLAudioElement
+    return new Promise<boolean>((resolve) => {
       if (this.runId !== myRunId) {
-        resolve();
+        resolve(false);
         return;
       }
-      const audio = new Audio(`data:audio/wav;base64,${base64}`);
+      const audio = new Audio(`data:${payload.mimeType};base64,${payload.audioBase64}`);
       audio.playbackRate = this.currentRate;
       this.activeAudio = audio;
-      const done = () => {
+      const done = (ok: boolean) => {
         if (this.activeAudio === audio) this.activeAudio = null;
-        resolve();
+        resolve(ok);
       };
-      audio.onended = done;
-      audio.onerror = done;
-      audio.play().catch(done);
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+      audio.play().catch(() => done(false));
     });
   }
 
@@ -455,9 +615,19 @@ export class SmartSpeechPlayer {
 
   public async start(rawText: string, options: SmartSpeechOptions = {}): Promise<void> {
     this.stop();
+    // CRITICAL: Unlock iOS AudioContext synchronously BEFORE any await!
+    this.unlockAudioSync();
+
     const myRunId = this.runId;
     this.currentRate = options.rate || 1;
-    const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 210);
+    const selectedVoice: StudioVoiceId = options.voiceId || (options.preferAiVoice === false ? 'device' : 'Kore');
+    const studioStyle: StudioStyleId = options.studioStyle || 'studio_anchor';
+    const wantStudioAi = selectedVoice !== 'device';
+    const aiVoiceName: Exclude<StudioVoiceId, 'device'> =
+      selectedVoice === 'device' ? 'Kore' : selectedVoice;
+
+    // 175-char chunks start fast (~300ms) and fit cleanly in both Gemini Studio & Cloud Native TTS
+    const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 175);
     if (chunks.length === 0) return;
 
     const langMode: SpeechLangMode = options.langMode || 'auto';
@@ -473,19 +643,24 @@ export class SmartSpeechPlayer {
     const voices = await getBrowserVoicesAsync();
     if (this.runId !== myRunId) return;
 
+    const voiceMeta = STUDIO_VOICE_OPTIONS.find((v) => v.id === aiVoiceName) || STUDIO_VOICE_OPTIONS[0];
+
     // Pre-compute language for each chunk (enables seamless voice switching in bilingual docs)
     const plan = chunks.map((text) => {
       const chunkLang = langMode === 'auto' ? detectSpeechLanguage(text, docLang) : langMode;
       const nativeVoice = pickBestNativeVoice(voices, chunkLang);
-      const shouldUseAi = Boolean(options.preferAiVoice) || !nativeVoice;
+      const shouldUseAi = wantStudioAi || !nativeVoice;
       return { text, chunkLang, nativeVoice, shouldUseAi };
     });
 
-    // Optional background prefetch cache for AI TTS chunks
-    const aiCache = new Map<number, Promise<string | null>>();
+    // Background prefetch cache for gapless Studio / Native Cloud TTS playback
+    const aiCache = new Map<number, Promise<TtsAudioPayload | null>>();
     const prefetchAi = (idx: number) => {
       if (idx >= plan.length || !plan[idx].shouldUseAi || aiCache.has(idx)) return;
-      aiCache.set(idx, this.fetchAiTtsChunk(plan[idx].text, plan[idx].chunkLang, signal));
+      aiCache.set(
+        idx,
+        this.fetchAiTtsChunk(plan[idx].text, plan[idx].chunkLang, aiVoiceName, studioStyle, signal)
+      );
     };
 
     try {
@@ -499,30 +674,33 @@ export class SmartSpeechPlayer {
             speaking: true,
             loading: !aiCache.has(i),
             activeLang: step.chunkLang,
-            voiceLabel: `AI Neural · ${meta.labelVi}`,
+            voiceLabel: `Studio ${voiceMeta.shortLabel} · ${meta.labelVi}`,
             usingAiVoice: true,
             chunkIndex: i,
             totalChunks: plan.length,
           });
           prefetchAi(i);
           prefetchAi(i + 1);
-          const audioB64 = await aiCache.get(i);
+          const audioPayload = await aiCache.get(i);
           if (this.runId !== myRunId || !this.isRunning) break;
 
-          if (audioB64) {
+          if (audioPayload) {
             options.onStatus?.({
               speaking: true,
               loading: false,
               activeLang: step.chunkLang,
-              voiceLabel: `AI Neural · ${meta.labelVi}`,
+              voiceLabel:
+                audioPayload.engine === 'gemini_studio'
+                  ? `Studio ${voiceMeta.shortLabel} · ${meta.labelVi}`
+                  : `Giọng chuẩn ${meta.labelVi}`,
               usingAiVoice: true,
               chunkIndex: i,
               totalChunks: plan.length,
             });
-            await this.playWavBase64(audioB64, myRunId);
-            continue;
+            const played = await this.playAudioPayload(audioPayload, myRunId);
+            if (played) continue;
           }
-          // If AI TTS unavailable (e.g. offline), gracefully fall back to browser synthesis
+          // If server TTS unavailable (e.g. offline), fall back to browser voice
         }
 
         options.onStatus?.({

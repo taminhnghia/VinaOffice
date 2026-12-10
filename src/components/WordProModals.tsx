@@ -610,29 +610,69 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
   onInsertText,
   onClose,
 }) => {
-  const [dictLang, setDictLang] = useState<'vi-VN' | 'en-US'>(lang === 'vi' ? 'vi-VN' : 'en-US');
-  const [mode, setMode] = useState<'live' | 'ai'>('live');
+  // Detect iOS / Safari / WebView / iframe where webkitSpeechRecognition commonly throws service-not-allowed
+  const prefersAiRecording = (() => {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return true;
+    const ua = navigator.userAgent || '';
+    const isIOS = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isInAppWebView = /FBAN|FBAV|Instagram|Zalo|Line|MicroMessenger|wv\b/i.test(ua);
+    const isSafariOnly = /Safari/i.test(ua) && !/Chrome|CriOS|Edg|OPR/i.test(ua);
+    const isIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+    const hasSpeechRec = Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+    return !hasSpeechRec || isIOS || isInAppWebView || isSafariOnly || isIframe;
+  })();
+
+  const [dictLang, setDictLang] = useState<'auto' | 'vi-VN' | 'en-US'>('auto');
+  const [mode, setMode] = useState<'ai' | 'live'>(prefersAiRecording ? 'ai' : 'live');
   const [isListening, setIsListening] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [aiProcessing, setAiProcessing] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
 
   const recognitionRef = useRef<any>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stopTimer = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setRecordSeconds(0);
+  };
+
+  const stopMediaTracks = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  };
 
   useEffect(() => {
     return () => {
+      stopTimer();
       try {
         recognitionRef.current?.stop();
       } catch {
         // ignore
       }
       try {
-        mediaRecorderRef.current?.stop();
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
       } catch {
         // ignore
       }
+      stopMediaTracks();
     };
   }, []);
 
@@ -643,9 +683,169 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       .replace(/\b(dấu phẩy)\b/gi, ',');
   };
 
+  const transcribeAudioBlob = async (blob: Blob, explicitMime?: string) => {
+    setAiProcessing(true);
+    setStatusMsg(
+      lang === 'vi'
+        ? 'AI Studio đang chép giọng nói thành văn bản chuẩn dấu...'
+        : 'AI Studio is transcribing your voice...'
+    );
+    try {
+      const dataUrl: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Không thể đọc dữ liệu ghi âm.'));
+        reader.readAsDataURL(blob);
+      });
+
+      const rawMime = (explicitMime || blob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
+      const mimeType = rawMime.startsWith('audio/') ? rawMime : 'audio/webm';
+      const languageParam = dictLang === 'auto' ? 'auto' : dictLang === 'en-US' ? 'en' : 'vi';
+
+      const res = await fetch('/api/ai/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64: dataUrl,
+          mimeType,
+          language: languageParam,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
+      if (!res.ok) {
+        throw new Error(json.error || `Lỗi chép lời (${res.status})`);
+      }
+      const finalText = (json.text || '').trim();
+      if (finalText) {
+        onInsertText(applyVoicePunctuation(finalText) + ' ');
+        setStatusMsg(
+          lang === 'vi'
+            ? 'Đã chèn văn bản vào tài liệu! Bấm "Bắt đầu nói" để tiếp tục.'
+            : 'Inserted transcribed text! Click Start to continue.'
+        );
+      } else {
+        setStatusMsg(
+          lang === 'vi'
+            ? 'Chưa nghe rõ lời nói. Bạn hãy nói gần micro hơn rồi thử lại nhé.'
+            : 'No speech detected. Please speak closer to the mic and try again.'
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Lỗi kết nối chép lời AI.';
+      setStatusMsg(msg);
+    } finally {
+      setAiProcessing(false);
+    }
+  };
+
+  const startAiRecording = async () => {
+    if (isListening && mediaRecorderRef.current) {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+      stopTimer();
+      setIsListening(false);
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setStatusMsg(
+        lang === 'vi'
+          ? 'Trình duyệt hiện tại chặn micro trực tiếp — hãy bấm nút "Chọn file ghi âm" bên cạnh!'
+          : 'Direct mic is blocked in this browser — use the Upload Audio button!'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      streamRef.current = stream;
+      chunksRef.current = [];
+
+      const candidateMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/aac',
+        'audio/ogg;codecs=opus',
+      ];
+      const chosenMime =
+        typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          chunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        stopTimer();
+        stopMediaTracks();
+        setIsListening(false);
+        const blobType = chosenMime || recorder.mimeType || 'audio/webm';
+        const blob = new Blob(chunksRef.current, { type: blobType });
+        chunksRef.current = [];
+        if (blob.size < 400) {
+          setStatusMsg(
+            lang === 'vi'
+              ? 'Đoạn ghi âm quá ngắn. Hãy giữ nói ít nhất 1–2 giây rồi bấm Dừng.'
+              : 'Recording too short. Speak for at least 1–2 seconds then stop.'
+          );
+          return;
+        }
+        void transcribeAudioBlob(blob, blobType);
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start(250);
+      setIsListening(true);
+      setRecordSeconds(0);
+      timerRef.current = setInterval(() => {
+        setRecordSeconds((s) => s + 1);
+      }, 1000);
+      setStatusMsg(
+        lang === 'vi'
+          ? 'Đang ghi âm AI Studio... Nói xong bấm "Dừng & Chép chữ".'
+          : 'Recording in AI Studio mode... Click "Stop & Transcribe" when done.'
+      );
+    } catch (err) {
+      stopTimer();
+      stopMediaTracks();
+      setIsListening(false);
+      const name = (err as { name?: string })?.name || '';
+      setStatusMsg(
+        name === 'NotAllowedError' || name === 'PermissionDeniedError'
+          ? lang === 'vi'
+            ? 'Vui lòng cấp quyền Microphone cho trang web trong Cài đặt trình duyệt (hoặc dùng nút Tải file âm thanh).'
+            : 'Please allow Microphone permission in browser settings (or upload an audio file).'
+          : lang === 'vi'
+          ? 'Không mở được Microphone trên trình duyệt này. Hãy thử mở bằng Safari/Chrome hoặc dùng nút Tải file âm thanh.'
+          : 'Could not access microphone. Try opening in Safari/Chrome or upload an audio file.'
+      );
+    }
+  };
+
   const toggleLiveSpeech = () => {
     if (isListening) {
-      recognitionRef.current?.stop();
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
       setIsListening(false);
       setInterimText('');
       return;
@@ -653,18 +853,14 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
 
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
-      setStatusMsg(
-        lang === 'vi'
-          ? 'Trình duyệt không hỗ trợ Live Speech — tự chuyển sang chế độ Ghi âm AI chuẩn xác!'
-          : 'Browser lacks Live Speech — switching to Gemini AI Voice Dictation!'
-      );
       setMode('ai');
+      void startAiRecording();
       return;
     }
 
     try {
       const rec = new SpeechRec();
-      rec.lang = dictLang;
+      rec.lang = dictLang === 'en-US' ? 'en-US' : 'vi-VN';
       rec.continuous = true;
       rec.interimResults = true;
 
@@ -683,14 +879,26 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
 
       rec.onerror = (ev: any) => {
         setIsListening(false);
+        setInterimText('');
+        if (ev.error === 'service-not-allowed' || ev.error === 'network' || ev.error === 'language-not-supported') {
+          // Seamless auto-fallback on Production / iOS / Safari / WebView!
+          setMode('ai');
+          setStatusMsg(
+            lang === 'vi'
+              ? 'Trình duyệt không hỗ trợ Live Speech — đã tự chuyển sang "Ghi âm AI Studio" chạy chuẩn mọi thiết bị!'
+              : 'Live Speech unavailable here — switched automatically to AI Studio Recording!'
+          );
+          void startAiRecording();
+          return;
+        }
         setStatusMsg(
           ev.error === 'not-allowed'
             ? lang === 'vi'
-              ? 'Vui lòng cấp quyền Microphone cho trình duyệt hoặc thử chế độ Ghi âm AI.'
-              : 'Please allow Microphone permission.'
+              ? 'Vui lòng cấp quyền Microphone cho trình duyệt hoặc chuyển sang "Ghi âm AI".'
+              : 'Please allow Microphone permission or switch to AI Record.'
             : lang === 'vi'
-            ? `Live Speech gián đoạn (${ev.error}). Bạn có thể chuyển sang nút "Ghi âm AI".`
-            : `Speech error (${ev.error}). Try AI Record mode.`
+            ? `Live Speech gián đoạn (${ev.error}). Hãy bấm sang "Ghi âm AI".`
+            : `Speech error (${ev.error}). Switch to AI Record mode.`
         );
       };
 
@@ -704,93 +912,135 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       setIsListening(true);
       setStatusMsg(
         lang === 'vi'
-          ? 'Đang nghe... Hãy nói tự nhiên (nói "xuống dòng", "dấu chấm", "dấu phẩy").'
-          : 'Listening... Speak naturally into your microphone.'
+          ? 'Đang nghe trực tiếp... Hãy nói tự nhiên (nói "xuống dòng", "dấu chấm", "dấu phẩy").'
+          : 'Listening live... Speak naturally into your microphone.'
       );
     } catch {
       setMode('ai');
+      void startAiRecording();
     }
   };
 
-  const toggleAiRecording = async () => {
-    setMode('live');
-    setStatusMsg(
-      lang === 'vi'
-        ? 'Đang sử dụng nhận diện giọng nói trực tiếp của trình duyệt (miễn phí, không cần API key).'
-        : 'Using built-in browser live speech recognition (no API key required).'
-    );
-    toggleLiveSpeech();
+  const handleAudioFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    void transcribeAudioBlob(file, file.type || 'audio/mp4');
   };
 
-  return (
-    <div className="no-print px-4 py-2 bg-blue-50 dark:bg-blue-950/60 border-b border-blue-200 dark:border-blue-900 flex flex-wrap items-center justify-between gap-2 text-xs">
-      <div className="flex items-center gap-2 flex-wrap">
-        <button
-          type="button"
-          disabled={aiProcessing}
-          onClick={mode === 'live' ? toggleLiveSpeech : toggleAiRecording}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white transition-colors ${
-            isListening
-              ? 'bg-red-600 hover:bg-red-700 animate-pulse'
-              : 'bg-blue-600 hover:bg-blue-700'
-          }`}
-        >
-          {isListening ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-          <span>
-            {isListening
-              ? lang === 'vi'
-                ? 'Dừng nghe'
-                : 'Stop'
-              : aiProcessing
-              ? lang === 'vi'
-                ? 'Đang chép lời...'
-                : 'Transcribing...'
-              : lang === 'vi'
-              ? 'Bắt đầu nói'
-              : 'Start Dictation'}
-          </span>
-        </button>
+  const fmtSec = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
-        <div className="flex rounded-lg border border-blue-200 dark:border-blue-800 overflow-hidden bg-white dark:bg-slate-900">
+  return (
+    <div className="no-print px-2.5 sm:px-4 py-2 bg-blue-50/95 dark:bg-blue-950/60 border-b border-blue-200 dark:border-blue-900 flex flex-col gap-1.5 text-xs">
+      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
-            onClick={() => setMode('live')}
-            className={`px-2.5 py-1 text-[11px] font-medium ${
-              mode === 'live' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'
+            disabled={aiProcessing}
+            onClick={mode === 'ai' ? startAiRecording : toggleLiveSpeech}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white transition-colors whitespace-nowrap ${
+              isListening
+                ? 'bg-red-600 hover:bg-red-700 animate-pulse'
+                : 'bg-blue-600 hover:bg-blue-700 disabled:opacity-60'
             }`}
           >
-            {lang === 'vi' ? 'Trực tiếp (Không cần API Key)' : 'Live Browser Speech'}
+            {isListening ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+            <span>
+              {isListening
+                ? mode === 'ai'
+                  ? `${lang === 'vi' ? 'Dừng & Chép' : 'Stop'} (${fmtSec(recordSeconds)})`
+                  : lang === 'vi'
+                  ? 'Dừng nghe'
+                  : 'Stop'
+                : aiProcessing
+                ? lang === 'vi'
+                  ? 'Đang chép...'
+                  : 'Transcribing...'
+                : lang === 'vi'
+                ? 'Bắt đầu nói'
+                : 'Start'}
+            </span>
           </button>
-          <button
-            type="button"
-            onClick={() => setMode('live')}
-            className="hidden"
+
+          {/* Dual Engine Switcher: Ghi âm AI Studio (Works on Production & iOS) vs Live Browser Speech */}
+          <div className="flex rounded-lg border border-blue-200 dark:border-blue-800 overflow-hidden bg-white dark:bg-slate-900 shrink-0">
+            <button
+              type="button"
+              disabled={isListening || aiProcessing}
+              onClick={() => {
+                setMode('ai');
+                setStatusMsg('');
+              }}
+              className={`px-2 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                mode === 'ai' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+              title="Ghi âm AI Studio — Chạy ổn định trên iPhone, Safari, Android & Production"
+            >
+              {lang === 'vi' ? 'Ghi âm AI' : 'AI Studio'}
+            </button>
+            <button
+              type="button"
+              disabled={isListening || aiProcessing}
+              onClick={() => {
+                setMode('live');
+                setStatusMsg('');
+              }}
+              className={`px-2 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                mode === 'live' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+              title="Nhận diện trực tiếp trên trình duyệt Desktop Chrome/Edge"
+            >
+              {lang === 'vi' ? 'Trực tiếp' : 'Live'}
+            </button>
+          </div>
+
+          <select
+            value={dictLang}
+            onChange={(e) => setDictLang(e.target.value as 'auto' | 'vi-VN' | 'en-US')}
+            className="px-1.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-[11px] font-medium"
           >
-            Live
-          </button>
+            <option value="auto">{lang === 'vi' ? 'Tự động' : 'Auto'}</option>
+            <option value="vi-VN">Tiếng Việt</option>
+            <option value="en-US">English</option>
+          </select>
+
+          <label
+            className="px-2 py-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 text-[11px] font-semibold cursor-pointer hover:bg-blue-50 whitespace-nowrap"
+            title={lang === 'vi' ? 'Tải file ghi âm / Voice Memo lên để AI chép thành chữ' : 'Upload audio file to transcribe'}
+          >
+            <span>{lang === 'vi' ? 'File âm thanh' : 'Audio File'}</span>
+            <input
+              type="file"
+              accept="audio/*"
+              onChange={handleAudioFileUpload}
+              disabled={aiProcessing}
+              className="hidden"
+            />
+          </label>
         </div>
 
-        <select
-          value={dictLang}
-          onChange={(e) => setDictLang(e.target.value as 'vi-VN' | 'en-US')}
-          className="px-2 py-1 rounded border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-xs"
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-1.5 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900 text-blue-700 dark:text-blue-300 shrink-0"
+          title={lang === 'vi' ? 'Đóng thanh Nói viết chữ' : 'Close Voice Dictation'}
         >
-          <option value="vi-VN">Tiếng Việt</option>
-          <option value="en-US">English</option>
-        </select>
-
-        <span className="text-blue-800 dark:text-blue-200">
-          {interimText ? `"${interimText}..."` : statusMsg || (lang === 'vi' ? 'Bấm "Bắt đầu nói" để nhập văn bản bằng giọng nói.' : 'Click Start Dictation to speak.')}
-        </span>
+          <MicOff className="w-4 h-4" />
+        </button>
       </div>
 
-      <button
-        type="button"
-        onClick={onClose}
-        className="p-1 rounded hover:bg-blue-100 dark:hover:bg-blue-900 text-blue-700 dark:text-blue-300"
-      >
-        <MicOff className="w-4 h-4" />
-      </button>
+      <div className="text-[11px] text-blue-800 dark:text-blue-200 leading-snug">
+        {interimText
+          ? `"${interimText}..."`
+          : statusMsg ||
+            (mode === 'ai'
+              ? lang === 'vi'
+                ? 'Chế độ Ghi âm AI Studio (tương thích iPhone, Android & Production): Bấm "Bắt đầu nói", nói xong bấm "Dừng & Chép".'
+                : 'AI Studio Recording (works on iOS, Android & Production): Click Start, speak, then Stop to transcribe.'
+              : lang === 'vi'
+              ? 'Bấm "Bắt đầu nói" để nhập văn bản trực tiếp bằng giọng nói.'
+              : 'Click Start to dictate live.')}
+      </div>
     </div>
   );
 };

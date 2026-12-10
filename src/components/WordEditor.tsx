@@ -3005,12 +3005,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     setIsSpeaking(true);
     notify(
       lang === 'vi'
-        ? `Đang đọc to · Tự nhận diện: ${meta.labelVi}`
-        : `Reading aloud · Auto-detected: ${meta.labelEn}`
+        ? `Đang đọc giọng Studio · Tự nhận diện: ${meta.labelVi}`
+        : `Reading in Studio voice · Auto-detected: ${meta.labelEn}`
     );
     void speechPlayerRef.current?.start(text, {
       langMode: 'auto',
       fallbackLang: detected,
+      voiceId: 'Kore',
+      studioStyle: 'studio_anchor',
       rate: 1,
       onStatus: (st) => {
         setIsSpeaking(st.speaking);
@@ -3713,15 +3715,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           </div>
         </div>
 
-        {/* Right Persistent Print Preview, Export (.docx/.pdf), Voice & Macro */}
+        {/* Right Persistent Voice Dictation, Print Preview & Export (.docx/.pdf) */}
         <div className="flex items-center gap-1 pb-1 shrink-0">
           <button
             type="button"
             onClick={() => setShowVoiceBar((v) => !v)}
-            className={`hidden sm:flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
-              showVoiceBar ? 'bg-red-500 text-white' : 'bg-white/15 hover:bg-white/25 text-white'
+            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+              showVoiceBar ? 'bg-red-500 text-white animate-pulse' : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
-            title={lang === 'vi' ? 'Nghe giọng viết chữ (Voice Dictation)' : 'Voice Dictation'}
+            title={lang === 'vi' ? 'Nói viết chữ (Voice Dictation)' : 'Voice Dictation'}
           >
             <Mic className="w-3.5 h-3.5" />
             <span className="hidden md:inline">{lang === 'vi' ? 'Nói viết chữ' : 'Dictate'}</span>
@@ -6012,7 +6014,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       {showVoiceBar && (
         <VoiceDictationBar
           lang={lang}
-          onInsertText={(text) => exec('insertText', text)}
+          onInsertText={(text) => {
+            const escaped = text
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/\n/g, '<br/>');
+            insertHtmlAtCursor(`<span>${escaped}</span>`);
+          }}
           onClose={() => setShowVoiceBar(false)}
         />
       )}
@@ -7050,9 +7059,22 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
+            onClick={() => setShowVoiceBar((v) => !v)}
+            className={`h-7 px-2 rounded-lg flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+              showVoiceBar
+                ? 'bg-rose-600 text-white animate-pulse'
+                : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+            }`}
+            title="Nói viết chữ (Voice Dictation)"
+          >
+            <Mic className="w-3.5 h-3.5" />
+            <span>Nói</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setShowImmersiveReader(true)}
             className="h-7 px-2 rounded-lg flex items-center gap-1 bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 text-[11px] font-semibold whitespace-nowrap"
-            title="Chế độ Đọc"
+            title="Chế độ Đọc & Đọc giọng Studio"
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>Đọc</span>
