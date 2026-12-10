@@ -16,7 +16,7 @@ const ALLOWED_TAGS = new Set([
 const ALLOWED_ATTRS = new Set([
   'id', 'href', 'src', 'alt', 'style', 'colspan', 'rowspan', 'align', 'valign', 'width', 'height',
   'cellpadding', 'cellspacing', 'border', 'color', 'face', 'size',
-  'class', 'data-excel-link-id', 'data-comment-id', 'data-caption-type', 'data-equation',
+  'class', 'contenteditable', 'data-page-break', 'data-break-label', 'data-excel-link-id', 'data-comment-id', 'data-caption-type', 'data-equation',
   'data-table-theme', 'data-xref-target', 'data-endnote-id', 'data-section-orientation',
   'data-bookmark', 'data-citation-id', 'data-shape-type', 'title',
   // Safe static SVG attributes

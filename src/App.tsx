@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
+  AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   Cloud,
   CloudOff,
+  Crown,
   FileSpreadsheet,
   FileText,
   FolderOpen,
@@ -13,11 +16,13 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquare,
   Moon,
   Plus,
   Presentation,
+  RefreshCw,
   Save,
   Search,
   Share2,
@@ -30,11 +35,12 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import { auth, formatFriendlyCloudError, googleProvider } from './firebase';
 import { t } from './i18n';
 import type {
   AppLanguage,
   AuditEvent,
+  CmsConfigData,
   DocType,
   DocumentComment,
   DocumentVersion,
@@ -42,6 +48,7 @@ import type {
   OfficeDocument,
   PptPayload,
   SupportTicketItem,
+  UserAccountProfile,
   WordPayload,
 } from './types';
 import {
@@ -52,14 +59,18 @@ import {
 } from './data/defaultDocs';
 import {
   addCloudComment,
+  checkUserIsAdmin,
   createCloudDocument,
   createCloudSupportTicket,
+  DEFAULT_CMS_CONFIG,
   deleteCloudComment,
   deleteCloudDocument,
   ensureUserProfile,
   fetchSharedDocumentById,
+  getPlanDisplayLabel,
   loadCloudSupportTickets,
   loadCloudVersions,
+  loadCmsConfig,
   saveCloudVersion,
   subscribeDocComments,
   subscribeUserDocuments,
@@ -73,10 +84,12 @@ import { ExcelEditor } from './components/ExcelEditor';
 import { PowerPointEditor } from './components/PowerPointEditor';
 import { CollabDrawer, ShareModal } from './components/CollabDrawers';
 import { PlansAndSupportView, SecurityCenterView } from './components/EnterpriseViews';
+import { AdminCmsView } from './components/AdminCmsView';
+import { AdvancedConverterHubView } from './components/AdvancedConverterHubView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
-type MainSection = 'hub' | 'word' | 'excel' | 'ppt' | 'security' | 'plans';
+type MainSection = 'hub' | 'word' | 'excel' | 'ppt' | 'converters' | 'security' | 'plans' | 'admin';
 
 const LOCAL_DOCS_KEY = 'vinaoffice_local_docs_v1';
 const LOCAL_COMMENTS_KEY = 'vinaoffice_local_comments_v1';
@@ -101,8 +114,11 @@ function VinaOfficeApp() {
   });
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('vinaoffice_theme') === 'dark');
 
-  // Auth State
+  // Auth & RBAC State
   const [user, setUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<UserAccountProfile | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [cmsConfig, setCmsConfig] = useState<CmsConfigData>(DEFAULT_CMS_CONFIG);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -115,7 +131,8 @@ function VinaOfficeApp() {
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [collabTab, setCollabTab] = useState<'comments' | 'history' | 'chat' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
-  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [syncError, setSyncError] = useState('');
 
   // Data State
   const [localDocs, setLocalDocs] = useState<OfficeDocument[]>(() =>
@@ -140,6 +157,7 @@ function VinaOfficeApp() {
   );
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCloudDocRef = useRef<OfficeDocument | null>(null);
   const isRemotePatchRef = useRef(false);
 
   // Sync theme & language
@@ -194,19 +212,38 @@ function VinaOfficeApp() {
     }
   }, [tickets]);
 
-  // Auth Readiness Gate
+  // Load Public CMS Pricing & Announcement Config
+  useEffect(() => {
+    loadCmsConfig().then(setCmsConfig).catch(() => {});
+  }, []);
+
+  // Auth Readiness Gate + RBAC Role Check (Isolated via allSettled so one auxiliary error never blocks session)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       setAuthReady(true);
+      setSyncError('');
       if (u) {
-        try {
-          await ensureUserProfile(u, lang);
-          const cloudTickets = await loadCloudSupportTickets(u);
-          setTickets(cloudTickets);
-        } catch (err) {
-          console.error(err);
+        const [profileRes, adminRes, ticketsRes] = await Promise.allSettled([
+          ensureUserProfile(u, lang),
+          checkUserIsAdmin(u),
+          loadCloudSupportTickets(u),
+        ]);
+        const resolvedProfile = profileRes.status === 'fulfilled' ? profileRes.value : null;
+        if (resolvedProfile) {
+          setUserProfile(resolvedProfile);
+        } else if (profileRes.status === 'rejected') {
+          setSyncError(formatFriendlyCloudError(profileRes.reason, lang));
         }
+        const resolvedAdmin = adminRes.status === 'fulfilled' ? adminRes.value : false;
+        setIsAdmin(resolvedAdmin || resolvedProfile?.role === 'admin');
+        if (ticketsRes.status === 'fulfilled') {
+          setTickets(ticketsRes.value);
+        }
+      } else {
+        setUserProfile(null);
+        setIsAdmin(false);
+        setSection((curr) => (curr === 'admin' ? 'hub' : curr));
       }
     });
     return unsub;
@@ -218,9 +255,16 @@ function VinaOfficeApp() {
       setCloudDocs([]);
       return;
     }
-    const unsub = subscribeUserDocuments(user, (docs) => {
-      setCloudDocs(docs);
-    });
+    const unsub = subscribeUserDocuments(
+      user,
+      (docs) => {
+        setCloudDocs(docs);
+        setSyncError('');
+      },
+      (err) => {
+        setSyncError(formatFriendlyCloudError(err, lang));
+      }
+    );
     return unsub;
   }, [authReady, user?.uid]);
 
@@ -324,7 +368,28 @@ function VinaOfficeApp() {
     onRemoteSync: handleRemotePatch,
   });
 
-  // Update active document (Optimistic local + WebSocket delta + Debounced Firestore write)
+  // Flush any pending debounced cloud save immediately
+  const flushPendingCloudSave = useCallback(async () => {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const pending = pendingCloudDocRef.current;
+    if (!pending || !user || !pending.isCloudSynced) return;
+    pendingCloudDocRef.current = null;
+    setSaveState('saving');
+    try {
+      await updateCloudDocument(pending, user, pending.ownerId === user.uid);
+      setSyncError('');
+      setSaveState('saved');
+    } catch (e) {
+      console.error('Flush cloud save failed:', e);
+      setSyncError(formatFriendlyCloudError(e, lang));
+      setSaveState('error');
+    }
+  }, [user, lang]);
+
+  // Update active document (Optimistic local + WebSocket delta + Debounced Firestore write with real error state)
   const mutateActiveDoc = useCallback(
     (updater: (doc: OfficeDocument) => OfficeDocument, immediateCloud = false) => {
       if (!activeDoc) return;
@@ -347,25 +412,52 @@ function VinaOfficeApp() {
 
       if (user && activeDoc.isCloudSynced) {
         setSaveState('saving');
+        pendingCloudDocRef.current = updated;
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
         const persist = async () => {
+          saveTimerRef.current = null;
+          pendingCloudDocRef.current = null;
           try {
             await updateCloudDocument(updated, user, updated.ownerId === user.uid);
-          } catch (e) {
-            console.error(e);
-          } finally {
+            setSyncError('');
             setSaveState('saved');
+          } catch (e) {
+            console.error('Cloud update failed:', e);
+            setSyncError(formatFriendlyCloudError(e, lang));
+            setSaveState('error');
           }
         };
         if (immediateCloud) {
           persist();
         } else {
-          saveTimerRef.current = setTimeout(persist, 1500);
+          saveTimerRef.current = setTimeout(persist, 1200);
         }
       }
     },
-    [activeDoc, user, collab, sharedLinkDoc]
+    [activeDoc, user, collab, sharedLinkDoc, lang]
   );
+
+  const persistNewDocument = async (newDoc: OfficeDocument, auditLabel: string) => {
+    if (user) {
+      setSaveState('saving');
+      setCloudDocs((prev) => [newDoc, ...prev.filter((d) => d.id !== newDoc.id)]);
+      setActiveDocId(newDoc.id);
+      try {
+        await createCloudDocument(newDoc, user);
+        setSyncError('');
+        setSaveState('saved');
+      } catch (e) {
+        console.error('Cloud create failed:', e);
+        setSyncError(formatFriendlyCloudError(e, lang));
+        setSaveState('error');
+      }
+    } else {
+      setLocalDocs((prev) => [newDoc, ...prev]);
+      setActiveDocId(newDoc.id);
+    }
+    recordAudit(newDoc.title, auditLabel);
+    setMobileMenuOpen(false);
+  };
 
   const handleCreateDoc = async (type: DocType) => {
     const id = `doc_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -399,14 +491,29 @@ function VinaOfficeApp() {
       isCloudSynced: Boolean(user),
     };
 
-    if (user) {
-      await createCloudDocument(newDoc, user);
-    } else {
-      setLocalDocs((prev) => [newDoc, ...prev]);
-    }
-    recordAudit(newDoc.title, lang === 'vi' ? 'Tạo tài liệu mới' : 'Created document');
-    setActiveDocId(id);
-    setMobileMenuOpen(false);
+    await persistNewDocument(newDoc, lang === 'vi' ? 'Tạo tài liệu mới' : 'Created document');
+  };
+
+  const handleCreateExcelFromGpa = async (docTitle: string, excelPayload: ExcelPayload) => {
+    const id = `doc_excel_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const newDoc: OfficeDocument = {
+      id,
+      ownerId: user?.uid || 'local_guest',
+      ownerName: user?.displayName || user?.email || 'Bạn',
+      title: docTitle,
+      type: 'excel',
+      folder: lang === 'vi' ? 'Học tập · Sinh viên' : 'Academic',
+      starred: false,
+      confidential: false,
+      shareMode: 'private',
+      collaboratorEmails: [],
+      payload: excelPayload,
+      lastEditedBy: user?.displayName || user?.email || 'Bạn',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      isCloudSynced: Boolean(user),
+    };
+    await persistNewDocument(newDoc, lang === 'vi' ? 'Tạo bảng Excel tính điểm GPA' : 'Created GPA Excel Sheet');
   };
 
   const handleSaveAsDoc = async (newTitle: string, folder: string) => {
@@ -425,13 +532,7 @@ function VinaOfficeApp() {
       updatedAt: Date.now(),
       isCloudSynced: Boolean(user),
     };
-    if (user) {
-      await createCloudDocument(copyDoc, user);
-    } else {
-      setLocalDocs((prev) => [copyDoc, ...prev]);
-    }
-    recordAudit(copyDoc.title, lang === 'vi' ? 'Lưu thành bản sao mới (Save As)' : 'Saved As new document');
-    setActiveDocId(id);
+    await persistNewDocument(copyDoc, lang === 'vi' ? 'Lưu thành bản sao mới (Save As)' : 'Saved As new document');
   };
 
   const handleCreatePptFromWord = async (deckTitle: string, pptPayload: PptPayload) => {
@@ -453,18 +554,18 @@ function VinaOfficeApp() {
       updatedAt: Date.now(),
       isCloudSynced: Boolean(user),
     };
-    if (user) {
-      await createCloudDocument(newDoc, user);
-    } else {
-      setLocalDocs((prev) => [newDoc, ...prev]);
-    }
-    recordAudit(newDoc.title, lang === 'vi' ? 'AI chuyển Word sang Slide PowerPoint' : 'AI converted Word to PowerPoint');
-    setActiveDocId(id);
+    await persistNewDocument(newDoc, lang === 'vi' ? 'Chuyển Word sang Slide PowerPoint' : 'Converted Word to PowerPoint');
   };
 
   const handleDeleteDoc = async (docItem: OfficeDocument) => {
     if (user && docItem.isCloudSynced) {
-      await deleteCloudDocument(docItem.id);
+      try {
+        await deleteCloudDocument(docItem.id);
+        setSyncError('');
+      } catch (e) {
+        setSyncError(formatFriendlyCloudError(e, lang));
+        return;
+      }
     } else {
       setLocalDocs((prev) => prev.filter((d) => d.id !== docItem.id));
     }
@@ -475,7 +576,12 @@ function VinaOfficeApp() {
   const handleToggleStar = async (docItem: OfficeDocument) => {
     const updated = { ...docItem, starred: !docItem.starred, updatedAt: Date.now() };
     if (user && docItem.isCloudSynced) {
-      await updateCloudDocument(updated, user, updated.ownerId === user.uid);
+      try {
+        await updateCloudDocument(updated, user, updated.ownerId === user.uid);
+        setSyncError('');
+      } catch (e) {
+        setSyncError(formatFriendlyCloudError(e, lang));
+      }
     } else {
       setLocalDocs((prev) => prev.map((d) => (d.id === docItem.id ? updated : d)));
     }
@@ -486,7 +592,13 @@ function VinaOfficeApp() {
     if (!docItem) return;
     const updated = { ...docItem, confidential: !docItem.confidential, updatedAt: Date.now() };
     if (user && docItem.isCloudSynced) {
-      await updateCloudDocument(updated, user, updated.ownerId === user.uid);
+      try {
+        await updateCloudDocument(updated, user, updated.ownerId === user.uid);
+        setSyncError('');
+      } catch (e) {
+        setSyncError(formatFriendlyCloudError(e, lang));
+        return;
+      }
     } else {
       setLocalDocs((prev) => prev.map((d) => (d.id === docId ? updated : d)));
     }
@@ -505,15 +617,21 @@ function VinaOfficeApp() {
   const handleSeedCloudStarters = async () => {
     if (!user) return;
     const starters = getStarterDocuments(user.uid, user.displayName || user.email || 'Người dùng');
-    for (const s of starters) {
-      const uniqueDoc = {
-        ...s,
-        id: `${s.id}_${user.uid.slice(0, 6)}`,
-        isCloudSynced: true,
-      };
-      await createCloudDocument(uniqueDoc, user);
+    const stamp = Date.now().toString(36);
+    try {
+      for (const s of starters) {
+        const uniqueDoc: OfficeDocument = {
+          ...s,
+          id: `${s.id}_${user.uid.slice(0, 6)}_${stamp}`,
+          isCloudSynced: true,
+        };
+        await createCloudDocument(uniqueDoc, user);
+      }
+      setSyncError('');
+      recordAudit('Bộ mẫu doanh nghiệp (3 tệp)', lang === 'vi' ? 'Đồng bộ lên đám mây' : 'Uploaded templates to cloud');
+    } catch (e) {
+      setSyncError(formatFriendlyCloudError(e, lang));
     }
-    recordAudit('Bộ mẫu doanh nghiệp (3 tệp)', lang === 'vi' ? 'Đồng bộ lên đám mây' : 'Uploaded templates to cloud');
   };
 
   const handleGoogleSignIn = async () => {
@@ -521,7 +639,7 @@ function VinaOfficeApp() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled');
+      setAuthError(formatFriendlyCloudError(err, lang));
     }
   };
 
@@ -662,7 +780,8 @@ function VinaOfficeApp() {
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                await flushPendingCloudSave();
                 setActiveDocId(null);
                 setShowAiPanel(false);
                 setCollabTab(null);
@@ -684,7 +803,17 @@ function VinaOfficeApp() {
                 className="w-full text-sm font-semibold text-slate-900 dark:text-slate-100 bg-transparent border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:border-blue-500 rounded px-1.5 py-0.5 focus:outline-none truncate"
               />
               <div className="flex items-center gap-1.5 px-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                <span>{activeDoc.isCloudSynced ? (saveState === 'saving' ? t(lang, 'syncing') : t(lang, 'cloudSynced')) : t(lang, 'localMode')}</span>
+                <span className={saveState === 'error' ? 'text-red-600 dark:text-red-400 font-semibold' : ''}>
+                  {activeDoc.isCloudSynced
+                    ? saveState === 'saving'
+                      ? t(lang, 'syncing')
+                      : saveState === 'error'
+                      ? lang === 'vi'
+                        ? 'Lỗi ghi nhận đám mây'
+                        : 'Cloud sync failed'
+                      : t(lang, 'cloudSynced')
+                    : t(lang, 'localMode')}
+                </span>
                 {activeDoc.confidential && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -800,6 +929,33 @@ function VinaOfficeApp() {
             </button>
           </div>
         </header>
+
+        {/* Visible Cloud Sync Error Alert with Retry (Never silently fail!) */}
+        {syncError && (
+          <div className="no-print px-4 py-2 bg-red-50 dark:bg-red-950/60 border-b border-red-200 dark:border-red-900 text-red-700 dark:text-red-200 text-xs flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span className="truncate">{syncError}</span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => mutateActiveDoc((d) => d, true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white font-semibold"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>{lang === 'vi' ? 'Thử lưu lại' : 'Retry'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSyncError('')}
+                className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-900"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Active Editor Body + Optional Collab Drawer */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -960,6 +1116,7 @@ function VinaOfficeApp() {
             { id: 'word', icon: FileText, label: t(lang, 'navWord') },
             { id: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel') },
             { id: 'ppt', icon: Presentation, label: t(lang, 'navPpt') },
+            { id: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích' : 'Converters & Tools' },
             { id: 'security', icon: ShieldCheck, label: t(lang, 'navSecurity') },
             { id: 'plans', icon: Headphones, label: t(lang, 'navPlans') },
           ] as const
@@ -984,6 +1141,26 @@ function VinaOfficeApp() {
             </button>
           );
         })}
+
+        {isAdmin && (
+          <div className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setSection('admin');
+                setMobileMenuOpen(false);
+              }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                section === 'admin'
+                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300'
+                  : 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+              }`}
+            >
+              <Crown className="w-4 h-4 shrink-0" />
+              <span>{lang === 'vi' ? 'Quản trị Admin CMS' : 'Admin CMS'}</span>
+            </button>
+          </div>
+        )}
       </nav>
 
       {/* Bottom Controls: PWA Install, Language, Dark Mode, Cloud Auth */}
@@ -1030,6 +1207,20 @@ function VinaOfficeApp() {
                 </div>
                 <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
               </div>
+            </div>
+            <div className="flex items-center justify-between gap-1.5 text-[10px] font-semibold">
+              <span
+                className={`px-2 py-0.5 rounded ${
+                  isAdmin
+                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                    : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                }`}
+              >
+                {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate">
+                {getPlanDisplayLabel(userProfile?.plan, lang)}
+              </span>
             </div>
             <button
               type="button"
@@ -1094,8 +1285,16 @@ function VinaOfficeApp() {
                 ? t(lang, 'navExcel')
                 : section === 'ppt'
                 ? t(lang, 'navPpt')
+                : section === 'converters'
+                ? lang === 'vi'
+                  ? 'Chuyển đổi & Tiện ích'
+                  : 'Converters & Tools'
                 : section === 'security'
                 ? t(lang, 'navSecurity')
+                : section === 'admin'
+                ? lang === 'vi'
+                  ? 'Quản trị Admin CMS'
+                  : 'Admin CMS'
                 : t(lang, 'navPlans')}
             </div>
             <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
@@ -1126,9 +1325,54 @@ function VinaOfficeApp() {
           </div>
         </header>
 
+        {/* Live Admin CMS System Announcement Banner */}
+        {cmsConfig.announcementEnabled && cmsConfig.announcementText.trim() && (
+          <div
+            className={`px-4 sm:px-6 py-2 text-xs font-medium flex items-center gap-2 border-b ${
+              cmsConfig.announcementType === 'promo'
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-200'
+                : cmsConfig.announcementType === 'warning'
+                ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200'
+                : 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-900 text-blue-800 dark:text-blue-200'
+            }`}
+          >
+            <Megaphone className="w-3.5 h-3.5 shrink-0" />
+            <span className="flex-1">{cmsConfig.announcementText}</span>
+          </div>
+        )}
+
+        {/* Dashboard Cloud Sync Error Banner */}
+        {syncError && (
+          <div className="px-4 sm:px-6 py-2 bg-red-50 dark:bg-red-950/60 border-b border-red-200 dark:border-red-900 text-red-700 dark:text-red-200 text-xs flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span className="truncate">{syncError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSyncError('')}
+              className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-900 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Viewport Body */}
         <main className="flex-1 overflow-y-auto">
-          {section === 'security' ? (
+          {section === 'admin' && isAdmin && user ? (
+            <AdminCmsView
+              user={user}
+              lang={lang}
+              cmsConfig={cmsConfig}
+              onCmsConfigSaved={setCmsConfig}
+            />
+          ) : section === 'converters' ? (
+            <AdvancedConverterHubView
+              lang={lang}
+              onCreateExcelFromGpa={handleCreateExcelFromGpa}
+            />
+          ) : section === 'security' ? (
             <SecurityCenterView
               docs={allDocs}
               auditEvents={auditEvents}
@@ -1140,6 +1384,9 @@ function VinaOfficeApp() {
             <PlansAndSupportView
               lang={lang}
               tickets={tickets}
+              currentPlan={userProfile?.plan || 'student_free'}
+              isAdmin={isAdmin}
+              cmsConfig={cmsConfig}
               onSubmitTicket={handleSubmitTicket}
             />
           ) : (

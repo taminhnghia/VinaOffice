@@ -107,7 +107,8 @@ export function printDocumentReliable(opts: PrintOptions): 'printed' | 'sandbox_
     #vinaoffice-print-mount th, #vinaoffice-print-mount td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
     #vinaoffice-print-mount th { background: #f1f5f9; font-weight: 600; }
     #vinaoffice-print-mount img { max-width: 100%; height: auto; }
-    #vinaoffice-print-mount .word-page-break { page-break-after: always; break-after: page; height: 1px; border: none; }
+    #vinaoffice-print-mount .word-page-break,
+    #vinaoffice-print-mount .word-section-break { page-break-after: always; break-after: page; height: 0; margin: 0; padding: 0; border: none; visibility: hidden; }
     #vinaoffice-print-mount .word-callout { padding: 12px 14px; border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 6px; margin: 12px 0; }
     ${opts.extraCss || ''}
   `;
@@ -225,6 +226,144 @@ export async function exportElementToPdf(
   downloadBlob(pdfBlob, `${sanitizeFilename(filename)}.pdf`);
 }
 
+/**
+ * Exports Word HTML to a standard multi-page PDF that strictly obeys every manual
+ * `.word-page-break` and `.word-section-break`, while automatically flowing overflow content
+ * across subsequent standard pages with margins, optional header/footer, and page numbers.
+ */
+export async function exportWordPaginatedPdf(
+  title: string,
+  payload: WordPayload,
+  cssFont: string
+): Promise<void> {
+  const orientation = payload.orientation || 'portrait';
+  const pageSize = payload.pageSize || 'A4';
+  const margins = resolveWordMarginsCm(payload);
+
+  const parser = new DOMParser();
+  const parsed = parser.parseFromString(payload.html || '<p></p>', 'text/html');
+  const sections: string[] = [];
+  let bucket: string[] = [];
+
+  Array.from(parsed.body.childNodes).forEach((node) => {
+    if (
+      node.nodeType === Node.ELEMENT_NODE &&
+      ((node as HTMLElement).classList.contains('word-page-break') ||
+        (node as HTMLElement).classList.contains('word-section-break'))
+    ) {
+      sections.push(bucket.join('') || '<p>&nbsp;</p>');
+      bucket = [];
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      bucket.push((node as HTMLElement).outerHTML);
+    } else if (node.textContent && node.textContent.trim()) {
+      bucket.push(`<p>${node.textContent}</p>`);
+    }
+  });
+  if (bucket.length > 0 || sections.length === 0) {
+    sections.push(bucket.join('') || '<p>&nbsp;</p>');
+  }
+
+  const pdf = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: pageSize.toLowerCase() as 'a4' | 'letter' | 'a5',
+  });
+  const pdfW = pdf.internal.pageSize.getWidth();
+  const pdfH = pdf.internal.pageSize.getHeight();
+  const mTopMm = margins.top * 10;
+  const mBottomMm = margins.bottom * 10;
+  const mLeftMm = margins.left * 10;
+  const mRightMm = margins.right * 10;
+  const contentWMm = Math.max(40, pdfW - mLeftMm - mRightMm);
+  const contentHMm = Math.max(40, pdfH - mTopMm - mBottomMm);
+
+  const renderWidthPx = Math.round((contentWMm / 25.4) * 96);
+  const stage = document.createElement('div');
+  stage.style.position = 'fixed';
+  stage.style.left = '-10000px';
+  stage.style.top = '0';
+  stage.style.width = `${renderWidthPx}px`;
+  stage.style.background = '#ffffff';
+  stage.style.color = '#0f172a';
+  stage.style.fontFamily = cssFont;
+  stage.style.fontSize = '15px';
+  stage.style.lineHeight = String(payload.lineSpacing || 1.65);
+  stage.className = `word-editor-canvas word-theme-${payload.documentTheme || 'default'}`;
+  document.body.appendChild(stage);
+
+  let pageIndex = 0;
+  try {
+    for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+      stage.innerHTML = sections[sIdx];
+      const canvas = await html2canvas(stage, {
+        scale: 2,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+      });
+
+      const pxPerMm = canvas.width / contentWMm;
+      const slicePxH = Math.max(40, Math.floor(contentHMm * pxPerMm));
+      let offsetY = 0;
+
+      while (offsetY < canvas.height || (offsetY === 0 && canvas.height === 0)) {
+        if (pageIndex > 0) pdf.addPage();
+        pageIndex++;
+
+        const sliceH = Math.min(slicePxH, Math.max(1, canvas.height - offsetY));
+        const sliceCanvas = document.createElement('canvas');
+        sliceCanvas.width = canvas.width;
+        sliceCanvas.height = sliceH;
+        const ctx = sliceCanvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+          ctx.drawImage(canvas, 0, offsetY, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+        }
+        const imgData = sliceCanvas.toDataURL('image/jpeg', 0.94);
+        const sliceMmH = sliceH / pxPerMm;
+        pdf.addImage(imgData, 'JPEG', mLeftMm, mTopMm, contentWMm, sliceMmH, undefined, 'FAST');
+
+        // Header / Footer & Standard Page Numbering
+        const hideOnFirst = Boolean(payload.differentFirstPage) && pageIndex === 1;
+        if (!hideOnFirst && payload.headerText) {
+          pdf.setFontSize(8.5);
+          pdf.setTextColor(120, 130, 145);
+          pdf.text(payload.headerText.slice(0, 90), mLeftMm, Math.max(8, mTopMm - 5));
+        }
+
+        offsetY += slicePxH;
+        if (canvas.height === 0) break;
+      }
+    }
+
+    // Stamp total page numbers on every page footer
+    const totalPages = pdf.getNumberOfPages();
+    const startNum = payload.pageNumberStartAt || 1;
+    for (let p = 1; p <= totalPages; p++) {
+      const hideOnFirst = Boolean(payload.differentFirstPage) && p === 1;
+      if (hideOnFirst) continue;
+      pdf.setPage(p);
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(110, 120, 135);
+      const footerY = pdfH - Math.max(7, mBottomMm / 2);
+      if (payload.footerText) {
+        pdf.text(payload.footerText.slice(0, 80), mLeftMm, footerY);
+      }
+      if (payload.showPageNumbers ?? true) {
+        const displayNum = startNum + p - 1;
+        const label = `${displayNum} / ${totalPages + startNum - 1}`;
+        pdf.text(label, pdfW - mRightMm, footerY, { align: 'right' });
+      }
+    }
+  } finally {
+    stage.remove();
+  }
+
+  downloadBlob(pdf.output('blob'), `${sanitizeFilename(title, 'VinaOffice_Word')}.pdf`);
+}
+
 function dataUrlToUint8Array(dataUrl: string): { bytes: Uint8Array; type: 'png' | 'jpg' } | null {
   try {
     const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);
@@ -295,7 +434,7 @@ export async function buildWordDocxBlob(title: string, payload: WordPayload): Pr
   const processBlock = (el: HTMLElement) => {
     const tag = el.tagName.toUpperCase();
 
-    if (el.classList.contains('word-page-break')) {
+    if (el.classList.contains('word-page-break') || el.classList.contains('word-section-break')) {
       children.push(new Paragraph({ pageBreakBefore: true, children: [] }));
       return;
     }

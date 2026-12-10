@@ -110,6 +110,9 @@ import {
   Receipt,
   KeyRound,
   Languages,
+  GraduationCap,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -135,6 +138,7 @@ import {
   downloadBlob,
   exportElementToPdf,
   exportMailMergeToZip,
+  exportWordPaginatedPdf,
   exportWordToDocx,
   importDocxToHtml,
   printHtmlSafely,
@@ -238,6 +242,7 @@ import {
   TextExpanderSnippetsModal,
 } from './OfficeSnippetsAndVaultModal';
 import { loadSnippets, type TextSnippetItem } from '../utils/officeProEngines';
+import { WordStudentPackModal } from './WordStudentPackModal';
 
 interface WordEditorProps {
   title: string;
@@ -329,7 +334,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showRedlineCompareModal, setShowRedlineCompareModal] = useState(false);
   const [showSnippetsModal, setShowSnippetsModal] = useState(false);
   const [showAesVaultModal, setShowAesVaultModal] = useState(false);
+  const [showStudentPackModal, setShowStudentPackModal] = useState(false);
   const [textSnippets, setTextSnippets] = useState<TextSnippetItem[]>(() => loadSnippets());
+  const [currentPage, setCurrentPage] = useState(1);
+  const [measuredPaperHeight, setMeasuredPaperHeight] = useState(1123);
+  const [showPageJump, setShowPageJump] = useState(false);
+  const [pageJumpVal, setPageJumpVal] = useState('1');
 
   const [formatBrush, setFormatBrush] = useState<{
     bold: boolean;
@@ -1082,8 +1092,78 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     }
   };
 
-  // Native Word Table Tab navigation + Live AutoCorrect & Smart Text Expander on Space
+  // Standard Word Page Break & Pagination Controls (Ctrl+Enter, Blank Page, Section Break, Jump to Page)
+  const insertStandardPageBreak = (kind: 'page' | 'blank' | 'section' = 'page') => {
+    editorRef.current?.focus();
+    const breakId = `pb_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const html =
+      kind === 'blank'
+        ? `<div class="word-page-break" contenteditable="false" data-page-break="true" id="${breakId}"></div><p><br/></p><div class="word-page-break" contenteditable="false" data-page-break="true"></div><p id="${breakId}_next"><br/></p>`
+        : kind === 'section'
+        ? `<div class="word-section-break" contenteditable="false" data-page-break="true" id="${breakId}">━━━ Ngắt mục &amp; Sang trang mới (Section Break · Next Page) ━━━</div><p id="${breakId}_next"><br/></p>`
+        : `<div class="word-page-break" contenteditable="false" data-page-break="true" id="${breakId}"></div><p id="${breakId}_next"><br/></p>`;
+    insertHtmlAtCursor(html);
+    requestAnimationFrame(() => {
+      const nextP = editorRef.current?.querySelector(`#${breakId}_next`) as HTMLElement | null;
+      if (nextP) {
+        nextP.removeAttribute('id');
+        const range = document.createRange();
+        range.setStart(nextP, 0);
+        range.collapse(true);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        nextP.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      syncFromDom();
+    });
+    notify(
+      kind === 'blank'
+        ? lang === 'vi'
+          ? 'Đã chèn Trang trắng mới!'
+          : 'Inserted Blank Page!'
+        : kind === 'section'
+        ? lang === 'vi'
+          ? 'Đã chèn Ngắt mục & Qua trang mới!'
+          : 'Inserted Next-Page Section Break!'
+        : lang === 'vi'
+        ? 'Đã ngắt trang & chuyển sang trang mới (Ctrl+Enter)!'
+        : 'Inserted Page Break (Ctrl+Enter)!'
+    );
+  };
+
+  const removeAllPageBreaks = () => {
+    if (!editorRef.current) return;
+    const nodes = editorRef.current.querySelectorAll('.word-page-break, .word-section-break');
+    if (nodes.length === 0) {
+      notify(lang === 'vi' ? 'Tài liệu chưa có dấu ngắt trang thủ công nào.' : 'No manual page breaks found.');
+      return;
+    }
+    const count = nodes.length;
+    nodes.forEach((n) => n.remove());
+    syncFromDom();
+    notify(lang === 'vi' ? `Đã xóa ${count} dấu ngắt trang thủ công!` : `Removed ${count} page breaks!`);
+  };
+
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const breakEl = target?.closest('.word-page-break, .word-section-break');
+    if (breakEl && editorRef.current?.contains(breakEl)) {
+      e.preventDefault();
+      breakEl.remove();
+      syncFromDom();
+      notify(lang === 'vi' ? 'Đã xóa dấu ngắt trang!' : 'Removed page break!');
+    }
+  };
+
+  // Native Word Table Tab navigation + Ctrl+Enter Page Break + Live AutoCorrect & Smart Text Expander on Space
   const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // Standard Microsoft Word shortcut: Ctrl+Enter / Cmd+Enter -> Insert Page Break
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      insertStandardPageBreak('page');
+      return;
+    }
     if (e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && sel.isCollapsed && sel.anchorNode?.nodeType === Node.TEXT_NODE) {
@@ -2360,9 +2440,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     const words = plain ? plain.split(' ').length : 0;
     const chars = plain.length;
     const paragraphs = Math.max(1, (payload.html.match(/<(p|h[1-3]|li|blockquote)/gi) || []).length);
-    const estPages = Math.max(1, Math.ceil(words / 420));
+    const manualBreaks = (payload.html.match(/class="[^"]*(word-page-break|word-section-break)[^"]*"/gi) || []).length;
+    const estPages = Math.max(1, manualBreaks + 1, Math.ceil(words / 420));
     const readMins = Math.max(1, Math.ceil(words / 200));
-    return { words, chars, paragraphs, estPages, readMins };
+    return { words, chars, paragraphs, manualBreaks, estPages, readMins };
   }, [payload.html]);
 
   const headings = useMemo(() => {
@@ -2434,8 +2515,20 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     setBusyExport(true);
     try {
       await new Promise((r) => setTimeout(r, 80));
-      await exportElementToPdf(pagePaperRef.current, title || 'VinaOffice_Word', payload.orientation || 'portrait');
-      notify(lang === 'vi' ? 'Đã xuất tệp PDF thành công!' : 'Exported PDF successfully!');
+      const cssFont = resolveFontCss(payload.fontFamily);
+      const hasBreaks =
+        /word-page-break|word-section-break/i.test(payload.html || '') || objects.length === 0;
+      if (hasBreaks && objects.length === 0) {
+        await exportWordPaginatedPdf(title || 'VinaOffice_Word', payload, cssFont);
+      } else {
+        await exportElementToPdf(
+          pagePaperRef.current,
+          title || 'VinaOffice_Word',
+          payload.orientation || 'portrait',
+          payload.pageSize || 'A4'
+        );
+      }
+      notify(lang === 'vi' ? 'Đã xuất tệp PDF chuẩn phân trang thành công!' : 'Exported paginated PDF successfully!');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Lỗi xuất PDF');
     } finally {
@@ -2539,6 +2632,71 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       : 21.0;
 
   const pageWidthPx = Math.round(pageWidthCm * CM_TO_PX);
+  const pageHeightCm =
+    payload.orientation === 'landscape'
+      ? payload.pageSize === 'A5'
+        ? 14.8
+        : payload.pageSize === 'Letter'
+        ? 21.59
+        : 21.0
+      : payload.pageSize === 'A5'
+      ? 21.0
+      : payload.pageSize === 'Letter'
+      ? 27.94
+      : 29.7;
+  const pageHeightPx = Math.round(pageHeightCm * CM_TO_PX);
+
+  // Measure live paper height for accurate standard pagination guides & Page X / Y counter
+  useEffect(() => {
+    const el = pagePaperRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateH = () => {
+      const h = el.scrollHeight || pageHeightPx;
+      setMeasuredPaperHeight((prev) => (Math.abs(prev - h) > 6 ? h : prev));
+    };
+    updateH();
+    const ro = new ResizeObserver(updateH);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pageHeightPx, payload.html, payload.pageSize, payload.orientation, payload.margins]);
+
+  const heightBasedPages = Math.max(1, Math.ceil(Math.max(1, measuredPaperHeight - 40) / pageHeightPx));
+  const totalPages = Math.max(1, stats.manualBreaks + 1, heightBasedPages);
+
+  // Track active page while scrolling
+  useEffect(() => {
+    const scroller = paperScrollRef.current;
+    if (!scroller) return;
+    const onScroll = () => {
+      const zoomFactor = (payload.zoom || 100) / 100;
+      const scaledPageH = Math.max(200, pageHeightPx * zoomFactor);
+      const next = Math.min(totalPages, Math.max(1, Math.floor((scroller.scrollTop + scaledPageH * 0.35) / scaledPageH) + 1));
+      setCurrentPage((prev) => (prev === next ? prev : next));
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, [pageHeightPx, payload.zoom, totalPages]);
+
+  const scrollToPage = (targetPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, targetPage));
+    setCurrentPage(clamped);
+    const scroller = paperScrollRef.current;
+    if (!scroller) return;
+    // Prefer jumping directly to the corresponding manual page break if present
+    const manualBreakEls = editorRef.current?.querySelectorAll('.word-page-break, .word-section-break');
+    if (clamped === 1) {
+      scroller.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (manualBreakEls && manualBreakEls.length >= clamped - 1 && stats.manualBreaks + 1 === totalPages) {
+      const targetEl = manualBreakEls[clamped - 2] as HTMLElement;
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const zoomFactor = (payload.zoom || 100) / 100;
+    const targetTop = Math.max(0, (clamped - 1) * pageHeightPx * zoomFactor);
+    scroller.scrollTo({ top: targetTop, behavior: 'smooth' });
+  };
 
   const maxWClass =
     payload.orientation === 'landscape'
@@ -3386,14 +3544,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               )}
             </div>
 
-            <button type="button" onClick={() => insertHtmlAtCursor('<div class="word-page-break"></div><p><br/></p><p><br/></p><div class="word-page-break"></div><p></p>')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0" title="Blank Page">
+            <button type="button" onClick={() => insertStandardPageBreak('blank')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0" title="Chèn Trang trắng (Blank Page)">
               <FilePlus2 className="w-3.5 h-3.5 text-blue-600" />
               <span>{lang === 'vi' ? 'Trang trắng' : 'Blank Page'}</span>
             </button>
 
-            <button type="button" onClick={() => insertHtmlAtCursor('<div class="word-page-break"></div><p></p>')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+            <button type="button" onClick={() => insertStandardPageBreak('page')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0" title="Ngắt trang & Sang trang mới (Ctrl+Enter)">
               <SeparatorHorizontal className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Ngắt trang' : 'Page Break'}</span>
+              <span>{lang === 'vi' ? 'Ngắt trang (Ctrl+Enter)' : 'Page Break (Ctrl+Enter)'}</span>
+            </button>
+
+            <button type="button" onClick={() => setShowStudentPackModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0" title="Gói Sinh viên & Văn phòng chuẩn NĐ 30, Mục lục, Công thức, Cắt ảnh thẻ">
+              <GraduationCap className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Sinh viên & Mẫu chuẩn' : 'Student & Office Pack'}</span>
             </button>
 
             <button type="button" onClick={() => setShowWordArtModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 text-xs font-bold whitespace-nowrap shrink-0">
@@ -3734,6 +3897,38 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               placeholder="Footer chân trang..."
               className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 w-36"
             />
+
+            <button
+              type="button"
+              onClick={() => insertStandardPageBreak('page')}
+              className="flex items-center gap-1 px-2.5 h-8 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
+              title="Chèn ngắt trang tiêu chuẩn & qua trang mới (Ctrl+Enter)"
+            >
+              <SeparatorHorizontal className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Ngắt trang (Ctrl+Enter)' : 'Page Break'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => insertStandardPageBreak('section')}
+              className="flex items-center gap-1 px-2 h-8 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+              title="Ngắt mục & Sang trang mới (Section Break - Next Page)"
+            >
+              <FilePlus2 className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{lang === 'vi' ? 'Ngắt mục sang trang' : 'Next Page Section'}</span>
+            </button>
+
+            {stats.manualBreaks > 0 && (
+              <button
+                type="button"
+                onClick={removeAllPageBreaks}
+                className="flex items-center gap-1 px-2 h-8 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-600 dark:text-red-400 hover:bg-red-100 text-xs font-medium whitespace-nowrap"
+                title="Xóa toàn bộ dấu ngắt trang thủ công"
+              >
+                <Eraser className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? `Xóa ngắt trang (${stats.manualBreaks})` : `Clear Breaks (${stats.manualBreaks})`}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -4854,14 +5049,40 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               ref={pagePaperRef}
               className={`print-only-page relative mx-auto ${
                 payload.viewMode === 'web' ? 'max-w-full w-full' : maxWClass
-              } min-h-[1040px] ${pageBgClass} ${
+              } ${pageBgClass} ${
                 payload.viewMode === 'print' || !payload.viewMode ? pageBorderClass : 'border border-slate-200 dark:border-slate-800'
               } ${payload.showGridlines ? 'word-gridlines' : ''} transition-transform origin-top`}
               style={{
+                minHeight: `${pageHeightPx}px`,
                 transform: `scale(${(payload.zoom || 100) / 100})`,
                 fontFamily: resolveFontCss(payload.fontFamily),
+                ['--word-margin-left' as string]: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
+                ['--word-margin-right' as string]: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
               }}
             >
+              {/* Automatic Standard Page Overflow Guides (Print Layout) */}
+              {(payload.viewMode === 'print' || !payload.viewMode) &&
+                heightBasedPages > 1 &&
+                Array.from({ length: heightBasedPages - 1 }, (_, idx) => {
+                  const yPos = (idx + 1) * pageHeightPx;
+                  return (
+                    <div
+                      key={`auto_pg_${idx}`}
+                      aria-hidden="true"
+                      className="word-auto-page-divider no-print absolute left-0 right-0 z-20 flex items-center justify-between px-4"
+                      style={{ top: `${yPos}px` }}
+                    >
+                      <div className="flex-1 border-t border-dashed border-blue-400/70 dark:border-blue-500/60" />
+                      <span className="mx-2 px-2.5 py-0.5 rounded-full bg-slate-100/95 dark:bg-slate-800/95 border border-blue-200 dark:border-blue-800 text-[10px] font-semibold text-blue-700 dark:text-blue-300 shadow-2xs">
+                        {lang === 'vi'
+                          ? `Hết trang ${idx + 1} · Qua trang ${idx + 2} (${payload.pageSize} chuẩn)`
+                          : `End of Page ${idx + 1} · Page ${idx + 2}`}
+                      </span>
+                      <div className="flex-1 border-t border-dashed border-blue-400/70 dark:border-blue-500/60" />
+                    </div>
+                  );
+                })}
+
               {/* Watermark */}
               {(confidential || payload.watermarkText) && (
                 <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
@@ -4899,6 +5120,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 suppressContentEditableWarning
                 onInput={() => syncFromDom()}
                 onClick={handleCanvasClick}
+                onDoubleClick={handleCanvasDoubleClick}
                 onMouseMove={handleCanvasMouseMove}
                 onMouseDown={handleCanvasMouseDown}
                 onMouseLeave={() => {
@@ -4930,6 +5152,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   lineHeight: payload.lineSpacing || 1.65,
                   columnCount: payload.columns || 1,
                   columnGap: '2rem',
+                  minHeight: `${Math.max(700, pageHeightPx - 90)}px`,
                   paddingTop: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.top * CM_TO_PX)}px`,
                   paddingBottom: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
                   paddingLeft: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
@@ -4944,7 +5167,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   payload.showFormattingMarks ? 'show-formatting-marks' : ''
                 } ${payload.hyphenation ? 'word-hyphenation' : ''} ${
                   tableHoverEdge === 'col' ? 'table-hover-col' : tableHoverEdge === 'row' ? 'table-hover-row' : ''
-                } ${tableResizeGuide ? 'table-resizing' : ''} relative z-10 min-h-[960px] text-[15px]`}
+                } ${tableResizeGuide ? 'table-resizing' : ''} relative z-10 text-[15px]`}
               />
 
               {/* Floating Table Column/Row Quick Handles, Corner Width Grip & Live Resize Guide */}
@@ -4980,7 +5203,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 <div className="px-12 pb-5 pt-2 text-[11px] text-slate-400 border-t border-dashed border-slate-200 dark:border-slate-800 flex justify-between">
                   <span>{payload.footerText || 'VinaOffice AI'}</span>
                   {(payload.showPageNumbers ?? true) && (
-                    <span>{formatPageNumberDisplay(1, stats.estPages)}</span>
+                    <span>{formatPageNumberDisplay(currentPage, totalPages)}</span>
                   )}
                 </div>
               )}
@@ -5210,12 +5433,94 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
       {/* Microsoft Word 365 Bottom Status Bar */}
       <footer className="no-print h-8 px-4 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-        <div className="flex items-center gap-3 tabular-nums overflow-x-auto whitespace-nowrap">
-          <span>{formatPageNumberDisplay(1, stats.estPages)}</span>
+        <div className="flex items-center gap-2 tabular-nums whitespace-nowrap relative">
+          {/* Standard Page Navigation Controls (Prev / Page X of Y / Next + Quick Jump) */}
+          <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800 rounded px-1 py-0.5">
+            <button
+              type="button"
+              onClick={() => scrollToPage(currentPage - 1)}
+              disabled={currentPage <= 1}
+              className="p-0.5 rounded hover:bg-white dark:hover:bg-slate-700 disabled:opacity-35"
+              title={lang === 'vi' ? 'Trang trước' : 'Previous Page'}
+            >
+              <ChevronLeft className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPageJumpVal(String(currentPage));
+                setShowPageJump((v) => !v);
+              }}
+              className="px-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600"
+              title={lang === 'vi' ? 'Nhấn để đi nhanh tới trang bất kỳ' : 'Click to jump to page'}
+            >
+              {formatPageNumberDisplay(currentPage, totalPages)}
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToPage(currentPage + 1)}
+              disabled={currentPage >= totalPages}
+              className="p-0.5 rounded hover:bg-white dark:hover:bg-slate-700 disabled:opacity-35"
+              title={lang === 'vi' ? 'Trang sau' : 'Next Page'}
+            >
+              <ChevronRight className="w-3 h-3" />
+            </button>
+          </div>
+
+          {showPageJump && (
+            <div className="absolute left-0 bottom-9 z-50 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                {lang === 'vi' ? 'Đến trang:' : 'Go to:'}
+              </span>
+              <input
+                type="number"
+                min={1}
+                max={totalPages}
+                value={pageJumpVal}
+                onChange={(e) => setPageJumpVal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    scrollToPage(Number(pageJumpVal) || 1);
+                    setShowPageJump(false);
+                  }
+                }}
+                className="w-12 px-1.5 py-0.5 text-xs text-center rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  scrollToPage(Number(pageJumpVal) || 1);
+                  setShowPageJump(false);
+                }}
+                className="px-2 py-0.5 rounded bg-blue-600 text-white text-[11px] font-semibold"
+              >
+                OK
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => insertStandardPageBreak('page')}
+            className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-blue-50 dark:hover:bg-blue-950/50 text-blue-600 dark:text-blue-400 font-medium"
+            title={lang === 'vi' ? 'Ngắt trang nhanh (Ctrl+Enter)' : 'Quick Page Break (Ctrl+Enter)'}
+          >
+            <SeparatorHorizontal className="w-3 h-3" />
+            <span>{lang === 'vi' ? '+ Ngắt trang' : '+ Break'}</span>
+          </button>
+
           <span>·</span>
           <span>{stats.words} {lang === 'vi' ? 'từ' : 'words'}</span>
           <span className="hidden sm:inline">·</span>
           <span className="hidden sm:inline">{stats.chars} {lang === 'vi' ? 'ký tự' : 'chars'}</span>
+          {stats.manualBreaks > 0 && (
+            <>
+              <span className="hidden md:inline">·</span>
+              <span className="hidden md:inline text-emerald-600 dark:text-emerald-400 font-medium">
+                {stats.manualBreaks} {lang === 'vi' ? 'ngắt trang' : 'breaks'}
+              </span>
+            </>
+          )}
           {objects.length > 0 && (
             <>
               <span>·</span>
@@ -6166,6 +6471,33 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             }
           }}
           onClose={() => setShowAesVaultModal(false)}
+        />
+      )}
+
+      {showStudentPackModal && (
+        <WordStudentPackModal
+          lang={lang}
+          currentHtml={editorRef.current?.innerHTML || payload.html}
+          onApplyPresetFormat={(patch, cleanText, label) => {
+            let nextHtml = editorRef.current?.innerHTML || payload.html;
+            if (cleanText) {
+              nextHtml = nextHtml
+                .replace(/&nbsp;{2,}/gi, ' ')
+                .replace(/\s{2,}/g, ' ')
+                .replace(/<p>\s*<\/p>/gi, '');
+            }
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+              lastHtmlRef.current = editorRef.current.innerHTML;
+            }
+            onChange({ ...payload, ...patch, html: editorRef.current?.innerHTML || nextHtml });
+            notify(label);
+          }}
+          onInsertHtml={(html, label) => {
+            insertHtmlAtCursor(html);
+            notify(label);
+          }}
+          onClose={() => setShowStudentPackModal(false)}
         />
       )}
     </div>

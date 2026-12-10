@@ -181,22 +181,35 @@ export const SecurityCenterView: React.FC<SecurityCenterViewProps> = ({
 interface PlansAndSupportViewProps {
   lang: AppLanguage;
   tickets: SupportTicketItem[];
+  currentPlan?: string;
+  isAdmin?: boolean;
+  cmsConfig?: {
+    studentPriceMonthly: number;
+    basicPriceMonthly: number;
+    proPriceMonthly: number;
+    enterprisePriceMonthly: number;
+    annualDiscountPct: number;
+    supportHotline: string;
+  };
   onSubmitTicket: (subject: string, message: string, priority: 'normal' | 'high' | 'urgent') => Promise<void>;
 }
 
 export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
   lang,
   tickets,
+  currentPlan = 'student_free',
+  isAdmin = false,
+  cmsConfig,
   onSubmitTicket,
 }) => {
-  const [billing, setBilling] = useState<'monthly' | 'annual'>('annual');
+  const [billing, setBilling] = useState<'monthly' | 'annual'>('monthly');
   const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'assistant'; text: string }[]>([
     {
       role: 'assistant',
       text:
         lang === 'vi'
-          ? 'Xin chào! Tôi là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice AI. Bạn cần hướng dẫn công thức Excel, tính năng Word/PowerPoint, đồng bộ ngoại tuyến hay tư vấn gói doanh nghiệp?'
-          : 'Hello! I am the VinaOffice AI 24/7 Technical Specialist. How can I assist you with Word, Excel formulas, PowerPoint AI, offline sync, or enterprise plans?',
+          ? 'Xin chào! Tôi là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice. Bạn cần tư vấn Gói Miễn phí Sinh viên, Gói Cơ bản 19.000đ/tháng, gói Pro / Enterprise hay hướng dẫn tính năng Word/Excel?'
+          : 'Hello! I am the VinaOffice 24/7 Technical Specialist. How can I assist you with Student Free, Basic 19k/mo, Pro/Enterprise plans, or Word/Excel features?',
     },
   ]);
   const [chatInput, setChatInput] = useState('');
@@ -207,6 +220,39 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
   const [priority, setPriority] = useState<'normal' | 'high' | 'urgent'>('normal');
   const [ticketSubmitting, setTicketSubmitting] = useState(false);
   const [ticketSaved, setTicketSaved] = useState(false);
+
+  const discount = cmsConfig?.annualDiscountPct ?? 20;
+  const studentMo = cmsConfig?.studentPriceMonthly ?? 0;
+  const basicMo = cmsConfig?.basicPriceMonthly ?? 19000;
+  const proMo = cmsConfig?.proPriceMonthly ?? 49000;
+  const entMo = cmsConfig?.enterprisePriceMonthly ?? 129000;
+
+  const formatPrice = (monthlyVnd: number) => {
+    if (monthlyVnd <= 0) return '0 ₫';
+    const eff = billing === 'annual' ? Math.round((monthlyVnd * (100 - discount)) / 100 / 1000) * 1000 : monthlyVnd;
+    return `${eff.toLocaleString('vi-VN')} ₫`;
+  };
+
+  const normalizedCurrent =
+    currentPlan === 'basic'
+      ? 'basic'
+      : currentPlan === 'pro' || currentPlan === 'sme'
+      ? 'pro'
+      : currentPlan === 'enterprise'
+      ? 'enterprise'
+      : 'student_free';
+
+  const requestPlanUpgrade = (planName: string, priceStr: string) => {
+    setSubject(
+      lang === 'vi' ? `Đăng ký nâng cấp ${planName}` : `Upgrade request: ${planName}`
+    );
+    setMessage(
+      lang === 'vi'
+        ? `Xin chào Admin, tôi muốn nâng cấp tài khoản lên ${planName} (${priceStr}${billing === 'annual' ? ' - thanh toán năm' : ' - theo tháng'}). Vui lòng kích hoạt giúp tôi.`
+        : `Hello Admin, I would like to upgrade my account to ${planName} (${priceStr}). Please activate.`
+    );
+    setPriority('high');
+  };
 
   const sendSupportMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -241,64 +287,135 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
 
   const plans = [
     {
-      name: lang === 'vi' ? 'Cá nhân & Sinh viên' : 'Personal',
-      audience: lang === 'vi' ? 'Dành cho người dùng cá nhân' : 'For individual productivity',
-      price: '0 ₫',
-      cadence: lang === 'vi' ? '/ tháng trọn đời' : '/ month forever',
-      storage: '15 GB Cloud',
-      aiQuota: lang === 'vi' ? '50 lượt AI / ngày' : '50 AI actions / day',
-      collab: lang === 'vi' ? 'Tối đa 5 người / tài liệu' : 'Up to 5 editors / doc',
-      support: lang === 'vi' ? 'Trợ lý kỹ thuật AI 24/7' : '24/7 AI Technical Help',
+      id: 'student_free' as const,
+      name: lang === 'vi' ? 'Miễn phí Sinh viên' : 'Student Free',
+      badge: lang === 'vi' ? 'Trọn đời 0đ' : 'Free Forever',
+      audience: lang === 'vi' ? 'Học sinh, sinh viên & cá nhân học tập' : 'Students & personal learning',
+      price: formatPrice(studentMo),
+      cadence: lang === 'vi' ? '/ tháng' : '/ month',
+      storage: '10 GB Cloud',
+      features:
+        lang === 'vi'
+          ? [
+              'Word, Excel & Slides đầy đủ chuẩn A4/16:9',
+              'Chỉnh kích thước ô/hàng/cột linh hoạt',
+              '100% tiện ích văn phòng chạy Offline không cần API',
+              'Cộng tác tối đa 3 người / tài liệu',
+            ]
+          : [
+              'Full Word, Excel & Slides editors',
+              'Flexible cell/row/column resizing',
+              '100% offline utilities, zero API key required',
+              'Up to 3 collaborators per document',
+            ],
       highlight: false,
     },
     {
-      name: lang === 'vi' ? 'Doanh nghiệp SME' : 'Business SME',
-      audience: lang === 'vi' ? 'Tối ưu cho đội ngũ 5–200 nhân sự' : 'For scaling teams of 5–200',
-      price: billing === 'annual' ? '79.000 ₫' : '99.000 ₫',
-      cadence: lang === 'vi' ? '/ người dùng / tháng' : '/ user / month',
-      storage: '1 TB / người dùng',
-      aiQuota: lang === 'vi' ? 'Không giới hạn AI song ngữ' : 'Unlimited bilingual AI',
-      collab: lang === 'vi' ? '20 cộng tác viên + Lịch sử 180 ngày' : '20 editors + 180-day history',
-      support: lang === 'vi' ? 'Kỹ sư Việt Nam 24/7 (SLA 15 phút)' : '24/7 VN Engineers (15-min SLA)',
+      id: 'basic' as const,
+      name: lang === 'vi' ? 'Gói Cơ bản' : 'Basic',
+      badge: lang === 'vi' ? 'Chỉ từ 19k/tháng' : 'From 19k/mo',
+      audience: lang === 'vi' ? 'Văn phòng, freelancer & kinh doanh nhỏ' : 'Office workers & freelancers',
+      price: formatPrice(basicMo),
+      cadence: lang === 'vi' ? '/ tháng' : '/ month',
+      storage: '100 GB Cloud',
+      features:
+        lang === 'vi'
+          ? [
+              'Toàn bộ tính năng Gói Sinh viên + không giới hạn file',
+              'Full mẫu hành chính NĐ 30, Báo giá, Hợp đồng & VietQR',
+              'Xuất DOCX, XLSX, PDF, chuyển đổi TCVN3/VNI ↔ Unicode',
+              'Lịch sử phiên bản 30 ngày & cộng tác 10 người',
+            ]
+          : [
+              'Everything in Student Free + unlimited cloud docs',
+              'VN official templates, Invoices & VietQR Studio',
+              'Unlimited DOCX, XLSX, PDF & Vietnamese encoding tools',
+              '30-day version history & 10 collaborators',
+            ],
+      highlight: false,
+    },
+    {
+      id: 'pro' as const,
+      name: lang === 'vi' ? 'Chuyên nghiệp Pro' : 'Pro',
+      badge: lang === 'vi' ? 'Phổ biến nhất' : 'Most Popular',
+      audience: lang === 'vi' ? 'Kế toán, quản lý & đội nhóm SME' : 'Accountants, managers & SME teams',
+      price: formatPrice(proMo),
+      cadence: lang === 'vi' ? '/ tháng' : '/ month',
+      storage: '500 GB Cloud',
+      features:
+        lang === 'vi'
+          ? [
+              'Excel Pro: Pivot, Goal Seek, Sparkline, AutoFill, Gom nhiều Sheet',
+              'Word Pro: So sánh Redline, Con dấu điện tử, Tab Leader, Text Expander',
+              'Tính lương BHXH/TNCN, Khấu hao TSCĐ, Lãi vay, OCR ngoại tuyến',
+              'Lịch sử 180 ngày, 25 cộng tác viên & hỗ trợ ưu tiên',
+            ]
+          : [
+              'Excel Pro: Pivot, Goal Seek, Sparklines, AutoFill & Consolidator',
+              'Word Pro: Redline Compare, E-Stamp Studio, Tab Leaders & Snippets',
+              'VN Payroll/Tax/Loan Calculators & Offline OCR',
+              '180-day history, 25 collaborators & priority support',
+            ],
       highlight: true,
     },
     {
-      name: lang === 'vi' ? 'Tập đoàn Enterprise' : 'Enterprise',
-      audience: lang === 'vi' ? 'Bảo mật & tuân thủ quy mô lớn' : 'For regulated organizations',
-      price: billing === 'annual' ? '169.000 ₫' : '199.000 ₫',
-      cadence: lang === 'vi' ? '/ người dùng / tháng' : '/ user / month',
-      storage: lang === 'vi' ? '5 TB + Máy chủ dữ liệu tại VN' : '5 TB + Vietnam Data Residency',
-      aiQuota: lang === 'vi' ? 'AI doanh nghiệp không dùng huấn luyện' : 'Zero-retention Enterprise AI',
-      collab: lang === 'vi' ? 'SSO, DLP, Watermark & Audit Log' : 'SSO, DLP, Watermark & Audit',
-      support: lang === 'vi' ? 'Hotline 24/7 & Quản lý tài khoản riêng' : '24/7 Hotline & Dedicated TAM',
+      id: 'enterprise' as const,
+      name: lang === 'vi' ? 'Doanh nghiệp' : 'Enterprise',
+      badge: lang === 'vi' ? 'Admin CMS & Bảo mật' : 'Admin CMS & DLP',
+      audience: lang === 'vi' ? 'Công ty & tổ chức cần phân quyền tập trung' : 'Organizations needing centralized RBAC',
+      price: formatPrice(entMo),
+      cadence: lang === 'vi' ? '/ user / tháng' : '/ user / month',
+      storage: '5 TB Cloud',
+      features:
+        lang === 'vi'
+          ? [
+              'Admin CMS phân quyền thành viên, khóa tài khoản & quản trị gói',
+              'Che dữ liệu nhạy cảm NĐ 13/2023, Khóa két sắt AES-256-GCM',
+              'Watermark bảo mật, Audit Log toàn hệ thống & hóa đơn VAT điện tử',
+              'Hỗ trợ kỹ thuật SLA 24/7 & triển khai theo yêu cầu',
+            ]
+          : [
+              'Admin CMS with member RBAC, suspension & live plan management',
+              'PII Redaction, AES-256-GCM File Vault & Confidential Watermark',
+              'Full Security Audit Log & e-VAT invoicing',
+              '24/7 SLA technical support & dedicated onboarding',
+            ],
       highlight: false,
     },
   ];
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-8 space-y-10">
-      {/* Header + Billing Toggle */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-10">
+      {/* Header + Current Role/Plan Pill + Billing Toggle */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-xs font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {isAdmin
+                ? 'Admin CMS'
+                : lang === 'vi'
+                ? 'Tài khoản Thành viên'
+                : 'Member Account'}
+            </span>
+            <span className="text-xs text-slate-500">
+              {lang === 'vi' ? 'Gói hiện tại:' : 'Active tier:'}{' '}
+              <strong className="text-slate-800 dark:text-slate-100">
+                {plans.find((p) => p.id === normalizedCurrent)?.name}
+              </strong>
+            </span>
+          </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            {t(lang, 'plansTitle')}
+            {lang === 'vi' ? 'Bảng giá linh hoạt từ Sinh viên 0đ & Cơ bản 19k/tháng' : t(lang, 'plansTitle')}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            {t(lang, 'plansSubtitle')}
+            {lang === 'vi'
+              ? `Đầy đủ Word · Excel Pro · Slides. Hotline hỗ trợ: ${cmsConfig?.supportHotline || '1900 6868 · support@vinaoffice.vn'}`
+              : t(lang, 'plansSubtitle')}
           </p>
         </div>
+
         <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
-          <button
-            type="button"
-            onClick={() => setBilling('annual')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
-              billing === 'annual'
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {lang === 'vi' ? 'Thanh toán năm (Tiết kiệm 20%)' : 'Annual Billing (Save 20%)'}
-          </button>
           <button
             type="button"
             onClick={() => setBilling('monthly')}
@@ -310,54 +427,107 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
           >
             {lang === 'vi' ? 'Theo tháng' : 'Monthly'}
           </button>
+          <button
+            type="button"
+            onClick={() => setBilling('annual')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
+              billing === 'annual'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {lang === 'vi' ? `Thanh toán năm (-${discount}%)` : `Annual (-${discount}%)`}
+          </button>
         </div>
       </div>
 
-      {/* Pricing Cards with Concrete Quantitative Specs */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {plans.map((p) => (
-          <div
-            key={p.name}
-            className={`p-6 rounded-xl bg-white dark:bg-slate-900 border flex flex-col justify-between ${
-              p.highlight
-                ? 'border-blue-600 ring-1 ring-blue-600'
-                : 'border-slate-200 dark:border-slate-800'
-            }`}
-          >
-            <div>
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{p.audience}</div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-1">{p.name}</h3>
-              <div className="mt-4 flex items-baseline gap-1">
-                <span className="text-3xl font-bold text-slate-900 dark:text-white tabular-nums">{p.price}</span>
-                <span className="text-xs text-slate-500">{p.cadence}</span>
+      {/* 4-Tier Pricing Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        {plans.map((p) => {
+          const isCurrent = p.id === normalizedCurrent;
+          return (
+            <div
+              key={p.id}
+              className={`p-5 rounded-xl bg-white dark:bg-slate-900 border flex flex-col justify-between transition-shadow ${
+                p.highlight
+                  ? 'border-blue-600 ring-1 ring-blue-600 shadow-sm'
+                  : 'border-slate-200 dark:border-slate-800'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                      p.highlight
+                        ? 'bg-blue-600 text-white'
+                        : p.id === 'basic'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {p.badge}
+                  </span>
+                  {isCurrent && (
+                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                      ✓ {lang === 'vi' ? 'Đang dùng' : 'Current'}
+                    </span>
+                  )}
+                </div>
+
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white mt-3">{p.name}</h3>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 min-h-[32px]">{p.audience}</div>
+
+                <div className="mt-4 flex items-baseline gap-1">
+                  <span className="text-3xl font-bold text-slate-900 dark:text-white tabular-nums">{p.price}</span>
+                  <span className="text-xs text-slate-500">{p.cadence}</span>
+                </div>
+
+                <div className="mt-3 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  ☁️ {p.storage}
+                </div>
+
+                <ul className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+                  {p.features.map((feat) => (
+                    <li key={feat} className="flex items-start gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
-              <dl className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 space-y-3 text-xs">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500">{lang === 'vi' ? 'Lưu trữ đám mây' : 'Cloud Storage'}</dt>
-                  <dd className="font-semibold text-slate-800 dark:text-slate-200 text-right">{p.storage}</dd>
+              <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+                <button
+                  type="button"
+                  disabled={isCurrent}
+                  onClick={() => requestPlanUpgrade(p.name, p.price)}
+                  className={`w-full py-2 px-3 rounded-lg text-xs font-semibold transition-colors ${
+                    isCurrent
+                      ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 cursor-default'
+                      : p.highlight
+                      ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                      : 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90'
+                  }`}
+                >
+                  {isCurrent
+                    ? lang === 'vi'
+                      ? 'Gói hiện tại của bạn'
+                      : 'Active Plan'
+                    : p.id === 'student_free'
+                    ? lang === 'vi'
+                      ? 'Dùng miễn phí ngay'
+                      : 'Start Free'
+                    : lang === 'vi'
+                    ? `Chọn ${p.name}`
+                    : `Select ${p.name}`}
+                </button>
+                <div className="text-[11px] text-center text-slate-400">
+                  {lang === 'vi' ? 'VietQR · Hóa đơn VAT điện tử' : 'VietQR · e-VAT Invoice'}
                 </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500">{lang === 'vi' ? 'Trợ lý AI' : 'AI Suite'}</dt>
-                  <dd className="font-semibold text-slate-800 dark:text-slate-200 text-right">{p.aiQuota}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500">{lang === 'vi' ? 'Cộng tác & Bảo mật' : 'Collab & Security'}</dt>
-                  <dd className="font-semibold text-slate-800 dark:text-slate-200 text-right">{p.collab}</dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500">{lang === 'vi' ? 'Hỗ trợ' : 'Support'}</dt>
-                  <dd className="font-semibold text-slate-800 dark:text-slate-200 text-right">{p.support}</dd>
-                </div>
-              </dl>
+              </div>
             </div>
-            <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500">
-              {lang === 'vi'
-                ? 'Xuất hóa đơn VAT điện tử · Thanh toán VietQR / Thẻ doanh nghiệp'
-                : 'Vietnamese e-VAT invoice · VietQR & Corporate Cards'}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* 24/7 Support Split: Live AI Technical Support + Priority Ticket Submission */}

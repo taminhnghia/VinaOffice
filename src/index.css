@@ -146,13 +146,78 @@
 }
 
 .word-editor-canvas .word-page-break {
-  border-top: 2px dashed #94a3b8;
-  margin: 2rem 0;
   position: relative;
-  text-align: center;
-  height: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  margin: 26px calc(var(--word-margin-right, 76px) * -1) 26px calc(var(--word-margin-left, 76px) * -1);
+  background: #e2e8f0;
+  border-top: 1px solid #cbd5e1;
+  border-bottom: 1px solid #cbd5e1;
+  box-shadow: inset 0 6px 8px -6px rgba(15, 23, 42, 0.14), inset 0 -6px 8px -6px rgba(15, 23, 42, 0.14);
+  user-select: none;
+  cursor: pointer;
   page-break-after: always;
   break-after: page;
+}
+
+.word-editor-canvas .word-page-break::before {
+  content: "✂ Ngắt trang (Page Break) · Ctrl+Enter · Nhấn đúp để xóa";
+  font-family: "Plus Jakarta Sans", -apple-system, sans-serif;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #475569;
+  background: #ffffff;
+  border: 1px dashed #94a3b8;
+  border-radius: 9999px;
+  padding: 2px 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.word-editor-canvas .word-page-break:hover::before {
+  border-color: #2563eb;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.dark .word-editor-canvas .word-page-break {
+  background: #020617;
+  border-top-color: #1e293b;
+  border-bottom-color: #1e293b;
+}
+
+.dark .word-editor-canvas .word-page-break::before {
+  background: #0f172a;
+  color: #cbd5e1;
+  border-color: #475569;
+}
+
+.word-auto-page-divider {
+  pointer-events: none;
+  user-select: none;
+}
+
+@media print {
+  .word-editor-canvas .word-page-break,
+  .word-editor-canvas .word-section-break {
+    height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    visibility: hidden !important;
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+  .word-editor-canvas .word-page-break::before {
+    display: none !important;
+  }
+  .word-auto-page-divider {
+    display: none !important;
+  }
 }
 
 .word-editor-canvas .word-callout {

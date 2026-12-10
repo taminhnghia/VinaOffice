@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private enterprise user profile storing preferences and subscription tier.",
+      "description": "Private user account profile storing role (admin/member), subscription plan, status, and preferences.",
       "type": "object",
       "properties": {
         "uid": {
@@ -31,7 +31,19 @@
         },
         "plan": {
           "type": "string",
-          "enum": ["free", "sme", "enterprise"]
+          "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"]
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member", "admin"]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "orgName": {
+          "type": "string",
+          "maxLength": 120
         },
         "createdAt": {
           "type": "string",
@@ -43,6 +55,98 @@
         }
       },
       "required": ["uid", "displayName", "email", "preferredLang", "plan", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized CMS administrator allowlist record checked by Firestore isAdmin() helper.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "grantedBy", "createdAt"]
+    },
+    "CmsConfig": {
+      "title": "CmsConfig",
+      "description": "Global CMS pricing configuration and system announcement banner managed exclusively by admins.",
+      "type": "object",
+      "properties": {
+        "announcementEnabled": {
+          "type": "boolean"
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "announcementType": {
+          "type": "string",
+          "enum": ["info", "promo", "warning"]
+        },
+        "studentPriceMonthly": {
+          "type": "number"
+        },
+        "basicPriceMonthly": {
+          "type": "number"
+        },
+        "proPriceMonthly": {
+          "type": "number"
+        },
+        "enterprisePriceMonthly": {
+          "type": "number"
+        },
+        "annualDiscountPct": {
+          "type": "number"
+        },
+        "supportHotline": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "announcementEnabled",
+        "announcementText",
+        "announcementType",
+        "studentPriceMonthly",
+        "basicPriceMonthly",
+        "proPriceMonthly",
+        "enterprisePriceMonthly",
+        "annualDiscountPct",
+        "supportHotline",
+        "updatedBy",
+        "updatedAt"
+      ]
     },
     "OfficeDocument": {
       "title": "OfficeDocument",
@@ -244,7 +348,15 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user account profiles and language/plan settings."
+      "description": "Private user account profiles, RBAC role, account status, and subscription plan."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Admin CMS role allowlist readable only by self/admin and writable exclusively by verified admins."
+    },
+    "/cmsConfig/{configId}": {
+      "schema": { "$ref": "#/entities/CmsConfig" },
+      "description": "Public non-PII pricing tier overrides and system announcement banner editable only by admins."
     },
     "/documents/{docId}": {
       "schema": { "$ref": "#/entities/OfficeDocument" },
@@ -260,7 +372,7 @@
     },
     "/supportTickets/{ticketId}": {
       "schema": { "$ref": "#/entities/SupportTicket" },
-      "description": "24/7 support tickets submitted by users."
+      "description": "24/7 support tickets submitted by users and triaged by admins."
     }
   }
 }

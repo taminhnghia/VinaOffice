@@ -57,6 +57,13 @@ import {
   Layers,
   Languages,
   KeyRound,
+  Paintbrush,
+  Search,
+  Strikethrough,
+  Ruler,
+  AlignVerticalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
 } from 'lucide-react';
 import {
   Area,
@@ -133,7 +140,11 @@ import { VnCalculatorsModal } from './VnOfficeToolsModals';
 import { ExcelConsolidateAndSparklineModal } from './ExcelConsolidateAndSparklineModal';
 import { VnEncodingModal } from './WordBusinessToolsModals';
 import { AesVaultLockModal } from './OfficeSnippetsAndVaultModal';
+import { ExcelCellFormatModal } from './ExcelCellFormatModal';
+import { ExcelProToolkitModal } from './ExcelProToolkitModal';
 import { transformVietnameseText } from '../utils/officeProEngines';
+import html2canvas from 'html2canvas-pro';
+import { jsPDF } from 'jspdf';
 
 interface ExcelEditorProps {
   title: string;
@@ -164,7 +175,8 @@ interface AiAnalysisResult {
 
 type ExcelTab = 'home' | 'formulas' | 'data';
 
-const COLS_COUNT = 14; // A..N
+const COLS_COUNT = 26; // Max A..Z for imports/exports; visible sheet grid uses activeColsCount
+const DEFAULT_ROW_HEIGHT = 32;
 const CHART_COLORS = ['#1d4ed8', '#059669', '#ea580c', '#7c3aed', '#0891b2', '#d97706'];
 const FILL_PALETTE = ['', '#f1f5f9', '#ecfdf5', '#eff6ff', '#fef3c7', '#fee2e2', '#f3e8ff'];
 const TEXT_PALETTE = ['#0f172a', '#1d4ed8', '#059669', '#dc2626', '#d97706', '#7c3aed'];
@@ -193,7 +205,18 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showFunctionLib, setShowFunctionLib] = useState<boolean>(false);
   const [filterQuery, setFilterQuery] = useState<string>('');
   const [renamingSheetId, setRenamingSheetId] = useState<string | null>(null);
-  const [resizingCol, setResizingCol] = useState<{ col: string; startX: number; startW: number } | null>(null);
+  const [resizingCol, setResizingCol] = useState<{ col: string; startX: number; startW: number; currentW: number } | null>(null);
+  const [resizingRow, setResizingRow] = useState<{ row: number; startY: number; startH: number; currentH: number } | null>(null);
+  const [fillDragTarget, setFillDragTarget] = useState<string | null>(null);
+  const [isDraggingFillHandle, setIsDraggingFillHandle] = useState(false);
+  const [formatPainterStyle, setFormatPainterStyle] = useState<CellStyle | null>(null);
+  const [formatPainterLocked, setFormatPainterLocked] = useState(false);
+  const [showCellSizeModal, setShowCellSizeModal] = useState(false);
+  const [showProToolkitModal, setShowProToolkitModal] = useState(false);
+  const [showFindReplace, setShowFindReplace] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [gridZoom, setGridZoom] = useState<number>(100);
   const [showPivotModal, setShowPivotModal] = useState(false);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
@@ -244,6 +267,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setBackstageTab('print');
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        setShowFindReplace((v) => !v);
+      } else if (e.key === 'Escape') {
+        setFormatPainterStyle(null);
+        setFormatPainterLocked(false);
       } else if ((e.ctrlKey || e.metaKey) && (e.key === '`' || e.code === 'Backquote')) {
         e.preventDefault();
         toggleShowFormulasRef.current();
@@ -516,19 +545,63 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     return { precedents, dependents };
   }, [traceMode, anchorCell, activeSheet.cells, activeSheet.namedRanges]);
 
-  // B9. Precompute sticky left offsets for custom multi-column Freeze Panes
+  // Dynamic visible columns (14..26) & Hidden Columns/Rows support
+  const activeColsCount = Math.max(14, Math.min(26, activeSheet.colCount || 14));
+  const hiddenColsSet = useMemo(() => new Set(activeSheet.hiddenCols || []), [activeSheet.hiddenCols]);
+  const hiddenRowsSet = useMemo(() => new Set(activeSheet.hiddenRows || []), [activeSheet.hiddenRows]);
+  const visibleColIndices = useMemo(() => {
+    const arr: number[] = [];
+    for (let ci = 0; ci < activeColsCount; ci++) {
+      if (!hiddenColsSet.has(colIndexToLetter(ci))) arr.push(ci);
+    }
+    return arr;
+  }, [activeColsCount, hiddenColsSet]);
+
+  const getRowHeight = (r: number) => activeSheet.rowHeights?.[r] ?? DEFAULT_ROW_HEIGHT;
+  const getColWidth = (colLetter: string, ci: number) =>
+    activeSheet.colWidths?.[colLetter] ?? (ci === 0 ? 185 : 132);
+
+  // B9. Precompute sticky left & top offsets for custom multi-column/row Freeze Panes
   const freezeRowsCount = activeSheet.freezeRows ?? (activeSheet.freezeRow1 === false ? 0 : 1);
   const freezeColsCount = activeSheet.freezeCols ?? 0;
   const colLeftOffsets = useMemo(() => {
-    const offsets: number[] = [];
+    const offsets: Record<number, number> = {};
     let acc = 44; // Row number header column w-11 (44px)
-    for (let ci = 0; ci < COLS_COUNT; ci++) {
-      offsets.push(acc);
+    for (const ci of visibleColIndices) {
+      offsets[ci] = acc;
       const colLetter = colIndexToLetter(ci);
-      acc += activeSheet.colWidths?.[colLetter] || (ci === 0 ? 185 : 132);
+      acc += activeSheet.colWidths?.[colLetter] ?? (ci === 0 ? 185 : 132);
     }
     return offsets;
-  }, [activeSheet.colWidths]);
+  }, [activeSheet.colWidths, visibleColIndices]);
+
+  const rowTopOffsets = useMemo(() => {
+    const offsets: Record<number, number> = {};
+    let acc = 32; // Header height h-8 (32px)
+    for (let r = 1; r <= rowCount; r++) {
+      if (hiddenRowsSet.has(r)) continue;
+      offsets[r] = acc;
+      acc += activeSheet.rowHeights?.[r] ?? DEFAULT_ROW_HEIGHT;
+    }
+    return offsets;
+  }, [activeSheet.rowHeights, rowCount, hiddenRowsSet]);
+
+  const selectedBounds = useMemo(() => {
+    const s = parseCellRef(anchorCell) || { col: 0, row: 1 };
+    const e = parseCellRef(focusCell) || s;
+    const rows: number[] = [];
+    for (let r = Math.min(s.row, e.row); r <= Math.max(s.row, e.row); r++) rows.push(r);
+    const cols: string[] = [];
+    for (let c = Math.min(s.col, e.col); c <= Math.max(s.col, e.col); c++) cols.push(colIndexToLetter(c));
+    return {
+      minR: Math.min(s.row, e.row),
+      maxR: Math.max(s.row, e.row),
+      minC: Math.min(s.col, e.col),
+      maxC: Math.max(s.col, e.col),
+      rows,
+      cols,
+    };
+  }, [anchorCell, focusCell]);
 
   // Live Excel Bottom Status Bar stats for the currently selected range
   const selectionStats = useMemo(() => {
@@ -633,11 +706,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     );
   };
 
-  // Column resize pointer events
+  // Column width resize pointer events (36px .. 540px like Microsoft Excel)
   useEffect(() => {
     if (!resizingCol) return;
     const onMove = (e: MouseEvent) => {
-      const nextW = Math.max(68, Math.min(360, resizingCol.startW + (e.clientX - resizingCol.startX)));
+      const nextW = Math.max(36, Math.min(540, Math.round(resizingCol.startW + (e.clientX - resizingCol.startX))));
+      setResizingCol((curr) => (curr ? { ...curr, currentW: nextW } : null));
       const nextSheets = payload.sheets.map((s) =>
         s.id === activeSheet.id
           ? { ...s, colWidths: { ...(s.colWidths || {}), [resizingCol.col]: nextW } }
@@ -653,6 +727,247 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       window.removeEventListener('mouseup', onUp);
     };
   }, [resizingCol, payload, activeSheet.id, onChange]);
+
+  // Row height resize pointer events (18px .. 320px like Microsoft Excel)
+  useEffect(() => {
+    if (!resizingRow) return;
+    const onMove = (e: MouseEvent) => {
+      const nextH = Math.max(18, Math.min(320, Math.round(resizingRow.startH + (e.clientY - resizingRow.startY))));
+      setResizingRow((curr) => (curr ? { ...curr, currentH: nextH } : null));
+      const nextSheets = payload.sheets.map((s) =>
+        s.id === activeSheet.id
+          ? { ...s, rowHeights: { ...(s.rowHeights || {}), [resizingRow.row]: nextH } }
+          : s
+      );
+      onChange({ ...payload, sheets: nextSheets });
+    };
+    const onUp = () => setResizingRow(null);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+  }, [resizingRow, payload, activeSheet.id, onChange]);
+
+  // AutoFit Column Widths based on actual formatted text & font size
+  const autoFitColumns = (cols?: string[]) => {
+    const targetCols = cols && cols.length > 0 ? cols : visibleColIndices.map((ci) => colIndexToLetter(ci));
+    updateActiveSheet((sh) => {
+      const nextWidths = { ...(sh.colWidths || {}) };
+      for (const colLetter of targetCols) {
+        let maxW = 64;
+        for (let r = 1; r <= rowCount; r++) {
+          const k = `${colLetter}${r}`;
+          const st = sh.styles[k] || {};
+          const ev = evaluatedMap[k];
+          const txt = sh.showFormulas ? sh.cells[k] || '' : formatCellValue(ev ?? '', st.format, st.decimals);
+          if (!txt) continue;
+          const longestLine = txt.split('\n').reduce((m, line) => Math.max(m, line.length), 0);
+          const fontPx = st.fontSize || 12;
+          const est = Math.round(longestLine * (fontPx * 0.62) + (st.bold ? 14 : 8) + 22);
+          if (est > maxW) maxW = est;
+        }
+        nextWidths[colLetter] = Math.max(48, Math.min(440, maxW));
+      }
+      return { ...sh, colWidths: nextWidths };
+    });
+    notify(lang === 'vi' ? 'Đã AutoFit độ rộng cột theo nội dung!' : 'AutoFitted column widths!');
+  };
+
+  // AutoFit Row Heights based on font size, line breaks, and wrapped text
+  const autoFitRows = (rows?: number[]) => {
+    const targetRows = rows && rows.length > 0 ? rows : Array.from({ length: rowCount }, (_, i) => i + 1);
+    updateActiveSheet((sh) => {
+      const nextHeights = { ...(sh.rowHeights || {}) };
+      for (const r of targetRows) {
+        let maxH = 26;
+        for (const ci of visibleColIndices) {
+          const colLetter = colIndexToLetter(ci);
+          const k = `${colLetter}${r}`;
+          const st = sh.styles[k] || {};
+          const ev = evaluatedMap[k];
+          const txt = sh.showFormulas ? sh.cells[k] || '' : formatCellValue(ev ?? '', st.format, st.decimals);
+          const fontPx = st.fontSize || 12;
+          if (!txt) {
+            if (sh.cellImages?.[k]) maxH = Math.max(maxH, 40);
+            continue;
+          }
+          const colW = Math.max(40, (sh.colWidths?.[colLetter] ?? (ci === 0 ? 185 : 132)) - 16);
+          const charsPerLine = Math.max(4, Math.floor(colW / (fontPx * 0.6)));
+          let lines = 1;
+          if (st.wrap) {
+            lines = txt.split('\n').reduce((sum, seg) => sum + Math.max(1, Math.ceil(seg.length / charsPerLine)), 0);
+          } else {
+            lines = txt.split('\n').length;
+          }
+          const estH = Math.round(lines * (fontPx * 1.45) + 10);
+          if (estH > maxH) maxH = estH;
+        }
+        nextHeights[r] = Math.max(20, Math.min(280, maxH));
+      }
+      return { ...sh, rowHeights: nextHeights };
+    });
+    notify(lang === 'vi' ? 'Đã AutoFit chiều cao hàng!' : 'AutoFitted row heights!');
+  };
+
+  // Smart Series AutoFill Helper (Drag-to-Autofill Fill Handle like Excel)
+  const computeSmartSeriesValue = (srcVals: string[], stepOffset: number, rowDelta: number, colDelta: number): string => {
+    const base = srcVals[0] ?? '';
+    if (base.startsWith('=')) {
+      return shiftFormulaRefs(base, rowDelta, colDelta);
+    }
+    // 2+ numeric seed cells -> arithmetic progression
+    if (srcVals.length >= 2) {
+      const nums = srcVals.map((v) => Number(v.replace(/,/g, '').trim()));
+      if (nums.every((n) => !Number.isNaN(n) && vNonEmpty(srcVals))) {
+        const diff = nums[1] - nums[0];
+        return String(nums[nums.length - 1] + diff * stepOffset);
+      }
+    }
+    // Pattern "Prefix + Number" (e.g. "Tháng 1", "Quý 1", "NV01", "SP-001")
+    const seqMatch = base.match(/^(.*?)(\d+)$/);
+    if (seqMatch) {
+      const [, prefix, numStr] = seqMatch;
+      const nextNum = parseInt(numStr, 10) + stepOffset;
+      const padded = numStr.length > 1 && numStr.startsWith('0') ? String(nextNum).padStart(numStr.length, '0') : String(nextNum);
+      return `${prefix}${padded}`;
+    }
+    // Date DD/MM/YYYY -> +1 day per step
+    const dateMatch = base.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (dateMatch) {
+      const d = new Date(Number(dateMatch[3]), Number(dateMatch[2]) - 1, Number(dateMatch[1]));
+      d.setDate(d.getDate() + stepOffset);
+      return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    }
+    // Single pure number -> copy or increment by 1 if integer <= 10000
+    const singleNum = Number(base.trim());
+    if (base.trim() !== '' && !Number.isNaN(singleNum) && Number.isInteger(singleNum) && Math.abs(singleNum) <= 9999) {
+      return String(singleNum + stepOffset);
+    }
+    return srcVals[(stepOffset - 1) % srcVals.length] ?? base;
+  };
+
+  const vNonEmpty = (arr: string[]) => arr.every((v) => v.trim() !== '');
+
+  // Commit Fill Handle Drag on mouseup
+  useEffect(() => {
+    if (!isDraggingFillHandle) return;
+    const onUp = () => {
+      if (fillDragTarget) {
+        const targetPos = parseCellRef(fillDragTarget);
+        if (targetPos) {
+          const { minR, maxR, minC, maxC } = selectedBounds;
+          const downRows = targetPos.row - maxR;
+          const rightCols = targetPos.col - maxC;
+
+          if (downRows > 0 && downRows >= rightCols) {
+            updateActiveSheet((sh) => {
+              const nextCells = { ...sh.cells };
+              const nextStyles = { ...sh.styles };
+              for (let c = minC; c <= maxC; c++) {
+                const colL = colIndexToLetter(c);
+                const srcVals: string[] = [];
+                for (let r = minR; r <= maxR; r++) srcVals.push(sh.cells[`${colL}${r}`] ?? '');
+                const srcLen = maxR - minR + 1;
+                const templateStyle = sh.styles[`${colL}${maxR}`];
+                for (let step = 1; step <= downRows; step++) {
+                  const destR = maxR + step;
+                  const destKey = `${colL}${destR}`;
+                  const srcRefRow = minR + ((step - 1) % srcLen);
+                  const srcRaw = sh.cells[`${colL}${srcRefRow}`] ?? '';
+                  nextCells[destKey] = srcRaw.startsWith('=')
+                    ? shiftFormulaRefs(srcRaw, destR - srcRefRow, 0)
+                    : computeSmartSeriesValue(srcVals, step, destR - minR, 0);
+                  if (templateStyle) nextStyles[destKey] = { ...templateStyle };
+                }
+              }
+              return { ...sh, cells: nextCells, styles: nextStyles };
+            });
+            setFocusCell(`${colIndexToLetter(maxC)}${targetPos.row}`);
+            notify(lang === 'vi' ? `Đã AutoFill xuống ${downRows} hàng!` : `AutoFilled down ${downRows} rows!`);
+          } else if (rightCols > 0) {
+            updateActiveSheet((sh) => {
+              const nextCells = { ...sh.cells };
+              const nextStyles = { ...sh.styles };
+              for (let r = minR; r <= maxR; r++) {
+                const srcVals: string[] = [];
+                for (let c = minC; c <= maxC; c++) srcVals.push(sh.cells[`${colIndexToLetter(c)}${r}`] ?? '');
+                const srcLen = maxC - minC + 1;
+                const templateStyle = sh.styles[`${colIndexToLetter(maxC)}${r}`];
+                for (let step = 1; step <= rightCols; step++) {
+                  const destC = maxC + step;
+                  const destKey = `${colIndexToLetter(destC)}${r}`;
+                  const srcRefCol = minC + ((step - 1) % srcLen);
+                  const srcRaw = sh.cells[`${colIndexToLetter(srcRefCol)}${r}`] ?? '';
+                  nextCells[destKey] = srcRaw.startsWith('=')
+                    ? shiftFormulaRefs(srcRaw, 0, destC - srcRefCol)
+                    : computeSmartSeriesValue(srcVals, step, 0, destC - minC);
+                  if (templateStyle) nextStyles[destKey] = { ...templateStyle };
+                }
+              }
+              return { ...sh, cells: nextCells, styles: nextStyles };
+            });
+            setFocusCell(`${colIndexToLetter(targetPos.col)}${maxR}`);
+            notify(lang === 'vi' ? `Đã AutoFill sang phải ${rightCols} cột!` : `AutoFilled right ${rightCols} cols!`);
+          }
+        }
+      }
+      setIsDraggingFillHandle(false);
+      setFillDragTarget(null);
+    };
+    window.addEventListener('mouseup', onUp);
+    return () => window.removeEventListener('mouseup', onUp);
+  }, [isDraggingFillHandle, fillDragTarget, selectedBounds, lang]);
+
+  // Excel Find & Replace handlers
+  const handleExcelFindNext = () => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return;
+    const keys: string[] = [];
+    for (let r = 1; r <= rowCount; r++) {
+      for (let c = 0; c < activeColsCount; c++) {
+        keys.push(`${colIndexToLetter(c)}${r}`);
+      }
+    }
+    const startIdx = Math.max(0, keys.indexOf(anchorCell) + 1);
+    const ordered = [...keys.slice(startIdx), ...keys.slice(0, startIdx)];
+    const found = ordered.find((k) => {
+      const raw = String(activeSheet.cells[k] ?? '').toLowerCase();
+      const ev = String(evaluatedMap[k] ?? '').toLowerCase();
+      return raw.includes(q) || ev.includes(q);
+    });
+    if (found) {
+      selectSingleCell(found);
+      notify(lang === 'vi' ? `Tìm thấy tại ô ${found}` : `Found at ${found}`);
+    } else {
+      notify(lang === 'vi' ? 'Không tìm thấy kết quả phù hợp.' : 'No matching cell found.');
+    }
+  };
+
+  const handleExcelReplaceAll = () => {
+    const q = findQuery.trim();
+    if (!q) return;
+    let count = 0;
+    const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    updateActiveSheet((sh) => {
+      const nextCells = { ...sh.cells };
+      for (const [k, v] of Object.entries(nextCells)) {
+        if (!v) continue;
+        const replaced = v.replace(regex, replaceText);
+        if (replaced !== v) {
+          nextCells[k] = replaced;
+          count++;
+        }
+      }
+      return { ...sh, cells: nextCells };
+    });
+    notify(
+      lang === 'vi'
+        ? `Đã thay thế trong ${count} ô trên sheet "${activeSheet.name}"!`
+        : `Replaced across ${count} cells!`
+    );
+  };
 
   // Global keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+C, Ctrl+V, Delete)
   const handleGridKeyDown = async (e: React.KeyboardEvent) => {
@@ -1029,6 +1344,63 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     }
   };
 
+  const handleExportFitPdf = async (opts: {
+    orientation: 'landscape' | 'portrait';
+    fitMode: 'fit_cols' | 'fit_sheet';
+    showGridlines: boolean;
+    paperSize: 'a4' | 'a3';
+  }) => {
+    if (!tableRef.current) return;
+    try {
+      const canvas = await html2canvas(tableRef.current, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        onclone: (_doc, clonedEl) => {
+          if (!opts.showGridlines) {
+            clonedEl.querySelectorAll('td, th').forEach((cell) => {
+              (cell as HTMLElement).style.borderColor = 'transparent';
+            });
+          }
+        },
+      });
+      const imgData = canvas.toDataURL('image/jpeg', 0.94);
+      const pdf = new jsPDF({
+        orientation: opts.orientation,
+        unit: 'mm',
+        format: opts.paperSize,
+      });
+      const margin = 8;
+      const pageW = pdf.internal.pageSize.getWidth() - margin * 2;
+      const pageH = pdf.internal.pageSize.getHeight() - margin * 2;
+
+      if (opts.fitMode === 'fit_sheet') {
+        const scale = Math.min(pageW / canvas.width, pageH / canvas.height);
+        const w = canvas.width * scale;
+        const h = canvas.height * scale;
+        pdf.addImage(imgData, 'JPEG', margin, margin, w, h, undefined, 'FAST');
+      } else {
+        const imgW = pageW;
+        const imgH = (canvas.height * imgW) / canvas.width;
+        let heightLeft = imgH;
+        let position = margin;
+        pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH, undefined, 'FAST');
+        heightLeft -= pageH;
+        while (heightLeft > 2) {
+          position = heightLeft - imgH + margin;
+          pdf.addPage();
+          pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH, undefined, 'FAST');
+          heightLeft -= pageH;
+        }
+      }
+      pdf.save(`${(title || 'VinaOffice_Excel').replace(/[^\w\-\u00C0-\u1EF9]+/g, '_')}_${activeSheet.name}.pdf`);
+      notify(lang === 'vi' ? 'Đã xuất PDF vừa khít trang chuẩn in!' : 'Exported Fit-to-Page PDF!');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Lỗi xuất PDF vừa trang');
+    }
+  };
+
   const importWorkbookFile = async (file: File) => {
     try {
       if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls')) {
@@ -1229,18 +1601,19 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         }
       }
 
+      if (hiddenRowsSet.has(r)) continue;
       if (!q) {
         list.push(r);
         continue;
       }
-      const matches = Array.from({ length: COLS_COUNT }, (_, ci) => {
+      const matches = Array.from({ length: activeColsCount }, (_, ci) => {
         const k = `${colIndexToLetter(ci)}${r}`;
         return String(evaluatedMap[k] ?? '').toLowerCase();
       }).some((v) => v.includes(q));
       if (matches) list.push(r);
     }
     return list;
-  }, [rowCount, filterQuery, evaluatedMap, activeSheet.rowGroups, activeSheet.columnFilters, activeSheet.cells]);
+  }, [rowCount, filterQuery, evaluatedMap, activeSheet.rowGroups, activeSheet.columnFilters, activeSheet.cells, hiddenRowsSet, activeColsCount]);
 
   const toggleSlicerOption = (colLetter: string, val: string) => {
     const allVals = Array.from(getUniqueColValues(colLetter).keys());
@@ -1578,17 +1951,80 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             >
               <Underline className="w-4 h-4" />
             </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ strike: !selectedStyle.strike })}
+              className={`p-1.5 rounded shrink-0 ${
+                selectedStyle.strike
+                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Gạch ngang chữ (Strikethrough)' : 'Strikethrough'}
+            >
+              <Strikethrough className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (formatPainterStyle) {
+                  setFormatPainterStyle(null);
+                  setFormatPainterLocked(false);
+                } else {
+                  setFormatPainterStyle({ ...selectedStyle });
+                  setFormatPainterLocked(false);
+                  notify(lang === 'vi' ? 'Đã sao chép định dạng! Nhấn ô đích để quét (Double-click để khóa).' : 'Format Painter active!');
+                }
+              }}
+              onDoubleClick={() => {
+                setFormatPainterStyle({ ...selectedStyle });
+                setFormatPainterLocked(true);
+                notify(lang === 'vi' ? 'Đã khóa Chổi định dạng (Esc để tắt).' : 'Format Painter locked (Esc to cancel).');
+              }}
+              className={`p-1.5 rounded shrink-0 ${
+                formatPainterStyle
+                  ? 'bg-amber-100 text-amber-800 ring-1 ring-amber-400 dark:bg-amber-950/60 dark:text-amber-300'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Chổi định dạng (Click 1 lần · Double-click để khóa)' : 'Format Painter'}
+            >
+              <Paintbrush className="w-4 h-4" />
+            </button>
 
             <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
 
-            <button type="button" onClick={() => updateRangeStyle({ align: 'left' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+            <button type="button" onClick={() => updateRangeStyle({ align: 'left' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Align Left">
               <AlignLeft className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => updateRangeStyle({ align: 'center' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+            <button type="button" onClick={() => updateRangeStyle({ align: 'center' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Align Center">
               <AlignCenter className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => updateRangeStyle({ align: 'right' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+            <button type="button" onClick={() => updateRangeStyle({ align: 'right' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Align Right">
               <AlignRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ vAlign: 'top' })}
+              className={`p-1.5 rounded shrink-0 ${selectedStyle.vAlign === 'top' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}`}
+              title={lang === 'vi' ? 'Căn lề trên (Top Align)' : 'Top Align'}
+            >
+              <AlignVerticalJustifyStart className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ vAlign: 'middle' })}
+              className={`p-1.5 rounded shrink-0 ${!selectedStyle.vAlign || selectedStyle.vAlign === 'middle' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}`}
+              title={lang === 'vi' ? 'Căn giữa dọc (Middle Align)' : 'Middle Align'}
+            >
+              <AlignVerticalJustifyCenter className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ vAlign: 'bottom' })}
+              className={`p-1.5 rounded shrink-0 ${selectedStyle.vAlign === 'bottom' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}`}
+              title={lang === 'vi' ? 'Căn lề dưới (Bottom Align)' : 'Bottom Align'}
+            >
+              <AlignVerticalJustifyEnd className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
@@ -1611,6 +2047,30 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             >
               <Combine className="w-3.5 h-3.5 text-emerald-600" />
               <span>{lang === 'vi' ? 'Gộp ô' : 'Merge'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCellSizeModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0"
+              title={lang === 'vi' ? 'Tùy biến Chiều cao hàng, Độ rộng cột, AutoFit & Ẩn/Hiện' : 'Cell Size, AutoFit & Hide/Unhide'}
+            >
+              <Ruler className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Kích thước Ô' : 'Cell Size'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFindReplace((v) => !v)}
+              className={`flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium whitespace-nowrap shrink-0 ${
+                showFindReplace
+                  ? 'border-blue-400 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+              title="Ctrl+H"
+            >
+              <Search className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Tìm & Thay' : 'Find/Replace'}</span>
             </button>
 
             {/* Borders */}
@@ -1953,6 +2413,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
               <span>Slicer cột {anchorCell.replace(/\d+$/, '')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowProToolkitModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Paste Special, Tách cột Text to Columns, Table Styles, Auto-Subtotal & In vừa 1 trang PDF"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Excel Pro Toolkit' : 'Excel Pro Toolkit'}</span>
             </button>
 
             <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
@@ -2682,32 +3152,104 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             </div>
           )}
 
+          {/* Inline Excel Find & Replace Bar (Ctrl+H) */}
+          {showFindReplace && (
+            <div className="px-3 py-2 bg-blue-50/80 dark:bg-blue-950/40 border-b border-blue-200 dark:border-blue-900 flex flex-wrap items-center gap-2 text-xs shrink-0">
+              <Search className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <input
+                value={findQuery}
+                onChange={(e) => setFindQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleExcelFindNext();
+                }}
+                placeholder={lang === 'vi' ? 'Tìm trong ô / công thức...' : 'Find in cells/formulas...'}
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs w-44 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <input
+                value={replaceText}
+                onChange={(e) => setReplaceText(e.target.value)}
+                placeholder={lang === 'vi' ? 'Thay thế bằng...' : 'Replace with...'}
+                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs w-40 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <button
+                type="button"
+                onClick={handleExcelFindNext}
+                className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+              >
+                {lang === 'vi' ? 'Tìm tiếp' : 'Find Next'}
+              </button>
+              <button
+                type="button"
+                onClick={handleExcelReplaceAll}
+                className="px-2.5 py-1 rounded border border-blue-300 bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-50"
+              >
+                {lang === 'vi' ? 'Thay tất cả' : 'Replace All'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFindReplace(false)}
+                className="ml-auto p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Live Resize Dimension HUD Badge */}
+          {(resizingCol || resizingRow) && (
+            <div className="fixed bottom-12 right-6 z-50 px-3 py-1.5 rounded-lg bg-slate-900/90 text-white text-xs font-mono shadow-lg pointer-events-none">
+              {resizingCol
+                ? `${lang === 'vi' ? 'Cột' : 'Col'} ${resizingCol.col}: W = ${resizingCol.currentW}px`
+                : resizingRow
+                ? `${lang === 'vi' ? 'Hàng' : 'Row'} ${resizingRow.row}: H = ${resizingRow.currentH}px`
+                : ''}
+            </div>
+          )}
+
           {/* Spreadsheet Grid */}
           <div
             tabIndex={0}
             onKeyDown={handleGridKeyDown}
             onPaste={handleGridPaste}
-            className="flex-1 overflow-auto focus:outline-none select-none"
+            className="flex-1 overflow-auto focus:outline-none select-none relative"
           >
-            <table ref={tableRef} className="border-collapse table-fixed text-xs">
+            <table
+              ref={tableRef}
+              style={gridZoom !== 100 ? { zoom: `${gridZoom}%` } : undefined}
+              className="border-collapse table-fixed text-xs"
+            >
               <thead className="sticky top-0 z-30">
                 <tr>
-                  <th className="w-11 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-400 font-mono sticky left-0 z-40" />
-                  {Array.from({ length: COLS_COUNT }, (_, ci) => {
+                  <th
+                    onClick={() => {
+                      setAnchorCell('A1');
+                      setFocusCell(`${colIndexToLetter(activeColsCount - 1)}${rowCount}`);
+                    }}
+                    title={lang === 'vi' ? 'Chọn toàn bộ bảng tính' : 'Select All'}
+                    className="w-11 bg-slate-100 dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 border border-slate-200 dark:border-slate-800 text-slate-400 font-mono sticky left-0 z-40 cursor-pointer"
+                  >
+                    ◢
+                  </th>
+                  {visibleColIndices.map((ci) => {
                     const colLetter = colIndexToLetter(ci);
-                    const width = activeSheet.colWidths?.[colLetter] || (ci === 0 ? 185 : 132);
-                    const activeCol = anchorCell.replace(/\d+$/, '') === colLetter;
+                    const width = getColWidth(colLetter, ci);
+                    const activeCol = selectedBounds.cols.includes(colLetter);
                     const isFrozenCol = ci < freezeColsCount;
                     const hasColFilter = !!activeSheet.columnFilters?.[colLetter];
                     return (
                       <th
                         key={colLetter}
+                        onClick={(e) => {
+                          if ((e.target as HTMLElement).closest('button')) return;
+                          setAnchorCell(`${colLetter}1`);
+                          setFocusCell(`${colLetter}${rowCount}`);
+                        }}
                         style={{
                           width: `${width}px`,
                           minWidth: `${width}px`,
                           left: isFrozenCol ? `${colLeftOffsets[ci]}px` : undefined,
                         }}
-                        className={`h-8 border border-slate-200 dark:border-slate-800 font-semibold text-center select-none ${
+                        className={`h-8 border border-slate-200 dark:border-slate-800 font-semibold text-center select-none cursor-pointer ${
                           isFrozenCol ? 'sticky z-30' : 'relative'
                         } ${
                           activeCol
@@ -2735,13 +3277,18 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                             <ChevronDown className="w-3 h-3" />
                           </button>
                         </div>
-                        {/* Column Resize Handle */}
+                        {/* Column Resize Handle (Drag to Resize · Double-click to AutoFit) */}
                         <div
                           onMouseDown={(e) => {
                             e.stopPropagation();
-                            setResizingCol({ col: colLetter, startX: e.clientX, startW: width });
+                            setResizingCol({ col: colLetter, startX: e.clientX, startW: width, currentW: width });
                           }}
-                          className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-emerald-500/60"
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            autoFitColumns([colLetter]);
+                          }}
+                          title={lang === 'vi' ? 'Kéo để đổi độ rộng cột · Nhấp đúp để AutoFit' : 'Drag to resize · Double-click to AutoFit'}
+                          className="absolute right-0 top-0 bottom-0 w-2 cursor-col-resize hover:bg-emerald-500/70 transition-colors"
                         />
                       </th>
                     );
@@ -2751,16 +3298,25 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               <tbody>
                 {visibleRows.map((rowNum) => {
                   const isFrozenRow = rowNum <= freezeRowsCount;
-                  const stickyTopPx = 32 + (rowNum - 1) * 36;
-                  const activeRow = anchorCell.replace(/^[A-Z]+/, '') === String(rowNum);
+                  const stickyTopPx = rowTopOffsets[rowNum] ?? 32 + (rowNum - 1) * DEFAULT_ROW_HEIGHT;
+                  const rowH = getRowHeight(rowNum);
+                  const activeRow = selectedBounds.rows.includes(rowNum);
                   return (
                     <tr
                       key={rowNum}
-                      style={isFrozenRow ? { top: `${stickyTopPx}px` } : undefined}
+                      style={{
+                        height: `${rowH}px`,
+                        ...(isFrozenRow ? { top: `${stickyTopPx}px` } : {}),
+                      }}
                       className={isFrozenRow ? 'sticky z-20 shadow-xs' : ''}
                     >
                       <td
-                        className={`h-9 text-center font-mono tabular-nums border border-slate-200 dark:border-slate-800 select-none sticky left-0 ${
+                        onClick={() => {
+                          setAnchorCell(`A${rowNum}`);
+                          setFocusCell(`${colIndexToLetter(activeColsCount - 1)}${rowNum}`);
+                        }}
+                        style={{ height: `${rowH}px` }}
+                        className={`text-center font-mono tabular-nums border border-slate-200 dark:border-slate-800 select-none sticky left-0 cursor-pointer relative ${
                           isFrozenRow ? 'z-30' : 'z-10'
                         } ${
                           activeRow
@@ -2768,15 +3324,30 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                             : 'bg-slate-100 dark:bg-slate-900 text-slate-500 dark:text-slate-400'
                         }`}
                       >
-                        {rowNum}
+                        <span className="leading-none">{rowNum}</span>
+                        {/* Row Height Resize Handle (Drag 18px-320px · Double-click to AutoFit) */}
+                        <div
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            setResizingRow({ row: rowNum, startY: e.clientY, startH: rowH, currentH: rowH });
+                          }}
+                          onDoubleClick={(e) => {
+                            e.stopPropagation();
+                            autoFitRows([rowNum]);
+                          }}
+                          title={lang === 'vi' ? 'Kéo để đổi chiều cao hàng · Nhấp đúp để AutoFit' : 'Drag to resize row · Double-click to AutoFit'}
+                          className="absolute left-0 right-0 bottom-0 h-1.5 cursor-row-resize hover:bg-emerald-500/70 transition-colors"
+                        />
                       </td>
-                      {Array.from({ length: COLS_COUNT }, (_, ci) => {
+                      {visibleColIndices.map((ci) => {
                         const colLetter = colIndexToLetter(ci);
                         const key = `${colLetter}${rowNum}`;
                         if (mergeLayout.covered.has(key)) return null;
                         const span = mergeLayout.spans.get(key);
                         const dropdownOpts = activeSheet.validations?.[key];
                         const isAnchor = anchorCell === key;
+                        const isSelectionBottomRight =
+                          rowNum === selectedBounds.maxR && ci === selectedBounds.maxC;
                         const inRange = selectedSet.has(key);
                         const isEditing = editingCell === key;
                         const st = activeSheet.styles[key] || {};
@@ -2815,6 +3386,32 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                         const liveRefPalette = ['#2563eb', '#dc2626', '#7c3aed', '#059669', '#d97706'];
                         const liveRefColor = liveRefIdx >= 0 ? liveRefPalette[liveRefIdx % liveRefPalette.length] : undefined;
 
+                        // Fill-handle live preview highlight
+                        let inFillPreview = false;
+                        if (isDraggingFillHandle && fillDragTarget) {
+                          const tp = parseCellRef(fillDragTarget);
+                          if (tp) {
+                            const downD = tp.row - selectedBounds.maxR;
+                            const rightD = tp.col - selectedBounds.maxC;
+                            if (downD > 0 && downD >= rightD) {
+                              inFillPreview =
+                                ci >= selectedBounds.minC &&
+                                ci <= selectedBounds.maxC &&
+                                rowNum > selectedBounds.maxR &&
+                                rowNum <= tp.row;
+                            } else if (rightD > 0) {
+                              inFillPreview =
+                                rowNum >= selectedBounds.minR &&
+                                rowNum <= selectedBounds.maxR &&
+                                ci > selectedBounds.maxC &&
+                                ci <= tp.col;
+                            }
+                          }
+                        }
+
+                        const vAlignCss =
+                          st.vAlign === 'top' ? 'top' : st.vAlign === 'bottom' ? 'bottom' : 'middle';
+
                         return (
                           <td
                             key={key}
@@ -2824,6 +3421,13 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                             onMouseDown={(e) => {
                               if ((e.target as HTMLElement).tagName === 'SELECT') return;
                               if (editingCell && editingCell !== key) setEditingCell(null);
+                              if (formatPainterStyle) {
+                                updateActiveSheet((sh) => ({
+                                  ...sh,
+                                  styles: { ...sh.styles, [key]: { ...formatPainterStyle } },
+                                }));
+                                if (!formatPainterLocked) setFormatPainterStyle(null);
+                              }
                               if (e.shiftKey) {
                                 setFocusCell(key);
                               } else {
@@ -2834,7 +3438,11 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                               }
                             }}
                             onMouseEnter={() => {
-                              if (isDraggingRange) setFocusCell(key);
+                              if (isDraggingFillHandle) {
+                                setFillDragTarget(key);
+                              } else if (isDraggingRange) {
+                                setFocusCell(key);
+                              }
                             }}
                             onDoubleClick={() => {
                               if (dropdownOpts) return;
@@ -2843,6 +3451,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                               setEditingCell(key);
                             }}
                             style={{
+                              height: `${rowH}px`,
+                              verticalAlign: vAlignCss,
                               backgroundColor:
                                 condSt?.bg || st.bg || (isFrozenRow || isFrozenCol ? '#f8fafc' : undefined),
                               color: condSt?.color || st.color || (isNegative ? '#dc2626' : undefined),
@@ -2853,10 +3463,14 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                                 : undefined,
                               fontSize: st.fontSize ? `${st.fontSize}px` : undefined,
                               left: isFrozenCol ? `${colLeftOffsets[ci]}px` : undefined,
-                              outline: !isAnchor && liveRefColor ? `2px dashed ${liveRefColor}` : undefined,
-                              outlineOffset: !isAnchor && liveRefColor ? '-2px' : undefined,
+                              outline: inFillPreview
+                                ? '2px dashed #059669'
+                                : !isAnchor && liveRefColor
+                                ? `2px dashed ${liveRefColor}`
+                                : undefined,
+                              outlineOffset: inFillPreview || (!isAnchor && liveRefColor) ? '-2px' : undefined,
                             }}
-                            className={`h-9 px-2 border cursor-cell ${borderClass} ${
+                            className={`px-2 py-0.5 border ${formatPainterStyle ? 'cursor-crosshair' : 'cursor-cell'} ${borderClass} ${
                               isFrozenCol ? (isFrozenRow ? 'sticky z-30' : 'sticky z-10') : 'relative'
                             } ${st.wrap ? 'whitespace-normal leading-snug' : 'truncate'} ${
                               isAnchor
@@ -2865,12 +3479,14 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                                 ? 'ring-2 ring-inset ring-blue-500 bg-blue-50/70'
                                 : isDependent
                                 ? 'ring-2 ring-inset ring-violet-500 bg-violet-50/70'
+                                : inFillPreview
+                                ? 'bg-emerald-100/60 dark:bg-emerald-950/50'
                                 : inRange
                                 ? 'bg-emerald-50/70 dark:bg-emerald-950/40'
                                 : ''
                             } ${st.bold ? 'font-semibold' : ''} ${st.italic ? 'italic' : ''} ${
                               st.underline ? 'underline' : ''
-                            } ${
+                            } ${st.strike ? 'line-through' : ''} ${
                               st.align === 'right' || (!st.align && isNumeric)
                                 ? 'text-right font-mono tabular-nums'
                                 : st.align === 'center'
@@ -2921,7 +3537,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                                   } else if (e.key === 'Tab') {
                                     e.preventDefault();
                                     setEditingCell(null);
-                                    selectSingleCell(`${colIndexToLetter(Math.min(COLS_COUNT - 1, ci + 1))}${rowNum}`);
+                                    selectSingleCell(`${colIndexToLetter(Math.min(activeColsCount - 1, ci + 1))}${rowNum}`);
                                   } else if (e.key === 'Escape') {
                                     setEditingCell(null);
                                   }
@@ -2948,11 +3564,21 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                               </span>
                             )}
 
-                            {/* Fill Handle Dot on bottom-right corner of active cell */}
-                            {isAnchor && !isEditing && (
+                            {/* Interactive Drag-to-Autofill Fill Handle on bottom-right of selection */}
+                            {isSelectionBottomRight && !isEditing && (
                               <div
-                                title={lang === 'vi' ? 'Chọn vùng rồi nhấn Fill Xuống / Fill Sang Phải' : 'Fill Handle'}
-                                className="absolute -bottom-1 -right-1 w-2.5 h-2.5 bg-emerald-600 border border-white dark:border-slate-900 z-20"
+                                onMouseDown={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  setIsDraggingFillHandle(true);
+                                  setFillDragTarget(key);
+                                }}
+                                title={
+                                  lang === 'vi'
+                                    ? 'Kéo xuống hoặc kéo sang phải để AutoFill công thức / chuỗi số'
+                                    : 'Drag down or right to AutoFill series/formulas'
+                                }
+                                className="absolute -bottom-1 -right-1 w-2.5 h-2.5 bg-emerald-600 hover:scale-125 border border-white dark:border-slate-900 z-30 cursor-crosshair transition-transform"
                               />
                             )}
                           </td>
@@ -2964,14 +3590,46 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               </tbody>
             </table>
 
-            <div className="p-2 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800">
+            <div className="p-2 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setRowCount((r) => Math.min(80, r + 15))}
+                onClick={() => setRowCount((r) => Math.min(120, r + 20))}
                 className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 px-3 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
               >
-                + {lang === 'vi' ? 'Thêm 15 hàng' : 'Add 15 rows'}
+                + {lang === 'vi' ? 'Thêm 20 hàng' : 'Add 20 rows'}
               </button>
+              {activeColsCount < 26 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateActiveSheet((s) => ({
+                      ...s,
+                      colCount: Math.min(26, (s.colCount || 14) + 4),
+                    }))
+                  }
+                  className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-blue-700 px-3 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                >
+                  + {lang === 'vi' ? `Thêm 4 cột (${activeColsCount}/26)` : `Add 4 cols (${activeColsCount}/26)`}
+                </button>
+              )}
+              {((activeSheet.hiddenRows?.length || 0) > 0 || (activeSheet.hiddenCols?.length || 0) > 0) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateActiveSheet((s) => ({ ...s, hiddenRows: [], hiddenCols: [] }))
+                  }
+                  className="text-xs font-semibold text-amber-700 dark:text-amber-300 px-3 py-1 rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40"
+                >
+                  {lang === 'vi'
+                    ? `Hiện lại ${activeSheet.hiddenRows?.length || 0} hàng & ${activeSheet.hiddenCols?.length || 0} cột đang ẩn`
+                    : 'Unhide rows/cols'}
+                </button>
+              )}
+              <span className="ml-auto text-[11px] text-slate-400 hidden sm:inline">
+                {lang === 'vi'
+                  ? 'Mẹo: Kéo viền hàng/cột để chỉnh kích thước · Nhấp đúp viền để AutoFit · Kéo chấm xanh góc ô để AutoFill'
+                  : 'Tip: Drag borders to resize · Double-click to AutoFit · Drag corner square to AutoFill'}
+              </span>
             </div>
           </div>
 
@@ -3063,6 +3721,27 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                   </span>
                 </>
               )}
+              <span className="hidden sm:inline text-slate-300 dark:text-slate-700">|</span>
+              <div className="hidden sm:flex items-center gap-1.5">
+                <input
+                  type="range"
+                  min={75}
+                  max={140}
+                  step={5}
+                  value={gridZoom}
+                  onChange={(e) => setGridZoom(Number(e.target.value))}
+                  aria-label="Excel Zoom"
+                  className="w-16 accent-emerald-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setGridZoom(100)}
+                  className="text-[11px] font-mono w-9 text-right hover:text-emerald-600"
+                  title={lang === 'vi' ? 'Nhấn để đặt về 100%' : 'Click to reset 100%'}
+                >
+                  {gridZoom}%
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3617,6 +4296,89 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             return count;
           }}
           onClose={() => setShowVnEncodingModal(false)}
+        />
+      )}
+
+      {showCellSizeModal && (
+        <ExcelCellFormatModal
+          lang={lang}
+          selectedRows={selectedBounds.rows}
+          selectedCols={selectedBounds.cols}
+          currentRowHeight={getRowHeight(selectedBounds.minR)}
+          currentColWidth={getColWidth(selectedBounds.cols[0] || 'A', selectedBounds.minC)}
+          hiddenRowsCount={activeSheet.hiddenRows?.length || 0}
+          hiddenColsCount={activeSheet.hiddenCols?.length || 0}
+          colsCount={activeColsCount}
+          onSetRowHeights={(rows, h) => {
+            updateActiveSheet((s) => {
+              const next = { ...(s.rowHeights || {}) };
+              rows.forEach((r) => {
+                next[r] = h;
+              });
+              return { ...s, rowHeights: next };
+            });
+            notify(lang === 'vi' ? `Đã đặt chiều cao ${h}px cho ${rows.length} hàng!` : `Set ${rows.length} rows to ${h}px!`);
+          }}
+          onSetColWidths={(cols, w) => {
+            updateActiveSheet((s) => {
+              const next = { ...(s.colWidths || {}) };
+              cols.forEach((c) => {
+                next[c] = w;
+              });
+              return { ...s, colWidths: next };
+            });
+            notify(lang === 'vi' ? `Đã đặt độ rộng ${w}px cho ${cols.length} cột!` : `Set ${cols.length} cols to ${w}px!`);
+          }}
+          onAutoFitRows={autoFitRows}
+          onAutoFitCols={autoFitColumns}
+          onHideRows={(rows) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              hiddenRows: Array.from(new Set([...(s.hiddenRows || []), ...rows])),
+            }));
+            notify(lang === 'vi' ? `Đã ẩn ${rows.length} hàng!` : `Hidden ${rows.length} rows!`);
+          }}
+          onHideCols={(cols) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              hiddenCols: Array.from(new Set([...(s.hiddenCols || []), ...cols])),
+            }));
+            notify(lang === 'vi' ? `Đã ẩn ${cols.length} cột!` : `Hidden ${cols.length} cols!`);
+          }}
+          onUnhideAll={() => {
+            updateActiveSheet((s) => ({ ...s, hiddenRows: [], hiddenCols: [] }));
+            notify(lang === 'vi' ? 'Đã hiện lại toàn bộ hàng và cột bị ẩn!' : 'Unhidden all rows & columns!');
+          }}
+          onResetAllSizes={() => {
+            updateActiveSheet((s) => ({ ...s, rowHeights: {}, colWidths: {} }));
+            notify(lang === 'vi' ? 'Đã đặt lại kích thước hàng & cột mặc định!' : 'Reset all cell sizes!');
+          }}
+          onAddColumns={(delta) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              colCount: Math.min(26, (s.colCount || 14) + delta),
+            }));
+            notify(lang === 'vi' ? `Đã mở rộng thêm ${delta} cột!` : `Added ${delta} columns!`);
+          }}
+          onClose={() => setShowCellSizeModal(false)}
+        />
+      )}
+
+      {showProToolkitModal && (
+        <ExcelProToolkitModal
+          lang={lang}
+          sheet={activeSheet}
+          evaluatedMap={evaluatedMap}
+          anchorCell={anchorCell}
+          focusCell={focusCell}
+          rowCount={rowCount}
+          colsCount={activeColsCount}
+          onApplySheetUpdate={(updater, msg) => {
+            updateActiveSheet(updater);
+            notify(msg);
+          }}
+          onExportFitPdf={handleExportFitPdf}
+          onClose={() => setShowProToolkitModal(false)}
         />
       )}
 

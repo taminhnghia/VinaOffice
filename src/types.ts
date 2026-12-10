@@ -211,7 +211,10 @@ export interface CellStyle {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   align?: 'left' | 'center' | 'right';
+  vAlign?: 'top' | 'middle' | 'bottom';
+  indent?: number;
   bg?: string;
   color?: string;
   fontFamily?: string;
@@ -282,6 +285,10 @@ export interface ExcelSheet {
   cells: Record<string, string>; // key e.g. "A1", value e.g. "=SUM(B2:B6)" or "125000000"
   styles: Record<string, CellStyle>;
   colWidths?: Record<string, number>;
+  rowHeights?: Record<number, number>;
+  hiddenRows?: number[];
+  hiddenCols?: string[];
+  colCount?: number;
   merges?: ExcelMergeRange[];
   validations?: Record<string, string[]>; // e.g. { "C2": ["Đã duyệt", "Chờ duyệt", "Từ chối"] }
   sparklines?: Record<string, ExcelSparklineConfig>;
@@ -426,9 +433,52 @@ export interface AuditEvent {
 
 export interface SupportTicketItem {
   id: string;
+  userId?: string;
+  userName?: string;
   subject: string;
   message: string;
   priority: 'normal' | 'high' | 'urgent';
   status: 'open' | 'resolved';
   createdAt: number;
 }
+
+export type UserRole = 'member' | 'admin';
+export type AccountStatus = 'active' | 'suspended';
+export type SubscriptionPlanId = 'student_free' | 'basic' | 'pro' | 'enterprise' | 'free' | 'sme';
+
+export interface UserAccountProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  preferredLang: AppLanguage;
+  plan: SubscriptionPlanId;
+  role: UserRole;
+  accountStatus: AccountStatus;
+  orgName?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface AdminMemberRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  grantedBy: string;
+  createdAt: number;
+}
+
+export interface CmsConfigData {
+  announcementEnabled: boolean;
+  announcementText: string;
+  announcementType: 'info' | 'promo' | 'warning';
+  studentPriceMonthly: number;
+  basicPriceMonthly: number;
+  proPriceMonthly: number;
+  enterprisePriceMonthly: number;
+  annualDiscountPct: number;
+  supportHotline: string;
+  updatedBy: string;
+  updatedAt: number;
+}
+
