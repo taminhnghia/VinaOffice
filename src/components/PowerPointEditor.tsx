@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { localGenerateSlides } from '../utils/localOfficeEngine';
 import {
   AlignCenter,
   AlignLeft,
@@ -467,18 +468,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     setAiLoading(true);
     setAiError('');
     try {
-      const res = await fetch('/api/ai/slides', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: aiPrompt,
-          slideCount: aiSlideCount,
-          language: aiLang,
-          theme: payload.theme,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'AI Slide generation failed');
+      const data = localGenerateSlides(aiPrompt, aiSlideCount, aiLang === 'en' ? 'en' : 'vi');
 
       const generatedSlides: SlideItem[] = (data.slides || []).map(
         (

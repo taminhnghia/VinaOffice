@@ -16,6 +16,7 @@ import mammoth from 'mammoth';
 import * as XLSX from 'xlsx';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
+import JSZip from 'jszip';
 import type { CellStyle, ExcelPayload, ExcelSheet, WordCustomMargins, WordPayload } from '../types';
 import { colIndexToLetter, evaluateCell } from './formulaEngine';
 
@@ -286,7 +287,7 @@ function parseAlign(el: HTMLElement) {
  * Generates an authentic Microsoft Word .docx binary file preserving headings,
  * formatting, tables, lists, floating textboxes, signatures, and embedded images.
  */
-export async function exportWordToDocx(title: string, payload: WordPayload): Promise<void> {
+export async function buildWordDocxBlob(title: string, payload: WordPayload): Promise<Blob> {
   const parser = new DOMParser();
   const parsed = parser.parseFromString(payload.html || '<p></p>', 'text/html');
   const children: (Paragraph | Table)[] = [];
@@ -478,8 +479,31 @@ export async function exportWordToDocx(title: string, payload: WordPayload): Pro
     ],
   });
 
-  const blob = await Packer.toBlob(doc);
+  return await Packer.toBlob(doc);
+}
+
+export async function exportWordToDocx(title: string, payload: WordPayload): Promise<void> {
+  const blob = await buildWordDocxBlob(title, payload);
   downloadBlob(blob, `${sanitizeFilename(title, 'VinaOffice_Word')}.docx`);
+}
+
+/**
+ * Exports a batch of Mail Merge records as separate .docx files packed into a single .zip archive.
+ */
+export async function exportMailMergeToZip(
+  baseTitle: string,
+  basePayload: WordPayload,
+  items: { fileName: string; html: string }[]
+): Promise<void> {
+  const zip = new JSZip();
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const safeName = sanitizeFilename(item.fileName || `Ban_${i + 1}`, `Ban_${i + 1}`);
+    const blob = await buildWordDocxBlob(safeName, { ...basePayload, html: item.html });
+    zip.file(`${String(i + 1).padStart(2, '0')}_${safeName}.docx`, blob);
+  }
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  downloadBlob(zipBlob, `${sanitizeFilename(baseTitle, 'MailMerge')}_Batch_${items.length}_files.zip`);
 }
 
 /**

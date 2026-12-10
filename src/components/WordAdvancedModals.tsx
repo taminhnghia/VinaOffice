@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { localContractRedline } from '../utils/localOfficeEngine';
 import {
   AlertTriangle,
   Check,
@@ -117,6 +118,8 @@ export const WORD_ND30_TEMPLATES: Record<string, { title: string; html: string }
 // ---------------------------------------------------------------------------
 // 2. Interactive Draggable Centimeter Ruler (Left Margin, Right Margin, Indent)
 // ---------------------------------------------------------------------------
+export type RulerTabAlign = 'left' | 'center' | 'right' | 'leader';
+
 interface WordInteractiveRulerProps {
   widthPx: number;
   widthCm: number;
@@ -125,6 +128,7 @@ interface WordInteractiveRulerProps {
   lang: AppLanguage;
   onChangeMargins: (next: WordCustomMargins) => void;
   onChangeFirstLineIndent: (cm: number) => void;
+  onInsertTabLeaderLine?: (tabCm: number, align: RulerTabAlign) => void;
 }
 
 export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
@@ -135,9 +139,12 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
   lang,
   onChangeMargins,
   onChangeFirstLineIndent,
+  onInsertTabLeaderLine,
 }) => {
   const barRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState<'left' | 'right' | 'indent' | null>(null);
+  const [tabMode, setTabMode] = useState<RulerTabAlign>('leader');
+  const [tabStops, setTabStops] = useState<{ cm: number; align: RulerTabAlign }[]>([]);
 
   useEffect(() => {
     if (!dragging) return;
@@ -173,61 +180,135 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
   const indentPct = ((marginsCm.left + firstLineIndentCm) / widthCm) * 100;
   const ticks = Math.floor(widthCm);
 
-  return (
-    <div
-      ref={barRef}
-      style={{ maxWidth: `${widthPx}px` }}
-      className="no-print mx-auto w-full mb-2 h-6 bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded relative select-none overflow-visible"
-      title={lang === 'vi' ? 'Kéo mũi tên xanh để canh lề trái/phải và thụt đầu dòng trực tiếp' : 'Drag handles to adjust margins & first-line indent'}
-    >
-      {/* Active Printable White Area */}
-      <div
-        className="absolute top-0 bottom-0 bg-white dark:bg-slate-900"
-        style={{ left: `${leftPct}%`, right: `${rightPct}%` }}
-      />
+  const cycleTabMode = () => {
+    const order: RulerTabAlign[] = ['leader', 'left', 'center', 'right'];
+    setTabMode(order[(order.indexOf(tabMode) + 1) % order.length]);
+  };
 
-      {/* Centimeter Ticks */}
-      <div className="absolute inset-0 flex justify-between items-end px-1 pointer-events-none">
-        {Array.from({ length: ticks + 1 }, (_, i) => (
-          <div key={i} className="flex flex-col items-center">
-            <span className="text-[8px] font-mono text-slate-500 leading-none mb-0.5">{i}</span>
-            <span className="w-px h-1.5 bg-slate-400" />
-          </div>
+  const tabSymbol = (align: RulerTabAlign) =>
+    align === 'left' ? 'L' : align === 'center' ? '⊥' : align === 'right' ? '⅃' : '···';
+
+  const handleRulerClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragging) return;
+    const rect = barRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const relPx = e.clientX - rect.left;
+    const cmPos = Number(((relPx / rect.width) * widthCm).toFixed(1));
+    if (cmPos <= marginsCm.left + 0.3 || cmPos >= widthCm - marginsCm.right - 0.3) return;
+    setTabStops((prev) => {
+      const existing = prev.find((t) => Math.abs(t.cm - cmPos) < 0.4);
+      if (existing) return prev.filter((t) => t !== existing);
+      return [...prev, { cm: cmPos, align: tabMode }].sort((a, b) => a.cm - b.cm);
+    });
+  };
+
+  return (
+    <div style={{ maxWidth: `${widthPx}px` }} className="no-print mx-auto w-full mb-2 flex items-center gap-1.5 select-none">
+      {/* Tab Stop Selector Button (just like Microsoft Word top-left ruler box) */}
+      <button
+        type="button"
+        onClick={cycleTabMode}
+        title={
+          lang === 'vi'
+            ? `Kiểu Tab đang chọn: ${tabMode === 'leader' ? 'Tab chấm dẫn (....)' : tabMode === 'left' ? 'Tab Trái (L)' : tabMode === 'center' ? 'Tab Giữa (⊥)' : 'Tab Phải (⅃)'} — Bấm để đổi, bấm lên thước để đặt mốc Tab`
+            : `Active Tab Stop: ${tabMode} — click to cycle, click ruler to place`
+        }
+        className="w-6 h-6 shrink-0 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10px] font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-50 flex items-center justify-center shadow-xs"
+      >
+        {tabSymbol(tabMode)}
+      </button>
+
+      <div
+        ref={barRef}
+        onClick={handleRulerClick}
+        className="flex-1 h-6 bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded relative overflow-visible cursor-crosshair"
+        title={
+          lang === 'vi'
+            ? 'Kéo mũi tên xanh để canh lề/thụt đầu dòng · Bấm lên vùng trắng để đặt/xóa điểm dừng Tab (Tab Stop)'
+            : 'Drag blue handles for margins/indent · Click ruler to add/remove Tab Stops'
+        }
+      >
+        {/* Active Printable White Area */}
+        <div
+          className="absolute top-0 bottom-0 bg-white dark:bg-slate-900"
+          style={{ left: `${leftPct}%`, right: `${rightPct}%` }}
+        />
+
+        {/* Centimeter Ticks */}
+        <div className="absolute inset-0 flex justify-between items-end px-1 pointer-events-none">
+          {Array.from({ length: ticks + 1 }, (_, i) => (
+            <div key={i} className="flex flex-col items-center">
+              <span className="text-[8px] font-mono text-slate-500 leading-none mb-0.5">{i}</span>
+              <span className="w-px h-1.5 bg-slate-400" />
+            </div>
+          ))}
+        </div>
+
+        {/* Placed Interactive Tab Stop Markers */}
+        {tabStops.map((ts) => (
+          <button
+            key={ts.cm}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setTabStops((prev) => prev.filter((item) => item.cm !== ts.cm));
+            }}
+            style={{ left: `${(ts.cm / widthCm) * 100}%` }}
+            title={`Tab Stop ${ts.cm} cm (${ts.align}) — Bấm để gỡ`}
+            className="absolute bottom-0 -translate-x-1/2 px-0.5 text-[10px] font-extrabold text-indigo-700 dark:text-indigo-300 bg-indigo-100/90 dark:bg-indigo-950/90 rounded-t leading-tight z-30 hover:bg-rose-100 hover:text-rose-700"
+          >
+            {tabSymbol(ts.align)}
+          </button>
         ))}
+
+        {/* Left Margin Handle */}
+        <div
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            setDragging('left');
+          }}
+          style={{ left: `${leftPct}%` }}
+          title={`Lề trái: ${marginsCm.left} cm`}
+          className="absolute bottom-0 -translate-x-1/2 w-3 h-3 bg-blue-600 hover:bg-blue-700 rounded-t-sm cursor-ew-resize z-20 shadow"
+        />
+
+        {/* First-line Indent Handle */}
+        <div
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            setDragging('indent');
+          }}
+          style={{ left: `${indentPct}%` }}
+          title={`Thụt đầu dòng: ${firstLineIndentCm} cm`}
+          className="absolute top-0 -translate-x-1/2 w-2.5 h-2.5 bg-sky-500 hover:bg-sky-600 rounded-b-sm cursor-ew-resize z-30 shadow"
+        />
+
+        {/* Right Margin Handle */}
+        <div
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            setDragging('right');
+          }}
+          style={{ right: `${rightPct}%` }}
+          title={`Lề phải: ${marginsCm.right} cm`}
+          className="absolute bottom-0 translate-x-1/2 w-3 h-3 bg-blue-600 hover:bg-blue-700 rounded-t-sm cursor-ew-resize z-20 shadow"
+        />
       </div>
 
-      {/* Left Margin Handle */}
-      <div
-        onMouseDown={(e) => {
-          e.stopPropagation();
-          setDragging('left');
-        }}
-        style={{ left: `${leftPct}%` }}
-        title={`Lề trái: ${marginsCm.left} cm`}
-        className="absolute bottom-0 -translate-x-1/2 w-3 h-3 bg-blue-600 hover:bg-blue-700 rounded-t-sm cursor-ew-resize z-20 shadow"
-      />
-
-      {/* First-line Indent Handle */}
-      <div
-        onMouseDown={(e) => {
-          e.stopPropagation();
-          setDragging('indent');
-        }}
-        style={{ left: `${indentPct}%` }}
-        title={`Thụt đầu dòng: ${firstLineIndentCm} cm`}
-        className="absolute top-0 -translate-x-1/2 w-2.5 h-2.5 bg-sky-500 hover:bg-sky-600 rounded-b-sm cursor-ew-resize z-30 shadow"
-      />
-
-      {/* Right Margin Handle */}
-      <div
-        onMouseDown={(e) => {
-          e.stopPropagation();
-          setDragging('right');
-        }}
-        style={{ right: `${rightPct}%` }}
-        title={`Lề phải: ${marginsCm.right} cm`}
-        className="absolute bottom-0 translate-x-1/2 w-3 h-3 bg-blue-600 hover:bg-blue-700 rounded-t-sm cursor-ew-resize z-20 shadow"
-      />
+      {/* 1-Click Dot Leader Line Button */}
+      {onInsertTabLeaderLine && (
+        <button
+          type="button"
+          onClick={() => {
+            const target = tabStops[tabStops.length - 1];
+            onInsertTabLeaderLine(target ? target.cm : Number((widthCm - marginsCm.right - 1).toFixed(1)), target ? target.align : tabMode);
+          }}
+          title={lang === 'vi' ? 'Chèn dòng Tab có chấm dẫn (Họ và tên: ............)' : 'Insert dotted Tab Leader line'}
+          className="h-6 px-2 shrink-0 rounded border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 whitespace-nowrap"
+        >
+          {tabStops.length > 0 ? `+ Tab (${tabStops[tabStops.length - 1].cm}cm)` : '+ Tab ····'}
+        </button>
+      )}
     </div>
   );
 };
@@ -1036,13 +1117,7 @@ export const LegalRedlineModal: React.FC<LegalRedlineModalProps> = ({
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/ai/word-redline', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: docHtml, language: lang }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Legal review failed');
+      const data = localContractRedline(docHtml, lang === 'en' ? 'en' : 'vi');
       setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi phân tích hợp đồng');

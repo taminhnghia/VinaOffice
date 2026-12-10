@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { localWordToSlides } from '../utils/localOfficeEngine';
 import {
   BookOpen,
   Check,
@@ -1235,16 +1236,10 @@ export const WordToSlidesModal: React.FC<{
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/ai/word-to-slides', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: docTitle, content: docHtml, slideCount, language: lang, theme }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Chuyển đổi thất bại');
+      const data = localWordToSlides(docTitle, docHtml, slideCount, lang === 'en' ? 'en' : 'vi');
       setPreview(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Lỗi kết nối AI');
+      setError(e instanceof Error ? e.message : 'Lỗi chuyển đổi sang PowerPoint');
     } finally {
       setLoading(false);
     }

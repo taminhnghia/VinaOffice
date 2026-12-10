@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { localExcelFormulaCopilot } from '../utils/localOfficeEngine';
 import {
   ArrowDownAZ,
   ArrowUpZA,
@@ -753,16 +754,10 @@ export const AiFormulaCopilotModal: React.FC<{
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/ai/excel-copilot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q, activeCell, sheetName, tablePreview, namedRanges, language: lang }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Copilot request failed');
+      const data = localExcelFormulaCopilot(q, activeCell, tablePreview);
       setResult(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Lỗi kết nối AI Copilot');
+      setError(e instanceof Error ? e.message : 'Lỗi tạo công thức');
     } finally {
       setLoading(false);
     }

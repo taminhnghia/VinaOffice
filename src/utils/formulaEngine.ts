@@ -708,11 +708,81 @@ export function evaluateCell(
 
       switch (fn) {
         case 'DOCSO':
+        case 'DOCTIEN':
         case 'VNDTEXT':
           return numberToVietnameseWords(nums[0] ?? 0);
         case 'THUETNCN':
         case 'VNPIT':
           return calculateVnPitTax(nums[0] ?? 0);
+        case 'BODAU':
+          return String(args[0] ?? '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/đ/g, 'd')
+            .replace(/Đ/g, 'D');
+        case 'TACHTEN': {
+          const parts = String(args[0] ?? '').trim().split(/\s+/).filter(Boolean);
+          return parts.length ? parts[parts.length - 1] : '';
+        }
+        case 'TACHHO': {
+          const parts = String(args[0] ?? '').trim().split(/\s+/).filter(Boolean);
+          return parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0] || '';
+        }
+        case 'CHUANSDT': {
+          let digits = String(args[0] ?? '').replace(/[^\d+]/g, '');
+          if (digits.startsWith('+84')) digits = `0${digits.slice(3)}`;
+          else if (digits.startsWith('84') && digits.length >= 10) digits = `0${digits.slice(2)}`;
+          if (digits.length === 10) return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
+          return digits;
+        }
+        case 'TEXTSPLIT': {
+          const src = String(args[0] ?? '');
+          const delim = String(args[1] ?? ',');
+          const parts = src.split(delim).map((p) => p.trim());
+          const idx = args[2] !== undefined ? Math.max(1, Math.floor(toNumber(args[2]) || 1)) : 0;
+          return idx > 0 ? parts[idx - 1] ?? '' : parts.join(' | ');
+        }
+        case 'NETWORKDAYS': {
+          const d1 = parseFlexibleDate(args[0] ?? '');
+          const d2 = parseFlexibleDate(args[1] ?? '');
+          if (!d1 || !d2) return '#VALUE!';
+          const sign = d2 >= d1 ? 1 : -1;
+          const start = d2 >= d1 ? new Date(d1) : new Date(d2);
+          const end = d2 >= d1 ? new Date(d2) : new Date(d1);
+          const vnHolidays = new Set(['01-01', '04-30', '05-01', '09-02']);
+          let work = 0;
+          const cur = new Date(start);
+          let guard = 0;
+          while (cur <= end && guard < 4000) {
+            const dow = cur.getDay();
+            const mmdd = `${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+            if (dow !== 0 && dow !== 6 && !vnHolidays.has(mmdd)) work++;
+            cur.setDate(cur.getDate() + 1);
+            guard++;
+          }
+          return work * sign;
+        }
+        case 'WORKDAY': {
+          const d1 = parseFlexibleDate(args[0] ?? '');
+          const addDays = Math.trunc(toNumber(args[1] ?? 0) || 0);
+          if (!d1) return '#VALUE!';
+          const cur = new Date(d1);
+          const step = addDays >= 0 ? 1 : -1;
+          let rem = Math.abs(addDays);
+          let guard = 0;
+          while (rem > 0 && guard < 4000) {
+            cur.setDate(cur.getDate() + step);
+            if (cur.getDay() !== 0 && cur.getDay() !== 6) rem--;
+            guard++;
+          }
+          return cur.toLocaleDateString('vi-VN');
+        }
+        case 'WEEKNUM': {
+          const d = parseFlexibleDate(args[0] ?? '') || new Date();
+          const start = new Date(d.getFullYear(), 0, 1);
+          const diff = Math.floor((d.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+          return Math.ceil((diff + start.getDay() + 1) / 7);
+        }
         case 'CONVERT':
           return convertUnits(nums[0] ?? 0, String(args[1] ?? ''), String(args[2] ?? ''));
         case 'VND2USD': {
@@ -1054,13 +1124,22 @@ export const EXCEL_FUNCTION_CATALOG = [
   { name: 'STDEV', syntax: '=STDEV(B2:B6)', descVi: 'Độ lệch chuẩn mẫu số liệu' },
   { name: 'ROUND', syntax: '=ROUND(G2*100,1)', descVi: 'Làm tròn số thập phân' },
   { name: 'CONCAT', syntax: '=CONCAT(A2," - ",H2)', descVi: 'Ghép nhiều chuỗi văn bản' },
-  { name: 'DOCSO', syntax: '=DOCSO(F7)', descVi: 'Đọc số tiền thành chữ tiếng Việt (Hóa đơn / Phiếu thu)' },
+  { name: 'DOCTIEN', syntax: '=DOCTIEN(F7)', descVi: 'Đọc số tiền thành chữ tiếng Việt chuẩn (Hóa đơn / Phiếu thu)' },
+  { name: 'DOCSO', syntax: '=DOCSO(F7)', descVi: 'Đọc số thành chữ tiếng Việt (giống DOCTIEN)' },
   { name: 'THUETNCN', syntax: '=THUETNCN(E2)', descVi: 'Tính thuế TNCN Việt Nam lũy tiến 7 bậc tự động' },
+  { name: 'TACHHO', syntax: '=TACHHO(A2)', descVi: 'Tách Họ & Tên đệm từ cột Họ tên tiếng Việt' },
+  { name: 'TACHTEN', syntax: '=TACHTEN(A2)', descVi: 'Tách Tên gọi (từ cuối) từ cột Họ tên tiếng Việt' },
+  { name: 'BODAU', syntax: '=BODAU(A2)', descVi: 'Xóa toàn bộ dấu tiếng Việt (tạo mã/email/URL)' },
+  { name: 'CHUANSDT', syntax: '=CHUANSDT(B2)', descVi: 'Chuẩn hóa số điện thoại Việt Nam (0xxx xxx xxx)' },
   { name: 'XLOOKUP', syntax: '=XLOOKUP("Hà Nội",A2:A6,F2:F6,"Không có")', descVi: 'Tra cứu hiện đại Excel 365 linh hoạt trái/phải' },
   { name: 'SUMIFS', syntax: '=SUMIFS(F2:F6,H2:H6,"Vượt mục tiêu",B2:B6,">100000000")', descVi: 'Tính tổng theo nhiều điều kiện cùng lúc' },
   { name: 'COUNTIFS', syntax: '=COUNTIFS(H2:H6,"Vượt mục tiêu",F2:F6,">0")', descVi: 'Đếm số dòng thỏa mãn nhiều điều kiện' },
   { name: 'AVERAGEIFS', syntax: '=AVERAGEIFS(F2:F6,H2:H6,"Vượt mục tiêu")', descVi: 'Tính trung bình nhiều điều kiện' },
+  { name: 'TEXTSPLIT', syntax: '=TEXTSPLIT(A2,",",1)', descVi: 'Tách chuỗi theo ký tự phân cách và lấy phần thứ N' },
   { name: 'TEXTJOIN', syntax: '=TEXTJOIN(", ",TRUE,A2:A6)', descVi: 'Nối nhiều ô kèm dấu phân cách, tự bỏ ô trống' },
+  { name: 'NETWORKDAYS', syntax: '=NETWORKDAYS("01/03/2026","31/03/2026")', descVi: 'Đếm số ngày làm việc thực tế (trừ T7, CN & lễ VN)' },
+  { name: 'WORKDAY', syntax: '=WORKDAY("01/03/2026",10)', descVi: 'Tính ngày kết thúc sau N ngày làm việc' },
+  { name: 'WEEKNUM', syntax: '=WEEKNUM("15/03/2026")', descVi: 'Trả về số thứ tự tuần trong năm' },
   { name: 'UNIQUE', syntax: '=UNIQUE(A2:A10)', descVi: 'Lọc danh sách giá trị duy nhất không trùng lặp' },
   { name: 'FILTER', syntax: '=FILTER(A2:A6,H2:H6,"Vượt mục tiêu")', descVi: 'Trích xuất các mục thỏa điều kiện lọc' },
   { name: 'EOMONTH', syntax: '=EOMONTH("01/03/2026",1)', descVi: 'Tìm ngày cuối tháng sau N tháng' },

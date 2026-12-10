@@ -51,7 +51,7 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
   onDelete,
 }) => {
   const [interaction, setInteraction] = useState<{
-    mode: 'move' | 'resize';
+    mode: 'move' | 'resize' | 'rotate';
     id: string;
     dir?: HandleDir;
     startX: number;
@@ -60,6 +60,10 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
     origY: number;
     origW: number;
     origH: number;
+    centerX?: number;
+    centerY?: number;
+    startAngle?: number;
+    origRotate?: number;
   } | null>(null);
 
   const onUpdateRef = useRef(onUpdate);
@@ -68,6 +72,15 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
   useEffect(() => {
     if (!interaction) return;
     const onMove = (e: MouseEvent) => {
+      if (interaction.mode === 'rotate' && interaction.centerX !== undefined && interaction.centerY !== undefined) {
+        const curAngle = (Math.atan2(e.clientY - interaction.centerY, e.clientX - interaction.centerX) * 180) / Math.PI;
+        let nextDeg = Math.round((interaction.origRotate || 0) + (curAngle - (interaction.startAngle || 0)));
+        if (e.shiftKey) nextDeg = Math.round(nextDeg / 15) * 15;
+        nextDeg = ((nextDeg + 180) % 360 + 360) % 360 - 180;
+        onUpdateRef.current(interaction.id, { rotate: nextDeg });
+        return;
+      }
+
       const dx = e.clientX - interaction.startX;
       const dy = e.clientY - interaction.startY;
       if (interaction.mode === 'move') {
@@ -84,15 +97,15 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
       let h = interaction.origH;
       const dir = interaction.dir!;
 
-      if (dir.includes('e')) w = Math.max(60, interaction.origW + dx);
-      if (dir.includes('s')) h = Math.max(40, interaction.origH + dy);
+      if (dir.includes('e')) w = Math.max(48, interaction.origW + dx);
+      if (dir.includes('s')) h = Math.max(36, interaction.origH + dy);
       if (dir.includes('w')) {
-        const nextW = Math.max(60, interaction.origW - dx);
+        const nextW = Math.max(48, interaction.origW - dx);
         x = interaction.origX + (interaction.origW - nextW);
         w = nextW;
       }
       if (dir.includes('n')) {
-        const nextH = Math.max(40, interaction.origH - dy);
+        const nextH = Math.max(36, interaction.origH - dy);
         y = interaction.origY + (interaction.origH - nextH);
         h = nextH;
       }
@@ -143,6 +156,32 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
       origY: obj.y,
       origW: obj.w,
       origH: obj.h,
+    });
+  };
+
+  const startRotate = (e: React.MouseEvent, obj: WordFloatingObject) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const boxEl = (e.currentTarget as HTMLElement).parentElement;
+    if (!boxEl) return;
+    const rect = boxEl.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const startAngle = (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
+    onSelect(obj.id);
+    setInteraction({
+      mode: 'rotate',
+      id: obj.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: obj.x,
+      origY: obj.y,
+      origW: obj.w,
+      origH: obj.h,
+      centerX,
+      centerY,
+      startAngle,
+      origRotate: obj.rotate || 0,
     });
   };
 
@@ -318,6 +357,16 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
                 <div className="w-px h-4 bg-slate-700 mx-0.5" />
                 <button
                   type="button"
+                  onClick={() => onUpdate(obj.id, { zIndex: (obj.zIndex ?? 25) < 10 ? 35 : 5 })}
+                  className={`px-1.5 py-0.5 text-[10px] rounded font-medium ${
+                    (obj.zIndex ?? 25) < 10 ? 'bg-amber-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                  }`}
+                  title={lang === 'vi' ? 'Wrap Text: Nằm sau chữ (Behind Text) hoặc Đè lên chữ (In Front)' : 'Wrap Text: Behind Text / In Front of Text'}
+                >
+                  {(obj.zIndex ?? 25) < 10 ? (lang === 'vi' ? 'Sau chữ' : 'Behind') : (lang === 'vi' ? 'Trên chữ' : 'In Front')}
+                </button>
+                <button
+                  type="button"
                   onClick={() => onUpdate(obj.id, { zIndex: (obj.zIndex || 25) + 5 })}
                   className="p-1 rounded hover:bg-slate-700"
                   title={lang === 'vi' ? 'Đưa lên trên' : 'Bring Forward'}
@@ -410,6 +459,21 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
               </div>
             )}
 
+            {/* Interactive Top Circular Drag-to-Rotate Handle (Microsoft Word style) */}
+            {isSelected && (
+              <div
+                data-no-export="true"
+                onMouseDown={(e) => startRotate(e, obj)}
+                title={lang === 'vi' ? 'Kéo xoay tự do (giữ Shift để xoay theo bước 15°)' : 'Drag to rotate freely (hold Shift for 15° snap)'}
+                className="no-print absolute -top-8 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-grab active:cursor-grabbing z-50"
+              >
+                <div className="w-5 h-5 rounded-full bg-blue-600 hover:bg-blue-700 text-white border-2 border-white shadow flex items-center justify-center">
+                  <RotateCw className="w-2.5 h-2.5" />
+                </div>
+                <div className="w-0.5 h-3 bg-blue-500" />
+              </div>
+            )}
+
             {/* 8 Interactive Corner & Edge Resize Handles */}
             {isSelected &&
               HANDLES.map((h) => (
@@ -422,13 +486,13 @@ export const WordFloatingLayer: React.FC<WordFloatingLayerProps> = ({
                 />
               ))}
 
-            {/* Live Dimension Pill while selected */}
+            {/* Live Dimension & Angle Pill while selected */}
             {isSelected && (
               <div
                 data-no-export="true"
-                className="no-print absolute -bottom-6 right-0 px-1.5 py-0.5 rounded bg-slate-900/90 text-[10px] font-mono text-white pointer-events-none"
+                className="no-print absolute -bottom-6 right-0 px-1.5 py-0.5 rounded bg-slate-900/90 text-[10px] font-mono text-white pointer-events-none whitespace-nowrap"
               >
-                {Math.round(obj.w)} × {Math.round(obj.h)} px
+                {Math.round(obj.w)} × {Math.round(obj.h)} px{obj.rotate ? ` · ${obj.rotate}°` : ''}
               </div>
             )}
           </div>

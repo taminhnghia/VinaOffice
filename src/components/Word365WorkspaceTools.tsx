@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { localWordCopilot } from '../utils/localOfficeEngine';
 import {
   ArrowDown,
   ArrowUp,
@@ -562,13 +563,14 @@ export const Word365CopilotModal: React.FC<{
     setError('');
     setResultMsg('');
     try {
-      const res = await fetch('/api/ai/word-copilot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode, title, content: html, language: lang }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Copilot request failed');
+      const data = localWordCopilot(mode, title, html, lang === 'en' ? 'en' : 'vi') as {
+        html?: string;
+        bullets?: string[];
+        boxTitle?: string;
+        headline?: string;
+        overview?: string;
+        annotations?: Array<{ quote: string; severity: string; comment: string }>;
+      };
 
       if (mode === 'nd30' && data.html) {
         onApplyNd30Html(sanitizeDocumentHtml(data.html));

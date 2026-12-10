@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { localExcelAnalyze, localExcelGenerate } from '../utils/localOfficeEngine';
 import {
   AlignCenter,
   AlignLeft,
@@ -51,6 +52,11 @@ import {
   Wand2,
   WrapText,
   X,
+  QrCode,
+  FileStack,
+  Layers,
+  Languages,
+  KeyRound,
 } from 'lucide-react';
 import {
   Area,
@@ -121,6 +127,13 @@ import {
   VnFinanceToolkitModal,
 } from './ExcelProPlusModals';
 import { BackstageTab, OfficeBackstageModal } from './OfficeBackstageModal';
+import { ExcelPowerCleanModal } from './ExcelPowerCleanModal';
+import { PdfStudioModal, VietQrBarcodeModal } from './PdfAndQrStudioModals';
+import { VnCalculatorsModal } from './VnOfficeToolsModals';
+import { ExcelConsolidateAndSparklineModal } from './ExcelConsolidateAndSparklineModal';
+import { VnEncodingModal } from './WordBusinessToolsModals';
+import { AesVaultLockModal } from './OfficeSnippetsAndVaultModal';
+import { transformVietnameseText } from '../utils/officeProEngines';
 
 interface ExcelEditorProps {
   title: string;
@@ -195,6 +208,10 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showFinanceToolkit, setShowFinanceToolkit] = useState(false);
   const [showCopilotModal, setShowCopilotModal] = useState(false);
   const [showCellImageModal, setShowCellImageModal] = useState(false);
+  const [showPowerCleanModal, setShowPowerCleanModal] = useState(false);
+  const [showVnCalcModal, setShowVnCalcModal] = useState(false);
+  const [showVietQrModal, setShowVietQrModal] = useState(false);
+  const [showPdfStudioModal, setShowPdfStudioModal] = useState(false);
   const [nameHistoryTab, setNameHistoryTab] = useState<'names' | 'history' | null>(null);
   const [traceMode, setTraceMode] = useState<'none' | 'precedents' | 'dependents'>('none');
   const [recordingMacro, setRecordingMacro] = useState(false);
@@ -206,6 +223,10 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     >
   >([]);
   const [toastMsg, setToastMsg] = useState('');
+  const [showConsolidateModal, setShowConsolidateModal] = useState(false);
+  const [showVnEncodingModal, setShowVnEncodingModal] = useState(false);
+  const [showAesVaultModal, setShowAesVaultModal] = useState(false);
+  const [formulaBarFocused, setFormulaBarFocused] = useState(false);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
 
@@ -1343,21 +1364,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     setAiLoading(true);
     setAiError('');
     try {
-      const res = await fetch('/api/ai/excel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: aiMode,
-          prompt: aiPrompt,
-          sheetName: activeSheet.name,
-          tablePreview: buildTablePreview(),
-          language: lang,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'AI Excel failed');
+      const data =
+        aiMode === 'generate'
+          ? localExcelGenerate(aiPrompt, lang === 'en' ? 'en' : 'vi')
+          : localExcelAnalyze(activeSheet.name, buildTablePreview(), aiPrompt, lang === 'en' ? 'en' : 'vi');
 
-      if (aiMode === 'generate' && Array.isArray(data.rows)) {
+      if (aiMode === 'generate' && 'rows' in data && Array.isArray(data.rows)) {
         const newCells: Record<string, string> = {};
         const newStyles: Record<string, CellStyle> = {};
         (data.rows as string[][]).forEach((row, rIdx) => {
@@ -2067,6 +2079,76 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
 
             <button
               type="button"
+              onClick={() => setShowPowerCleanModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Tách Họ & Tên, Chuẩn hóa SĐT, Xóa trùng, So sánh 2 Sheet (Diff), CSV/JSON"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Power Clean &amp; Diff</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowVnCalcModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0"
+              title="Tính Lương Gross-Net, Lãi vay, Khấu hao → Tạo Sheet Excel tự động"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>Tính Lương/Vay</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowVietQrModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0"
+              title="Tạo Mã QR Chuyển khoản VietQR & Mã vạch Barcode"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>VietQR/Barcode</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPdfStudioModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-xs font-semibold text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0"
+              title="PDF Studio: Gộp, Tách, Xoay, Watermark PDF"
+            >
+              <FileStack className="w-3.5 h-3.5" />
+              <span>PDF Studio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowConsolidateModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Gom nhiều File/Sheet Excel thành 1 bảng tổng hợp & Chèn Sparklines hàng loạt"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Gom File &amp; Sparklines</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowVnEncodingModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0"
+              title="Chuyển bảng mã TCVN3 / VNI ↔ Unicode cho toàn bộ Sheet Excel"
+            >
+              <Languages className="w-3.5 h-3.5" />
+              <span>Chuyển mã VN</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowAesVaultModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0"
+              title="Mã hóa / Mở khóa Workbook Excel bằng mật khẩu AES-256-GCM"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Khóa AES-256</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowDataTools(true)}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
@@ -2197,8 +2279,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         </div>
       )}
 
-      {/* Formula Bar */}
-      <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+      {/* Formula Bar with Live Formula Auto-Complete & Syntax Tooltip */}
+      <div className="relative flex items-center gap-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
         <div className="min-w-20 px-2 py-1 text-xs font-mono font-semibold text-center rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 tabular-nums shrink-0">
           {selectionLabel}
         </div>
@@ -2213,14 +2295,47 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         <input
           type="text"
           value={selectedRaw}
+          onFocus={() => setFormulaBarFocused(true)}
+          onBlur={() => setTimeout(() => setFormulaBarFocused(false), 180)}
           onChange={(e) => setCellRaw(anchorCell, e.target.value)}
           placeholder={
             lang === 'vi'
-              ? 'Nhập giá trị hoặc công thức (=SUM, =IF, =VLOOKUP, =INDEX/MATCH, =PMT, =NPV...)'
-              : 'Enter value or formula (=SUM, =IF, =VLOOKUP, =INDEX/MATCH, =PMT, =NPV...)'
+              ? 'Nhập giá trị hoặc công thức (=SUM, =DOCTIEN, =XLOOKUP, =SUMIFS, =NETWORKDAYS, =TACHHO, =TACHTEN, =BODAU...)'
+              : 'Enter value or formula (=SUM, =DOCTIEN, =XLOOKUP, =SUMIFS, =NETWORKDAYS, =TEXTSPLIT...)'
           }
           className="flex-1 px-2.5 py-1 text-xs font-mono rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
         />
+        {formulaBarFocused && selectedRaw.startsWith('=') && (() => {
+          const matchToken = selectedRaw.slice(1).match(/([A-Z_]+)$/i)?.[1]?.toUpperCase() || '';
+          const matches = EXCEL_FUNCTION_CATALOG.filter((fn) =>
+            matchToken ? fn.name.toUpperCase().includes(matchToken) : true
+          ).slice(0, 7);
+          if (matches.length === 0) return null;
+          return (
+            <div className="absolute left-28 right-4 top-full mt-0.5 z-50 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 rounded-lg shadow-xl overflow-hidden text-xs">
+              <div className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-900 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
+                Gợi ý hàm Excel 365 &amp; Việt hóa (bấm để chèn nhanh vào {anchorCell})
+              </div>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-52 overflow-y-auto">
+                {matches.map((fn) => (
+                  <button
+                    key={fn.name}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setCellRaw(anchorCell, fn.syntax);
+                      setFormulaBarFocused(false);
+                    }}
+                    className="w-full px-3 py-1.5 text-left hover:bg-emerald-50/70 dark:hover:bg-emerald-950/40 flex items-center justify-between gap-3"
+                  >
+                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 shrink-0">{fn.syntax}</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{fn.descVi}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Main Content Split: Grid + Chart / AI Panel */}
@@ -2693,6 +2808,13 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                             ? 'border-2 border-slate-800 dark:border-slate-200'
                             : 'border-slate-200 dark:border-slate-800';
 
+                        const liveFormulaRefs = selectedRaw.startsWith('=')
+                          ? extractFormulaReferences(selectedRaw, activeSheet.namedRanges)
+                          : [];
+                        const liveRefIdx = liveFormulaRefs.indexOf(key);
+                        const liveRefPalette = ['#2563eb', '#dc2626', '#7c3aed', '#059669', '#d97706'];
+                        const liveRefColor = liveRefIdx >= 0 ? liveRefPalette[liveRefIdx % liveRefPalette.length] : undefined;
+
                         return (
                           <td
                             key={key}
@@ -2731,6 +2853,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                                 : undefined,
                               fontSize: st.fontSize ? `${st.fontSize}px` : undefined,
                               left: isFrozenCol ? `${colLeftOffsets[ci]}px` : undefined,
+                              outline: !isAnchor && liveRefColor ? `2px dashed ${liveRefColor}` : undefined,
+                              outlineOffset: !isAnchor && liveRefColor ? '-2px' : undefined,
                             }}
                             className={`h-9 px-2 border cursor-cell ${borderClass} ${
                               isFrozenCol ? (isFrozenRow ? 'sticky z-30' : 'sticky z-10') : 'relative'
@@ -3362,6 +3486,154 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             else if (fmt === 'pdf') void handleExportPdf();
           }}
           onClose={() => setBackstageTab(null)}
+        />
+      )}
+
+      {showPowerCleanModal && (
+        <ExcelPowerCleanModal
+          lang={lang}
+          sheets={payload.sheets}
+          activeSheet={activeSheet}
+          onUpdateActiveSheet={(nextCells, nextStyles, message) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              cells: nextCells,
+              styles: nextStyles ?? s.styles,
+            }));
+            if (message) notify(message);
+          }}
+          onClose={() => setShowPowerCleanModal(false)}
+        />
+      )}
+
+      {showVnCalcModal && (
+        <VnCalculatorsModal
+          lang={lang}
+          onCreateExcelSheet={(sheetTitle, rows) => {
+            const newCells: Record<string, string> = {};
+            const newStyles: Record<string, CellStyle> = {};
+            rows.forEach((row, rIdx) => {
+              row.slice(0, COLS_COUNT).forEach((val, cIdx) => {
+                const key = `${colIndexToLetter(cIdx)}${rIdx + 1}`;
+                newCells[key] = String(val ?? '');
+                if (rIdx === 0) {
+                  newStyles[key] = { bold: true, bg: '#f1f5f9', align: cIdx === 0 ? 'left' : 'right' };
+                } else if (rIdx === rows.length - 1) {
+                  newStyles[key] = { bold: true, bg: '#ecfdf5', align: cIdx === 0 ? 'left' : 'right' };
+                } else if (!Number.isNaN(Number(val)) && val !== '') {
+                  newStyles[key] = { align: 'right', format: Math.abs(Number(val)) >= 10000 ? 'vnd' : 'number' };
+                }
+              });
+            });
+            const newSheetId = `sheet_calc_${Date.now()}`;
+            const newSheet: ExcelSheet = {
+              id: newSheetId,
+              name: sheetTitle.slice(0, 24),
+              cells: newCells,
+              styles: newStyles,
+            };
+            commitChange({
+              ...payload,
+              sheets: [...payload.sheets, newSheet],
+              activeSheetId: newSheetId,
+            });
+            notify(`Đã tạo sheet "${sheetTitle}" thành công!`);
+          }}
+          onClose={() => setShowVnCalcModal(false)}
+        />
+      )}
+
+      {showVietQrModal && (
+        <VietQrBarcodeModal
+          lang={lang}
+          onClose={() => setShowVietQrModal(false)}
+        />
+      )}
+
+      {showPdfStudioModal && (
+        <PdfStudioModal
+          lang={lang}
+          onClose={() => setShowPdfStudioModal(false)}
+        />
+      )}
+
+      {showConsolidateModal && (
+        <ExcelConsolidateAndSparklineModal
+          lang={lang}
+          sheets={payload.sheets}
+          activeSheet={activeSheet}
+          onCreateMergedSheet={(sheetName, rows) => {
+            const newCells: Record<string, string> = {};
+            const newStyles: Record<string, CellStyle> = {};
+            rows.forEach((row, rIdx) => {
+              row.slice(0, COLS_COUNT).forEach((val, cIdx) => {
+                const key = `${colIndexToLetter(cIdx)}${rIdx + 1}`;
+                newCells[key] = String(val ?? '');
+                if (rIdx === 0) newStyles[key] = { bold: true, bg: '#f1f5f9' };
+              });
+            });
+            const newSheetId = `sheet_merge_${Date.now()}`;
+            const newSheet: ExcelSheet = {
+              id: newSheetId,
+              name: sheetName.slice(0, 24),
+              cells: newCells,
+              styles: newStyles,
+            };
+            commitChange({
+              ...payload,
+              sheets: [...payload.sheets, newSheet],
+              activeSheetId: newSheetId,
+            });
+            notify(`Đã gom dữ liệu & tạo sheet "${sheetName}" (${rows.length} dòng)!`);
+          }}
+          onApplyBatchSparklines={(updates, toggleDataBars) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              sparklines: { ...(s.sparklines || {}), ...updates },
+              showDataBars: toggleDataBars !== undefined ? toggleDataBars : s.showDataBars,
+            }));
+            notify(`Đã chèn ${Object.keys(updates).length} biểu đồ mini Sparklines!`);
+          }}
+          onClose={() => setShowConsolidateModal(false)}
+        />
+      )}
+
+      {showVnEncodingModal && (
+        <VnEncodingModal
+          lang={lang}
+          onApplyExcelSheet={(action) => {
+            let count = 0;
+            const nextCells: Record<string, string> = { ...activeSheet.cells };
+            for (const [k, v] of Object.entries(nextCells)) {
+              if (!v || v.startsWith('=')) continue;
+              const conv = transformVietnameseText(v, action);
+              if (conv !== v) {
+                nextCells[k] = conv;
+                count++;
+              }
+            }
+            updateActiveSheet((s) => ({ ...s, cells: nextCells }));
+            notify(`Đã chuyển mã Tiếng Việt cho ${count} ô trong Sheet "${activeSheet.name}"!`);
+            return count;
+          }}
+          onClose={() => setShowVnEncodingModal(false)}
+        />
+      )}
+
+      {showAesVaultModal && (
+        <AesVaultLockModal
+          lang={lang}
+          docType="excel"
+          docTitle={title}
+          currentPayload={payload}
+          onRestoreDecrypted={(restored) => {
+            const ep = restored as ExcelPayload;
+            if (ep && Array.isArray(ep.sheets) && ep.sheets.length > 0) {
+              commitChange(ep);
+              notify('Đã giải mã AES-256 và khôi phục toàn bộ Workbook Excel!');
+            }
+          }}
+          onClose={() => setShowAesVaultModal(false)}
         />
       )}
     </div>

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage, CellStyle, ExcelSheet } from '../types';
 import { colIndexToLetter, evaluateCell } from '../utils/formulaEngine';
+import { runLocalReceiptOcrToRows, type LocalOcrProgress } from '../utils/localOcrEngine';
 
 // ---------------------------------------------------------------------------
 // 1. Interactive Pivot Table Studio Modal
@@ -382,11 +383,14 @@ export const ReceiptOcrModal: React.FC<ReceiptOcrModalProps> = ({
   const [mimeType, setMimeType] = useState<string>('image/jpeg');
   const [hint, setHint] = useState('');
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<LocalOcrProgress | null>(null);
   const [error, setError] = useState('');
 
   const handleFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setError('');
+    setProgress(null);
     setMimeType(file.type || 'image/jpeg');
     const reader = new FileReader();
     reader.onload = () => setImagePreview(String(reader.result || ''));
@@ -397,24 +401,19 @@ export const ReceiptOcrModal: React.FC<ReceiptOcrModalProps> = ({
     if (!imagePreview) return;
     setLoading(true);
     setError('');
+    setProgress({ stage: 'Đang khởi động bộ quét OCR nội bộ...', percent: 5 });
     try {
-      const res = await fetch('/api/ai/excel-ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: imagePreview,
-          mimeType,
-          language: lang,
-          hint,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'AI OCR failed');
+      const data = await runLocalReceiptOcrToRows(
+        imagePreview,
+        mimeType,
+        lang === 'en' ? 'en' : 'vi',
+        (p) => setProgress(p)
+      );
       if (Array.isArray(data.rows) && data.rows.length > 0) {
-        onInsertOcrSheet(data.sheetTitle || 'HoaDon_AI', data.rows, data.summary || '');
+        onInsertOcrSheet(hint.trim() || data.sheetTitle || 'HoaDon_OCR', data.rows, data.summary || '');
         onClose();
       } else {
-        setError(lang === 'vi' ? 'AI không tìm thấy bảng số liệu nào trong ảnh.' : 'No table detected in image.');
+        setError(lang === 'vi' ? 'Không tìm thấy bảng số liệu rõ nét trong tệp.' : 'No table detected in file.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Lỗi quét ảnh hóa đơn');
@@ -429,7 +428,7 @@ export const ReceiptOcrModal: React.FC<ReceiptOcrModalProps> = ({
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900 dark:text-white">
             <Camera className="w-4 h-4 text-emerald-600" />
-            <span>{lang === 'vi' ? 'AI Quét ảnh Hóa đơn / Bảng giấy → Excel' : 'AI Receipt & Table Scanner'}</span>
+            <span>{lang === 'vi' ? 'Quét ảnh Hóa đơn / PDF → Excel (Không cần API Key)' : 'Offline Receipt & Table Scanner'}</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400">
             <X className="w-4 h-4" />
@@ -438,26 +437,42 @@ export const ReceiptOcrModal: React.FC<ReceiptOcrModalProps> = ({
 
         <div className="p-5 space-y-4">
           <label className="flex flex-col items-center justify-center p-6 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-emerald-500 bg-slate-50 dark:bg-slate-950 cursor-pointer transition-colors">
-            {imagePreview ? (
+            {imagePreview && mimeType.startsWith('image/') ? (
               <img src={imagePreview} alt="Receipt preview" className="max-h-56 rounded-lg object-contain" />
+            ) : imagePreview ? (
+              <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 py-6">
+                Đã chọn tệp PDF sẵn sàng trích xuất số liệu
+              </div>
             ) : (
               <>
                 <Upload className="w-8 h-8 text-emerald-600 mb-2" />
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  {lang === 'vi' ? 'Chọn ảnh chụp hóa đơn, phiếu thu hoặc bảng in' : 'Upload receipt, invoice, or table photo'}
+                  {lang === 'vi' ? 'Chọn ảnh chụp hóa đơn, phiếu thu hoặc file PDF' : 'Upload receipt, invoice, or PDF'}
                 </span>
-                <span className="text-[11px] text-slate-400 mt-1">PNG, JPG, WEBP</span>
+                <span className="text-[11px] text-slate-400 mt-1">PNG, JPG, WEBP, PDF (Chạy nội bộ 100%)</span>
               </>
             )}
-            <input type="file" accept="image/*" onChange={handleFile} className="hidden" />
+            <input type="file" accept="image/*,application/pdf" onChange={handleFile} className="hidden" />
           </label>
 
           <input
             value={hint}
             onChange={(e) => setHint(e.target.value)}
-            placeholder={lang === 'vi' ? 'Ghi chú tùy chọn (VD: Tách cột VAT 10%, tính tổng thành tiền)...' : 'Optional instruction...'}
+            placeholder={lang === 'vi' ? 'Tên bảng tùy chọn (VD: Hóa đơn vật tư T12)...' : 'Optional sheet title...'}
             className="w-full px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
           />
+
+          {loading && progress && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 space-y-1">
+              <div className="flex justify-between text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <span>{progress.stage}</span>
+                <span>{progress.percent}%</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-emerald-100 dark:bg-slate-800 overflow-hidden">
+                <div className="h-full bg-emerald-600 transition-all" style={{ width: `${Math.max(6, progress.percent)}%` }} />
+              </div>
+            </div>
+          )}
 
           {error && <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs">{error}</div>}
 
@@ -475,7 +490,7 @@ export const ReceiptOcrModal: React.FC<ReceiptOcrModalProps> = ({
               <span>
                 {loading
                   ? lang === 'vi'
-                    ? 'AI đang bóc tách số liệu...'
+                    ? 'Đang bóc tách số liệu...'
                     : 'Extracting table...'
                   : lang === 'vi'
                   ? 'Bóc tách sang bảng Excel'

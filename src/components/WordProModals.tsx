@@ -381,6 +381,7 @@ interface MailMergeModalProps {
   onInsertPlaceholder: (token: string) => void;
   onApplyMergedBatch: (combinedHtml: string) => void;
   onExportMergedDocx: (combinedHtml: string) => void;
+  onExportMergedZip?: (items: { fileName: string; html: string }[]) => void;
   onClose: () => void;
 }
 
@@ -397,6 +398,7 @@ export const MailMergeModal: React.FC<MailMergeModalProps> = ({
   onInsertPlaceholder,
   onApplyMergedBatch,
   onExportMergedDocx,
+  onExportMergedZip,
   onClose,
 }) => {
   const [sourceId, setSourceId] = useState<string>(excelDocs[0]?.id || 'sample');
@@ -557,6 +559,26 @@ export const MailMergeModal: React.FC<MailMergeModalProps> = ({
           >
             {lang === 'vi' ? `Gộp ${records.length} bản vào trang Word` : `Insert All ${records.length} Pages`}
           </button>
+          {onExportMergedZip && (
+            <button
+              type="button"
+              onClick={() => {
+                const items = records.map((r, idx) => {
+                  const firstVal = Object.values(r).find((v) => v.trim().length > 0) || `Nguoi_nhan_${idx + 1}`;
+                  return {
+                    fileName: firstVal,
+                    html: mergeRecord(templateHtml, r),
+                  };
+                });
+                onExportMergedZip(items);
+                onClose();
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? `Xuất ZIP (${records.length} file .DOCX riêng)` : `Export ZIP (${records.length} .DOCX)`}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -566,7 +588,7 @@ export const MailMergeModal: React.FC<MailMergeModalProps> = ({
             className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? `Xuất ${records.length} bản ra .DOCX` : `Export ${records.length} to .DOCX`}</span>
+            <span>{lang === 'vi' ? `Xuất gộp ${records.length} bản (.DOCX)` : `Export Merged (${records.length})`}</span>
           </button>
         </div>
       </div>
@@ -691,72 +713,13 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
   };
 
   const toggleAiRecording = async () => {
-    if (isListening) {
-      mediaRecorderRef.current?.stop();
-      setIsListening(false);
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
-      const mr = new MediaRecorder(stream, { mimeType });
-      chunksRef.current = [];
-
-      mr.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunksRef.current.push(ev.data);
-      };
-
-      mr.onstop = async () => {
-        stream.getTracks().forEach((tr) => tr.stop());
-        const blob = new Blob(chunksRef.current, { type: mimeType });
-        if (blob.size < 400) return;
-        setAiProcessing(true);
-        setStatusMsg(lang === 'vi' ? 'AI đang chuyển giọng nói thành chữ...' : 'AI transcribing voice...');
-        try {
-          const base64: string = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result || ''));
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-          });
-          const res = await fetch('/api/ai/transcribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              audioBase64: base64,
-              mimeType,
-              language: dictLang.startsWith('en') ? 'en' : 'vi',
-            }),
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Transcribe failed');
-          if (data.text) {
-            onInsertText(data.text + ' ');
-            setStatusMsg(lang === 'vi' ? 'Đã chèn văn bản từ giọng nói!' : 'Inserted transcribed text!');
-          }
-        } catch (err) {
-          setStatusMsg(err instanceof Error ? err.message : 'Lỗi nhận diện giọng nói');
-        } finally {
-          setAiProcessing(false);
-        }
-      };
-
-      mediaRecorderRef.current = mr;
-      mr.start();
-      setIsListening(true);
-      setStatusMsg(
-        lang === 'vi'
-          ? 'Đang ghi âm AI... Bấm Dừng khi đọc xong để AI chèn chữ chuẩn dấu câu.'
-          : 'Recording for AI transcription... Click Stop when finished.'
-      );
-    } catch {
-      setStatusMsg(
-        lang === 'vi'
-          ? 'Không truy cập được Microphone. Hãy cấp quyền Micro trên thanh địa chỉ trình duyệt.'
-          : 'Microphone access denied. Please enable mic permission.'
-      );
-    }
+    setMode('live');
+    setStatusMsg(
+      lang === 'vi'
+        ? 'Đang sử dụng nhận diện giọng nói trực tiếp của trình duyệt (miễn phí, không cần API key).'
+        : 'Using built-in browser live speech recognition (no API key required).'
+    );
+    toggleLiveSpeech();
   };
 
   return (
@@ -796,16 +759,14 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
               mode === 'live' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'
             }`}
           >
-            {lang === 'vi' ? 'Trực tiếp' : 'Live'}
+            {lang === 'vi' ? 'Trực tiếp (Không cần API Key)' : 'Live Browser Speech'}
           </button>
           <button
             type="button"
-            onClick={() => setMode('ai')}
-            className={`px-2.5 py-1 text-[11px] font-medium ${
-              mode === 'ai' ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300'
-            }`}
+            onClick={() => setMode('live')}
+            className="hidden"
           >
-            {lang === 'vi' ? 'Ghi âm AI (Siêu chuẩn)' : 'AI Transcribe'}
+            Live
           </button>
         </div>
 

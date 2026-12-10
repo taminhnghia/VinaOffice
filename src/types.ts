@@ -113,9 +113,45 @@ export type WordDocumentTheme =
   | 'nd30_official'
   | 'corporate_blue'
   | 'academic_thesis'
-  | 'modern_minimal';
+  | 'modern_minimal'
+  | 'editorial_press';
 
 export type WordPageNumberFormat = 'arabic' | 'page_of_total' | 'roman_lower' | 'roman_upper';
+export type WordViewMode = 'print' | 'web' | 'draft';
+export type WordCitationStyle = 'APA' | 'IEEE' | 'MLA' | 'TCVN';
+
+export interface WordBookmark {
+  id: string;
+  name: string;
+  snippet: string;
+  createdAt: number;
+}
+
+export interface WordCitationSource {
+  id: string;
+  type: 'book' | 'journal' | 'website' | 'legal';
+  author: string;
+  title: string;
+  year: string;
+  publisher?: string;
+  url?: string;
+}
+
+export interface WordDocProperties {
+  author?: string;
+  organization?: string;
+  subject?: string;
+  keywords?: string;
+  category?: string;
+}
+
+export interface WordStickyNote {
+  id: string;
+  text: string;
+  color: 'yellow' | 'pink' | 'blue' | 'green';
+  pinned?: boolean;
+  createdAt: number;
+}
 
 export interface WordPayload {
   html: string;
@@ -126,10 +162,16 @@ export interface WordPayload {
   customMargins?: WordCustomMargins;
   firstLineIndentCm?: number;
   hangingIndentCm?: number;
+  indentLeftCm?: number;
+  indentRightCm?: number;
   paragraphSpaceBeforePt?: number;
   paragraphSpaceAfterPt?: number;
   columns?: 1 | 2 | 3;
   lineSpacing?: number;
+  hyphenation?: boolean;
+  viewMode?: WordViewMode;
+  showGridlines?: boolean;
+  highlightMergeFields?: boolean;
   pageColor?: 'white' | 'ivory' | 'sky' | 'dark';
   pageBorder?: 'none' | 'thin' | 'double' | 'shadow';
   documentTheme?: WordDocumentTheme;
@@ -147,6 +189,11 @@ export interface WordPayload {
   inlineComments?: WordInlineComment[];
   quickParts?: WordQuickPart[];
   autoCorrectRules?: WordAutoCorrectRule[];
+  bookmarks?: WordBookmark[];
+  citations?: WordCitationSource[];
+  citationStyle?: WordCitationStyle;
+  docProperties?: WordDocProperties;
+  stickyNotes?: WordStickyNote[];
   indexTerms?: string[];
   endnotes?: WordEndnote[];
   localVersions?: WordVersionSnapshot[];

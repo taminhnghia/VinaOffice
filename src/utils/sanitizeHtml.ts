@@ -4,16 +4,28 @@
  */
 const ALLOWED_TAGS = new Set([
   'H1', 'H2', 'H3', 'H4', 'P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'STRIKE',
-  'UL', 'OL', 'LI', 'BLOCKQUOTE', 'HR', 'A', 'IMG', 'TABLE', 'THEAD', 'TBODY',
-  'TR', 'TH', 'TD', 'SPAN', 'DIV', 'SUB', 'SUP', 'PRE', 'CODE', 'FONT', 'INS', 'DEL',
-  'MARK', 'CAPTION', 'FIGURE', 'FIGCAPTION', 'MATH', 'MROW', 'MFRAC', 'MSUP', 'MSUB',
-  'MSQRT', 'MI', 'MN', 'MO', 'MTEXT',
+  'UL', 'OL', 'LI', 'BLOCKQUOTE', 'HR', 'A', 'IMG', 'TABLE', 'THEAD', 'TBODY', 'TFOOT',
+  'COLGROUP', 'COL', 'TR', 'TH', 'TD', 'SPAN', 'DIV', 'SUB', 'SUP', 'PRE', 'CODE', 'FONT',
+  'INS', 'DEL', 'MARK', 'CAPTION', 'FIGURE', 'FIGCAPTION', 'MATH', 'MROW', 'MFRAC', 'MSUP',
+  'MSUB', 'MSQRT', 'MI', 'MN', 'MO', 'MTEXT',
+  // Safe static SVG elements for Word Shapes, Org Charts, Flowcharts & Barcodes
+  'SVG', 'G', 'DEFS', 'MARKER', 'PATH', 'RECT', 'CIRCLE', 'ELLIPSE', 'POLYGON', 'POLYLINE',
+  'LINE', 'TEXT', 'TSPAN', 'LINEARGRADIENT', 'RADIALGRADIENT', 'STOP',
 ]);
 
 const ALLOWED_ATTRS = new Set([
-  'id', 'href', 'src', 'alt', 'style', 'colspan', 'rowspan', 'align', 'color', 'face', 'size',
+  'id', 'href', 'src', 'alt', 'style', 'colspan', 'rowspan', 'align', 'valign', 'width', 'height',
+  'cellpadding', 'cellspacing', 'border', 'color', 'face', 'size',
   'class', 'data-excel-link-id', 'data-comment-id', 'data-caption-type', 'data-equation',
-  'data-table-theme', 'data-xref-target', 'data-endnote-id', 'data-section-orientation', 'title',
+  'data-table-theme', 'data-xref-target', 'data-endnote-id', 'data-section-orientation',
+  'data-bookmark', 'data-citation-id', 'data-shape-type', 'title',
+  // Safe static SVG attributes
+  'xmlns', 'viewbox', 'preserveaspectratio', 'd', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
+  'cx', 'cy', 'r', 'rx', 'ry', 'dx', 'dy', 'fill', 'fill-opacity', 'stroke', 'stroke-width',
+  'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-opacity', 'opacity',
+  'transform', 'text-anchor', 'dominant-baseline', 'font-size', 'font-weight', 'font-family',
+  'letter-spacing', 'marker-end', 'marker-start', 'markerwidth', 'markerheight', 'refx', 'refy',
+  'orient', 'offset', 'stop-color', 'stop-opacity',
 ]);
 
 const ALLOWED_CLASSES = new Set([
@@ -21,6 +33,10 @@ const ALLOWED_CLASSES = new Set([
   'track-ins', 'track-del', 'word-excel-link', 'word-comment-mark', 'word-equation', 'word-caption',
   'word-cover-page', 'word-cell-active', 'word-smartart', 'word-chart-figure', 'word-xref',
   'word-endnote-ref', 'word-endnotes-block', 'word-index-block', 'word-exec-summary', 'word-tab-leader',
+  'word-bookmark', 'word-wordart', 'word-citation', 'word-bibliography', 'word-envelope',
+  'word-labels-grid', 'word-video-card', 'word-merge-hl',
+  'word-shape-block', 'word-diagram-block', 'word-vietqr-card', 'word-barcode-card',
+  'word-initial-sign', 'word-dispatch-num',
 ]);
 
 export function sanitizeDocumentHtml(rawHtml: string): string {
@@ -33,9 +49,10 @@ export function sanitizeDocumentHtml(rawHtml: string): string {
     for (const child of children) {
       if (child.nodeType === Node.ELEMENT_NODE) {
         const el = child as HTMLElement;
-        if (!ALLOWED_TAGS.has(el.tagName)) {
-          // Drop script/iframe/object/style completely; unwrap harmless containers
-          if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM'].includes(el.tagName)) {
+        const tagUpper = el.tagName.toUpperCase();
+        if (!ALLOWED_TAGS.has(tagUpper)) {
+          // Drop script/iframe/object/style/foreignObject completely; unwrap harmless containers
+          if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'FOREIGNOBJECT', 'ANIMATE', 'SET'].includes(tagUpper)) {
             el.remove();
             continue;
           }

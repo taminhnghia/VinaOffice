@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { localSupportReply } from '../utils/localOfficeEngine';
 import {
   CheckCircle2,
   Headphones,
@@ -216,27 +217,8 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
     setChatInput('');
     setChatLoading(true);
     try {
-      const res = await fetch('/api/ai/support', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: userMsg, history: nextHistory, language: lang }),
-      });
-      const data = await res.json();
-      setChatHistory((prev) => [
-        ...prev,
-        { role: 'assistant', text: data.reply || data.error || 'Xin vui lòng thử lại sau.' },
-      ]);
-    } catch {
-      setChatHistory((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          text:
-            lang === 'vi'
-              ? 'Hiện thiết bị đang ngoại tuyến. Bạn vẫn có thể soạn thảo tài liệu và gửi yêu cầu khi kết nối lại.'
-              : 'Currently offline. You can keep editing locally and reconnect anytime.',
-        },
-      ]);
+      const reply = localSupportReply(userMsg, lang === 'en' ? 'en' : 'vi');
+      setChatHistory((prev) => [...prev, { role: 'assistant', text: reply }]);
     } finally {
       setChatLoading(false);
     }

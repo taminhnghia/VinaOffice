@@ -66,13 +66,22 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { localWordAssist } from '../utils/localOfficeEngine';
 import {
   BarChart3,
   BookOpen,
+  Bookmark,
+  FileBarChart2,
+  FilePlus2,
   Focus,
+  Globe,
+  Grid,
   Hash,
+  HelpCircle,
   History,
+  Layers,
   LayoutTemplate,
+  Lightbulb,
   Lock,
   MessageSquarePlus,
   Network,
@@ -82,8 +91,25 @@ import {
   ShieldCheck,
   Sigma,
   Sliders,
+  SpellCheck,
   SplitSquareVertical,
+  Calculator,
+  Columns2,
+  FolderOpen,
+  ScanText,
+  StickyNote,
+  Tag,
+  Timer,
+  Video,
+  Wand2,
   Zap,
+  Shapes,
+  FileStack,
+  Building2,
+  EyeOff,
+  Receipt,
+  KeyRound,
+  Languages,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -108,6 +134,7 @@ import { sanitizeDocumentHtml } from '../utils/sanitizeHtml';
 import {
   downloadBlob,
   exportElementToPdf,
+  exportMailMergeToZip,
   exportWordToDocx,
   importDocxToHtml,
   printHtmlSafely,
@@ -155,6 +182,62 @@ import {
   Word365CopilotModal,
   Word365NavigationPane,
 } from './Word365WorkspaceTools';
+import {
+  BookmarkManagerModal,
+  CitationBibliographyModal,
+  EnvelopeLabelModal,
+  OnlineMediaModal,
+  ProofingThesaurusModal,
+  SelectionPaneDrawer,
+  WordArtModal,
+  WordCountPropertiesModal,
+} from './WordOriginalFeaturesModals';
+import {
+  computeActiveTableMetrics,
+  ensureTableColGroup,
+  getCellAtLogicalCol,
+  getLogicalColIndex,
+  getTableLogicalColCount,
+  normalizeColPercents,
+  setTableColumnWidthPct,
+  WordTableContextMenu,
+  WordTableOverlay,
+  type ActiveTableMetrics,
+  type TableContextMenuState,
+  type TableResizeGuide,
+} from './WordTableHelpers';
+import {
+  MiniFormulaTableModal,
+  OcrExtractModal,
+  TemplateLibrary50Modal,
+  VnTextUtilitiesModal,
+  type VnUtilityTab,
+} from './WordUtilitySuiteModals';
+import {
+  DigitalSignQrPdfModal,
+  PomodoroFocusBar,
+  SideBySideSyncCompareModal,
+  StickyNotesDrawer,
+} from './WordProductivityModals';
+import { DiagramBuilderModal, ShapesInsertModal } from './WordShapesAndDiagramsModal';
+import { PdfStudioModal, VietQrBarcodeModal } from './PdfAndQrStudioModals';
+import {
+  InitialSignAndNumberingModal,
+  PartnerCrmModal,
+  RedactionModal,
+  VnCalculatorsModal,
+} from './VnOfficeToolsModals';
+import {
+  ElectronicStampModal,
+  InvoiceQuotationModal,
+  VnEncodingModal,
+  WordRedlineCompareModal,
+} from './WordBusinessToolsModals';
+import {
+  AesVaultLockModal,
+  TextExpanderSnippetsModal,
+} from './OfficeSnippetsAndVaultModal';
+import { loadSnippets, type TextSnippetItem } from '../utils/officeProEngines';
 
 interface WordEditorProps {
   title: string;
@@ -175,7 +258,7 @@ interface WordEditorProps {
   onCloseAiPanel: () => void;
 }
 
-type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'mailings' | 'review' | 'view';
+type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'mailings' | 'review' | 'view' | 'help';
 
 const FONT_SIZES = [9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 36, 48];
 const TEXT_COLORS = [
@@ -218,6 +301,35 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [selectedObjId, setSelectedObjId] = useState<string | null>(null);
   const [selectedInlineImgMeta, setSelectedInlineImgMeta] = useState<{ widthPct: number; align: string } | null>(null);
   const [inTableCell, setInTableCell] = useState(false);
+  const [activeTableMetrics, setActiveTableMetrics] = useState<ActiveTableMetrics | null>(null);
+  const [tableResizeGuide, setTableResizeGuide] = useState<TableResizeGuide | null>(null);
+  const [tableHoverEdge, setTableHoverEdge] = useState<'col' | 'row' | null>(null);
+  const [tableContextMenu, setTableContextMenu] = useState<TableContextMenuState | null>(null);
+  const isResizingTableRef = useRef(false);
+  const [vnUtilityTab, setVnUtilityTab] = useState<VnUtilityTab | null>(null);
+  const [showOcrModal, setShowOcrModal] = useState(false);
+  const [showMiniFormulaModal, setShowMiniFormulaModal] = useState(false);
+  const [showTemplateLib50, setShowTemplateLib50] = useState(false);
+  const [showDigitalSignQrModal, setShowDigitalSignQrModal] = useState(false);
+  const [showSideCompareModal, setShowSideCompareModal] = useState(false);
+  const [showStickyNotes, setShowStickyNotes] = useState(false);
+  const [showPomodoroBar, setShowPomodoroBar] = useState(false);
+  const [deepFocusMode, setDeepFocusMode] = useState(false);
+  const [showShapesModal, setShowShapesModal] = useState(false);
+  const [showDiagramModal, setShowDiagramModal] = useState(false);
+  const [showPdfStudioModal, setShowPdfStudioModal] = useState(false);
+  const [showVietQrModal, setShowVietQrModal] = useState(false);
+  const [showVnCalcModal, setShowVnCalcModal] = useState(false);
+  const [showCrmModal, setShowCrmModal] = useState(false);
+  const [showRedactionModal, setShowRedactionModal] = useState(false);
+  const [showInitialsNumberingModal, setShowInitialsNumberingModal] = useState(false);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  const [showVnEncodingModal, setShowVnEncodingModal] = useState(false);
+  const [showStampStudioModal, setShowStampStudioModal] = useState(false);
+  const [showRedlineCompareModal, setShowRedlineCompareModal] = useState(false);
+  const [showSnippetsModal, setShowSnippetsModal] = useState(false);
+  const [showAesVaultModal, setShowAesVaultModal] = useState(false);
+  const [textSnippets, setTextSnippets] = useState<TextSnippetItem[]>(() => loadSnippets());
 
   const [formatBrush, setFormatBrush] = useState<{
     bold: boolean;
@@ -226,6 +338,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     color: string;
     fontFamily: string;
   } | null>(null);
+  const [formatBrushLocked, setFormatBrushLocked] = useState(false);
+  const [miniToolbar, setMiniToolbar] = useState<{ top: number; left: number; text: string } | null>(null);
 
   const [showOutline, setShowOutline] = useState(false);
   const [showFindReplace, setShowFindReplace] = useState(false);
@@ -270,6 +384,17 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [showWord365Copilot, setShowWord365Copilot] = useState(false);
   const [splitView, setSplitView] = useState(false);
+  // Original Microsoft Word Parity modals, drawers & Tell Me quick command search
+  const [showWordArtModal, setShowWordArtModal] = useState(false);
+  const [showBookmarkModal, setShowBookmarkModal] = useState(false);
+  const [showOnlineMediaModal, setShowOnlineMediaModal] = useState(false);
+  const [showCitationModal, setShowCitationModal] = useState(false);
+  const [envelopeModalTab, setEnvelopeModalTab] = useState<'envelope' | 'labels' | null>(null);
+  const [proofingModalTab, setProofingModalTab] = useState<'proofing' | 'thesaurus' | 'translate' | null>(null);
+  const [showSelectionPane, setShowSelectionPane] = useState(false);
+  const [showWordCountModal, setShowWordCountModal] = useState(false);
+  const [tellMeQuery, setTellMeQuery] = useState('');
+  const [tellMeOpen, setTellMeOpen] = useState(false);
   const [recordingMacro, setRecordingMacro] = useState(false);
   const [macroSteps, setMacroSteps] = useState<{ command: string; value?: string }[]>([]);
   const [busyExport, setBusyExport] = useState(false);
@@ -555,11 +680,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     syncFromDom();
   };
 
-  const toggleFormatPainter = () => {
-    if (formatBrush) {
-      setFormatBrush(null);
-      return;
-    }
+  const captureFormatBrush = (lockMulti: boolean) => {
     const sel = window.getSelection();
     const node = sel?.anchorNode;
     const parentEl =
@@ -573,14 +694,43 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       color: computed.color,
       fontFamily: computed.fontFamily,
     });
+    setFormatBrushLocked(lockMulti);
+    notify(
+      lockMulti
+        ? 'Đã khóa Chổi định dạng nhiều lần (bôi đen liên tiếp, bấm Esc để tắt)!'
+        : 'Đã sao chép định dạng — bôi đen chữ muốn áp dụng!'
+    );
   };
 
+  const toggleFormatPainter = () => {
+    if (formatBrush) {
+      setFormatBrush(null);
+      setFormatBrushLocked(false);
+      return;
+    }
+    captureFormatBrush(false);
+  };
+
+  useEffect(() => {
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setFormatBrush(null);
+        setFormatBrushLocked(false);
+        setMiniToolbar(null);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, []);
+
   const handleCanvasMouseUp = () => {
-    if (!formatBrush) return;
     const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !editorRef.current?.contains(sel.anchorNode)) return;
+    if (!sel || sel.isCollapsed || !editorRef.current?.contains(sel.anchorNode)) {
+      setMiniToolbar(null);
+      return;
+    }
     const text = sel.toString();
-    if (text) {
+    if (formatBrush && text) {
       const styleStr = `font-weight:${formatBrush.bold ? 700 : 400};font-style:${
         formatBrush.italic ? 'italic' : 'normal'
       };text-decoration:${formatBrush.underline ? 'underline' : 'none'};color:${
@@ -588,20 +738,304 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       };font-family:${formatBrush.fontFamily};`;
       document.execCommand('insertHTML', false, `<span style="${styleStr}">${text}</span>`);
       syncFromDom();
+      if (!formatBrushLocked) setFormatBrush(null);
+      setMiniToolbar(null);
+      return;
     }
-    setFormatBrush(null);
+
+    // Show Word 365 Mini Floating Selection Toolbar right above the highlighted text
+    if (text.trim().length > 0 && sel.rangeCount > 0) {
+      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (rect.width > 0 || rect.height > 0) {
+        const clampedLeft = Math.max(12, Math.min(window.innerWidth - 340, rect.left + rect.width / 2 - 155));
+        const clampedTop = Math.max(58, rect.top - 48);
+        setMiniToolbar({ top: clampedTop, left: clampedLeft, text: text.trim() });
+      }
+    } else {
+      setMiniToolbar(null);
+    }
   };
 
   // Detect clicks on inline <img>, <mark data-comment-id>, or <td>/<th> inside contentEditable
+  const refreshActiveTableMetrics = (td: HTMLTableCellElement | null) => {
+    if (!td || !editorRef.current?.contains(td)) {
+      setActiveTableMetrics(null);
+      return;
+    }
+    setActiveTableMetrics(
+      computeActiveTableMetrics(td, pagePaperRef.current, editorRef.current, payload.zoom || 100)
+    );
+  };
+
   const highlightActiveTableCell = (td: HTMLTableCellElement | null) => {
     editorRef.current?.querySelectorAll('.word-cell-active').forEach((el) => el.classList.remove('word-cell-active'));
     if (td && editorRef.current?.contains(td)) {
       td.classList.add('word-cell-active');
       selectedTableCellRef.current = td;
       setInTableCell(true);
+      refreshActiveTableMetrics(td);
     } else {
       selectedTableCellRef.current = null;
       setInTableCell(false);
+      setActiveTableMetrics(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!inTableCell) return;
+    const updateMetrics = () => {
+      const cell = selectedTableCellRef.current;
+      if (cell && editorRef.current?.contains(cell)) {
+        setActiveTableMetrics(
+          computeActiveTableMetrics(cell, pagePaperRef.current, editorRef.current, payload.zoom || 100)
+        );
+      } else {
+        setActiveTableMetrics(null);
+        setInTableCell(false);
+      }
+    };
+    const raf = requestAnimationFrame(updateMetrics);
+    window.addEventListener('resize', updateMetrics);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updateMetrics);
+    };
+  }, [inTableCell, payload.html, payload.zoom, payload.margins, payload.customMargins, payload.pageSize, payload.orientation, payload.viewMode]);
+
+  const applyRowHeightPx = (row: HTMLTableRowElement, targetPx: number) => {
+    const h = Math.max(12, Math.min(500, Math.round(targetPx)));
+    row.style.height = `${h}px`;
+    row.style.minHeight = '0px';
+    Array.from(row.children).forEach((el) => {
+      const cellEl = el as HTMLElement;
+      cellEl.style.height = `${h}px`;
+      cellEl.style.minHeight = '0px';
+      if (h <= 18) {
+        cellEl.style.paddingTop = '0px';
+        cellEl.style.paddingBottom = '0px';
+        cellEl.style.lineHeight = '1';
+        cellEl.style.fontSize = `${Math.max(9, h - 3)}px`;
+        cellEl.style.verticalAlign = 'middle';
+      } else if (h <= 26) {
+        cellEl.style.paddingTop = '1px';
+        cellEl.style.paddingBottom = '1px';
+        cellEl.style.lineHeight = '1.1';
+        cellEl.style.fontSize = '';
+        cellEl.style.verticalAlign = 'middle';
+      } else if (h <= 38) {
+        cellEl.style.paddingTop = '2px';
+        cellEl.style.paddingBottom = '2px';
+        cellEl.style.lineHeight = '1.22';
+        cellEl.style.fontSize = '';
+        cellEl.style.verticalAlign = '';
+      } else {
+        cellEl.style.paddingTop = '';
+        cellEl.style.paddingBottom = '';
+        cellEl.style.lineHeight = '';
+        cellEl.style.fontSize = '';
+        cellEl.style.verticalAlign = '';
+      }
+    });
+  };
+
+  const detectTableBorderHit = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    const cell = target?.closest('td, th') as HTMLTableCellElement | null;
+    if (!cell || !editorRef.current?.contains(cell)) return null;
+    const table = cell.closest('table') as HTMLTableElement | null;
+    const row = cell.closest('tr') as HTMLTableRowElement | null;
+    if (!table || !row || !editorRef.current.contains(table)) return null;
+
+    const rect = cell.getBoundingClientRect();
+    const nearRight = Math.abs(e.clientX - rect.right) <= 7;
+    const nearBottom = Math.abs(e.clientY - rect.bottom) <= 6;
+
+    if (nearRight) {
+      const colCount = getTableLogicalColCount(table);
+      const startCol = getLogicalColIndex(cell);
+      const rightEdgeCol = startCol + (cell.colSpan || 1) - 1;
+      const isRightmost = rightEdgeCol >= colCount - 1;
+      return { axis: 'col' as const, table, row, cell, rightEdgeCol, colCount, isRightmost };
+    }
+    if (nearBottom) {
+      return { axis: 'row' as const, table, row, cell, rightEdgeCol: 0, colCount: 1, isRightmost: false };
+    }
+    return null;
+  };
+
+  const handleCanvasMouseMove = (e: React.MouseEvent) => {
+    if (isResizingTableRef.current || isDocLocked) return;
+    const hit = detectTableBorderHit(e);
+    const nextEdge = hit ? hit.axis : null;
+    if (nextEdge !== tableHoverEdge) setTableHoverEdge(nextEdge);
+  };
+
+  const handleCanvasMouseDown = (e: React.MouseEvent) => {
+    if (isDocLocked || e.button !== 0) return;
+    const hit = detectTableBorderHit(e);
+    if (!hit) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    highlightActiveTableCell(hit.cell);
+
+    const zoom = Math.max(0.25, (payload.zoom || 100) / 100);
+    const paperEl = pagePaperRef.current;
+    const editorEl = editorRef.current;
+    if (!paperEl || !editorEl) return;
+
+    const paperRect = paperEl.getBoundingClientRect();
+    const tableRect = hit.table.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    isResizingTableRef.current = true;
+
+    if (hit.axis === 'col') {
+      const cols = ensureTableColGroup(hit.table);
+      const initialPcts = cols.map((c) => parseFloat(c.style.width) || 100 / cols.length);
+      const tableUnscaledW = Math.max(120, tableRect.width / zoom);
+      const editorStyle = window.getComputedStyle(editorEl);
+      const contentWidthPx = Math.max(
+        200,
+        editorEl.clientWidth - (parseFloat(editorStyle.paddingLeft) || 0) - (parseFloat(editorStyle.paddingRight) || 0)
+      );
+
+      const onMove = (mv: MouseEvent) => {
+        const dxUnscaled = (mv.clientX - startX) / zoom;
+        if (hit.isRightmost) {
+          const nextW = Math.max(140, Math.min(contentWidthPx, tableUnscaledW + dxUnscaled));
+          const nextTablePct = Math.max(25, Math.min(100, Math.round((nextW / contentWidthPx) * 100)));
+          hit.table.style.width = `${nextTablePct}%`;
+          const curTableRect = hit.table.getBoundingClientRect();
+          setTableResizeGuide({
+            axis: 'table',
+            posPx: (curTableRect.right - paperRect.left) / zoom,
+            startPx: (curTableRect.top - paperRect.top) / zoom,
+            lengthPx: curTableRect.height / zoom,
+            label: `${lang === 'vi' ? 'Rộng bảng' : 'Table'}: ${nextTablePct}% (${Math.round(curTableRect.width / zoom)} px)`,
+          });
+        } else {
+          const leftIdx = hit.rightEdgeCol;
+          const rightIdx = hit.rightEdgeCol + 1;
+          if (rightIdx < cols.length) {
+            const deltaPct = (dxUnscaled / tableUnscaledW) * 100;
+            const pairSum = initialPcts[leftIdx] + initialPcts[rightIdx];
+            const minPct = Math.max(6, (36 / tableUnscaledW) * 100);
+            const nextLeft = Math.max(minPct, Math.min(pairSum - minPct, initialPcts[leftIdx] + deltaPct));
+            const nextRight = pairSum - nextLeft;
+            cols[leftIdx].style.width = `${nextLeft.toFixed(2)}%`;
+            cols[rightIdx].style.width = `${nextRight.toFixed(2)}%`;
+            const curCellRect = hit.cell.getBoundingClientRect();
+            setTableResizeGuide({
+              axis: 'col',
+              posPx: (curCellRect.right - paperRect.left) / zoom,
+              startPx: (tableRect.top - paperRect.top) / zoom,
+              lengthPx: tableRect.height / zoom,
+              label: `C${leftIdx + 1}: ${Math.round(nextLeft)}% (${Math.round(curCellRect.width / zoom)} px)`,
+            });
+          }
+        }
+      };
+
+      const onUp = () => {
+        isResizingTableRef.current = false;
+        setTableResizeGuide(null);
+        setTableHoverEdge(null);
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        syncFromDom();
+        refreshActiveTableMetrics(hit.cell);
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    } else {
+      const startRowH = hit.row.getBoundingClientRect().height / zoom;
+      const onMove = (mv: MouseEvent) => {
+        const dyUnscaled = (mv.clientY - startY) / zoom;
+        const nextH = Math.max(12, Math.min(500, Math.round(startRowH + dyUnscaled)));
+        applyRowHeightPx(hit.row, nextH);
+        const curRowRect = hit.row.getBoundingClientRect();
+        setTableResizeGuide({
+          axis: 'row',
+          posPx: (curRowRect.bottom - paperRect.top) / zoom,
+          startPx: (tableRect.left - paperRect.left) / zoom,
+          lengthPx: tableRect.width / zoom,
+          label: `${lang === 'vi' ? 'Cao hàng' : 'Row'}: ${nextH} px`,
+        });
+      };
+
+      const onUp = () => {
+        isResizingTableRef.current = false;
+        setTableResizeGuide(null);
+        setTableHoverEdge(null);
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        syncFromDom();
+        refreshActiveTableMetrics(hit.cell);
+      };
+
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    }
+  };
+
+  const startTableCornerResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const cell = selectedTableCellRef.current;
+    const table = cell?.closest('table') as HTMLTableElement | null;
+    const paperEl = pagePaperRef.current;
+    const editorEl = editorRef.current;
+    if (!cell || !table || !paperEl || !editorEl) return;
+
+    ensureTableColGroup(table);
+    const zoom = Math.max(0.25, (payload.zoom || 100) / 100);
+    const paperRect = paperEl.getBoundingClientRect();
+    const startTableW = table.getBoundingClientRect().width / zoom;
+    const startX = e.clientX;
+    const editorStyle = window.getComputedStyle(editorEl);
+    const contentWidthPx = Math.max(
+      200,
+      editorEl.clientWidth - (parseFloat(editorStyle.paddingLeft) || 0) - (parseFloat(editorStyle.paddingRight) || 0)
+    );
+    isResizingTableRef.current = true;
+
+    const onMove = (mv: MouseEvent) => {
+      const dxUnscaled = (mv.clientX - startX) / zoom;
+      const nextW = Math.max(140, Math.min(contentWidthPx, startTableW + dxUnscaled));
+      const nextPct = Math.max(25, Math.min(100, Math.round((nextW / contentWidthPx) * 100)));
+      table.style.width = `${nextPct}%`;
+      const curTableRect = table.getBoundingClientRect();
+      setTableResizeGuide({
+        axis: 'table',
+        posPx: (curTableRect.right - paperRect.left) / zoom,
+        startPx: (curTableRect.top - paperRect.top) / zoom,
+        lengthPx: curTableRect.height / zoom,
+        label: `${lang === 'vi' ? 'Rộng bảng' : 'Table'}: ${nextPct}% (${Math.round(curTableRect.width / zoom)} px)`,
+      });
+    };
+
+    const onUp = () => {
+      isResizingTableRef.current = false;
+      setTableResizeGuide(null);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      syncFromDom();
+      refreshActiveTableMetrics(cell);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleCanvasContextMenu = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement | null;
+    const td = target?.closest('td, th') as HTMLTableCellElement | null;
+    if (td && editorRef.current?.contains(td)) {
+      e.preventDefault();
+      highlightActiveTableCell(td);
+      setTableContextMenu({ x: e.clientX, y: e.clientY });
     }
   };
 
@@ -656,6 +1090,28 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         const textNode = sel.anchorNode as Text;
         const offset = sel.anchorOffset;
         const before = textNode.data.slice(0, offset);
+        // 1. Check User Text Expander Snippets (/quochieu, /chuky, /stk...)
+        const lowerBefore = before.toLowerCase();
+        const matchedSnippet = textSnippets.find((sn) => {
+          if (!sn.enabled || !lowerBefore.endsWith(sn.trigger.toLowerCase())) return false;
+          const prevChar = before.slice(0, before.length - sn.trigger.length).slice(-1);
+          return !prevChar || /\s|[\u00A0(]/.test(prevChar);
+        });
+        if (matchedSnippet) {
+          e.preventDefault();
+          const startPos = offset - matchedSnippet.trigger.length;
+          textNode.deleteData(startPos, matchedSnippet.trigger.length);
+          const range = document.createRange();
+          range.setStart(textNode, startPos);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          document.execCommand('insertHTML', false, sanitizeDocumentHtml(matchedSnippet.html));
+          syncFromDom();
+          notify(`Đã bung gõ tắt "${matchedSnippet.trigger}" (${matchedSnippet.title})`);
+          return;
+        }
+        // 2. Built-in AutoCorrect rules
         const activeRules = (payload.autoCorrectRules ?? DEFAULT_VN_AUTOCORRECT_RULES).filter((r) => r.enabled);
         const matched = activeRules.find((r) => {
           if (!before.endsWith(r.trigger)) return false;
@@ -771,9 +1227,85 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         firstLineIndentCm: 0,
         pageColor: 'white',
       },
+      editorial_press: {
+        documentTheme: 'editorial_press',
+        fontFamily: 'Playfair Display',
+        margins: 'normal',
+        customMargins: { top: 2.4, bottom: 2.4, left: 2.5, right: 2.5 },
+        lineSpacing: 1.6,
+        firstLineIndentCm: 0.8,
+        pageColor: 'ivory',
+      },
     };
     onChange({ ...payload, ...presets[themeId] });
     notify(`Đã áp dụng Bộ chủ đề "${themeId}" cho toàn bộ tài liệu!`);
+  };
+
+  // Original Word Parity Helpers: Bookmarks, Merge Highlight, Proofing Replace
+  const handleAddBookmark = (rawName: string) => {
+    const cleanName = rawName.replace(/\s+/g, '_').replace(/["<>]/g, '');
+    if (!cleanName) return;
+    const snippet = window.getSelection()?.toString().trim().slice(0, 50) || '';
+    const bm = { id: `bm_${Date.now()}`, name: cleanName, snippet, createdAt: Date.now() };
+    insertHtmlAtCursor(
+      `<span class="word-bookmark" data-bookmark="${cleanName}" title="Bookmark: ${cleanName}">⚑ ${cleanName}</span> `,
+      { bookmarks: [bm, ...(payload.bookmarks || [])] }
+    );
+    notify(`Đã gắn Bookmark #${cleanName} tại vị trí con trỏ!`);
+  };
+
+  const jumpToBookmark = (name: string) => {
+    const el = editorRef.current?.querySelector(`[data-bookmark="${name}"]`) as HTMLElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.style.outline = '2px solid #2563eb';
+      setTimeout(() => {
+        el.style.outline = '';
+      }, 1500);
+    } else {
+      notify(`Không tìm thấy vị trí Bookmark #${name} trong văn bản.`);
+    }
+  };
+
+  const deleteBookmark = (id: string, name: string) => {
+    const el = editorRef.current?.querySelector(`[data-bookmark="${name}"]`);
+    if (el) {
+      el.remove();
+      syncFromDom({ bookmarks: (payload.bookmarks || []).filter((b) => b.id !== id) });
+    } else {
+      onChange({ ...payload, bookmarks: (payload.bookmarks || []).filter((b) => b.id !== id) });
+    }
+  };
+
+  const toggleHighlightMergeFields = () => {
+    if (!editorRef.current) return;
+    const next = !payload.highlightMergeFields;
+    if (next) {
+      const updated = editorRef.current.innerHTML.replace(
+        /(?<!word-merge-hl">)(\{\{[A-Za-z0-9_\u00C0-\u1EF9]+\}\})/g,
+        '<span class="word-merge-hl">$1</span>'
+      );
+      editorRef.current.innerHTML = sanitizeDocumentHtml(updated);
+    } else {
+      editorRef.current.querySelectorAll('span.word-merge-hl').forEach((sp) => {
+        const txt = document.createTextNode(sp.textContent || '');
+        sp.replaceWith(txt);
+      });
+    }
+    syncFromDom({ highlightMergeFields: next });
+    notify(next ? 'Đã tô sáng tất cả Trường trộn {{...}}!' : 'Đã tắt tô sáng Trường trộn.');
+  };
+
+  const replaceTextInDoc = (from: string, to: string) => {
+    if (!editorRef.current || !from) return;
+    const cur = editorRef.current.innerHTML;
+    if (cur.includes(from)) {
+      editorRef.current.innerHTML = sanitizeDocumentHtml(cur.replace(from, to));
+      syncFromDom();
+      notify(`Đã thay "${from}" → "${to}"!`);
+    } else {
+      notify(`Không tìm thấy cụm "${from}" để thay tự động.`);
+    }
   };
 
   const applyParagraphFormatting = (patch: Partial<WordPayload>) => {
@@ -898,6 +1430,21 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       | 'addColLeft'
       | 'addColRight'
       | 'delCol'
+      | 'clearCell'
+      | 'delCellShiftLeft'
+      | 'delCellShiftUp'
+      | 'widenCol'
+      | 'narrowCol'
+      | 'setColWidthPct'
+      | 'distributeCols'
+      | 'autoFitTable'
+      | 'setTableWidthPct'
+      | 'alignTableLeft'
+      | 'alignTableCenter'
+      | 'alignTableRight'
+      | 'incRowHeight'
+      | 'decRowHeight'
+      | 'setRowHeightPx'
       | 'mergeRight'
       | 'mergeDown'
       | 'splitCell'
@@ -910,8 +1457,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       | 'delTable',
     extra?: string
   ) => {
-    const cell = selectedTableCellRef.current;
-    const table = cell?.closest('table');
+    let cell = selectedTableCellRef.current;
+    if (!cell || !editorRef.current?.contains(cell)) {
+      const sel = window.getSelection();
+      const node = sel?.anchorNode;
+      const el = node?.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node?.parentElement;
+      cell = (el?.closest('td, th') as HTMLTableCellElement | null) || null;
+    }
+    const table = cell?.closest('table') as HTMLTableElement | null;
     if (!cell || !table || !editorRef.current?.contains(table)) {
       notify(lang === 'vi' ? 'Hãy bấm vào một ô bất kỳ trong bảng trước!' : 'Click any table cell first!');
       return;
@@ -943,10 +1496,165 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
     const row = cell.closest('tr') as HTMLTableRowElement | null;
     if (!row) return;
-    const colIndex = Array.from(row.children).indexOf(cell);
+    const colIndex = getLogicalColIndex(cell);
+    const colCount = getTableLogicalColCount(table);
+
+    if (action === 'clearCell') {
+      cell.innerHTML = '&nbsp;';
+      highlightActiveTableCell(cell);
+      syncFromDom();
+      notify(lang === 'vi' ? 'Đã xóa nội dung ô!' : 'Cleared cell!');
+      return;
+    }
+
+    if (action === 'delCellShiftLeft') {
+      const sibling =
+        (cell.nextElementSibling as HTMLTableCellElement | null) ||
+        (cell.previousElementSibling as HTMLTableCellElement | null);
+      if (row.children.length <= 1) {
+        const allRows = Array.from(table.querySelectorAll('tr'));
+        if (allRows.length <= 1) {
+          const wrapper = table.closest('.word-excel-link');
+          (wrapper || table).remove();
+          highlightActiveTableCell(null);
+        } else {
+          const rIdx = allRows.indexOf(row);
+          const nextRow = allRows[rIdx + 1] || allRows[rIdx - 1];
+          row.remove();
+          highlightActiveTableCell((nextRow?.children[0] as HTMLTableCellElement | null) || null);
+        }
+      } else {
+        cell.remove();
+        highlightActiveTableCell(sibling);
+      }
+      syncFromDom();
+      notify(lang === 'vi' ? 'Đã xóa ô (dịch các ô bên phải sang trái)!' : 'Deleted cell (shifted left)!');
+      return;
+    }
+
+    if (action === 'delCellShiftUp') {
+      const allRows = Array.from(table.querySelectorAll('tr')) as HTMLTableRowElement[];
+      const curRowIdx = allRows.indexOf(row);
+      for (let i = curRowIdx; i < allRows.length - 1; i++) {
+        const curHit = getCellAtLogicalCol(allRows[i], colIndex);
+        const nextHit = getCellAtLogicalCol(allRows[i + 1], colIndex);
+        if (curHit && nextHit) {
+          curHit.cell.innerHTML = nextHit.cell.innerHTML;
+        }
+      }
+      const lastRow = allRows[allRows.length - 1];
+      const lastHit = getCellAtLogicalCol(lastRow, colIndex);
+      if (lastHit) {
+        lastHit.cell.innerHTML = '&nbsp;';
+      }
+      // If the bottom row is now completely empty and there are multiple rows, remove it cleanly
+      if (
+        allRows.length > 1 &&
+        Array.from(lastRow.children).every((c) => !(c.textContent || '').replace(/\u00A0/g, '').trim())
+      ) {
+        if (lastRow === row) {
+          const prevCell = getCellAtLogicalCol(allRows[allRows.length - 2], colIndex)?.cell || null;
+          lastRow.remove();
+          highlightActiveTableCell(prevCell);
+        } else {
+          lastRow.remove();
+          highlightActiveTableCell(cell);
+        }
+      } else {
+        highlightActiveTableCell(cell);
+      }
+      syncFromDom();
+      notify(lang === 'vi' ? 'Đã xóa ô (dịch dữ liệu bên dưới lên)!' : 'Deleted cell (shifted up)!');
+      return;
+    }
+
+    if (action === 'widenCol' || action === 'narrowCol') {
+      const cols = ensureTableColGroup(table);
+      const curPct = parseFloat(cols[colIndex]?.style.width || '') || 100 / Math.max(1, cols.length);
+      const delta = action === 'widenCol' ? 5 : -5;
+      setTableColumnWidthPct(table, colIndex, curPct + delta);
+      syncFromDom();
+      refreshActiveTableMetrics(cell);
+      return;
+    }
+
+    if (action === 'setColWidthPct') {
+      const targetPct = parseFloat(extra || '');
+      if (Number.isFinite(targetPct) && targetPct > 0) {
+        setTableColumnWidthPct(table, colIndex, targetPct);
+        syncFromDom();
+        refreshActiveTableMetrics(cell);
+      }
+      return;
+    }
+
+    if (action === 'distributeCols') {
+      const cols = ensureTableColGroup(table);
+      const equalPct = Number((100 / Math.max(1, cols.length)).toFixed(2));
+      cols.forEach((c) => {
+        c.style.width = `${equalPct}%`;
+      });
+      table.style.tableLayout = 'fixed';
+      syncFromDom();
+      refreshActiveTableMetrics(cell);
+      notify(lang === 'vi' ? `Đã chia đều ${cols.length} cột (${equalPct}%/cột)!` : 'Distributed columns evenly!');
+      return;
+    }
+
+    if (action === 'autoFitTable') {
+      const cg = table.querySelector(':scope > colgroup');
+      if (cg) cg.remove();
+      table.querySelectorAll('th, td').forEach((el) => {
+        (el as HTMLElement).style.width = '';
+      });
+      table.style.tableLayout = 'auto';
+      table.style.width = '100%';
+      syncFromDom();
+      refreshActiveTableMetrics(cell);
+      notify(lang === 'vi' ? 'Đã bật tự co giãn cột theo nội dung (AutoFit)!' : 'Applied AutoFit to table!');
+      return;
+    }
+
+    if (action === 'setTableWidthPct') {
+      const pct = Math.max(25, Math.min(100, parseInt(extra || '100', 10) || 100));
+      ensureTableColGroup(table);
+      table.style.width = `${pct}%`;
+      syncFromDom();
+      refreshActiveTableMetrics(cell);
+      notify(lang === 'vi' ? `Đã đặt chiều rộng bảng: ${pct}%` : `Set table width to ${pct}%`);
+      return;
+    }
+
+    if (action === 'alignTableLeft' || action === 'alignTableCenter' || action === 'alignTableRight') {
+      if (action === 'alignTableLeft') {
+        table.style.marginLeft = '0';
+        table.style.marginRight = 'auto';
+      } else if (action === 'alignTableCenter') {
+        table.style.marginLeft = 'auto';
+        table.style.marginRight = 'auto';
+      } else {
+        table.style.marginLeft = 'auto';
+        table.style.marginRight = '0';
+      }
+      syncFromDom();
+      refreshActiveTableMetrics(cell);
+      return;
+    }
+
+    if (action === 'incRowHeight' || action === 'decRowHeight' || action === 'setRowHeightPx') {
+      const zoom = Math.max(0.25, (payload.zoom || 100) / 100);
+      const curH = Math.round(row.getBoundingClientRect().height / zoom);
+      const nextH =
+        action === 'setRowHeightPx'
+          ? Math.max(12, Math.min(500, parseInt(extra || String(curH), 10) || curH))
+          : Math.max(12, Math.min(500, curH + (action === 'incRowHeight' ? 4 : -4)));
+      applyRowHeightPx(row, nextH);
+      syncFromDom();
+      refreshActiveTableMetrics(cell);
+      return;
+    }
 
     if (action === 'addRowAbove' || action === 'addRowBelow') {
-      const colCount = Array.from(row.children).reduce((acc, el) => acc + ((el as HTMLTableCellElement).colSpan || 1), 0) || 3;
       const newRow = document.createElement('tr');
       for (let i = 0; i < colCount; i++) {
         const td = document.createElement('td');
@@ -956,30 +1664,92 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       if (action === 'addRowAbove') row.parentElement?.insertBefore(newRow, row);
       else row.parentElement?.insertBefore(newRow, row.nextSibling);
     } else if (action === 'delRow') {
-      if (table.querySelectorAll('tr').length <= 1) {
-        table.remove();
+      const allRows = Array.from(table.querySelectorAll('tr'));
+      if (allRows.length <= 1) {
+        const wrapper = table.closest('.word-excel-link');
+        (wrapper || table).remove();
         highlightActiveTableCell(null);
       } else {
+        const rIdx = allRows.indexOf(row);
+        const fallbackRow = (allRows[rIdx + 1] || allRows[rIdx - 1]) as HTMLTableRowElement | undefined;
         row.remove();
-        highlightActiveTableCell(null);
+        const nextCell = fallbackRow
+          ? getCellAtLogicalCol(fallbackRow, colIndex)?.cell || (fallbackRow.children[0] as HTMLTableCellElement | null)
+          : null;
+        highlightActiveTableCell(nextCell);
       }
     } else if (action === 'addColLeft' || action === 'addColRight') {
+      const insertAtCol = action === 'addColLeft' ? colIndex : colIndex + (cell.colSpan || 1);
+      const existingCg = table.querySelector(':scope > colgroup');
+      if (existingCg) {
+        const existingCols = Array.from(existingCg.querySelectorAll('col')) as HTMLTableColElement[];
+        const pcts = existingCols.map((c) => parseFloat(c.style.width) || 100 / Math.max(1, existingCols.length));
+        const newColPct = Number((100 / (pcts.length + 1)).toFixed(2));
+        pcts.splice(Math.min(insertAtCol, pcts.length), 0, newColPct);
+        const norm = normalizeColPercents(pcts);
+        existingCg.innerHTML = '';
+        norm.forEach((p) => {
+          const colEl = document.createElement('col');
+          colEl.style.width = `${p}%`;
+          existingCg.appendChild(colEl);
+        });
+      }
       Array.from(table.querySelectorAll('tr')).forEach((r, idx) => {
-        const isHead = idx === 0 && Boolean(r.querySelector('th'));
+        const tr = r as HTMLTableRowElement;
+        const isHead = idx === 0 && Boolean(tr.querySelector('th'));
         const el = document.createElement(isHead ? 'th' : 'td');
-        el.innerHTML = isHead ? `Cột ${r.children.length + 1}` : '&nbsp;';
-        const refNode = action === 'addColLeft' ? r.children[colIndex] || null : r.children[colIndex + 1] || null;
-        r.insertBefore(el, refNode);
+        el.innerHTML = isHead ? `Cột ${colCount + 1}` : '&nbsp;';
+        const hit = getCellAtLogicalCol(tr, insertAtCol);
+        if (hit && hit.startCol < insertAtCol && (hit.cell.colSpan || 1) > 1) {
+          hit.cell.colSpan = (hit.cell.colSpan || 1) + 1;
+        } else {
+          tr.insertBefore(el, hit?.cell || null);
+        }
       });
     } else if (action === 'delCol') {
-      const rows = Array.from(table.querySelectorAll('tr'));
-      if (row.children.length <= 1) {
-        table.remove();
+      const rows = Array.from(table.querySelectorAll('tr')) as HTMLTableRowElement[];
+      if (colCount <= 1) {
+        const wrapper = table.closest('.word-excel-link');
+        (wrapper || table).remove();
         highlightActiveTableCell(null);
       } else {
-        rows.forEach((r) => r.children[colIndex]?.remove());
-        highlightActiveTableCell(null);
+        // Keep colgroup synced & re-normalized to 100%
+        const existingCg = table.querySelector(':scope > colgroup');
+        if (existingCg) {
+          const existingCols = Array.from(existingCg.querySelectorAll('col')) as HTMLTableColElement[];
+          if (existingCols[colIndex]) existingCols[colIndex].remove();
+          const remaining = Array.from(existingCg.querySelectorAll('col')) as HTMLTableColElement[];
+          const norm = normalizeColPercents(
+            remaining.map((c) => parseFloat(c.style.width) || 100 / Math.max(1, remaining.length))
+          );
+          remaining.forEach((c, i) => {
+            c.style.width = `${norm[i]}%`;
+          });
+        }
+        rows.forEach((r) => {
+          const hit = getCellAtLogicalCol(r, colIndex);
+          if (!hit) return;
+          if ((hit.cell.colSpan || 1) > 1) {
+            hit.cell.colSpan = hit.cell.colSpan - 1;
+          } else {
+            hit.cell.remove();
+          }
+          if (r.children.length === 0) r.remove();
+        });
+        if (table.querySelectorAll('tr').length === 0) {
+          const wrapper = table.closest('.word-excel-link');
+          (wrapper || table).remove();
+          highlightActiveTableCell(null);
+        } else {
+          const safeRow = table.contains(row) ? row : (table.querySelector('tr') as HTMLTableRowElement | null);
+          const nextCell = safeRow
+            ? getCellAtLogicalCol(safeRow, Math.max(0, Math.min(colIndex, getTableLogicalColCount(table) - 1)))?.cell ||
+              (safeRow.children[0] as HTMLTableCellElement | null)
+            : null;
+          highlightActiveTableCell(nextCell);
+        }
       }
+      notify(lang === 'vi' ? 'Đã xóa cột!' : 'Deleted column!');
     } else if (action === 'mergeRight') {
       const next = cell.nextElementSibling as HTMLTableCellElement | null;
       if (!next) {
@@ -992,7 +1762,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       next.remove();
     } else if (action === 'mergeDown') {
       const nextRow = row.nextElementSibling as HTMLTableRowElement | null;
-      const below = nextRow?.children[colIndex] as HTMLTableCellElement | undefined;
+      const below = nextRow ? getCellAtLogicalCol(nextRow, colIndex)?.cell : undefined;
       if (!below) {
         notify('Không có ô bên dưới để gộp!');
         return;
@@ -1016,22 +1786,22 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         if (nextRow) {
           const td = document.createElement('td');
           td.innerHTML = '&nbsp;';
-          nextRow.insertBefore(td, nextRow.children[colIndex] || null);
+          const hit = getCellAtLogicalCol(nextRow, colIndex);
+          nextRow.insertBefore(td, hit?.cell || null);
         }
       } else {
-        // Split a single cell into 2 horizontally by expanding other rows' last cell or adding a sibling cell
         const td = document.createElement(cell.tagName.toLowerCase());
         td.innerHTML = '&nbsp;';
         row.insertBefore(td, cell.nextSibling);
       }
     } else if (action === 'sortAsc' || action === 'sortDesc') {
       const tbody = table.querySelector('tbody') || table;
-      const allTrs = Array.from(tbody.querySelectorAll('tr'));
+      const allTrs = Array.from(tbody.querySelectorAll('tr')) as HTMLTableRowElement[];
       const hasInlineHeader = !table.querySelector('thead') && allTrs[0]?.querySelector('th');
       const sortable = hasInlineHeader ? allTrs.slice(1) : allTrs;
       sortable.sort((a, b) => {
-        const av = (a.children[colIndex]?.textContent || '').trim();
-        const bv = (b.children[colIndex]?.textContent || '').trim();
+        const av = (getCellAtLogicalCol(a, colIndex)?.cell.textContent || '').trim();
+        const bv = (getCellAtLogicalCol(b, colIndex)?.cell.textContent || '').trim();
         const an = Number(av.replace(/[^\d.-]/g, ''));
         const bn = Number(bv.replace(/[^\d.-]/g, ''));
         if (av && bv && !Number.isNaN(an) && !Number.isNaN(bn)) {
@@ -1042,13 +1812,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       sortable.forEach((tr) => tbody.appendChild(tr));
       notify(action === 'sortAsc' ? 'Đã sắp xếp cột bảng A → Z!' : 'Đã sắp xếp cột bảng Z → A!');
     } else if (action === 'formulaSum' || action === 'formulaAvg' || action === 'formulaCount') {
-      const allRows = Array.from(table.querySelectorAll('tr'));
+      const allRows = Array.from(table.querySelectorAll('tr')) as HTMLTableRowElement[];
       const curRowIdx = allRows.indexOf(row);
       const nums: number[] = [];
       for (let i = 0; i < curRowIdx; i++) {
-        const txt = (allRows[i].children[colIndex]?.textContent || '').trim();
-        const cleaned = txt.replace(/[.,\s₫đ$%]/g, (m) => (m === '.' ? '' : '')).replace(/[^\d-]/g, '');
-        // Better numeric parser supporting VN thousands (1.200.000) or standard decimals
+        const txt = (getCellAtLogicalCol(allRows[i], colIndex)?.cell.textContent || '').trim();
+        const cleaned = txt.replace(/[.,\s₫đ$%]/g, '').replace(/[^\d-]/g, '');
         const rawNumStr = txt.replace(/[^\d.,-]/g, '');
         const parsed =
           rawNumStr.includes('.') && rawNumStr.split('.').slice(1).every((p) => p.length === 3)
@@ -1070,10 +1839,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       notify(`Đã tính ${action === 'formulaSum' ? '=SUM(ABOVE)' : action === 'formulaAvg' ? '=AVG(ABOVE)' : '=COUNT(ABOVE)'} (${nums.length} ô)!`);
     }
 
-    if (extra) {
-      // unused
-    }
     syncFromDom();
+    refreshActiveTableMetrics(selectedTableCellRef.current);
   };
 
   const styleActiveTable = (patch: {
@@ -1418,14 +2185,29 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   };
 
   const insertTable = (rows: number, cols: number) => {
+    const colPct = Number((100 / Math.max(1, cols)).toFixed(2));
+    const colGroupHtml = `<colgroup>${Array.from({ length: cols }, () => `<col style="width:${colPct}%"/>`).join('')}</colgroup>`;
     const headerCells = Array.from({ length: cols }, (_, i) => `<th>Cột ${i + 1}</th>`).join('');
     const bodyRows = Array.from({ length: Math.max(1, rows - 1) }, () => {
       const cells = Array.from({ length: cols }, () => '<td>&nbsp;</td>').join('');
       return `<tr>${cells}</tr>`;
     }).join('');
-    insertHtmlAtCursor(`<table><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table><p><br/></p>`);
+    insertHtmlAtCursor(
+      `<table style="width:100%;table-layout:fixed;">${colGroupHtml}<thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table><p><br/></p>`
+    );
     setShowTablePicker(false);
-    notify(lang === 'vi' ? `Đã chèn bảng ${rows} hàng × ${cols} cột!` : `Inserted ${rows} × ${cols} table!`);
+    // Auto-select the first cell of the newly inserted table so resize handles & delete controls appear immediately
+    requestAnimationFrame(() => {
+      const tables = editorRef.current?.querySelectorAll('table');
+      const latestTable = tables && tables.length > 0 ? tables[tables.length - 1] : null;
+      const firstCell = latestTable?.querySelector('th, td') as HTMLTableCellElement | null;
+      if (firstCell) highlightActiveTableCell(firstCell);
+    });
+    notify(
+      lang === 'vi'
+        ? `Đã chèn bảng ${rows}×${cols} — kéo viền cột/hàng để đổi độ rộng, bấm chuột phải hoặc thanh công cụ để xóa ô/cột!`
+        : `Inserted ${rows} × ${cols} table — drag borders to resize!`
+    );
   };
 
   const insertVnOfficialHeader = () => {
@@ -1714,22 +2496,16 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     setAiLoading(true);
     setAiError('');
     try {
-      const res = await fetch('/api/ai/word', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: actionToRun,
-          prompt: aiPrompt || title,
-          content: editorRef.current?.innerHTML || payload.html,
-          language: aiLang,
-          tone: aiTone,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'AI error');
-      setAiPreviewHtml(sanitizeDocumentHtml(data.html || ''));
+      const html = localWordAssist(
+        actionToRun,
+        aiPrompt || title,
+        editorRef.current?.innerHTML || payload.html,
+        aiLang,
+        aiTone
+      );
+      setAiPreviewHtml(sanitizeDocumentHtml(html));
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'Không thể kết nối AI');
+      setAiError(err instanceof Error ? err.message : 'Không thể xử lý văn bản');
     } finally {
       setAiLoading(false);
     }
@@ -1809,7 +2585,72 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     { id: 'mailings', vi: 'Trộn thư', en: 'Mailings' },
     { id: 'review', vi: 'Xem xét', en: 'Review' },
     { id: 'view', vi: 'Hiển thị', en: 'View' },
+    { id: 'help', vi: 'Trợ giúp', en: 'Help' },
   ];
+
+  // Microsoft Word "Tell me what you want to do" Quick Command Search Actions
+  const tellMeActions = useMemo(
+    () => [
+      { label: 'Chèn Bảng 4×4 (Table)', kw: 'bang table chen', run: () => insertTable(4, 4) },
+      { label: 'Chèn Chữ Nghệ thuật (WordArt)', kw: 'wordart chu nghe thuat', run: () => setShowWordArtModal(true) },
+      { label: 'Chèn SmartArt Pro (Sơ đồ tổ chức / Quy trình)', kw: 'smartart so do', run: () => setSmartArtChartTab('smartart') },
+      { label: 'Chèn Biểu đồ Word (Cột / Đường / Tròn)', kw: 'bieu do chart', run: () => setSmartArtChartTab('chart') },
+      { label: 'Chèn Textbox có 8 nút kéo giãn', kw: 'textbox hop van ban', run: () => insertTextbox('rect') },
+      { label: 'Ký tay điện tử & Đóng dấu Mộc đỏ', kw: 'ky tay moc dau signature stamp', run: () => setShowSignStampModal(true) },
+      { label: 'Chèn Trang bìa chuyên nghiệp (Cover Page)', kw: 'trang bia cover page', run: () => setShowCoverPageModal(true) },
+      { label: 'Chèn Công thức Toán học (Equation)', kw: 'cong thuc toan equation', run: () => setShowEquationModal(true) },
+      { label: 'Đoạn văn & Tab chấm ... (Paragraph & Tabs)', kw: 'doan van tab cham paragraph', run: () => setShowParagraphModal(true) },
+      { label: 'Quản lý Trích dẫn & Tài liệu tham khảo (APA/TCVN)', kw: 'trich dan citation bibliography', run: () => setShowCitationModal(true) },
+      { label: 'Tạo Phong bì & Nhãn dán (Envelopes & Labels)', kw: 'phong bi nhan dan envelope label', run: () => setEnvelopeModalTab('envelope') },
+      { label: 'Trộn thư từ Excel (Mail Merge)', kw: 'tron thu mail merge', run: () => setShowMailMergeModal(true) },
+      { label: 'Kiểm tra Chính tả & Ngữ pháp (Spelling)', kw: 'chinh ta ngu phap spelling grammar', run: () => setProofingModalTab('proofing') },
+      { label: 'Tra Từ điển Đồng nghĩa (Thesaurus)', kw: 'dong nghia thesaurus tu dien', run: () => setProofingModalTab('thesaurus') },
+      { label: 'Dịch nhanh văn bản (Translate)', kw: 'dich translate ngon ngu', run: () => setProofingModalTab('translate') },
+      { label: 'AI Copilot chuẩn hóa Nghị định 30 & Tóm tắt', kw: 'ai copilot nd30 tom tat', run: () => setShowWord365Copilot(true) },
+      { label: 'Kiểm tra Chuẩn tài liệu (Document Inspector)', kw: 'inspector kiem tra chuan accessibility', run: () => setShowInspectorModal(true) },
+      { label: 'Đọc tập trung (Focus Mode / Immersive Reader)', kw: 'doc tap trung focus mode read', run: () => setShowImmersiveReader(true) },
+      { label: 'Chia đôi màn hình (Split View)', kw: 'chia doi split view', run: () => setSplitView((v) => !v) },
+      { label: 'Bật/Tắt Thanh Điều hướng 3-in-1 (Navigation Pane)', kw: 'dieu huong muc luc navigation', run: () => setShowOutline((v) => !v) },
+      { label: 'Quản lý Lớp đối tượng (Selection Pane)', kw: 'selection pane lop arrange', run: () => setShowSelectionPane((v) => !v) },
+      { label: 'Lịch sử Phiên bản & Khôi phục (Version History)', kw: 'lich su phien ban version history', run: () => setShowVersionHistory(true) },
+      { label: 'Thống kê từ & Thuộc tính tệp (Word Count)', kw: 'thong ke tu word count properties', run: () => setShowWordCountModal(true) },
+      { label: 'Gõ tắt AutoCorrect (/chxh, /ngay...)', kw: 'go tat autocorrect', run: () => setShowAutoCorrectModal(true) },
+      { label: 'Xem trước khi in & Canh lề (Print Preview)', kw: 'in print preview le', run: () => setBackstageTab('print') },
+      { label: 'Xuất tệp Microsoft Word (.DOCX)', kw: 'xuat docx export', run: () => exportDocument('docx') },
+      { label: 'Đọc số tiền thành chữ Tiếng Việt (125.000.000 → chữ)', kw: 'doc so tien thanh chu vnd', run: () => setVnUtilityTab('number_words') },
+      { label: 'Chuyển mã Font TCVN3 / VNI ↔ Unicode', kw: 'chuyen ma font tcvn3 vni unicode', run: () => setVnUtilityTab('font_convert') },
+      { label: 'Tiện ích Văn bản (Bỏ dấu, Chuẩn hóa, Xóa trùng, Sắp xếp)', kw: 'tien ich van ban bo dau chuan hoa', run: () => setVnUtilityTab('text_tools') },
+      { label: 'OCR Trích xuất chữ & bảng từ Ảnh / PDF scan vào Word', kw: 'ocr anh pdf scan trich xuat', run: () => setShowOcrModal(true) },
+      { label: 'Bảng tính Mini tự tính công thức trong Word (=SUM, =B2*C2)', kw: 'bang tinh mini cong thuc sum bao gia', run: () => setShowMiniFormulaModal(true) },
+      { label: 'Kho 52 Biểu mẫu Hành chính – Kế toán – Nhân sự – Hợp đồng', kw: 'kho 52 bieu mau hop dong don tu bang luong', run: () => setShowTemplateLib50(true) },
+      { label: 'Trình Ký số + Mộc dấu + Mã QR Xác thực → Xuất PDF', kw: 'ky so qr xac thuc moc dau pdf', run: () => setShowDigitalSignQrModal(true) },
+      { label: 'So sánh 2 Văn bản Song song (Side-by-Side Sync Scroll)', kw: 'so sanh song song sync scroll diff', run: () => setShowSideCompareModal(true) },
+      { label: 'Ghi chú dán (Sticky Notes) & Bộ đếm Pomodoro / Focus Mode', kw: 'ghi chu dan sticky notes pomodoro focus', run: () => { setShowStickyNotes(true); setShowPomodoroBar(true); } },
+      { label: 'Chèn Hình khối (Insert Shapes — 24 hình chuẩn Word)', kw: 'chen hinh khoi insert shapes mui ten ngoi sao', run: () => setShowShapesModal(true) },
+      { label: 'Vẽ Sơ đồ Tổ chức (Org Chart) & Lưu đồ Quy trình (Flowchart)', kw: 'so do to chuc org chart flowchart luu do', run: () => setShowDiagramModal(true) },
+      { label: 'PDF Studio — Gộp, Tách, Xoay, Watermark & PDF sang Ảnh', kw: 'pdf studio gop tach xoay watermark', run: () => setShowPdfStudioModal(true) },
+      { label: 'Tạo Mã QR Thanh toán VietQR (Napas) & Mã Vạch Barcode', kw: 'vietqr qr chuyen khoan ngan hang barcode ma vach', run: () => setShowVietQrModal(true) },
+      { label: 'Tính Lương Gross ↔ Net · Ngày công · Lãi vay & Khấu hao', kw: 'tinh luong gross net bhxh thue tncn ngay cong lai vay khau hao', run: () => setShowVnCalcModal(true) },
+      { label: 'Sổ Danh bạ Đối tác CRM Mini & Tự động điền Hợp đồng', kw: 'danh ba doi tac crm auto fill hop dong khach hang', run: () => setShowCrmModal(true) },
+      { label: 'Che mờ Bảo mật (Redaction ẩn CCCD, SĐT, Email, STK)', kw: 'che mo bao mat redact cccd sdt email an thong tin', run: () => setShowRedactionModal(true) },
+      { label: 'Ký nháy từng trang & Sổ Cấp số Công văn Tự động tăng', kw: 'ky nhay cap so cong van tu dong', run: () => setShowInitialsNumberingModal(true) },
+      { label: 'Tạo Báo giá / Hóa đơn / Phiếu thu-chi (+ Đọc tiền & VietQR)', kw: 'bao gia hoa don phieu thu phieu chi doc tien vietqr', run: () => setShowInvoiceModal(true) },
+      { label: 'Chuyển đổi bảng mã Tiếng Việt (TCVN3 / VNI ↔ Unicode) & Dấu thanh', kw: 'tcvn3 vni unicode chuyen ma font dau thanh oa uy', run: () => setShowVnEncodingModal(true) },
+      { label: 'Xưởng tạo Con dấu điện tử (Dấu tròn Công ty & Dấu vuông Sao y/Khẩn)', kw: 'con dau tron vuong sao y ban chinh da thu tien khan mat', run: () => setShowStampStudioModal(true) },
+      { label: 'So sánh 2 phiên bản văn bản Word (Redline Compare từng từ)', kw: 'so sanh redline compare diff hop dong', run: () => setShowRedlineCompareModal(true) },
+      { label: 'Gõ tắt cụm văn bản nhanh (/quochieu, /chuky, /stk — Text Expander)', kw: 'go tat snippets text expander mau nhanh', run: () => setShowSnippetsModal(true) },
+      { label: 'Khóa / Mở khóa file mật bằng mã hóa AES-256-GCM (.vina.enc)', kw: 'khoa mat khau ma hoa aes 256 bao mat file', run: () => setShowAesVaultModal(true) },
+    ],
+    []
+  );
+
+  const filteredTellMe = useMemo(() => {
+    const q = tellMeQuery.trim().toLowerCase();
+    if (!q) return tellMeActions.slice(0, 8);
+    return tellMeActions.filter(
+      (a) => a.label.toLowerCase().includes(q) || a.kw.toLowerCase().includes(q)
+    ).slice(0, 10);
+  }, [tellMeQuery, tellMeActions]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0 bg-slate-100 dark:bg-slate-950 relative">
@@ -1820,8 +2661,20 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         </div>
       )}
 
-      {/* Authentic Microsoft Word Blue Ribbon Tab Bar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2 px-3 pt-1.5 bg-[#2B579A] text-white shrink-0 relative z-30">
+      {/* Deep Focus Mode Floating Exit Pill */}
+      {deepFocusMode && (
+        <button
+          type="button"
+          onClick={() => setDeepFocusMode(false)}
+          className="no-print fixed top-3 right-5 z-50 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white text-xs font-semibold shadow-lg border border-slate-700"
+        >
+          <Focus className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{lang === 'vi' ? 'Thoát Chế độ Tập trung (Hiện thanh công cụ)' : 'Exit Focus Mode'}</span>
+        </button>
+      )}
+
+      {/* Authentic Microsoft Word Blue Ribbon Tab Bar + Tell Me Command Search */}
+      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} flex-wrap items-center justify-between gap-2 px-3 pt-1.5 bg-[#2B579A] text-white shrink-0 relative z-30`}>
         <div className="flex flex-wrap items-center gap-0.5">
           {/* Authentic Microsoft Word FILE Backstage Tab */}
           <button
@@ -1837,7 +2690,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setRibbonTab(tab.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap ${
                 ribbonTab === tab.id
                   ? 'bg-slate-50 dark:bg-slate-900 text-[#2B579A] dark:text-blue-400'
                   : 'text-blue-100 hover:bg-white/10 hover:text-white'
@@ -1846,6 +2699,58 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               {lang === 'vi' ? tab.vi : tab.en}
             </button>
           ))}
+
+          {/* Microsoft Word Iconic "Tell me what you want to do" Quick Action Search */}
+          <div className="relative ml-2 pb-1 hidden xl:block">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/15 focus-within:bg-white focus-within:text-slate-900 text-blue-100 transition-colors w-52">
+              <Lightbulb className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+              <input
+                value={tellMeQuery}
+                onFocus={() => setTellMeOpen(true)}
+                onBlur={() => setTimeout(() => setTellMeOpen(false), 180)}
+                onChange={(e) => {
+                  setTellMeQuery(e.target.value);
+                  setTellMeOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filteredTellMe[0]) {
+                    filteredTellMe[0].run();
+                    setTellMeQuery('');
+                    setTellMeOpen(false);
+                  }
+                }}
+                placeholder={lang === 'vi' ? 'Bạn muốn làm gì? (Tìm lệnh)...' : 'Tell me what you want to do...'}
+                className="bg-transparent text-xs outline-none w-full placeholder:text-blue-100/80 focus:placeholder:text-slate-400"
+              />
+            </div>
+            {tellMeOpen && (
+              <div className="absolute left-0 top-full mt-1 w-80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-50 max-h-72 overflow-y-auto">
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Lệnh nhanh Word 365 (Nhấn Enter để chạy)
+                </div>
+                {filteredTellMe.length === 0 ? (
+                  <div className="px-3 py-3 text-xs text-slate-400">Không thấy lệnh phù hợp...</div>
+                ) : (
+                  filteredTellMe.map((act) => (
+                    <button
+                      key={act.label}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        act.run();
+                        setTellMeQuery('');
+                        setTellMeOpen(false);
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2 font-medium"
+                    >
+                      <Lightbulb className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span className="truncate">{act.label}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right Persistent Print Preview, Export (.docx/.pdf), Voice & Macro */}
@@ -1913,7 +2818,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       </div>
 
       {/* Classic Microsoft Word Grouped Ribbon Toolbar (Wraps cleanly inside viewport — zero clipping!) */}
-      <div className="no-print flex flex-wrap items-stretch gap-x-2.5 gap-y-2 px-3 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-20">
+      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} flex-wrap items-stretch gap-x-2.5 gap-y-2 px-3 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-20`}>
         {ribbonTab === 'home' && (
           <>
             {/* Group 1: Clipboard */}
@@ -1953,12 +2858,30 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   <button
                     type="button"
                     onClick={toggleFormatPainter}
+                    onDoubleClick={() => captureFormatBrush(true)}
+                    title={
+                      lang === 'vi'
+                        ? 'Bấm 1 lần: Quét định dạng 1 lần · Bấm đúp: Khóa quét nhiều lần liên tiếp (Esc để tắt)'
+                        : 'Click once: apply once · Double-click: lock multi-apply (Esc to stop)'
+                    }
                     className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium ${
-                      formatBrush ? 'bg-blue-600 text-white' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      formatBrushLocked
+                        ? 'bg-amber-500 text-white ring-2 ring-amber-300'
+                        : formatBrush
+                        ? 'bg-blue-600 text-white'
+                        : 'hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     <Paintbrush className="w-3 h-3" />
-                    <span>{lang === 'vi' ? 'Chổi định dạng' : 'Format Painter'}</span>
+                    <span>
+                      {formatBrushLocked
+                        ? lang === 'vi'
+                          ? 'Khóa chổi (Esc)'
+                          : 'Locked (Esc)'
+                        : lang === 'vi'
+                        ? 'Chổi định dạng'
+                        : 'Format Painter'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2181,6 +3104,94 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               </div>
               <div className="text-[10px] text-center text-slate-400 mt-1">Editing</div>
             </div>
+
+            {/* Group 6: Vietnamese Office & Smart Text Utilities */}
+            <div className="flex flex-col justify-between shrink-0">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setVnUtilityTab('number_words')}
+                  className="flex items-center gap-1 px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
+                  title="Đọc số tiền thành chữ, Đổi mã Font TCVN3/VNI, Bỏ dấu, Chuẩn hóa văn bản, Trích xuất Email/SĐT"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>Tiện ích Văn bản</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTemplateLib50(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                  title="Kho 52 Biểu mẫu Hành chính – Kế toán – Nhân sự – Hợp đồng"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>52 Biểu mẫu</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowOcrModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
+                  title="OCR nội bộ trích xuất chữ & bảng từ Ảnh / PDF vào Word (Không cần API Key)"
+                >
+                  <ScanText className="w-3.5 h-3.5" />
+                  <span>OCR Ảnh/PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPdfStudioModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-semibold whitespace-nowrap"
+                  title="PDF Studio: Gộp, Tách, Xoay, Watermark & PDF sang Ảnh"
+                >
+                  <FileStack className="w-3.5 h-3.5" />
+                  <span>PDF Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowVnCalcModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
+                  title="Tính Lương Gross-Net, Ngày công, Lãi vay & Khấu hao"
+                >
+                  <Calculator className="w-3.5 h-3.5" />
+                  <span>Tính Lương/Vay</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCrmModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 text-xs font-semibold whitespace-nowrap"
+                  title="Sổ Danh bạ Đối tác CRM & Tự động điền Hợp đồng"
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Danh bạ CRM</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowInvoiceModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
+                  title="Tạo Báo giá / Hóa đơn / Phiếu thu-chi tự động (+ Đọc số tiền & VietQR)"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>Báo giá/HĐ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowVnEncodingModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap"
+                  title="Chuyển mã TCVN3 / VNI ↔ Unicode & Chuẩn hóa dấu thanh oà/òa, uý/úy"
+                >
+                  <Languages className="w-3.5 h-3.5" />
+                  <span>Chuyển mã</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSnippetsModal(true)}
+                  className="flex items-center gap-1 px-2 py-1 rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap"
+                  title="Gõ tắt nhanh /quochieu, /chuky, /stk... (Text Expander)"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Gõ tắt /</span>
+                </button>
+              </div>
+              <div className="text-[10px] text-center text-slate-400 mt-1">Tiện ích VP</div>
+            </div>
           </>
         )}
 
@@ -2198,11 +3209,61 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
             <button
               type="button"
+              onClick={() => setShowShapesModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold whitespace-nowrap"
+              title="Chèn Hình khối (Insert Shapes): 24 hình chữ nhật, tròn, mũi tên, ngôi sao, hộp thoại..."
+            >
+              <Shapes className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Shapes (Hình khối)' : 'Insert Shapes'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowDiagramModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
+              title="Vẽ Sơ đồ Tổ chức (Org Chart) & Lưu đồ Quy trình (Flowchart)"
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span>Sơ đồ Org/Flow</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowVietQrModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap"
+              title="Chèn Mã QR Chuyển khoản VietQR (Napas) & Mã vạch Barcode"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>VietQR &amp; Barcode</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowStampStudioModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-semibold whitespace-nowrap"
+              title="Tạo Con dấu tròn Công ty & Dấu vuông đỏ (Sao y, Đã thu tiền, Khẩn, Mật...)"
+            >
+              <Stamp className="w-3.5 h-3.5" />
+              <span>Con dấu điện tử</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowInitialsNumberingModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap"
+              title="Chữ ký nháy góc trang & Cấp số Công văn tự động tăng"
+            >
+              <Hash className="w-3.5 h-3.5" />
+              <span>Ký nháy &amp; Số CV</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => insertTextbox('callout')}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-medium whitespace-nowrap"
             >
               <Square className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Hình khối' : 'Shape'}</span>
+              <span>{lang === 'vi' ? 'Hộp nổi' : 'Callout'}</span>
             </button>
 
             {/* Insert Floating Image with 8 Handles */}
@@ -2226,6 +3287,26 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             >
               <PenTool className="w-3.5 h-3.5" />
               <span>{lang === 'vi' ? 'Ký tay & Mộc' : 'Sign & Stamp'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowDigitalSignQrModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+              title="Ký số + Đóng mộc + Mã QR xác thực công văn và xuất PDF"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Ký số + QR PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMiniFormulaModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold whitespace-nowrap"
+              title="Chèn Bảng tính Mini tự tính công thức =SUM, =AVERAGE, =B2*C2"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>Bảng Công thức</span>
             </button>
 
             {/* 8x8 Table Picker */}
@@ -2305,9 +3386,29 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               )}
             </div>
 
+            <button type="button" onClick={() => insertHtmlAtCursor('<div class="word-page-break"></div><p><br/></p><p><br/></p><div class="word-page-break"></div><p></p>')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0" title="Blank Page">
+              <FilePlus2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Trang trắng' : 'Blank Page'}</span>
+            </button>
+
             <button type="button" onClick={() => insertHtmlAtCursor('<div class="word-page-break"></div><p></p>')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
               <SeparatorHorizontal className="w-3.5 h-3.5" />
               <span>{lang === 'vi' ? 'Ngắt trang' : 'Page Break'}</span>
+            </button>
+
+            <button type="button" onClick={() => setShowWordArtModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 text-xs font-bold whitespace-nowrap shrink-0">
+              <span className="italic font-serif text-sm leading-none">A</span>
+              <span>WordArt</span>
+            </button>
+
+            <button type="button" onClick={() => setShowBookmarkModal(true)} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap shrink-0">
+              <Bookmark className="w-3.5 h-3.5 text-blue-600" />
+              <span>Bookmark{(payload.bookmarks?.length || 0) > 0 ? ` (${payload.bookmarks?.length})` : ''}</span>
+            </button>
+
+            <button type="button" onClick={() => setShowOnlineMediaModal(true)} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap shrink-0">
+              <Video className="w-3.5 h-3.5 text-rose-600" />
+              <span>Video Online</span>
             </button>
 
             <button type="button" onClick={insertVietnameseDate} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
@@ -2420,33 +3521,59 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
         {ribbonTab === 'design' && (
           <div className="flex flex-wrap items-center gap-2 w-full">
-            {/* 1-Click Document Themes & Style Sets */}
+            {/* Visual Microsoft Word Style Set Gallery Cards (Matches Design Tab Screenshot!) */}
             <div className="flex flex-wrap items-center gap-1.5 pr-2.5 border-r border-slate-200 dark:border-slate-700">
-              <span className="text-[11px] font-bold text-slate-500 mr-0.5">Chủ đề 1-Click:</span>
               {(
                 [
-                  { id: 'default', label: 'Mặc định', swatch: '#2563eb' },
-                  { id: 'nd30_official', label: 'Hành chính NĐ 30', swatch: '#0f172a' },
-                  { id: 'corporate_blue', label: 'Doanh nghiệp Xanh', swatch: '#1d4ed8' },
-                  { id: 'academic_thesis', label: 'Luận văn Học thuật', swatch: '#7c2d12' },
-                  { id: 'modern_minimal', label: 'Hiện đại Tối giản', swatch: '#059669' },
+                  { id: 'default', label: 'Chuẩn Office', titleCls: 'text-slate-900 font-bold', h1Cls: 'text-blue-600', swatch: '#2563eb' },
+                  { id: 'nd30_official', label: 'Hành chính NĐ 30', titleCls: 'text-slate-900 font-serif font-bold uppercase', h1Cls: 'text-slate-800 font-serif', swatch: '#0f172a' },
+                  { id: 'corporate_blue', label: 'Doanh nghiệp', titleCls: 'text-blue-900 font-extrabold', h1Cls: 'text-blue-700 underline', swatch: '#1d4ed8' },
+                  { id: 'academic_thesis', label: 'Luận văn', titleCls: 'text-stone-900 font-serif font-semibold', h1Cls: 'text-amber-900 font-serif', swatch: '#7c2d12' },
+                  { id: 'modern_minimal', label: 'Tối giản', titleCls: 'text-slate-950 font-black tracking-tight', h1Cls: 'text-emerald-600', swatch: '#059669' },
+                  { id: 'editorial_press', label: 'Tạp chí / Ấn phẩm', titleCls: 'text-amber-950 font-serif italic font-bold', h1Cls: 'text-orange-800', swatch: '#9a3412' },
                 ] as const
               ).map((th) => (
                 <button
                   key={th.id}
                   type="button"
                   onClick={() => applyDocumentTheme(th.id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition-colors ${
+                  className={`flex flex-col items-start px-2.5 py-1.5 rounded-md border text-left transition-all min-w-[100px] ${
                     (payload.documentTheme || 'default') === th.id
-                      ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100'
+                      ? 'border-blue-600 ring-1 ring-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-400'
                   }`}
                 >
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: th.swatch }} />
-                  <span>{th.label}</span>
+                  <span className={`text-[11px] leading-tight dark:text-slate-100 ${th.titleCls}`}>Title</span>
+                  <span className={`text-[9px] leading-tight ${th.h1Cls}`}>Heading 1</span>
+                  <span className="text-[10px] font-semibold text-slate-500 mt-1 flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: th.swatch }} />
+                    {th.label}
+                  </span>
                 </button>
               ))}
             </div>
+
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === 'compact') applyParagraphFormatting({ lineSpacing: 1.15, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 4 });
+                else if (v === 'tight') applyParagraphFormatting({ lineSpacing: 1.3, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 6 });
+                else if (v === 'open') applyParagraphFormatting({ lineSpacing: 1.5, paragraphSpaceBeforePt: 2, paragraphSpaceAfterPt: 10 });
+                else if (v === 'relaxed') applyParagraphFormatting({ lineSpacing: 1.75, paragraphSpaceBeforePt: 4, paragraphSpaceAfterPt: 12 });
+                else if (v === 'double') applyParagraphFormatting({ lineSpacing: 2.0, paragraphSpaceBeforePt: 0, paragraphSpaceAfterPt: 12 });
+                e.target.value = '';
+              }}
+              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              title="Paragraph Spacing Presets"
+            >
+              <option value="" disabled>Giãn đoạn nhanh...</option>
+              <option value="compact">Gọn chặt (1.15× · 4pt)</option>
+              <option value="tight">Hành chính NĐ 30 (1.3× · 6pt)</option>
+              <option value="open">Thoáng (1.5× · 10pt)</option>
+              <option value="relaxed">Rộng rãi (1.75× · 12pt)</option>
+              <option value="double">Giãn đôi Luận văn (2.0×)</option>
+            </select>
 
             <select
               value={payload.pageColor || 'white'}
@@ -2474,7 +3601,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               value={payload.watermarkText || ''}
               onChange={(e) => onChange({ ...payload, watermarkText: e.target.value })}
               placeholder={lang === 'vi' ? 'Chữ chìm Watermark (VD: BẢN NHÁP / MẬT)...' : 'Watermark text...'}
-              className="h-8 px-2.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 w-56 max-w-full"
+              className="h-8 px-2.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 w-52 max-w-full"
             />
           </div>
         )}
@@ -2657,11 +3784,75 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
             <button
               type="button"
+              onClick={() => onChange({ ...payload, hyphenation: !payload.hyphenation })}
+              className={`px-2 h-8 rounded-md text-xs font-medium whitespace-nowrap ${
+                payload.hyphenation ? 'bg-blue-100 text-blue-700 border border-blue-300' : 'text-slate-600 bg-white border border-slate-200 dark:bg-slate-800 dark:border-slate-700'
+              }`}
+              title="Hyphenation (Tự động ngắt từ cuối dòng)"
+            >
+              Ngắt từ (a-b)
+            </button>
+
+            {/* Inline Paragraph Indent Left/Right & Spacing Before/After (Matches Layout Screenshot!) */}
+            <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px]">
+              <label className="flex items-center gap-1" title="Thụt lề trái đoạn (cm)">
+                <span className="text-slate-500">Thụt Tr:</span>
+                <input
+                  type="number"
+                  step={0.2}
+                  min={0}
+                  max={5}
+                  value={payload.indentLeftCm || 0}
+                  onChange={(e) => onChange({ ...payload, indentLeftCm: Math.max(0, Math.min(5, Number(e.target.value) || 0)) })}
+                  className="w-12 px-1 py-0.5 font-mono text-center rounded bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                />
+              </label>
+              <label className="flex items-center gap-1" title="Cách đoạn trên (Before pt)">
+                <span className="text-slate-500">Trên:</span>
+                <input
+                  type="number"
+                  step={2}
+                  min={0}
+                  max={36}
+                  value={payload.paragraphSpaceBeforePt ?? 0}
+                  onChange={(e) => applyParagraphFormatting({ paragraphSpaceBeforePt: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-12 px-1 py-0.5 font-mono text-center rounded bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                />
+              </label>
+              <label className="flex items-center gap-1" title="Cách đoạn dưới (After pt)">
+                <span className="text-slate-500">Dưới:</span>
+                <input
+                  type="number"
+                  step={2}
+                  min={0}
+                  max={36}
+                  value={payload.paragraphSpaceAfterPt ?? 6}
+                  onChange={(e) => applyParagraphFormatting({ paragraphSpaceAfterPt: Math.max(0, Number(e.target.value) || 0) })}
+                  className="w-12 px-1 py-0.5 font-mono text-center rounded bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                />
+              </label>
+              <span className="text-slate-400">pt</span>
+            </div>
+
+            <button
+              type="button"
               onClick={() => setShowParagraphModal(true)}
               className="flex items-center gap-1 px-2.5 h-8 rounded-md bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap"
             >
               <Sliders className="w-3.5 h-3.5" />
               <span>Đoạn văn & Tab ...</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSelectionPane((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 h-8 rounded-md text-xs font-semibold whitespace-nowrap ${
+                showSelectionPane ? 'bg-indigo-600 text-white' : 'border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+              }`}
+              title="Arrange -> Selection Pane (Quản lý lớp đối tượng nổi)"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Lớp (Arrange{objects.length > 0 ? ` · ${objects.length}` : ''})</span>
             </button>
 
             {(payload.liveExcelLinks?.length || 0) > 0 && (
@@ -2689,6 +3880,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setShowCitationModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+            >
+              <BookMarked className="w-4 h-4" />
+              <span>Trích dẫn & Tài liệu tham khảo ({payload.citations?.length || 0})</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowCaptionModal(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
             >
@@ -2713,6 +3912,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => applyHeadingNumbering(payload.headingNumbering && payload.headingNumbering !== 'none' ? payload.headingNumbering : 'decimal')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+              title="Cập nhật lại toàn bộ đánh số đề mục H1–H3"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-blue-600" />
+              <span>Cập nhật Đề mục</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowOutline((v) => !v)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium whitespace-nowrap"
             >
@@ -2726,18 +3934,57 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           <div className="flex flex-wrap items-center gap-2 w-full">
             <button
               type="button"
+              onClick={() => setEnvelopeModalTab('envelope')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800 hover:bg-blue-50 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>Phong bì (Envelopes)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEnvelopeModalTab('labels')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-white dark:bg-slate-800 hover:bg-emerald-50 text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>Nhãn dán (Labels)</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowMailMergeModal(true)}
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
             >
               <Mail className="w-4 h-4" />
-              <span>{lang === 'vi' ? 'Mở Trộn thư tự động (Từ Excel)' : 'Open Mail Merge Studio'}</span>
+              <span>{lang === 'vi' ? 'Trộn thư từ Excel (Mail Merge)' : 'Mail Merge Studio'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => insertHtmlAtCursor('<p><strong>Kính gửi: Ông/Bà {{HoTen}}</strong> — {{ChucVu}}, {{PhongBan}}</p>')}
+              className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+            >
+              + Lời chào (Greeting)
+            </button>
+            <button
+              type="button"
+              onClick={() => insertHtmlAtCursor('<p>{{HoTen}}<br/>{{PhongBan}}<br/>{{DiaChi}}</p>')}
+              className="px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+            >
+              + Khối địa chỉ
+            </button>
+            <button
+              type="button"
+              onClick={toggleHighlightMergeFields}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                payload.highlightMergeFields ? 'bg-sky-600 text-white' : 'border border-sky-200 bg-sky-50 text-sky-800'
+              }`}
+            >
+              Tô sáng Trường trộn
             </button>
             {['{{HoTen}}', '{{ChucVu}}', '{{PhongBan}}', '{{Luong}}'].map((tok) => (
               <button
                 key={tok}
                 type="button"
                 onClick={() => exec('insertText', tok)}
-                className="px-2.5 py-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-mono text-xs whitespace-nowrap"
+                className="px-2 py-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-mono text-xs whitespace-nowrap"
               >
                 + {tok}
               </button>
@@ -2747,6 +3994,43 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
         {ribbonTab === 'review' && (
           <div className="flex flex-wrap items-center gap-1.5 w-full">
+            {/* Proofing & Language Group (Matches Official Word Review Screenshot!) */}
+            <button
+              type="button"
+              onClick={() => setProofingModalTab('proofing')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
+            >
+              <SpellCheck className="w-3.5 h-3.5" />
+              <span>Chính tả & Ngữ pháp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProofingModalTab('thesaurus')}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>Đồng nghĩa</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProofingModalTab('translate')}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Dịch nhanh</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowWordCountModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+            >
+              <FileBarChart2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>Đếm từ ({stats.words})</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setShowTrackDrawer((v) => !v)}
@@ -2875,6 +4159,36 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
             <button
               type="button"
+              onClick={() => setShowRedactionModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 text-white text-xs font-semibold whitespace-nowrap"
+              title="Tự động che mờ CCCD, SĐT, Email, STK, mức lương nhạy cảm trước khi xuất PDF"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              <span>Che mờ bảo mật</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRedlineCompareModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
+              title="So sánh 2 phiên bản văn bản/hợp đồng (Redline tô xanh thêm, gạch đỏ xóa)"
+            >
+              <FileDiff className="w-3.5 h-3.5" />
+              <span>So sánh Redline</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowAesVaultModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
+              title="Mã hóa / Mở khóa tài liệu bằng mật khẩu AES-256-GCM 100% offline"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Khóa AES-256</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowWord365Copilot(true)}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-semibold whitespace-nowrap"
             >
@@ -2918,6 +4232,16 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <span>AI → PowerPoint</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setShowSideCompareModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold whitespace-nowrap"
+              title="So sánh 2 văn bản Song song có cuộn đồng bộ (Side-by-Side Sync Scroll)"
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>So sánh Song song</span>
+            </button>
+
             <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium cursor-pointer whitespace-nowrap">
               <Upload className="w-3.5 h-3.5 text-blue-600" />
               <span>{lang === 'vi' ? 'Nhập .DOCX' : 'Import'}</span>
@@ -2928,61 +4252,43 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
         {ribbonTab === 'view' && (
           <div className="flex flex-wrap items-center gap-2 w-full">
-            <button
-              type="button"
-              onClick={() => setShowImmersiveReader(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <Focus className="w-3.5 h-3.5" />
-              <span>Đọc tập trung (Focus Mode)</span>
-            </button>
+            {/* Views Group (Read Mode · Print Layout · Web Layout · Draft) */}
+            <div className="flex items-center gap-1 pr-2 border-r border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={() => setShowImmersiveReader(true)}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
+              >
+                <Focus className="w-3.5 h-3.5" />
+                <span>Chế độ Đọc</span>
+              </button>
+              {(
+                [
+                  { id: 'print', label: 'Bố cục In' },
+                  { id: 'web', label: 'Bố cục Web' },
+                  { id: 'draft', label: 'Bản nháp' },
+                ] as const
+              ).map((vm) => (
+                <button
+                  key={vm.id}
+                  type="button"
+                  onClick={() => onChange({ ...payload, viewMode: vm.id })}
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
+                    (payload.viewMode || 'print') === vm.id
+                      ? 'bg-blue-100 text-blue-700 border border-blue-300 font-semibold'
+                      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {vm.label}
+                </button>
+              ))}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setSplitView((v) => !v)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                splitView ? 'bg-indigo-600 text-white' : 'border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-              }`}
-            >
-              <SplitSquareVertical className="w-3.5 h-3.5" />
-              <span>{splitView ? 'Tắt Chia đôi màn hình' : 'Chia đôi màn hình (Split)'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowOutline((v) => !v)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                showOutline ? 'bg-blue-100 text-blue-700 border border-blue-300' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
-              }`}
-            >
-              <ListTree className="w-3.5 h-3.5" />
-              <span>Thanh Điều hướng 3-in-1</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowVersionHistory(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
-            >
-              <History className="w-3.5 h-3.5" />
-              <span>Lịch sử Phiên bản ({(payload.localVersions?.length || 0) + versions.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onChange({ ...payload, showFormattingMarks: !payload.showFormattingMarks })}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                payload.showFormattingMarks ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
-              }`}
-            >
-              <Pilcrow className="w-3.5 h-3.5" />
-              <span>Ký tự ẩn ¶</span>
-            </button>
-
+            {/* Show Group (Ruler · Gridlines · Navigation Pane · Formatting Marks · Line Numbers) */}
             <button
               type="button"
               onClick={() => onChange({ ...payload, showRuler: !(payload.showRuler ?? true) })}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
                 (payload.showRuler ?? true) ? 'bg-blue-100 text-blue-700' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
               }`}
             >
@@ -2992,13 +4298,104 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
             <button
               type="button"
-              onClick={() => onChange({ ...payload, showLineNumbers: !payload.showLineNumbers })}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
-                payload.showLineNumbers ? 'bg-blue-100 text-blue-700' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
+              onClick={() => onChange({ ...payload, showGridlines: !payload.showGridlines })}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
+                payload.showGridlines ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
               }`}
             >
-              <Hash className="w-3.5 h-3.5" />
-              <span>Số dòng</span>
+              <Grid className="w-3.5 h-3.5" />
+              <span>Lưới canh (Gridlines)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowOutline((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                showOutline ? 'bg-blue-100 text-blue-700 border border-blue-300' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
+              }`}
+            >
+              <ListTree className="w-3.5 h-3.5" />
+              <span>Điều hướng 3-in-1</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onChange({ ...payload, showFormattingMarks: !payload.showFormattingMarks })}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                payload.showFormattingMarks ? 'bg-blue-600 text-white' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
+              }`}
+            >
+              <Pilcrow className="w-3.5 h-3.5" />
+              <span>Ký tự ẩn ¶</span>
+            </button>
+
+            {/* Window & History */}
+            <button
+              type="button"
+              onClick={() => setSplitView((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                splitView ? 'bg-indigo-600 text-white' : 'border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+              }`}
+            >
+              <SplitSquareVertical className="w-3.5 h-3.5" />
+              <span>{splitView ? 'Tắt Split' : 'Chia đôi (Split)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowVersionHistory(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Lịch sử ({(payload.localVersions?.length || 0) + versions.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowWordCountModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
+            >
+              <FileBarChart2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>Thuộc tính tệp</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowStickyNotes((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                showStickyNotes
+                  ? 'bg-amber-500 text-white'
+                  : 'border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100'
+              }`}
+            >
+              <StickyNote className="w-3.5 h-3.5" />
+              <span>Ghi chú dán ({payload.stickyNotes?.length || 0})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPomodoroBar((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
+                showPomodoroBar
+                  ? 'bg-rose-600 text-white'
+                  : 'border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5" />
+              <span>Pomodoro</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setDeepFocusMode(true);
+                setShowPomodoroBar(true);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap"
+              title="Ẩn toàn bộ thanh công cụ để tập trung viết sâu"
+            >
+              <Focus className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Focus Mode</span>
             </button>
 
             <div className="flex items-center gap-1 ml-auto">
@@ -3015,6 +4412,27 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {ribbonTab === 'help' && (
+          <div className="flex flex-wrap items-center gap-2 w-full text-xs">
+            <span className="flex items-center gap-1.5 font-bold text-blue-700 dark:text-blue-300">
+              <HelpCircle className="w-4 h-4" /> Phím tắt chuẩn Microsoft Word:
+            </span>
+            {[
+              ['Ctrl+S', 'Lưu & Chụp phiên bản'],
+              ['Ctrl+P', 'Xem trước & In'],
+              ['Ctrl+F', 'Tìm & Thay thế'],
+              ['Ctrl+B / I / U', 'Đậm / Nghiêng / Gạch chân'],
+              ['Tab trong Bảng', 'Sang ô kế & Tự thêm hàng'],
+              ['/chxh + Space', 'Gõ tắt AutoCorrect'],
+            ].map(([k, desc]) => (
+              <span key={k} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                <kbd className="font-mono font-bold text-blue-700 dark:text-blue-300">{k}</kbd>
+                <span className="text-slate-500">· {desc}</span>
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -3081,6 +4499,48 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             <button type="button" onClick={() => updateInlineImg({ align: 'right' })} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Phải</button>
             <button type="button" onClick={() => updateInlineImg({ align: 'wrap-left' })} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Chữ ôm phải</button>
             <button type="button" onClick={() => updateInlineImg({ align: 'wrap-right' })} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Chữ ôm trái</button>
+            <button
+              type="button"
+              onClick={() => {
+                const img = selectedInlineImgRef.current;
+                if (!img) return;
+                const curMatch = (img.style.transform || '').match(/rotate\((-?\d+)deg\)/);
+                const nextDeg = ((curMatch ? Number(curMatch[1]) : 0) + 15) % 360;
+                img.style.transform = nextDeg === 0 ? '' : `rotate(${nextDeg}deg)`;
+                syncFromDom();
+              }}
+              className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700"
+              title="Xoay hình +15°"
+            >
+              Xoay +15°
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const img = selectedInlineImgRef.current;
+                if (!img || !img.src) return;
+                const w = Math.max(100, Math.min(480, Math.round(img.getBoundingClientRect().width || 240)));
+                const h = Math.max(80, Math.min(420, Math.round(img.getBoundingClientRect().height || 160)));
+                addFloatingObject({
+                  kind: 'image',
+                  x: 120,
+                  y: 180,
+                  w,
+                  h,
+                  imageUrl: img.src,
+                  zIndex: 35,
+                });
+                img.remove();
+                selectedInlineImgRef.current = null;
+                setSelectedInlineImgMeta(null);
+                syncFromDom();
+                notify('Đã tách thành đối tượng nổi — kéo thả, đổi cỡ 8 điểm & xoay tự do!');
+              }}
+              className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 font-semibold"
+              title="Chuyển ảnh/Shape này sang lớp nổi để kéo thả & xoay tự do trên trang"
+            >
+              Tách nổi (Kéo thả & Xoay)
+            </button>
             <button type="button" onClick={() => updateInlineImg({ rounded: true, shadow: true })} className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700">Khung bóng</button>
             <button type="button" onClick={() => updateInlineImg({ remove: true })} className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700">Xóa ảnh</button>
           </div>
@@ -3090,79 +4550,204 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         </div>
       )}
 
-      {/* Microsoft Word Contextual Table Design & Layout Bar (Editable Table Controls) */}
+      {/* Microsoft Word Contextual Table Design & Layout Bar (Editable + Resizable Table Controls) */}
       {inTableCell && (
-        <div className="no-print px-4 py-2 bg-slate-900 text-white border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-bold text-blue-300 mr-1">
-              {lang === 'vi' ? 'Thiết kế & Sửa Bảng:' : 'Table Tools:'}
-            </span>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addRowAbove')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Hàng trên</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addRowBelow')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Hàng dưới</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addColLeft')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Cột trái</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addColRight')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Cột phải</button>
-            <span className="text-slate-600">|</span>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('mergeRight')} className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600">Gộp phải</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('mergeDown')} className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600">Gộp dưới</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('splitCell')} className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600">Tách ô</button>
-            <span className="text-slate-600">|</span>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('formulaSum')} className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 font-mono text-[11px]">=SUM</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('formulaAvg')} className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 font-mono text-[11px]">=AVG</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('sortAsc')} className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600">A→Z</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('sortDesc')} className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600">Z→A</button>
-            <span className="text-slate-600">|</span>
-            <div className="flex items-center gap-1" title="Màu nền ô">
-              {['#ffffff', '#eff6ff', '#ecfdf5', '#fef3c7', '#fee2e2', '#1d4ed8'].map((bg) => (
+        <div className="no-print px-4 py-2 bg-slate-900 text-white border-b border-slate-800 flex flex-col gap-1.5 text-xs">
+          {/* Row 1: Structure + Column/Row/Table Sizing Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-bold text-blue-300 mr-0.5">
+                {lang === 'vi' ? 'Thiết kế & Kích thước Bảng:' : 'Table Layout & Size:'}
+              </span>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addRowAbove')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Hàng trên</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addRowBelow')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Hàng dưới</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addColLeft')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Cột trái</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('addColRight')} className="px-2 py-0.5 rounded bg-blue-700 hover:bg-blue-600 font-medium">+ Cột phải</button>
+              <span className="text-slate-600">|</span>
+
+              {/* Column Width Adjuster */}
+              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">
+                <span className="text-[10px] text-slate-300">Rộng cột:</span>
                 <button
-                  key={bg}
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => styleActiveTable({ cellBg: bg })}
-                  className="w-4 h-4 rounded-xs border border-slate-500"
-                  style={{ backgroundColor: bg }}
+                  onClick={() => mutateActiveTable('narrowCol')}
+                  title="Thu hẹp cột -5%"
+                  className="px-1 rounded bg-slate-700 hover:bg-slate-600 font-bold"
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={6}
+                  max={90}
+                  key={`colw-${activeTableMetrics?.colIndex}-${activeTableMetrics?.colWidthPct}`}
+                  defaultValue={activeTableMetrics?.colWidthPct ?? 25}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      mutateActiveTable('setColWidthPct', (e.target as HTMLInputElement).value);
+                    }
+                  }}
+                  onBlur={(e) => mutateActiveTable('setColWidthPct', e.target.value)}
+                  className="w-11 px-1 py-0 rounded bg-slate-900 border border-slate-600 text-center font-mono text-[11px] text-blue-200"
                 />
-              ))}
+                <span className="text-[10px] text-slate-400">%</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => mutateActiveTable('widenCol')}
+                  title="Mở rộng cột +5%"
+                  className="px-1 rounded bg-slate-700 hover:bg-slate-600 font-bold"
+                >
+                  +
+                </button>
+              </div>
+
+              {/* Overall Table Width & Align */}
+              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">
+                <span className="text-[10px] text-slate-300">Rộng bảng:</span>
+                <select
+                  value={
+                    [50, 60, 75, 85, 100].includes(activeTableMetrics?.tableWidthPct ?? 100)
+                      ? String(activeTableMetrics?.tableWidthPct ?? 100)
+                      : 'custom'
+                  }
+                  onChange={(e) => {
+                    if (e.target.value !== 'custom') mutateActiveTable('setTableWidthPct', e.target.value);
+                  }}
+                  className="px-1 py-0 rounded bg-slate-900 border border-slate-600 text-[11px] text-emerald-300 font-mono"
+                >
+                  <option value="50">50%</option>
+                  <option value="60">60%</option>
+                  <option value="75">75%</option>
+                  <option value="85">85%</option>
+                  <option value="100">100%</option>
+                  {![50, 60, 75, 85, 100].includes(activeTableMetrics?.tableWidthPct ?? 100) && (
+                    <option value="custom">{activeTableMetrics?.tableWidthPct}%</option>
+                  )}
+                </select>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('alignTableLeft')} title="Căn bảng trái" className="px-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px]">L</button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('alignTableCenter')} title="Căn bảng giữa" className="px-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px]">C</button>
+                <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('alignTableRight')} title="Căn bảng phải" className="px-1 rounded bg-slate-700 hover:bg-slate-600 text-[10px]">R</button>
+              </div>
+
+              {/* Row Height & Distribute / AutoFit (Allows shrinking down to 12px!) */}
+              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700">
+                <span className="text-[10px] text-slate-300">Cao hàng:</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => mutateActiveTable('decRowHeight')}
+                  title="Giảm chiều cao hàng (-4px, nhỏ nhất 12px)"
+                  className="px-1 rounded bg-slate-700 hover:bg-slate-600 font-bold"
+                >
+                  −
+                </button>
+                <input
+                  type="number"
+                  min={12}
+                  max={500}
+                  key={`rowh-${activeTableMetrics?.rowIndex}-${activeTableMetrics?.rowHeightPx}`}
+                  defaultValue={activeTableMetrics?.rowHeightPx ?? 28}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      mutateActiveTable('setRowHeightPx', (e.target as HTMLInputElement).value);
+                    }
+                  }}
+                  onBlur={(e) => mutateActiveTable('setRowHeightPx', e.target.value)}
+                  className="w-11 px-1 py-0 rounded bg-slate-900 border border-slate-600 text-center font-mono text-[11px] text-amber-200"
+                />
+                <span className="text-[10px] text-slate-400">px</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => mutateActiveTable('incRowHeight')}
+                  title="Tăng chiều cao hàng (+4px)"
+                  className="px-1 rounded bg-slate-700 hover:bg-slate-600 font-bold"
+                >
+                  +
+                </button>
+              </div>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('distributeCols')} className="px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-600 font-medium">Chia đều cột</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('autoFitTable')} className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600">Tự co (AutoFit)</button>
             </div>
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) styleActiveTable({ theme: e.target.value as 'office_blue' | 'finance_green' | 'dark_slate' | 'zebra' });
-                e.target.value = '';
-              }}
-              className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px]"
-            >
-              <option value="" disabled>Mẫu màu bảng...</option>
-              <option value="office_blue">Xanh Office</option>
-              <option value="finance_green">Xanh Tài chính</option>
-              <option value="dark_slate">Đen Sang trọng</option>
-              <option value="zebra">Sọc Xám Tối giản</option>
-            </select>
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) styleActiveTable({ borderMode: e.target.value as 'all' | 'horizontal' | 'none' | 'thick' });
-                e.target.value = '';
-              }}
-              className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px]"
-            >
-              <option value="" disabled>Viền...</option>
-              <option value="all">Đủ khung</option>
-              <option value="horizontal">Chỉ gạch ngang</option>
-              <option value="thick">Viền đậm</option>
-              <option value="none">Không viền</option>
-            </select>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => styleActiveTable({ cellAlign: 'left' })} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Trái</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => styleActiveTable({ cellAlign: 'center' })} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Giữa</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => styleActiveTable({ cellAlign: 'right' })} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Phải</button>
-            <span className="text-slate-600">|</span>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('tableToText')} className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600">Bảng → Chữ</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delRow')} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300">Xóa hàng</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delCol')} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-rose-300">Xóa cột</button>
-            <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delTable')} className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 font-semibold">Xóa bảng</button>
+            <button type="button" onClick={() => highlightActiveTableCell(null)} className="text-slate-400 hover:text-white">
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button type="button" onClick={() => highlightActiveTableCell(null)} className="text-slate-400 hover:text-white">
-            <X className="w-3.5 h-3.5" />
-          </button>
+
+          {/* Row 2: Merge / Formulas / Style / Complete Delete Cell-Col-Row-Table */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('mergeRight')} className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600">Gộp phải</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('mergeDown')} className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600">Gộp dưới</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('splitCell')} className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-600">Tách ô</button>
+              <span className="text-slate-600">|</span>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('formulaSum')} className="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 font-mono text-[11px]">=SUM</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('formulaAvg')} className="px-2 py-0.5 rounded bg-emerald-800 hover:bg-emerald-700 font-mono text-[11px]">=AVG</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('sortAsc')} className="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600">A→Z</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('sortDesc')} className="px-1.5 py-0.5 rounded bg-slate-700 hover:bg-slate-600">Z→A</button>
+              <span className="text-slate-600">|</span>
+              <div className="flex items-center gap-1" title="Màu nền ô">
+                {['#ffffff', '#eff6ff', '#ecfdf5', '#fef3c7', '#fee2e2', '#1d4ed8'].map((bg) => (
+                  <button
+                    key={bg}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => styleActiveTable({ cellBg: bg })}
+                    className="w-4 h-4 rounded-xs border border-slate-500"
+                    style={{ backgroundColor: bg }}
+                  />
+                ))}
+              </div>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) styleActiveTable({ theme: e.target.value as 'office_blue' | 'finance_green' | 'dark_slate' | 'zebra' });
+                  e.target.value = '';
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px]"
+              >
+                <option value="" disabled>Mẫu màu...</option>
+                <option value="office_blue">Xanh Office</option>
+                <option value="finance_green">Xanh Tài chính</option>
+                <option value="dark_slate">Đen Sang trọng</option>
+                <option value="zebra">Sọc Xám</option>
+              </select>
+              <select
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) styleActiveTable({ borderMode: e.target.value as 'all' | 'horizontal' | 'none' | 'thick' });
+                  e.target.value = '';
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px]"
+              >
+                <option value="" disabled>Viền...</option>
+                <option value="all">Đủ khung</option>
+                <option value="horizontal">Gạch ngang</option>
+                <option value="thick">Viền đậm</option>
+                <option value="none">Không viền</option>
+              </select>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => styleActiveTable({ cellAlign: 'left' })} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Trái</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => styleActiveTable({ cellAlign: 'center' })} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Giữa</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => styleActiveTable({ cellAlign: 'right' })} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700">Phải</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('tableToText')} className="px-2 py-0.5 rounded bg-slate-700 hover:bg-slate-600">Bảng → Chữ</button>
+              <span className="text-slate-600">|</span>
+
+              {/* Full Delete Cell / Row / Column / Table Group */}
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('clearCell')} title="Xóa chữ bên trong ô" className="px-2 py-0.5 rounded bg-amber-900/70 hover:bg-amber-800 text-amber-200">Xóa ND ô</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delCellShiftLeft')} title="Xóa ô hiện tại và dịch các ô bên phải sang trái" className="px-2 py-0.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-200 font-medium">Xóa ô ◄</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delCellShiftUp')} title="Xóa ô hiện tại và dịch dữ liệu bên dưới lên" className="px-2 py-0.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-200 font-medium">Xóa ô ▲</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delRow')} className="px-2 py-0.5 rounded bg-rose-800/80 hover:bg-rose-700 text-white font-medium">Xóa hàng</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delCol')} className="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-600 text-white font-semibold">Xóa cột</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => mutateActiveTable('delTable')} className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white font-bold">Xóa bảng</button>
+            </div>
+            <span className="text-[10px] text-slate-400 hidden xl:inline">
+              {lang === 'vi'
+                ? 'Mẹo: Kéo trực tiếp viền cột/hàng hoặc ô vuông xanh góc bảng để chỉnh rộng; bấm chuột phải vào ô để xóa nhanh'
+                : 'Tip: Drag borders or bottom-right grip to resize; right-click any cell for menu'}
+            </span>
+          </div>
         </div>
       )}
 
@@ -3254,12 +4839,24 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 lang={lang}
                 onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
                 onChangeFirstLineIndent={(cm) => onChange({ ...payload, firstLineIndentCm: cm })}
+                onInsertTabLeaderLine={(tabCm, align) => {
+                  const html =
+                    align === 'leader'
+                      ? `<p class="word-tab-leader" style="display:flex;align-items:baseline;gap:6px;margin:4px 0;"><span>Họ và tên / Hạng mục:</span><span style="flex:1;border-bottom:1px dotted #475569;">&nbsp;</span><span>Giá trị (${tabCm}cm)</span></p><p></p>`
+                      : `<p style="display:flex;justify-content:${align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'space-between'};margin:4px 0;"><span>Mục bên trái</span><span>Mục tại mốc ${tabCm}cm</span></p><p></p>`;
+                  insertHtmlAtCursor(html);
+                  notify(`Đã chèn dòng Tab Stop tại mốc ${tabCm} cm!`);
+                }}
               />
             )}
 
             <div
               ref={pagePaperRef}
-              className={`print-only-page relative mx-auto ${maxWClass} min-h-[1040px] ${pageBgClass} ${pageBorderClass} transition-transform origin-top`}
+              className={`print-only-page relative mx-auto ${
+                payload.viewMode === 'web' ? 'max-w-full w-full' : maxWClass
+              } min-h-[1040px] ${pageBgClass} ${
+                payload.viewMode === 'print' || !payload.viewMode ? pageBorderClass : 'border border-slate-200 dark:border-slate-800'
+              } ${payload.showGridlines ? 'word-gridlines' : ''} transition-transform origin-top`}
               style={{
                 transform: `scale(${(payload.zoom || 100) / 100})`,
                 fontFamily: resolveFontCss(payload.fontFamily),
@@ -3274,8 +4871,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 </div>
               )}
 
-              {/* Header (hidden on page 1 when Different First Page is active) */}
-              {payload.headerText && !payload.differentFirstPage && (
+              {/* Header (hidden on page 1 when Different First Page is active or Draft mode) */}
+              {payload.headerText && !payload.differentFirstPage && payload.viewMode !== 'draft' && (
                 <div className="px-12 pt-5 pb-2 text-[11px] text-slate-400 border-b border-dashed border-slate-200 dark:border-slate-800 flex justify-between">
                   <span>{payload.headerText}</span>
                   <span>{title}</span>
@@ -3295,13 +4892,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 </div>
               )}
 
-              {/* Interactive Rich Text Canvas with True Centimeter Margins & 1-Click Theme */}
+              {/* Interactive Rich Text Canvas with True Centimeter Margins, Indent, Hyphenation & Resizable Tables */}
               <div
                 ref={editorRef}
                 contentEditable={!isDocLocked}
                 suppressContentEditableWarning
                 onInput={() => syncFromDom()}
                 onClick={handleCanvasClick}
+                onMouseMove={handleCanvasMouseMove}
+                onMouseDown={handleCanvasMouseDown}
+                onMouseLeave={() => {
+                  if (!isResizingTableRef.current) setTableHoverEdge(null);
+                }}
+                onContextMenu={handleCanvasContextMenu}
                 onKeyDown={handleCanvasKeyDown}
                 onMouseUp={() => {
                   saveSelection();
@@ -3310,16 +4913,27 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 onBlur={saveSelection}
                 onKeyUp={() => {
                   saveSelection();
+                  const sel = window.getSelection();
+                  const anchorEl =
+                    sel?.anchorNode?.nodeType === Node.ELEMENT_NODE
+                      ? (sel.anchorNode as HTMLElement)
+                      : sel?.anchorNode?.parentElement;
+                  const td = (anchorEl?.closest('td, th') as HTMLTableCellElement | null) || null;
+                  if (td !== selectedTableCellRef.current) {
+                    highlightActiveTableCell(td);
+                  } else if (td) {
+                    refreshActiveTableMetrics(td);
+                  }
                   onLocationChange?.(lang === 'vi' ? 'Đang soạn thảo Word' : 'Editing Word');
                 }}
                 style={{
                   lineHeight: payload.lineSpacing || 1.65,
                   columnCount: payload.columns || 1,
                   columnGap: '2rem',
-                  paddingTop: `${Math.round(marginsCm.top * CM_TO_PX)}px`,
-                  paddingBottom: `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
-                  paddingLeft: `${Math.round((marginsCm.left + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
-                  paddingRight: `${Math.round(marginsCm.right * CM_TO_PX)}px`,
+                  paddingTop: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.top * CM_TO_PX)}px`,
+                  paddingBottom: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
+                  paddingLeft: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
+                  paddingRight: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
                   textIndent: payload.hangingIndentCm
                     ? `-${Math.round(payload.hangingIndentCm * CM_TO_PX)}px`
                     : payload.firstLineIndentCm
@@ -3328,7 +4942,25 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 }}
                 className={`word-editor-canvas word-theme-${payload.documentTheme || 'default'} ${
                   payload.showFormattingMarks ? 'show-formatting-marks' : ''
-                } relative z-10 min-h-[960px] text-[15px]`}
+                } ${payload.hyphenation ? 'word-hyphenation' : ''} ${
+                  tableHoverEdge === 'col' ? 'table-hover-col' : tableHoverEdge === 'row' ? 'table-hover-row' : ''
+                } ${tableResizeGuide ? 'table-resizing' : ''} relative z-10 min-h-[960px] text-[15px]`}
+              />
+
+              {/* Floating Table Column/Row Quick Handles, Corner Width Grip & Live Resize Guide */}
+              <WordTableOverlay
+                lang={lang}
+                metrics={activeTableMetrics}
+                resizeGuide={tableResizeGuide}
+                onNudgeColWidth={(delta) => {
+                  const cur = activeTableMetrics?.colWidthPct ?? 25;
+                  mutateActiveTable('setColWidthPct', String(cur + delta));
+                }}
+                onDeleteCol={() => mutateActiveTable('delCol')}
+                onAddRowBelow={() => mutateActiveTable('addRowBelow')}
+                onDeleteRow={() => mutateActiveTable('delRow')}
+                onDeleteCellShiftLeft={() => mutateActiveTable('delCellShiftLeft')}
+                onStartCornerResize={startTableCornerResize}
               />
 
               {/* Floating Interactive Objects Layer (Textboxes, Resizable Images, Signatures, Stamps) */}
@@ -3344,7 +4976,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               />
 
               {/* Footer */}
-              {(payload.footerText || payload.showPageNumbers) && !payload.differentFirstPage && (
+              {(payload.footerText || payload.showPageNumbers) && !payload.differentFirstPage && payload.viewMode !== 'draft' && (
                 <div className="px-12 pb-5 pt-2 text-[11px] text-slate-400 border-t border-dashed border-slate-200 dark:border-slate-800 flex justify-between">
                   <span>{payload.footerText || 'VinaOffice AI'}</span>
                   {(payload.showPageNumbers ?? true) && (
@@ -3355,6 +4987,30 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Layout -> Arrange -> Selection Pane Drawer */}
+        {showSelectionPane && (
+          <SelectionPaneDrawer
+            lang={lang}
+            objects={objects}
+            selectedId={selectedObjId}
+            pageWidthPx={pageWidthPx}
+            onSelect={setSelectedObjId}
+            onUpdate={updateFloatingObject}
+            onDelete={deleteFloatingObject}
+            onClose={() => setShowSelectionPane(false)}
+          />
+        )}
+
+        {/* Sticky Notes Margin Drawer */}
+        {showStickyNotes && (
+          <StickyNotesDrawer
+            lang={lang}
+            notes={payload.stickyNotes || []}
+            onChangeNotes={(nextNotes) => onChange({ ...payload, stickyNotes: nextNotes })}
+            onClose={() => setShowStickyNotes(false)}
+          />
+        )}
 
         {/* Inline Comments & @Mention Drawer (A3) */}
         {showInlineComments && (
@@ -3660,6 +5316,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           onExportMergedDocx={async (combinedHtml) => {
             await exportWordToDocx(`${title}_MailMerge`, { ...payload, html: combinedHtml });
             notify(lang === 'vi' ? 'Đã xuất hàng loạt ra tệp .DOCX!' : 'Exported Mail Merge .DOCX!');
+          }}
+          onExportMergedZip={async (items) => {
+            notify(lang === 'vi' ? `Đang đóng gói ${items.length} file .DOCX vào file ZIP...` : 'Packaging ZIP...');
+            await exportMailMergeToZip(title, payload, items);
+            notify(lang === 'vi' ? `Đã xuất thành công file ZIP gồm ${items.length} văn bản .DOCX riêng!` : 'Exported ZIP batch!');
           }}
           onClose={() => setShowMailMergeModal(false)}
         />
@@ -4021,6 +5682,490 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             notify(`AI đã gắn ${newComments.length} bình luận rà soát rủi ro vào lề tài liệu!`);
           }}
           onClose={() => setShowWord365Copilot(false)}
+        />
+      )}
+
+      {/* Original Microsoft Word Parity Modals (WordArt, Bookmarks, Online Video, Citations, Envelopes, Proofing/Thesaurus, Word Count) */}
+      {showWordArtModal && (
+        <WordArtModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Chữ Nghệ thuật WordArt vào tài liệu!');
+          }}
+          onClose={() => setShowWordArtModal(false)}
+        />
+      )}
+
+      {showBookmarkModal && (
+        <BookmarkManagerModal
+          lang={lang}
+          bookmarks={payload.bookmarks || []}
+          selectedText={window.getSelection()?.toString().trim() || ''}
+          onAddBookmark={handleAddBookmark}
+          onJumpToBookmark={jumpToBookmark}
+          onDeleteBookmark={deleteBookmark}
+          onClose={() => setShowBookmarkModal(false)}
+        />
+      )}
+
+      {showOnlineMediaModal && (
+        <OnlineMediaModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Thẻ Video trực tuyến vào văn bản!');
+          }}
+          onClose={() => setShowOnlineMediaModal(false)}
+        />
+      )}
+
+      {showCitationModal && (
+        <CitationBibliographyModal
+          lang={lang}
+          sources={payload.citations || []}
+          style={payload.citationStyle || 'TCVN'}
+          onChangeStyle={(nextStyle) => onChange({ ...payload, citationStyle: nextStyle })}
+          onUpdateSources={(nextSources) => onChange({ ...payload, citations: nextSources })}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Trích dẫn / Danh mục Tài liệu tham khảo!');
+          }}
+          onClose={() => setShowCitationModal(false)}
+        />
+      )}
+
+      {envelopeModalTab && (
+        <EnvelopeLabelModal
+          lang={lang}
+          initialTab={envelopeModalTab}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify(
+              envelopeModalTab === 'envelope'
+                ? 'Đã chèn Khung Phong bì chuẩn in!'
+                : 'Đã chèn Trang Nhãn dán địa chỉ!'
+            );
+          }}
+          onClose={() => setEnvelopeModalTab(null)}
+        />
+      )}
+
+      {proofingModalTab && (
+        <ProofingThesaurusModal
+          lang={lang}
+          initialTab={proofingModalTab}
+          docHtml={payload.html}
+          selectedText={window.getSelection()?.toString().trim() || ''}
+          onReplaceTextInDoc={replaceTextInDoc}
+          onInsertTranslatedText={(translated) => {
+            insertHtmlAtCursor(`<div class="word-callout"><strong>BẢN DỊCH NHANH:</strong><p>${translated.replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p></div><p></p>`);
+            notify('Đã chèn bản dịch vào văn bản!');
+          }}
+          onClose={() => setProofingModalTab(null)}
+        />
+      )}
+
+      {showWordCountModal && (
+        <WordCountPropertiesModal
+          lang={lang}
+          title={title}
+          html={payload.html}
+          properties={payload.docProperties || {}}
+          onSaveProperties={(nextProps) => {
+            onChange({ ...payload, docProperties: nextProps });
+            notify('Đã lưu Thuộc tính văn bản!');
+          }}
+          onClose={() => setShowWordCountModal(false)}
+        />
+      )}
+
+      {tableContextMenu && (
+        <WordTableContextMenu
+          lang={lang}
+          menu={tableContextMenu}
+          onClose={() => setTableContextMenu(null)}
+          onAction={(act) =>
+            mutateActiveTable(
+              act as Parameters<typeof mutateActiveTable>[0]
+            )
+          }
+        />
+      )}
+
+      {vnUtilityTab && (
+        <VnTextUtilitiesModal
+          lang={lang}
+          initialTab={vnUtilityTab}
+          selectedText={window.getSelection()?.toString().trim() || ''}
+          docHtml={payload.html}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn kết quả vào văn bản!');
+          }}
+          onReplaceDocTextTransform={(transformFn, label) => {
+            if (!editorRef.current) return;
+            captureVersionSnapshot(`Trước khi ${label}`);
+            const walker = document.createTreeWalker(editorRef.current, NodeFilter.SHOW_TEXT);
+            const textNodes: Text[] = [];
+            let cur: Node | null = walker.nextNode();
+            while (cur) {
+              textNodes.push(cur as Text);
+              cur = walker.nextNode();
+            }
+            textNodes.forEach((tn) => {
+              if (tn.data) tn.data = transformFn(tn.data);
+            });
+            syncFromDom();
+            notify(`Đã áp dụng "${label}" cho toàn bộ tài liệu!`);
+          }}
+          onClose={() => setVnUtilityTab(null)}
+        />
+      )}
+
+      {showOcrModal && (
+        <OcrExtractModal
+          lang={lang}
+          onInsertHtml={(html, replaceAll) => {
+            if (replaceAll && editorRef.current) {
+              captureVersionSnapshot('Trước khi thay thế bằng OCR');
+              editorRef.current.innerHTML = sanitizeDocumentHtml(html);
+              syncFromDom();
+              notify('Đã trích xuất OCR và thay thế nội dung tài liệu!');
+            } else {
+              insertHtmlAtCursor(html);
+              notify('Đã chèn nội dung trích xuất OCR vào Word!');
+            }
+          }}
+          onClose={() => setShowOcrModal(false)}
+        />
+      )}
+
+      {showMiniFormulaModal && (
+        <MiniFormulaTableModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Bảng tính Mini tự tính công thức vào Word!');
+          }}
+          onClose={() => setShowMiniFormulaModal(false)}
+        />
+      )}
+
+      {showTemplateLib50 && (
+        <TemplateLibrary50Modal
+          lang={lang}
+          onApplyTemplate={(tplHtml, tplTitle, applyNd30) => {
+            if (!editorRef.current) return;
+            captureVersionSnapshot(`Trước khi dùng mẫu ${tplTitle}`);
+            editorRef.current.innerHTML = sanitizeDocumentHtml(tplHtml);
+            syncFromDom(
+              applyNd30
+                ? {
+                    documentTheme: 'nd30_official',
+                    fontFamily: 'Times New Roman',
+                    margins: 'vn_official',
+                    customMargins: { top: 2.0, bottom: 2.0, left: 3.0, right: 1.5 },
+                  }
+                : undefined
+            );
+            notify(`Đã áp dụng biểu mẫu "${tplTitle}"!`);
+          }}
+          onClose={() => setShowTemplateLib50(false)}
+        />
+      )}
+
+      {showDigitalSignQrModal && (
+        <DigitalSignQrPdfModal
+          lang={lang}
+          docTitle={title}
+          docHtml={payload.html}
+          onAttachSignQrBlock={(blockHtml, alsoExportPdf) => {
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(`${editorRef.current.innerHTML}${blockHtml}`);
+              syncFromDom();
+              notify('Đã gắn Khối Ký số + Mộc dấu + Mã QR Xác thực công văn!');
+              if (alsoExportPdf) {
+                setTimeout(() => {
+                  exportDocument('pdf');
+                }, 350);
+              }
+            }
+          }}
+          onClose={() => setShowDigitalSignQrModal(false)}
+        />
+      )}
+
+      {showSideCompareModal && (
+        <SideBySideSyncCompareModal
+          lang={lang}
+          currentTitle={title}
+          currentHtml={payload.html}
+          otherWordDocs={allDocs.filter((d) => d.type === 'word')}
+          onClose={() => setShowSideCompareModal(false)}
+        />
+      )}
+
+      {showPomodoroBar && (
+        <PomodoroFocusBar
+          lang={lang}
+          focusMode={deepFocusMode}
+          onToggleFocusMode={() => setDeepFocusMode((v) => !v)}
+          onClose={() => setShowPomodoroBar(false)}
+        />
+      )}
+
+      {/* Word 365 Mini Floating Selection Toolbar (pops up right above highlighted text) */}
+      {miniToolbar && (
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          style={{ top: `${miniToolbar.top}px`, left: `${miniToolbar.left}px` }}
+          className="no-print fixed z-50 flex items-center gap-0.5 px-2 py-1 rounded-lg bg-slate-900/95 text-white shadow-2xl border border-slate-700 text-xs"
+        >
+          <button type="button" onClick={() => exec('bold')} className="px-1.5 py-1 rounded hover:bg-slate-700 font-bold" title="Đậm (Ctrl+B)">B</button>
+          <button type="button" onClick={() => exec('italic')} className="px-1.5 py-1 rounded hover:bg-slate-700 italic" title="Nghiêng (Ctrl+I)">I</button>
+          <button type="button" onClick={() => exec('underline')} className="px-1.5 py-1 rounded hover:bg-slate-700 underline" title="Gạch chân (Ctrl+U)">U</button>
+          <div className="w-px h-4 bg-slate-700 mx-0.5" />
+          <button type="button" onClick={() => applyFontSizePt(selectedFontSize + 2)} className="px-1.5 py-1 rounded hover:bg-slate-700 text-[11px] font-bold" title="Tăng cỡ chữ">A+</button>
+          <button type="button" onClick={() => applyFontSizePt(selectedFontSize - 2)} className="px-1.5 py-1 rounded hover:bg-slate-700 text-[11px] font-bold" title="Giảm cỡ chữ">A-</button>
+          <div className="w-px h-4 bg-slate-700 mx-0.5" />
+          <button type="button" onClick={() => exec('foreColor', '#dc2626')} className="w-4 h-4 rounded-full bg-red-500 border border-white/60 mx-0.5" title="Chữ đỏ" />
+          <button type="button" onClick={() => exec('foreColor', '#1d4ed8')} className="w-4 h-4 rounded-full bg-blue-500 border border-white/60 mx-0.5" title="Chữ xanh" />
+          <button type="button" onClick={() => exec('hiliteColor', '#fef08a')} className="px-1.5 py-0.5 rounded bg-yellow-300 text-slate-900 font-bold text-[10px] mx-0.5" title="Tô sáng vàng">HL</button>
+          <div className="w-px h-4 bg-slate-700 mx-0.5" />
+          <button type="button" onClick={() => applyTextCase('upper')} className="px-1.5 py-1 rounded hover:bg-slate-700 text-[10px] font-semibold" title="VIẾT HOA">AA</button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedQuoteText(miniToolbar.text);
+              setShowInlineComments(true);
+              setMiniToolbar(null);
+            }}
+            className="px-1.5 py-1 rounded hover:bg-slate-700 text-amber-300"
+            title="Thêm ghi chú / bình luận"
+          >
+            <MessageSquarePlus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              captureFormatBrush(false);
+              setMiniToolbar(null);
+            }}
+            className="px-1.5 py-1 rounded hover:bg-slate-700 text-sky-300"
+            title="Sao chép định dạng (Format Painter)"
+          >
+            <Paintbrush className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={() => setMiniToolbar(null)} className="p-0.5 text-slate-400 hover:text-white ml-0.5">
+            <X className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {showShapesModal && (
+        <ShapesInsertModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Hình khối (Shape) vào văn bản!');
+          }}
+          onInsertFloatingShape={(dataUrl, w, h) => {
+            addFloatingObject({
+              kind: 'image',
+              x: 160,
+              y: 200,
+              w,
+              h,
+              imageUrl: dataUrl,
+              zIndex: 35,
+            });
+            notify('Đã chèn Hình khối dạng nổi — kéo thả, đổi cỡ 8 điểm & xoay tự do!');
+          }}
+          onClose={() => setShowShapesModal(false)}
+        />
+      )}
+
+      {showDiagramModal && (
+        <DiagramBuilderModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Sơ đồ vào văn bản!');
+          }}
+          onClose={() => setShowDiagramModal(false)}
+        />
+      )}
+
+      {showPdfStudioModal && (
+        <PdfStudioModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn trang ảnh từ PDF vào Word!');
+          }}
+          onClose={() => setShowPdfStudioModal(false)}
+        />
+      )}
+
+      {showVietQrModal && (
+        <VietQrBarcodeModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Mã VietQR / Barcode vào Word!');
+          }}
+          onClose={() => setShowVietQrModal(false)}
+        />
+      )}
+
+      {showVnCalcModal && (
+        <VnCalculatorsModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn bảng kết quả tính toán vào Word!');
+          }}
+          onClose={() => setShowVnCalcModal(false)}
+        />
+      )}
+
+      {showCrmModal && (
+        <PartnerCrmModal
+          lang={lang}
+          currentHtml={editorRef.current?.innerHTML || payload.html}
+          onReplaceAllHtml={(nextHtml) => {
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+              syncFromDom();
+              notify('Đã tự động điền thông tin đối tác vào tài liệu!');
+            }
+          }}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn thông tin Đối tác vào tài liệu!');
+          }}
+          onClose={() => setShowCrmModal(false)}
+        />
+      )}
+
+      {showRedactionModal && (
+        <RedactionModal
+          lang={lang}
+          currentHtml={editorRef.current?.innerHTML || payload.html}
+          onApplyRedactedHtml={(redactedHtml) => {
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(redactedHtml);
+              syncFromDom();
+              notify('Đã che mờ toàn bộ thông tin nhạy cảm đã chọn!');
+            }
+          }}
+          onClose={() => setShowRedactionModal(false)}
+        />
+      )}
+
+      {showInitialsNumberingModal && (
+        <InitialSignAndNumberingModal
+          lang={lang}
+          onSetFooterText={(footerText) => {
+            onChange({ ...payload, footerText });
+          }}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn dấu Ký nháy / Số công văn vào tài liệu!');
+          }}
+          onClose={() => setShowInitialsNumberingModal(false)}
+        />
+      )}
+
+      {showInvoiceModal && (
+        <InvoiceQuotationModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Chứng từ Báo giá / Hóa đơn hoàn chỉnh vào Word!');
+          }}
+          onClose={() => setShowInvoiceModal(false)}
+        />
+      )}
+
+      {showVnEncodingModal && (
+        <VnEncodingModal
+          lang={lang}
+          currentHtml={editorRef.current?.innerHTML || payload.html}
+          onApplyDocumentHtml={(nextHtml) => {
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+              syncFromDom();
+              notify('Đã chuyển bảng mã & chuẩn hóa dấu tiếng Việt toàn văn bản!');
+            }
+          }}
+          onClose={() => setShowVnEncodingModal(false)}
+        />
+      )}
+
+      {showStampStudioModal && (
+        <ElectronicStampModal
+          lang={lang}
+          onInsertFloatingStamp={(dataUrl, w, h) => {
+            addFloatingObject({
+              kind: 'stamp',
+              x: 420,
+              y: 520,
+              w,
+              h,
+              imageUrl: dataUrl,
+              zIndex: 38,
+            });
+            notify('Đã đóng dấu điện tử nổi — kéo thả trực tiếp lên chữ ký & xoay tự do!');
+          }}
+          onInsertInlineHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn con dấu điện tử tại vị trí con trỏ!');
+          }}
+          onClose={() => setShowStampStudioModal(false)}
+        />
+      )}
+
+      {showRedlineCompareModal && (
+        <WordRedlineCompareModal
+          lang={lang}
+          currentPlainText={editorRef.current?.innerText || ''}
+          onInsertRedlineHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn Báo cáo đối chiếu Redline vào Word!');
+          }}
+          onClose={() => setShowRedlineCompareModal(false)}
+        />
+      )}
+
+      {showSnippetsModal && (
+        <TextExpanderSnippetsModal
+          lang={lang}
+          onSnippetsChanged={setTextSnippets}
+          onInsertSnippetHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify('Đã chèn mẫu cụm văn bản nhanh!');
+          }}
+          onClose={() => setShowSnippetsModal(false)}
+        />
+      )}
+
+      {showAesVaultModal && (
+        <AesVaultLockModal
+          lang={lang}
+          docType="word"
+          docTitle={title}
+          currentPayload={{ ...payload, html: editorRef.current?.innerHTML || payload.html }}
+          onRestoreDecrypted={(restored) => {
+            const wp = restored as WordPayload;
+            if (wp && typeof wp.html === 'string') {
+              onChange(wp);
+              if (editorRef.current) editorRef.current.innerHTML = sanitizeDocumentHtml(wp.html);
+              notify('Đã giải mã AES-256 và khôi phục toàn bộ tài liệu Word!');
+            }
+          }}
+          onClose={() => setShowAesVaultModal(false)}
         />
       )}
     </div>
