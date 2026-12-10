@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
+  Building2,
   Cloud,
   CloudOff,
   Crown,
@@ -19,9 +20,11 @@ import {
   Megaphone,
   Menu,
   MessageSquare,
+  Mic,
   Moon,
   Plus,
   Presentation,
+  Receipt,
   RefreshCw,
   Save,
   Search,
@@ -90,6 +93,13 @@ import { AdminCmsView } from './components/AdminCmsView';
 import { AdvancedConverterHubView } from './components/AdvancedConverterHubView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import {
+  BatchInvoiceOcrModal,
+  CompanyProfileAndWorkflowModal,
+  DeadlinesHubPanel,
+  MeetingMinutesModal,
+  type ExtractedInvoiceRow,
+} from './components/AutomationSuiteModals';
 
 type MainSection = 'hub' | 'templates' | 'word' | 'excel' | 'ppt' | 'converters' | 'security' | 'plans' | 'admin';
 
@@ -136,6 +146,7 @@ function VinaOfficeApp() {
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [collabTab, setCollabTab] = useState<'comments' | 'history' | 'chat' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [hubAutomationModal, setHubAutomationModal] = useState<'meeting' | 'invoices' | 'profile' | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [syncError, setSyncError] = useState('');
 
@@ -595,26 +606,106 @@ function VinaOfficeApp() {
     await persistNewDocument(copyDoc, lang === 'vi' ? 'Lưu thành bản sao mới (Save As)' : 'Saved As new document');
   };
 
-  const handleCreatePptFromWord = async (deckTitle: string, pptPayload: PptPayload) => {
-    const id = `doc_ppt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const handleCreateCustomDoc = async (
+    type: DocType,
+    docTitle: string,
+    payload: WordPayload | ExcelPayload | PptPayload,
+    folder?: string
+  ) => {
+    const id = `doc_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const newDoc: OfficeDocument = {
       id,
       ownerId: user?.uid || 'local_guest',
       ownerName: user?.displayName || user?.email || 'Bạn',
-      title: deckTitle.trim() || 'Bài thuyết trình từ Word',
-      type: 'ppt',
-      folder: activeDoc?.folder || (lang === 'vi' ? 'Chung' : 'General'),
+      title: docTitle.trim() || 'Tài liệu tự động',
+      type,
+      folder: folder || activeDoc?.folder || (lang === 'vi' ? 'Tự động hóa' : 'Automation'),
       starred: false,
       confidential: false,
       shareMode: 'private',
       collaboratorEmails: [],
-      payload: pptPayload,
+      payload,
       lastEditedBy: user?.displayName || user?.email || 'Bạn',
       createdAt: Date.now(),
       updatedAt: Date.now(),
       isCloudSynced: Boolean(user),
     };
-    await persistNewDocument(newDoc, lang === 'vi' ? 'Chuyển Word sang Slide PowerPoint' : 'Converted Word to PowerPoint');
+    await persistNewDocument(newDoc, `${lang === 'vi' ? 'Tạo tài liệu tự động' : 'Auto-created document'}: ${docTitle}`);
+  };
+
+  const handleCreateExcelFromInvoices = async (rows: ExtractedInvoiceRow[]) => {
+    if (!rows.length) return;
+    const cells: Record<string, string> = {
+      A1: 'Ngày HĐ',
+      B1: 'Số hóa đơn',
+      C1: 'Nhà cung cấp',
+      D1: 'Mã số thuế',
+      E1: 'Tiền hàng',
+      F1: 'Thuế VAT',
+      G1: 'Tổng cộng',
+      H1: 'Phân loại',
+    };
+    const styles: ExcelPayload['sheets'][number]['styles'] = {};
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1', 'G1', 'H1'].forEach((ref) => {
+      styles[ref] = { bold: true, bg: '#ecfdf5', color: '#065f46', align: 'center' };
+    });
+    rows.forEach((r, idx) => {
+      const rn = idx + 2;
+      cells[`A${rn}`] = r.date || '';
+      cells[`B${rn}`] = r.invoiceNo || '';
+      cells[`C${rn}`] = r.vendor || '';
+      cells[`D${rn}`] = r.taxId || '';
+      cells[`E${rn}`] = String(r.subtotal || 0);
+      cells[`F${rn}`] = String(r.vat || 0);
+      cells[`G${rn}`] = `=E${rn}+F${rn}`;
+      cells[`H${rn}`] = r.category || 'Chi phí vận hành';
+      styles[`E${rn}`] = { format: 'vnd', align: 'right' };
+      styles[`F${rn}`] = { format: 'vnd', align: 'right' };
+      styles[`G${rn}`] = { format: 'vnd', bold: true, align: 'right', color: '#047857' };
+    });
+    const totalRow = rows.length + 2;
+    cells[`A${totalRow}`] = 'TỔNG CỘNG';
+    cells[`C${totalRow}`] = `${rows.length} hóa đơn`;
+    cells[`E${totalRow}`] = `=SUM(E2:E${totalRow - 1})`;
+    cells[`F${totalRow}`] = `=SUM(F2:F${totalRow - 1})`;
+    cells[`G${totalRow}`] = `=SUM(G2:G${totalRow - 1})`;
+    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].forEach((col) => {
+      styles[`${col}${totalRow}`] = {
+        bold: true,
+        bg: '#eff6ff',
+        color: '#1e3a8a',
+        format: ['E', 'F', 'G'].includes(col) ? 'vnd' : undefined,
+        align: ['E', 'F', 'G'].includes(col) ? 'right' : 'left',
+      };
+    });
+    const sheetId = `sheet_inv_${Date.now()}`;
+    const excelPayload: ExcelPayload = {
+      activeSheetId: sheetId,
+      sheets: [
+        {
+          id: sheetId,
+          name: `Bảng kê HĐ (${rows.length})`,
+          cells,
+          styles,
+          colWidths: { A: 105, B: 100, C: 220, D: 115, E: 125, F: 110, G: 135, H: 145 },
+          freezeRow1: true,
+          colCount: 10,
+        },
+      ],
+      chartConfig: {
+        type: 'bar',
+        labelCol: 'C',
+        valueCol: 'G',
+        startRow: 2,
+        endRow: rows.length + 1,
+        title: 'Chi phí theo Hóa đơn (VNĐ)',
+      },
+    };
+    await handleCreateCustomDoc('excel', `Bảng kê Hóa đơn OCR (${rows.length} chứng từ)`, excelPayload, 'Kế toán · Hóa đơn');
+  };
+
+  const handleCreatePptFromWord = async (deckTitle: string, pptPayload: PptPayload) => {
+    await handleCreateCustomDoc('ppt', deckTitle.trim() || 'Bài thuyết trình từ Word', pptPayload);
   };
 
   const handleDeleteDoc = async (docItem: OfficeDocument) => {
@@ -1044,6 +1135,7 @@ function VinaOfficeApp() {
               onSaveNow={() => mutateActiveDoc((d) => d, true)}
               onSaveAs={handleSaveAsDoc}
               onCreatePptDoc={handleCreatePptFromWord}
+              onCreateExcelDoc={(t, p) => handleCreateCustomDoc('excel', t, p, 'Họp & Giao việc')}
               onChange={(next) => mutateActiveDoc((d) => ({ ...d, payload: next }))}
               onLocationChange={collab.sendLocation}
               showAiPanel={showAiPanel}
@@ -1061,6 +1153,8 @@ function VinaOfficeApp() {
               onOpenDoc={(id) => setActiveDocId(id)}
               onSaveNow={() => mutateActiveDoc((d) => d, true)}
               onSaveAs={handleSaveAsDoc}
+              onCreateWordDoc={(t, p) => handleCreateCustomDoc('word', t, p, 'Báo cáo Phân tích')}
+              onCreatePptDoc={(t, p) => handleCreateCustomDoc('ppt', t, p, 'Thuyết trình')}
               onChange={(next) => mutateActiveDoc((d) => ({ ...d, payload: next }))}
               onLocationChange={collab.sendLocation}
               showAiPanel={showAiPanel}
@@ -1558,27 +1652,44 @@ function VinaOfficeApp() {
                       key={tpl.id}
                       type="button"
                       onClick={() => handleCreateFromTemplate(tpl)}
-                      className="group text-left p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-all flex flex-col justify-between gap-3 shadow-2xs hover:shadow-md"
+                      className="group text-left rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-all flex flex-col justify-between shadow-2xs hover:shadow-md"
                     >
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className={`w-9 h-9 rounded-xl ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>
-                            <IconComp className="w-4 h-4" />
+                      <div>
+                        {tpl.previewImage && (
+                          <div className="aspect-[16/9] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 border-b border-slate-200/70 dark:border-slate-800">
+                            <img
+                              src={tpl.previewImage}
+                              alt={tpl.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                            />
                           </div>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                            {meta.label} · {tpl.categoryLabel}
-                          </span>
-                        </div>
-                        <div>
-                          <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                            {tpl.title}
+                        )}
+                        <div className="p-4 sm:p-5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className={`w-8 h-8 rounded-xl ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>
+                              <IconComp className="w-4 h-4" />
+                            </div>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
+                              {meta.label} · {tpl.categoryLabel}
+                            </span>
                           </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                            {tpl.subtitle}
-                          </p>
+                          <div>
+                            <div className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                              {tpl.title}
+                            </div>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                              {tpl.subtitle}
+                            </p>
+                            {tpl.visualHighlights && (
+                              <p className="text-[11px] font-medium text-blue-700 dark:text-blue-400 mt-2">
+                                {tpl.visualHighlights}
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </div>
-                      <div className="text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1 pt-1">
+                      <div className="px-4 sm:px-5 pb-4 text-xs font-semibold text-blue-600 dark:text-blue-400 flex items-center gap-1">
                         <Plus className="w-3.5 h-3.5" />
                         <span>{lang === 'vi' ? 'Dùng mẫu này' : 'Use template'}</span>
                       </div>
@@ -1736,12 +1847,71 @@ function VinaOfficeApp() {
                 ))}
               </section>
 
-              {/* Featured Multi-Format Templates Strip (Horizontal Swipe on Mobile, Clean Grid on Desktop) */}
+              {/* Quick Automations Bar (Meeting AI -> Word+Excel, Batch Invoice OCR -> Excel, Company Auto-Fill) */}
+              {section === 'hub' && (
+                <section className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setHubAutomationModal('meeting')}
+                    className="text-left p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                      <Mic className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        {lang === 'vi' ? 'Trợ lý Biên bản Họp AI' : 'AI Meeting Minutes'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        Ghi âm hoặc dán ghi chú → Biên bản Word có sơ đồ &amp; Bảng giao việc Excel
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHubAutomationModal('invoices')}
+                    className="text-left p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-emerald-500 transition-colors flex items-start gap-3"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                      <Receipt className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        {lang === 'vi' ? 'Quét Hóa đơn Hàng loạt (OCR)' : 'Batch Invoice OCR'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        Chọn 1–12 ảnh chứng từ → Tự lập Bảng kê Kế toán Excel kèm VAT &amp; =SUM()
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHubAutomationModal('profile')}
+                    className="text-left p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-indigo-500 transition-colors flex items-start gap-3"
+                  >
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">
+                        {lang === 'vi' ? 'Hồ sơ Công ty tự điền' : 'Company Auto-Fill Profile'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                        Lưu MST, Địa chỉ &amp; Người ký 1 lần → Tự điền vào mọi Hợp đồng, Báo cáo mới
+                      </div>
+                    </div>
+                  </button>
+                </section>
+              )}
+
+              {/* Featured Multi-Format Templates Strip (Visual Cover Thumbnails + SVG Charts/Diagrams) */}
               {section === 'hub' && (
                 <section className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                      {lang === 'vi' ? 'Bắt đầu nhanh từ Kho mẫu nổi bật' : 'Quick-Start Featured Templates'}
+                      {lang === 'vi' ? 'Kho mẫu có Hình ảnh, Biểu đồ & Sơ đồ nổi bật' : 'Visual Featured Templates'}
                     </h2>
                     <button
                       type="button"
@@ -1753,39 +1923,62 @@ function VinaOfficeApp() {
                   </div>
                   <div className="flex lg:grid lg:grid-cols-4 gap-2.5 sm:gap-3 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 snap-x">
                     {[
-                      WORKSPACE_TEMPLATES[0],
-                      WORKSPACE_TEMPLATES[6],
-                      WORKSPACE_TEMPLATES[12],
-                      WORKSPACE_TEMPLATES[2],
-                    ].map((tpl) => {
-                      const meta = docAccent(tpl.docType);
-                      const IconComp = meta.icon;
-                      return (
-                        <button
-                          key={tpl.id}
-                          type="button"
-                          onClick={() => handleCreateFromTemplate(tpl)}
-                          className="snap-start shrink-0 w-60 lg:w-auto text-left p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-400 transition-colors space-y-1.5"
-                        >
-                          <div className="flex items-center gap-2">
-                            <div className={`w-7 h-7 rounded-lg ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>
-                              <IconComp className="w-3.5 h-3.5" />
+                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_word_exec_quarterly') || WORKSPACE_TEMPLATES[0],
+                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_word_tech_proposal') || WORKSPACE_TEMPLATES[1],
+                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_excel_cashflow') || WORKSPACE_TEMPLATES[11],
+                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_ppt_pitch') || WORKSPACE_TEMPLATES[16],
+                    ]
+                      .filter(Boolean)
+                      .map((tpl) => {
+                        const meta = docAccent(tpl.docType);
+                        const IconComp = meta.icon;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => handleCreateFromTemplate(tpl)}
+                            className="group snap-start shrink-0 w-64 lg:w-auto text-left rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-400 transition-all flex flex-col"
+                          >
+                            {tpl.previewImage && (
+                              <div className="aspect-[16/9] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 border-b border-slate-200/70 dark:border-slate-800">
+                                <img
+                                  src={tpl.previewImage}
+                                  alt={tpl.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                                />
+                              </div>
+                            )}
+                            <div className="p-3 space-y-1.5">
+                              <div className="flex items-center gap-2">
+                                <div className={`w-6 h-6 rounded-lg ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>
+                                  <IconComp className="w-3.5 h-3.5" />
+                                </div>
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {meta.label} · {tpl.categoryLabel}
+                                </span>
+                              </div>
+                              <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                                {tpl.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                                {tpl.visualHighlights || tpl.subtitle}
+                              </div>
                             </div>
-                            <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {tpl.categoryLabel}
-                            </span>
-                          </div>
-                          <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
-                            {tpl.title}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                            {tpl.subtitle}
-                          </div>
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
                   </div>
                 </section>
+              )}
+
+              {/* Smart Auto-Detected Deadlines & Action Checklist Hub */}
+              {section === 'hub' && (
+                <DeadlinesHubPanel
+                  docs={allDocs}
+                  lang={lang}
+                  onOpenDoc={(id) => setActiveDocId(id)}
+                />
               )}
 
               {/* Cloud Sync Starter Import Prompt when signed in with empty cloud */}
@@ -2071,6 +2264,31 @@ function VinaOfficeApp() {
           );
         })}
       </nav>
+
+      {hubAutomationModal === 'meeting' && (
+        <MeetingMinutesModal
+          lang={lang}
+          onClose={() => setHubAutomationModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) => handleCreateCustomDoc('word', docTitle, wordPayload, 'Biên bản Họp')}
+          onCreateExcelTasks={(sheetTitle, excelPayload) => handleCreateCustomDoc('excel', sheetTitle, excelPayload, 'Họp & Giao việc')}
+        />
+      )}
+
+      {hubAutomationModal === 'invoices' && (
+        <BatchInvoiceOcrModal
+          lang={lang}
+          onClose={() => setHubAutomationModal(null)}
+          onExportRowsToExcel={(rows) => void handleCreateExcelFromInvoices(rows)}
+        />
+      )}
+
+      {hubAutomationModal === 'profile' && (
+        <CompanyProfileAndWorkflowModal
+          lang={lang}
+          initialTab="profile"
+          onClose={() => setHubAutomationModal(null)}
+        />
+      )}
 
       <OfflineIndicator lang={lang} />
     </div>

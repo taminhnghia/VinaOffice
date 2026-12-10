@@ -64,6 +64,9 @@ import {
   AlignVerticalJustifyStart,
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
+  FileText,
+  Presentation,
+  Receipt,
 } from 'lucide-react';
 import {
   Area,
@@ -97,6 +100,8 @@ import type {
   ExcelSheet,
   ExcelSparklineConfig,
   OfficeDocument,
+  PptPayload,
+  WordPayload,
 } from '../types';
 import { t } from '../i18n';
 import { OFFICE_FONTS, resolveFontCss } from '../data/fonts';
@@ -145,6 +150,12 @@ import { ExcelProToolkitModal } from './ExcelProToolkitModal';
 import { transformVietnameseText } from '../utils/officeProEngines';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
+import { BatchInvoiceOcrModal, type ExtractedInvoiceRow } from './AutomationSuiteModals';
+import {
+  buildPptDeckFromExcelSnapshot,
+  buildWordReportFromExcelSnapshot,
+  extractExcelSheetSnapshot,
+} from '../utils/automationEngine';
 
 interface ExcelEditorProps {
   title: string;
@@ -157,6 +168,8 @@ interface ExcelEditorProps {
   onOpenDoc?: (docId: string) => void;
   onSaveNow?: () => void;
   onSaveAs?: (newTitle: string, folder: string) => void;
+  onCreateWordDoc?: (docTitle: string, wordPayload: WordPayload) => void;
+  onCreatePptDoc?: (deckTitle: string, pptPayload: PptPayload) => void;
   showAiPanel: boolean;
   onCloseAiPanel: () => void;
 }
@@ -192,6 +205,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   onOpenDoc,
   onSaveNow,
   onSaveAs,
+  onCreateWordDoc,
+  onCreatePptDoc,
   showAiPanel,
   onCloseAiPanel,
 }) => {
@@ -251,6 +266,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showAesVaultModal, setShowAesVaultModal] = useState(false);
   const [formulaBarFocused, setFormulaBarFocused] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [showBatchInvoiceModal, setShowBatchInvoiceModal] = useState(false);
+  const [exportingCrossApp, setExportingCrossApp] = useState<'word' | 'ppt' | null>(null);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
 
@@ -310,6 +327,121 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     undoStackRef.current = [...undoStackRef.current.slice(-29), payload];
     redoStackRef.current = [];
     onChange(next);
+  };
+
+  const handleBatchInvoicesToSheet = (rows: ExtractedInvoiceRow[]) => {
+    if (!rows.length) return;
+    const cells: Record<string, string> = {
+      A1: 'Ngày HĐ',
+      B1: 'Số hóa đơn',
+      C1: 'Nhà cung cấp',
+      D1: 'Mã số thuế',
+      E1: 'Tiền hàng',
+      F1: 'Thuế VAT',
+      G1: 'Tổng cộng',
+      H1: 'Phân loại',
+    };
+    const styles: Record<string, CellStyle> = {};
+    ['A1', 'B1', 'C1', 'D1', 'E1', 'F1', 'G1', 'H1'].forEach((ref) => {
+      styles[ref] = { bold: true, bg: '#ecfdf5', color: '#065f46', align: 'center' };
+    });
+
+    rows.forEach((r, idx) => {
+      const rn = idx + 2;
+      cells[`A${rn}`] = r.date || '';
+      cells[`B${rn}`] = r.invoiceNo || '';
+      cells[`C${rn}`] = r.vendor || '';
+      cells[`D${rn}`] = r.taxId || '';
+      cells[`E${rn}`] = String(r.subtotal || 0);
+      cells[`F${rn}`] = String(r.vat || 0);
+      cells[`G${rn}`] = `=E${rn}+F${rn}`;
+      cells[`H${rn}`] = r.category || 'Chi phí vận hành';
+      styles[`E${rn}`] = { format: 'vnd', align: 'right' };
+      styles[`F${rn}`] = { format: 'vnd', align: 'right' };
+      styles[`G${rn}`] = { format: 'vnd', bold: true, align: 'right', color: '#047857' };
+    });
+
+    const totalRow = rows.length + 2;
+    cells[`A${totalRow}`] = 'TỔNG CỘNG';
+    cells[`C${totalRow}`] = `${rows.length} hóa đơn`;
+    cells[`E${totalRow}`] = `=SUM(E2:E${totalRow - 1})`;
+    cells[`F${totalRow}`] = `=SUM(F2:F${totalRow - 1})`;
+    cells[`G${totalRow}`] = `=SUM(G2:G${totalRow - 1})`;
+    ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].forEach((col) => {
+      styles[`${col}${totalRow}`] = {
+        bold: true,
+        bg: '#eff6ff',
+        color: '#1e3a8a',
+        format: ['E', 'F', 'G'].includes(col) ? 'vnd' : undefined,
+        align: ['E', 'F', 'G'].includes(col) ? 'right' : 'left',
+      };
+    });
+
+    const newSheetId = `sheet_inv_${Date.now()}`;
+    const newSheet: ExcelSheet = {
+      id: newSheetId,
+      name: `Bảng kê HĐ (${rows.length})`,
+      cells,
+      styles,
+      colWidths: { A: 105, B: 100, C: 220, D: 115, E: 125, F: 110, G: 135, H: 145 },
+      freezeRow1: true,
+      colCount: 10,
+    };
+
+    commitChange({
+      ...payload,
+      activeSheetId: newSheetId,
+      sheets: [...payload.sheets, newSheet],
+    });
+    notify(`Đã tạo sheet "Bảng kê HĐ (${rows.length})" kèm công thức =SUM() tự động!`);
+  };
+
+  const handleExportExcelToWord = async () => {
+    if (!onCreateWordDoc) return;
+    setExportingCrossApp('word');
+    try {
+      const snap = extractExcelSheetSnapshot(payload);
+      let aiAnalysisHtml: string | undefined;
+      try {
+        const res = await fetch('/api/ai/excel-to-doc', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            target: 'word',
+            title,
+            sheetName: snap.sheetName,
+            headers: snap.headers,
+            rows: snap.rows.slice(0, 15),
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (typeof data?.analysisHtml === 'string' && data.analysisHtml.trim()) {
+            aiAnalysisHtml = data.analysisHtml;
+          }
+        }
+      } catch {
+        // Fallback to structured deterministic report below
+      }
+      const wordPayload = buildWordReportFromExcelSnapshot(title || snap.sheetName, snap, aiAnalysisHtml);
+      onCreateWordDoc(`Báo cáo Phân tích - ${title || snap.sheetName}`, wordPayload);
+      notify('Đã xuất Báo cáo Word kèm KPI & Biểu đồ SVG từ bảng tính!');
+    } finally {
+      setExportingCrossApp(null);
+    }
+  };
+
+  const handleExportExcelToPpt = async () => {
+    if (!onCreatePptDoc) return;
+    setExportingCrossApp('ppt');
+    try {
+      const snap = extractExcelSheetSnapshot(payload);
+      const pptPayload = buildPptDeckFromExcelSnapshot(title || snap.sheetName, snap);
+      onCreatePptDoc(`Slide Báo cáo - ${title || snap.sheetName}`, pptPayload);
+      notify('Đã tạo Bộ Slide PowerPoint 3 trang kèm KPI trực quan từ bảng tính!');
+    } finally {
+      setExportingCrossApp(null);
+    }
   };
 
   const handleUndo = () => {
@@ -2209,6 +2341,44 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
               <span>{lang === 'vi' ? 'Ảnh / QR ô' : 'Cell Image'}</span>
             </button>
+
+            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
+
+            <button
+              type="button"
+              onClick={() => setShowBatchInvoiceModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Quét 1–12 ảnh hóa đơn cùng lúc → Tự lập Bảng kê Kế toán có VAT & =SUM()"
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Quét nhiều HĐ' : 'Batch OCR'}</span>
+            </button>
+
+            {onCreateWordDoc && (
+              <button
+                type="button"
+                disabled={exportingCrossApp !== null}
+                onClick={handleExportExcelToWord}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
+                title="Chuyển bảng tính này thành Báo cáo Word kèm Biểu đồ SVG & nhận định"
+              >
+                {exportingCrossApp === 'word' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                <span>{lang === 'vi' ? 'Xuất Word' : 'To Word'}</span>
+              </button>
+            )}
+
+            {onCreatePptDoc && (
+              <button
+                type="button"
+                disabled={exportingCrossApp !== null}
+                onClick={handleExportExcelToPpt}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 hover:bg-orange-100 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
+                title="Tự động tạo 3 Slide PowerPoint báo cáo KPI từ bảng tính hiện tại"
+              >
+                {exportingCrossApp === 'ppt' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Presentation className="w-3.5 h-3.5" />}
+                <span>{lang === 'vi' ? 'Tạo Slide' : 'To Slides'}</span>
+              </button>
+            )}
           </>
         )}
 
@@ -4419,6 +4589,14 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             }
           }}
           onClose={() => setShowAesVaultModal(false)}
+        />
+      )}
+
+      {showBatchInvoiceModal && (
+        <BatchInvoiceOcrModal
+          lang={lang}
+          onClose={() => setShowBatchInvoiceModal(false)}
+          onExportRowsToExcel={handleBatchInvoicesToSheet}
         />
       )}
     </div>

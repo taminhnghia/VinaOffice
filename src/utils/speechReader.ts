@@ -384,6 +384,7 @@ export interface SmartSpeechStatus {
   usingAiVoice: boolean;
   chunkIndex: number;
   totalChunks: number;
+  blockIndex?: number;
 }
 
 export interface SmartSpeechOptions {
@@ -393,7 +394,43 @@ export interface SmartSpeechOptions {
   voiceId?: StudioVoiceId;
   studioStyle?: StudioStyleId;
   preferAiVoice?: boolean;
+  blocks?: { blockIndex: number; text: string }[];
+  startFromBlockIndex?: number;
   onStatus?: (status: SmartSpeechStatus) => void;
+}
+
+export async function downloadSpeechAudioMp3(
+  rawText: string,
+  langCode: SpeechLangCode,
+  voiceName: StudioVoiceId = 'Kore',
+  fileName = 'vinaoffice-audio.mp3'
+): Promise<boolean> {
+  const chunks = splitIntoSpeechChunks(rawText.slice(0, 6000), 170);
+  if (chunks.length === 0) return false;
+  const safeVoice = voiceName === 'device' ? 'Kore' : voiceName;
+  const parts: BlobPart[] = [];
+  for (const ch of chunks) {
+    const params = new URLSearchParams({
+      text: ch,
+      lang: langCode,
+      voice: safeVoice,
+    });
+    const res = await fetch(`/api/ai/tts-stream?${params.toString()}`);
+    if (!res.ok) continue;
+    const buf = await res.arrayBuffer();
+    if (buf.byteLength > 0) parts.push(buf);
+  }
+  if (parts.length === 0) return false;
+  const blob = new Blob(parts, { type: 'audio/mpeg' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName.endsWith('.mp3') ? fileName : `${fileName}.mp3`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return true;
 }
 
 /**
@@ -401,6 +438,7 @@ export interface SmartSpeechOptions {
  * - Auto-detects the language of each paragraph/sentence (Vietnamese, English, Japanese, Korean, Chinese, etc.)
  * - Calls `sharedAudio.play()` SYNCHRONOUSLY inside the tap/click gesture pointing directly at `/api/ai/tts-stream`
  *   (100% reliable on iOS Safari, iPhone in-app WebViews, Android Chrome, and Desktop — zero autoplay blocking!)
+ * - Supports block-level follow-along highlighting, prev/next paragraph skipping, and speeds up to 3.0x
  * - NEVER falls back to a mismatched-language browser voice (e.g. English voice reading Vietnamese)
  */
 export class SmartSpeechPlayer {
@@ -559,9 +597,25 @@ export class SmartSpeechPlayer {
     const aiVoiceName: Exclude<StudioVoiceId, 'device'> =
       selectedVoice === 'device' ? 'Kore' : selectedVoice;
 
-    // 165-char natural sentence chunks -> instant first audio (~200ms) & smooth continuous playback
-    const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 165);
-    if (chunks.length === 0) return Promise.resolve();
+    // Build chunk entries preserving DOM blockIndex when provided
+    const rawEntries: { text: string; blockIndex?: number }[] = [];
+    if (options.blocks && options.blocks.length > 0) {
+      const startBlk = Math.max(0, options.startFromBlockIndex || 0);
+      for (const blk of options.blocks) {
+        if (blk.blockIndex < startBlk) continue;
+        const subChunks = splitIntoSpeechChunks(blk.text, 165);
+        for (const ch of subChunks) {
+          rawEntries.push({ text: ch, blockIndex: blk.blockIndex });
+        }
+      }
+    } else {
+      const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 165);
+      for (const ch of chunks) {
+        rawEntries.push({ text: ch });
+      }
+    }
+
+    if (rawEntries.length === 0) return Promise.resolve();
 
     const langMode: SpeechLangMode = options.langMode || 'auto';
     const docLang =
@@ -575,13 +629,11 @@ export class SmartSpeechPlayer {
         ? window.speechSynthesis.getVoices() || []
         : [];
 
-    const plan = chunks.map((text) => {
+    const plan = rawEntries.map(({ text, blockIndex }) => {
       const chunkLang = langMode === 'auto' ? detectSpeechLanguage(text, docLang) : langMode;
       const strictNativeVoice = pickBestNativeVoice(syncVoices, chunkLang);
-      // ONLY use browser SpeechSynthesis if user explicitly picked 'device' AND a strictly matching voice exists!
-      // Otherwise ALWAYS stream genuine native language audio from /api/ai/tts-stream!
       const useStream = wantCloudVoice || !strictNativeVoice;
-      return { text, chunkLang, strictNativeVoice, useStream };
+      return { text, blockIndex, chunkLang, strictNativeVoice, useStream };
     });
 
     this.isRunning = true;
@@ -600,6 +652,7 @@ export class SmartSpeechPlayer {
       usingAiVoice: first.useStream,
       chunkIndex: 0,
       totalChunks: plan.length,
+      blockIndex: first.blockIndex,
     });
 
     const firstPlaybackPromise = first.useStream
@@ -615,6 +668,7 @@ export class SmartSpeechPlayer {
               usingAiVoice: true,
               chunkIndex: 0,
               totalChunks: plan.length,
+              blockIndex: first.blockIndex,
             });
           }
         )
@@ -623,7 +677,6 @@ export class SmartSpeechPlayer {
     return (async () => {
       try {
         const firstOk = await firstPlaybackPromise;
-        // If chunk 0 stream failed (e.g. device is completely offline) AND a strictly matching native voice exists, try it
         if (!firstOk && this.runId === myRunId && this.isRunning && first.useStream && first.strictNativeVoice) {
           await this.speakStrictNativeVoice(first.text, first.chunkLang, first.strictNativeVoice, myRunId);
         }
@@ -642,6 +695,7 @@ export class SmartSpeechPlayer {
               usingAiVoice: true,
               chunkIndex: i,
               totalChunks: plan.length,
+              blockIndex: step.blockIndex,
             });
             const ok = await this.playStreamUrl(
               this.buildStreamUrl(step.text, step.chunkLang, aiVoiceName, studioStyle),
@@ -655,6 +709,7 @@ export class SmartSpeechPlayer {
                   usingAiVoice: true,
                   chunkIndex: i,
                   totalChunks: plan.length,
+                  blockIndex: step.blockIndex,
                 });
               }
             );
@@ -670,6 +725,7 @@ export class SmartSpeechPlayer {
               usingAiVoice: false,
               chunkIndex: i,
               totalChunks: plan.length,
+              blockIndex: step.blockIndex,
             });
             await this.speakStrictNativeVoice(step.text, step.chunkLang, step.strictNativeVoice, myRunId);
           }
@@ -685,6 +741,7 @@ export class SmartSpeechPlayer {
             usingAiVoice: false,
             chunkIndex: 0,
             totalChunks: 0,
+            blockIndex: undefined,
           });
         }
       }

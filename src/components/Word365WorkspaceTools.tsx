@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   Columns2,
+  Download,
   FileCheck2,
   FileText,
   Focus,
@@ -19,6 +20,8 @@ import {
   Save,
   Scale,
   Search,
+  SkipBack,
+  SkipForward,
   Sparkles,
   Volume2,
   VolumeX,
@@ -33,6 +36,7 @@ import type {
 import { sanitizeDocumentHtml } from '../utils/sanitizeHtml';
 import {
   detectSpeechLanguage,
+  downloadSpeechAudioMp3,
   getSpeechLangMeta,
   SmartSpeechPlayer,
   STUDIO_STYLE_OPTIONS,
@@ -116,6 +120,16 @@ export const ImmersiveReaderOverlay: React.FC<{
   const [studioStyle, setStudioStyle] = useState<StudioStyleId>('studio_anchor');
   const [activeSpeechLang, setActiveSpeechLang] = useState<SpeechLangCode>('vi-VN');
   const [activeVoiceLabel, setActiveVoiceLabel] = useState('');
+  const [activeBlockIdx, setActiveBlockIdx] = useState<number | null>(null);
+  const [savedBlockIdx, setSavedBlockIdx] = useState<number>(() => {
+    try {
+      const saved = localStorage.getItem(`vinaoffice_readpos_${title}`);
+      return saved ? Math.max(0, Number(saved) || 0) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [downloadingMp3, setDownloadingMp3] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [pageIdx, setPageIdx] = useState(0);
   const [headerHeight, setHeaderHeight] = useState(56);
@@ -132,30 +146,41 @@ export const ImmersiveReaderOverlay: React.FC<{
     return clean.trim() ? clean : '<p style="opacity:0.65;font-style:italic;">Tài liệu hiện đang trống. Quay lại trình soạn thảo để nhập nội dung.</p>';
   }, [html]);
 
-  const { plainText, speechText, detectedDocLang, wordCount, readMinutes, headings } = useMemo(() => {
+  const { plainText, speechText, speechBlocks, detectedDocLang, wordCount, readMinutes, headings, anchoredHtml } = useMemo(() => {
     if (typeof window === 'undefined') {
       return {
         plainText: '',
         speechText: '',
+        speechBlocks: [] as { blockIndex: number; text: string }[],
         detectedDocLang: 'vi-VN' as SpeechLangCode,
         wordCount: 0,
         readMinutes: 1,
         headings: [] as { id: string; text: string; level: number }[],
+        anchoredHtml: sanitizedHtml,
       };
     }
     const parsed = new DOMParser().parseFromString(sanitizedHtml, 'text/html');
     const txt = (parsed.body.textContent || '').replace(/\s+/g, ' ').trim();
-    // Preserve block-level line breaks (including contentEditable <div> blocks!) so every line is read cleanly
-    const blocks = Array.from(parsed.body.children)
-      .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
-      .filter(Boolean);
-    const structuredSpeech = blocks.length > 0 ? blocks.join('\n') : txt;
+    const blockList: { blockIndex: number; text: string }[] = [];
+    Array.from(parsed.body.children).forEach((el) => {
+      // Skip pure decorative SVG/image figures without meaningful prose
+      const tag = el.tagName.toUpperCase();
+      if (tag === 'FIGURE') return;
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t) {
+        const idx = blockList.length;
+        el.setAttribute('data-reader-block', String(idx));
+        blockList.push({ blockIndex: idx, text: t });
+      }
+    });
+    const structuredSpeech = blockList.length > 0 ? blockList.map((b) => b.text).join('\n') : txt;
     const detected = detectSpeechLanguage(structuredSpeech, lang === 'en' ? 'en-US' : 'vi-VN');
     const words = txt ? txt.split(/\s+/).filter(Boolean).length : 0;
     const hList: { id: string; text: string; level: number }[] = [];
     parsed.body.querySelectorAll('h1, h2, h3').forEach((el, idx) => {
       const t = (el.textContent || '').trim();
       if (t) {
+        el.setAttribute('data-reader-heading', `reader-h-${idx}`);
         hList.push({
           id: `reader-h-${idx}`,
           text: t,
@@ -166,22 +191,14 @@ export const ImmersiveReaderOverlay: React.FC<{
     return {
       plainText: txt,
       speechText: structuredSpeech,
+      speechBlocks: blockList,
       detectedDocLang: detected,
       wordCount: words,
       readMinutes: Math.max(1, Math.ceil(words / 220)),
       headings: hList,
+      anchoredHtml: parsed.body.innerHTML,
     };
   }, [sanitizedHtml, lang]);
-
-  // Add stable anchors to headings for TOC jumping in scroll mode
-  const anchoredHtml = useMemo(() => {
-    if (typeof window === 'undefined') return sanitizedHtml;
-    const parsed = new DOMParser().parseFromString(sanitizedHtml, 'text/html');
-    parsed.body.querySelectorAll('h1, h2, h3').forEach((el, idx) => {
-      el.setAttribute('data-reader-heading', `reader-h-${idx}`);
-    });
-    return parsed.body.innerHTML;
-  }, [sanitizedHtml]);
 
   const readerPages = useMemo(
     () => splitHtmlIntoReaderPages(sanitizedHtml, layout === 'book' ? 1450 : 1850),
@@ -265,16 +282,32 @@ export const ImmersiveReaderOverlay: React.FC<{
     wide: 'max-w-6xl',
   }[colWidth];
 
-  const toggleReadAloud = () => {
-    if (speaking) {
-      speechPlayerRef.current?.stop();
-      setSpeaking(false);
-      setSpeechLoading(false);
-      return;
-    }
+  // Follow-along highlight & smooth auto-scroll on the active spoken paragraph
+  useEffect(() => {
+    const container = scrollAreaRef.current;
+    if (!container) return;
+    container.querySelectorAll('[data-reader-block]').forEach((node) => {
+      const el = node as HTMLElement;
+      const idx = Number(el.getAttribute('data-reader-block'));
+      if (speaking && activeBlockIdx !== null && idx === activeBlockIdx) {
+        el.style.backgroundColor = theme === 'dark' ? 'rgba(59,130,246,0.22)' : 'rgba(219,234,254,0.75)';
+        el.style.borderRadius = '8px';
+        el.style.padding = '4px 8px';
+        el.style.transition = 'background-color 180ms ease';
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        el.style.backgroundColor = '';
+        el.style.padding = '';
+      }
+    });
+  }, [activeBlockIdx, speaking, theme]);
+
+  const startReadingFrom = (blockIdx: number) => {
     const textToRead = (speechText || plainText).trim();
     if (!textToRead) return;
+    const safeStart = Math.max(0, Math.min(Math.max(0, speechBlocks.length - 1), blockIdx));
     setSpeaking(true);
+    setActiveBlockIdx(safeStart);
     setActiveSpeechLang(speechLangMode === 'auto' ? detectedDocLang : speechLangMode);
     void speechPlayerRef.current?.start(textToRead, {
       langMode: speechLangMode,
@@ -282,13 +315,49 @@ export const ImmersiveReaderOverlay: React.FC<{
       rate: speechRate,
       voiceId: studioVoice,
       studioStyle,
+      blocks: speechBlocks,
+      startFromBlockIndex: safeStart,
       onStatus: (st) => {
         setSpeaking(st.speaking);
         setSpeechLoading(st.loading);
         setActiveSpeechLang(st.activeLang);
         setActiveVoiceLabel(st.voiceLabel);
+        if (typeof st.blockIndex === 'number') {
+          setActiveBlockIdx(st.blockIndex);
+          setSavedBlockIdx(st.blockIndex);
+          try {
+            localStorage.setItem(`vinaoffice_readpos_${title}`, String(st.blockIndex));
+          } catch {
+            // ignore
+          }
+        } else if (!st.speaking) {
+          setActiveBlockIdx(null);
+        }
       },
     });
+  };
+
+  const toggleReadAloud = () => {
+    if (speaking) {
+      speechPlayerRef.current?.stop();
+      setSpeaking(false);
+      setSpeechLoading(false);
+      return;
+    }
+    startReadingFrom(savedBlockIdx > 0 && savedBlockIdx < speechBlocks.length ? savedBlockIdx : 0);
+  };
+
+  const handleDownloadMp3 = async () => {
+    const textToRead = (speechText || plainText).trim();
+    if (!textToRead || downloadingMp3) return;
+    setDownloadingMp3(true);
+    try {
+      const targetLang = speechLangMode === 'auto' ? detectedDocLang : speechLangMode;
+      const slug = title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 36) || 'vinaoffice';
+      await downloadSpeechAudioMp3(textToRead, targetLang, studioVoice, `${slug}.mp3`);
+    } finally {
+      setDownloadingMp3(false);
+    }
   };
 
   const jumpToHeading = (headingId: string) => {
@@ -645,6 +714,57 @@ export const ImmersiveReaderOverlay: React.FC<{
             <option value={2.5}>2.5x</option>
             <option value={3}>3.0x</option>
           </select>
+
+          {speechBlocks.length > 1 && (
+            <div className="flex items-center rounded border border-black/15 dark:border-white/15 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => startReadingFrom(Math.max(0, (activeBlockIdx ?? savedBlockIdx) - 1))}
+                className="px-1.5 py-1 hover:bg-black/5 dark:hover:bg-white/10"
+                title="Lùi 1 đoạn"
+              >
+                <SkipBack className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => startReadingFrom(Math.min(speechBlocks.length - 1, (activeBlockIdx ?? savedBlockIdx) + 1))}
+                className="px-1.5 py-1 border-l border-black/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10"
+                title="Qua đoạn tiếp"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {savedBlockIdx > 0 && !speaking && savedBlockIdx < speechBlocks.length && (
+            <button
+              type="button"
+              onClick={() => {
+                setSavedBlockIdx(0);
+                try {
+                  localStorage.removeItem(`vinaoffice_readpos_${title}`);
+                } catch {
+                  // ignore
+                }
+                startReadingFrom(0);
+              }}
+              className="px-2 py-1 rounded border border-black/15 dark:border-white/15 text-[11px] font-medium hover:bg-black/5 whitespace-nowrap"
+              title="Đọc lại từ đầu (đang lưu vị trí đoạn trước)"
+            >
+              Từ đầu
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={downloadingMp3}
+            onClick={handleDownloadMp3}
+            className="flex items-center gap-1 px-2 py-1 rounded border border-black/15 dark:border-white/15 text-[11px] font-medium hover:bg-black/5 whitespace-nowrap disabled:opacity-50"
+            title="Tải file âm thanh MP3 nghe offline"
+          >
+            {downloadingMp3 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">MP3</span>
+          </button>
 
           <button
             type="button"

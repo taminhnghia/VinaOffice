@@ -1189,6 +1189,218 @@ async function startServer() {
     }
   });
 
+  // 13. AI Meeting Minutes & Action Items Extractor (Audio or Transcript -> Word + Excel)
+  app.post('/api/ai/meeting-minutes', async (req, res) => {
+    try {
+      const { audioBase64, mimeType = 'audio/webm', transcript = '', language = 'vi' } = req.body ?? {};
+      let workingTranscript = String(transcript || '').trim();
+
+      if (!workingTranscript && audioBase64 && typeof audioBase64 === 'string') {
+        const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+        const rawMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+        const safeMime =
+          rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4'
+            ? 'audio/mp4'
+            : rawMime.startsWith('audio/')
+            ? rawMime
+            : 'audio/webm';
+        const trPrompt =
+          language === 'en'
+            ? 'Transcribe this meeting audio accurately with speaker separation when possible.'
+            : 'Chép lại chính xác toàn bộ nội dung cuộc họp này bằng tiếng Việt chuẩn dấu câu, tách đoạn theo ý chính.';
+        try {
+          const betaAi = getTtsGeminiClient();
+          const trResp = await betaAi.models.generateContent({
+            model: 'gemini-3.5-transcribe',
+            contents: {
+              parts: [
+                { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
+                { text: trPrompt },
+              ],
+            },
+          });
+          workingTranscript = (trResp.text || '').trim();
+        } catch (err) {
+          const st = getHttpStatus(err);
+          if (st === 404 || st === 400) {
+            const ai = getGeminiClient();
+            const fbResp = await ai.models.generateContent({
+              model: MODEL,
+              contents: {
+                parts: [
+                  { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
+                  { text: trPrompt },
+                ],
+              },
+              config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
+            });
+            workingTranscript = (fbResp.text || '').trim();
+          } else {
+            throw err;
+          }
+        }
+      }
+
+      if (!workingTranscript) {
+        return res.status(400).json({ error: 'Vui lòng ghi âm hoặc nhập nội dung cuộc họp.' });
+      }
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `${
+          language === 'en'
+            ? 'Analyze this meeting transcript and return structured meeting minutes in English.'
+            : 'Phân tích nội dung cuộc họp dưới đây và tạo biên bản họp chuyên nghiệp bằng tiếng Việt kèm danh sách đầu việc (Action Items) có hạn chót rõ ràng (định dạng DD/MM/YYYY nếu có).'
+        }\n\nNội dung cuộc họp:\n${workingTranscript.slice(0, 12000)}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              decisions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              actionItems: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    task: { type: Type.STRING },
+                    owner: { type: Type.STRING },
+                    deadline: { type: Type.STRING },
+                    priority: { type: Type.STRING },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        transcript: workingTranscript,
+        title: parsed.title || 'Biên bản họp tự động',
+        summary: parsed.summary || '',
+        decisions: Array.isArray(parsed.decisions) ? parsed.decisions : [],
+        actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : [],
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Meeting Minutes Error', error, 'Không thể tổng hợp biên bản họp lúc này.');
+    }
+  });
+
+  // 14. AI Batch Invoice OCR (Multiple Receipts/Invoices -> Accounting Ledger Rows)
+  app.post('/api/ai/batch-invoice-ocr', async (req, res) => {
+    try {
+      const { images = [] } = req.body ?? {};
+      if (!Array.isArray(images) || images.length === 0) {
+        return res.status(400).json({ error: 'Chưa chọn ảnh hóa đơn nào để quét.' });
+      }
+      const ai = getGeminiClient();
+      const batch = images.slice(0, 10);
+      const items: {
+        fileName: string;
+        date: string;
+        invoiceNo: string;
+        vendor: string;
+        taxId: string;
+        subtotal: number;
+        vat: number;
+        total: number;
+        category: string;
+      }[] = [];
+
+      for (const img of batch) {
+        const cleaned = String(img.base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+        if (!cleaned) continue;
+        const mimeType = String(img.mimeType || 'image/jpeg').split(';')[0].trim();
+        const resp = await ai.models.generateContent({
+          model: MODEL,
+          contents: {
+            parts: [
+              { inlineData: { mimeType, data: cleaned } },
+              {
+                text: 'Trích xuất thông tin hóa đơn/chứng từ Việt Nam này ra JSON chuẩn kế toán: ngày (DD/MM/YYYY), số hóa đơn, tên nhà cung cấp, mã số thuế, tiền trước thuế (số nguyên VNĐ), tiền VAT (số nguyên VNĐ), tổng thanh toán (số nguyên VNĐ), và phân loại chi phí.',
+              },
+            ],
+          },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                date: { type: Type.STRING },
+                invoiceNo: { type: Type.STRING },
+                vendor: { type: Type.STRING },
+                taxId: { type: Type.STRING },
+                subtotal: { type: Type.NUMBER },
+                vat: { type: Type.NUMBER },
+                total: { type: Type.NUMBER },
+                category: { type: Type.STRING },
+              },
+            },
+          },
+        });
+        const row = JSON.parse((resp.text || '{}').trim());
+        const total = Number(row.total) || Number(row.subtotal || 0) + Number(row.vat || 0);
+        items.push({
+          fileName: String(img.name || 'HoaDon.jpg'),
+          date: String(row.date || ''),
+          invoiceNo: String(row.invoiceNo || ''),
+          vendor: String(row.vendor || 'Nhà cung cấp'),
+          taxId: String(row.taxId || ''),
+          subtotal: Number(row.subtotal) || total,
+          vat: Number(row.vat) || 0,
+          total,
+          category: String(row.category || 'Chi phí vận hành'),
+        });
+      }
+
+      return res.json({ items });
+    } catch (error) {
+      sendAiError(res, 'AI Batch Invoice OCR Error', error, 'Quét hóa đơn hàng loạt thất bại.');
+    }
+  });
+
+  // 15. AI Cross-App Excel -> Executive Word Analysis Narrative
+  app.post('/api/ai/excel-to-doc', async (req, res) => {
+    try {
+      const { docTitle = 'Bảng tính', sheetName = 'Sheet1', headers = [], rows = [], language = 'vi' } = req.body ?? {};
+      const ai = getGeminiClient();
+      const preview = [
+        Array.isArray(headers) ? headers.join(' | ') : '',
+        ...(Array.isArray(rows) ? rows.slice(0, 20).map((r: string[]) => (Array.isArray(r) ? r.join(' | ') : '')) : []),
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `${
+          language === 'en'
+            ? 'Write a concise executive analysis HTML snippet (<h2>, <ul>, <li>, <p>, <strong> only, no markdown fences) analyzing this spreadsheet data and giving 3 actionable recommendations.'
+            : 'Viết đoạn phân tích điều hành súc tích bằng tiếng Việt dạng HTML sạch (chỉ dùng <h2>, <ul>, <li>, <p>, <strong>, không bọc markdown) đánh giá bảng số liệu dưới đây và nêu 3 khuyến nghị hành động cụ thể.'
+        }\n\nTài liệu: ${docTitle} (Sheet: ${sheetName})\n${preview.slice(0, 6000)}`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+
+      const html = (response.text || '')
+        .trim()
+        .replace(/^```html?\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+      return res.json({ analysisHtml: html });
+    } catch (error) {
+      sendAiError(res, 'AI Excel-to-Doc Error', error, 'Không thể phân tích dữ liệu bảng tính lúc này.');
+    }
+  });
+
   // Vite middleware in development, static dist in production
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

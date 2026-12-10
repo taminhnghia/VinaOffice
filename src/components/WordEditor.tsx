@@ -118,6 +118,7 @@ import type {
   AppLanguage,
   DocType,
   DocumentVersion,
+  ExcelPayload,
   OfficeDocument,
   PptPayload,
   WordCustomMargins,
@@ -250,6 +251,24 @@ import {
 } from './OfficeSnippetsAndVaultModal';
 import { loadSnippets, type TextSnippetItem } from '../utils/officeProEngines';
 import { WordStudentPackModal } from './WordStudentPackModal';
+import {
+  CompanyProfileAndWorkflowModal,
+  MeetingMinutesModal,
+} from './AutomationSuiteModals';
+import {
+  TEMPLATE_VISUAL_ASSETS,
+  applyCompanyProfileToHtml,
+  autoPolishVietnameseHtml,
+  buildBarChartSvgHtml,
+  buildCompanySignatureBlockHtml,
+  buildDonutChartSvgHtml,
+  buildGanttRoadmapSvgHtml,
+  buildOrgChartSvgHtml,
+  buildProcessFlowSvgHtml,
+  buildVisualBannerHtml,
+  loadCompanyProfile,
+  type WorkflowPreset,
+} from '../utils/automationEngine';
 
 interface WordEditorProps {
   title: string;
@@ -264,6 +283,7 @@ interface WordEditorProps {
   onSaveNow?: () => void;
   onSaveAs?: (newTitle: string, folder: string) => void;
   onCreatePptDoc?: (deckTitle: string, pptPayload: PptPayload) => void;
+  onCreateExcelDoc?: (sheetTitle: string, excelPayload: ExcelPayload) => void;
   onChange: (next: WordPayload) => void;
   onLocationChange?: (label: string) => void;
   showAiPanel: boolean;
@@ -295,6 +315,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   onSaveNow,
   onSaveAs,
   onCreatePptDoc,
+  onCreateExcelDoc,
   onChange,
   onLocationChange,
   showAiPanel,
@@ -350,6 +371,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showPageNumMenu, setShowPageNumMenu] = useState(false);
   const [rulerGuideCm, setRulerGuideCm] = useState<number | null>(null);
   const [readSpeed, setReadSpeed] = useState<number>(1);
+  const [showMeetingModal, setShowMeetingModal] = useState(false);
+  const [automationModalTab, setAutomationModalTab] = useState<'profile' | 'workflows' | null>(null);
+  const [slashMenu, setSlashMenu] = useState<{
+    open: boolean;
+    query: string;
+    top: number;
+    left: number;
+    activeIndex: number;
+  }>({ open: false, query: '', top: 180, left: 120, activeIndex: 0 });
 
   // Dedicated React Undo/Redo History Stack (replaces unreliable browser contentEditable undo)
   const historyStackRef = useRef<string[]>([payload.html]);
@@ -1466,8 +1496,324 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     }
   };
 
-  // Native Word Table Tab navigation + Ctrl+Enter Page Break + Live AutoCorrect & Smart Text Expander on Space
+  const handleAutoPolishVn = () => {
+    const raw = editorRef.current ? editorRef.current.innerHTML : payload.html;
+    const { html: polished, stats: polishStats } = autoPolishVietnameseHtml(raw);
+    const totalFixes =
+      polishStats.spacesFixed +
+      polishStats.capsFixed +
+      polishStats.currencyFixed +
+      polishStats.clausesRenumbered;
+    const clean = sanitizeDocumentHtml(polished);
+    if (editorRef.current) {
+      editorRef.current.innerHTML = clean;
+      lastHtmlRef.current = clean;
+    }
+    onChange({ ...payload, html: clean });
+    notify(
+      totalFixes > 0
+        ? lang === 'vi'
+          ? `Đã chuẩn hóa văn bản Việt (${totalFixes} điểm: dấu câu, viết hoa, VNĐ, Điều/Khoản)!`
+          : `Auto-polished Vietnamese text (${totalFixes} improvements)!`
+        : lang === 'vi'
+        ? 'Văn bản đã rất sạch chuẩn — không phát hiện lỗi dấu câu hay đánh số!'
+        : 'Document already looks clean!'
+    );
+  };
+
+  const handleRunWorkflowPreset = (preset: WorkflowPreset) => {
+    let nextHtml = editorRef.current ? editorRef.current.innerHTML : payload.html;
+    let nextPatch: Partial<WordPayload> = {};
+    const profile = loadCompanyProfile();
+
+    for (const step of preset.steps) {
+      if (step === 'polish_vn') {
+        nextHtml = autoPolishVietnameseHtml(nextHtml).html;
+      } else if (step === 'autofill_company') {
+        nextHtml = applyCompanyProfileToHtml(nextHtml, profile).html;
+      } else if (step === 'apply_nd30_margins') {
+        nextPatch = {
+          ...nextPatch,
+          pageSize: 'A4',
+          orientation: 'portrait',
+          margins: 'vn_official',
+          fontFamily: 'Times New Roman',
+          lineSpacing: 1.35,
+        };
+      } else if (step === 'insert_national_header') {
+        if (!nextHtml.includes('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM')) {
+          const today = new Date();
+          const dateLabel = `${profile.city || 'TP. Hồ Chí Minh'}, ngày ${String(today.getDate()).padStart(2, '0')} tháng ${String(today.getMonth() + 1).padStart(2, '0')} năm ${today.getFullYear()}`;
+          nextHtml =
+            `<table style="width:100%;border-collapse:collapse;border:none;margin-bottom:14px;"><tr>` +
+            `<td style="width:45%;border:none;text-align:center;vertical-align:top;"><strong>${profile.companyName || 'CÔNG TY CỔ PHẦN VINAOFFICE'}</strong><br/><span style="font-size:12px;">Số: .../${today.getFullYear()}/CV</span></td>` +
+            `<td style="width:55%;border:none;text-align:center;vertical-align:top;"><strong>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</strong><br/><strong><u>Độc lập - Tự do - Hạnh phúc</u></strong><br/><em style="font-size:12px;">${dateLabel}</em></td>` +
+            `</tr></table>` +
+            nextHtml;
+        }
+      } else if (step === 'insert_company_signature') {
+        nextHtml = `${nextHtml}${buildCompanySignatureBlockHtml(profile)}`;
+      } else if (step === 'enable_page_numbers') {
+        nextPatch = {
+          ...nextPatch,
+          showPageNumbers: true,
+          pageNumberPosition: 'footer_right',
+          pageNumberFormat: 'page_of_total',
+        };
+      }
+    }
+
+    const clean = sanitizeDocumentHtml(nextHtml);
+    if (editorRef.current) {
+      editorRef.current.innerHTML = clean;
+      lastHtmlRef.current = clean;
+    }
+    onChange({ ...payload, ...nextPatch, html: clean });
+
+    if (preset.steps.includes('open_reader')) {
+      setShowImmersiveReader(true);
+    } else if (preset.steps.includes('print_pdf')) {
+      setTimeout(() => handlePrintNow(), 180);
+    }
+    notify(`Đã chạy quy trình 1 chạm: "${preset.name}"!`);
+  };
+
+  const slashCommandItems = useMemo(
+    () => [
+      {
+        id: 'bang',
+        cmd: '/bang',
+        label: 'Chèn Bảng dữ liệu chuẩn (3×4)',
+        desc: 'Bảng có tiêu đề xanh hiện đại',
+        run: () =>
+          insertHtmlAtCursor(
+            `<table style="width:100%;border-collapse:collapse;margin:10px 0;"><thead><tr style="background:#eff6ff;"><th style="border:1px solid #cbd5e1;padding:7px;">Hạng mục</th><th style="border:1px solid #cbd5e1;padding:7px;">Phụ trách</th><th style="border:1px solid #cbd5e1;padding:7px;">Tiến độ / Giá trị</th></tr></thead><tbody><tr><td style="border:1px solid #cbd5e1;padding:7px;">Nội dung 1</td><td style="border:1px solid #cbd5e1;padding:7px;">Nhân sự A</td><td style="border:1px solid #cbd5e1;padding:7px;">100%</td></tr><tr><td style="border:1px solid #cbd5e1;padding:7px;">Nội dung 2</td><td style="border:1px solid #cbd5e1;padding:7px;">Nhân sự B</td><td style="border:1px solid #cbd5e1;padding:7px;">Đang xử lý</td></tr></tbody></table><p></p>`
+          ),
+      },
+      {
+        id: 'bieudo',
+        cmd: '/bieudo',
+        label: 'Chèn Biểu đồ Cột (SVG sắc nét)',
+        desc: 'Biểu đồ doanh thu 4 quý in ấn không vỡ nét',
+        run: () =>
+          insertHtmlAtCursor(
+            buildBarChartSvgHtml(
+              'Biểu đồ Tăng trưởng 4 Quý',
+              'Tỷ VNĐ',
+              [
+                { label: 'Quý 1', value: 18.4, color: '#2563eb' },
+                { label: 'Quý 2', value: 24.2, color: '#0ea5e9' },
+                { label: 'Quý 3', value: 29.8, color: '#10b981' },
+                { label: 'Quý 4', value: 36.5, color: '#4f46e5' },
+              ],
+              '#2563eb'
+            )
+          ),
+      },
+      {
+        id: 'tron',
+        cmd: '/tron',
+        label: 'Chèn Biểu đồ Cơ cấu Donut (SVG)',
+        desc: 'Biểu đồ tỷ trọng chi phí / doanh thu',
+        run: () =>
+          insertHtmlAtCursor(
+            buildDonutChartSvgHtml('Cơ cấu Phân bổ Ngân sách (%)', '100%', [
+              { label: 'Vận hành & Hạ tầng', value: 42, color: '#2563eb' },
+              { label: 'Marketing & Tăng trưởng', value: 28, color: '#10b981' },
+              { label: 'R&D & Sản phẩm', value: 18, color: '#f59e0b' },
+              { label: 'Dự phòng chiến lược', value: 12, color: '#8b5cf6' },
+            ])
+          ),
+      },
+      {
+        id: 'sodo',
+        cmd: '/sodo',
+        label: 'Chèn Sơ đồ Quy trình 4 bước (Flowchart)',
+        desc: 'Sơ đồ tiến trình mũi tên ngang chuyên nghiệp',
+        run: () =>
+          insertHtmlAtCursor(
+            buildProcessFlowSvgHtml('Sơ đồ Quy trình Triển khai Dự án', [
+              { num: 'Bước 01', title: 'Khảo sát', detail: 'Thu thập yêu cầu', color: '#2563eb' },
+              { num: 'Bước 02', title: 'Thiết kế', detail: 'Giải pháp & Ngân sách', color: '#0ea5e9' },
+              { num: 'Bước 03', title: 'Thực thi', detail: 'Kiểm thử & UAT', color: '#10b981' },
+              { num: 'Bước 04', title: 'Bàn giao', detail: 'Vận hành & Tối ưu', color: '#7c3aed' },
+            ])
+          ),
+      },
+      {
+        id: 'gantt',
+        cmd: '/gantt',
+        label: 'Chèn Sơ đồ Tiến độ Gantt Roadmap',
+        desc: 'Lộ trình triển khai theo tuần / tháng',
+        run: () =>
+          insertHtmlAtCursor(
+            buildGanttRoadmapSvgHtml('Lộ trình Thực hiện Dự án (6 Tháng)', [
+              { name: 'Khởi động & Phân tích', owner: 'PM', startCol: 0, spanCols: 2, color: '#2563eb' },
+              { name: 'Phát triển lõi sản phẩm', owner: 'Tech', startCol: 1, spanCols: 3, color: '#0ea5e9' },
+              { name: 'Kiểm thử & Đào tạo', owner: 'QA', startCol: 3, spanCols: 2, color: '#10b981' },
+              { name: 'Go-live & Nghiệm thu', owner: 'Ops', startCol: 4, spanCols: 2, color: '#7c3aed' },
+            ])
+          ),
+      },
+      {
+        id: 'tochuc',
+        cmd: '/tochuc',
+        label: 'Chèn Sơ đồ Tổ chức (Org Chart)',
+        desc: 'Cơ cấu Ban Giám đốc & Các phòng ban',
+        run: () =>
+          insertHtmlAtCursor(
+            buildOrgChartSvgHtml('Sơ đồ Cơ cấu Nhân sự Dự án', 'Giám đốc Điều hành', 'Ban Điều hành Dự án', [
+              { role: 'Phòng Kinh doanh', lead: 'Trưởng nhóm Sales', color: '#2563eb' },
+              { role: 'Phòng Công nghệ', lead: 'Kiến trúc sư Giải pháp', color: '#0ea5e9' },
+              { role: 'Phòng Tài chính', lead: 'Kế toán trưởng', color: '#10b981' },
+            ])
+          ),
+      },
+      {
+        id: 'anh',
+        cmd: '/anh',
+        label: 'Chèn Ảnh bìa Banner Editorial',
+        desc: 'Banner ảnh doanh nghiệp 16:9 độ phân giải cao',
+        run: () =>
+          insertHtmlAtCursor(
+            buildVisualBannerHtml(
+              TEMPLATE_VISUAL_ASSETS.executiveReport,
+              'Báo cáo Điều hành & Chiến lược Tăng trưởng Doanh nghiệp'
+            )
+          ),
+      },
+      {
+        id: 'chuki',
+        cmd: '/chuki',
+        label: 'Chèn Khối thông tin & Chữ ký Công ty',
+        desc: 'Tự lấy tên công ty, MST & người ký từ Hồ sơ',
+        run: () => insertHtmlAtCursor(buildCompanySignatureBlockHtml(loadCompanyProfile())),
+      },
+      {
+        id: 'quochieu',
+        cmd: '/quochieu',
+        label: 'Chèn Quốc hiệu & Tiêu ngữ NĐ 30',
+        desc: 'Cộng hòa XHCN Việt Nam chuẩn hành chính',
+        run: () => insertVnOfficialHeader(),
+      },
+      {
+        id: 'polish',
+        cmd: '/polish',
+        label: 'Chuẩn hóa văn bản Việt (1 chạm)',
+        desc: 'Sửa dấu câu, viết hoa, VNĐ, đánh lại Điều 1..N',
+        run: () => handleAutoPolishVn(),
+      },
+      {
+        id: 'hop',
+        cmd: '/hop',
+        label: 'Mở Trợ lý Biên bản Họp AI',
+        desc: 'Ghi âm / dán nội dung → Word + Bảng việc Excel',
+        run: () => setShowMeetingModal(true),
+      },
+      {
+        id: 'ngay',
+        cmd: '/ngay',
+        label: 'Chèn Ngày tháng hôm nay (VN)',
+        desc: 'Định dạng chuẩn ngày DD tháng MM năm YYYY',
+        run: () => {
+          const d = new Date();
+          insertHtmlAtCursor(
+            `<span>ngày ${String(d.getDate()).padStart(2, '0')} tháng ${String(d.getMonth() + 1).padStart(2, '0')} năm ${d.getFullYear()}</span>`
+          );
+        },
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [payload, lang]
+  );
+
+  const filteredSlashItems = useMemo(() => {
+    const q = slashMenu.query.trim().toLowerCase();
+    if (!q) return slashCommandItems;
+    return slashCommandItems.filter(
+      (it) =>
+        it.id.includes(q) ||
+        it.cmd.includes(q) ||
+        it.label.toLowerCase().includes(q) ||
+        it.desc.toLowerCase().includes(q)
+    );
+  }, [slashCommandItems, slashMenu.query]);
+
+  const detectSlashCommandAtCaret = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed || sel.anchorNode?.nodeType !== Node.TEXT_NODE) {
+      if (slashMenu.open) setSlashMenu((s) => ({ ...s, open: false }));
+      return;
+    }
+    const textNode = sel.anchorNode as Text;
+    if (!editorRef.current?.contains(textNode)) return;
+    const before = textNode.data.slice(0, sel.anchorOffset);
+    const match = before.match(/(?:^|[\s\u00A0])\/([a-zA-Z0-9]*)$/);
+    if (!match) {
+      if (slashMenu.open) setSlashMenu((s) => ({ ...s, open: false }));
+      return;
+    }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    const top = Math.min(window.innerHeight - 310, Math.max(90, (rect.bottom || 180) + 8));
+    const left = Math.min(window.innerWidth - 310, Math.max(16, rect.left || 80));
+    setSlashMenu({
+      open: true,
+      query: match[1] || '',
+      top,
+      left,
+      activeIndex: 0,
+    });
+  };
+
+  const executeSlashCommand = (item: (typeof slashCommandItems)[number]) => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && sel.anchorNode?.nodeType === Node.TEXT_NODE) {
+      const textNode = sel.anchorNode as Text;
+      const before = textNode.data.slice(0, sel.anchorOffset);
+      const match = before.match(/(\/[a-zA-Z0-9]*)$/);
+      if (match) {
+        const start = sel.anchorOffset - match[1].length;
+        textNode.deleteData(start, match[1].length);
+        const range = document.createRange();
+        range.setStart(textNode, start);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        savedSelectionRef.current = range.cloneRange();
+      }
+    }
+    setSlashMenu((s) => ({ ...s, open: false, query: '', activeIndex: 0 }));
+    item.run();
+  };
+
+  // Native Word Table Tab navigation + Ctrl+Enter Page Break + Slash Command Palette + Live AutoCorrect & Smart Text Expander on Space
   const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (slashMenu.open && filteredSlashItems.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashMenu((s) => ({ ...s, activeIndex: (s.activeIndex + 1) % filteredSlashItems.length }));
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashMenu((s) => ({
+          ...s,
+          activeIndex: (s.activeIndex - 1 + filteredSlashItems.length) % filteredSlashItems.length,
+        }));
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const chosen = filteredSlashItems[slashMenu.activeIndex] || filteredSlashItems[0];
+        if (chosen) executeSlashCommand(chosen);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setSlashMenu((s) => ({ ...s, open: false }));
+        return;
+      }
+    }
     // Standard Microsoft Word shortcut: Ctrl+Enter / Cmd+Enter -> Insert Page Break
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -4638,6 +4984,25 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <span>Trang bìa (6 mẫu)</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                const rect = editorRef.current?.getBoundingClientRect();
+                setSlashMenu({
+                  open: true,
+                  query: '',
+                  top: Math.max(110, Math.min(window.innerHeight - 320, (rect?.top || 160) + 40)),
+                  left: Math.max(20, Math.min(window.innerWidth - 320, (rect?.left || 100) + 40)),
+                  activeIndex: 0,
+                });
+              }}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Gõ dấu / trong văn bản để chèn nhanh Biểu đồ SVG, Sơ đồ Gantt, Sơ đồ Quy trình, Ảnh bìa..."
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>Lệnh nhanh ( / )</span>
+            </button>
+
             <button type="button" onClick={() => setShowEquationModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 hover:bg-violet-100 text-xs font-semibold whitespace-nowrap shrink-0">
               <Sigma className="w-3.5 h-3.5" />
               <span>Công thức Toán</span>
@@ -5569,6 +5934,36 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 <option value={3}>3x</option>
               </select>
             </div>
+
+            <button
+              type="button"
+              onClick={handleAutoPolishVn}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Tự động sửa dấu câu, viết hoa đầu câu, định dạng VNĐ và đánh lại Điều 1..N chỉ bằng 1 chạm"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Chuẩn hóa VN' : 'VN Polish'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMeetingModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Ghi âm hoặc dán ghi chú họp → Tự lập Biên bản họp + Bảng giao việc Excel"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Biên bản Họp AI' : 'Meeting AI'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutomationModalTab('workflows')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Hồ sơ Doanh nghiệp tự điền & Quy trình tự động hóa 1 chạm (No-code Macro)"
+            >
+              <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{lang === 'vi' ? 'Hồ sơ & Macro' : 'Profile & Flows'}</span>
+            </button>
 
             <button
               type="button"
@@ -6665,7 +7060,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 ref={editorRef}
                 contentEditable={!isDocLocked}
                 suppressContentEditableWarning
-                onInput={() => syncFromDom()}
+                onInput={() => {
+                  syncFromDom();
+                  detectSlashCommandAtCaret();
+                }}
                 onClick={handleCanvasClick}
                 onDoubleClick={handleCanvasDoubleClick}
                 onMouseMove={handleCanvasMouseMove}
@@ -8267,6 +8665,95 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             notify(label);
           }}
           onClose={() => setShowStudentPackModal(false)}
+        />
+      )}
+
+      {/* Floating Slash Command (/) Palette */}
+      {slashMenu.open && (
+        <div
+          style={{ top: `${slashMenu.top}px`, left: `${slashMenu.left}px` }}
+          className="fixed z-[115] w-80 max-h-72 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-1.5"
+        >
+          <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 mb-1">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              Lệnh chèn nhanh (/{slashMenu.query})
+            </span>
+            <button
+              type="button"
+              onClick={() => setSlashMenu((s) => ({ ...s, open: false }))}
+              className="text-slate-400 hover:text-slate-700"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {filteredSlashItems.length === 0 ? (
+            <div className="px-3 py-3 text-xs text-slate-500">Không có lệnh khớp "/{slashMenu.query}"</div>
+          ) : (
+            filteredSlashItems.map((it, idx) => (
+              <button
+                key={it.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  executeSlashCommand(it);
+                }}
+                className={`w-full text-left px-2.5 py-2 rounded-lg flex items-start justify-between gap-2 transition-colors ${
+                  idx === slashMenu.activeIndex
+                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">{it.label}</div>
+                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">{it.desc}</div>
+                </div>
+                <span className="text-[10.5px] font-mono text-slate-400 shrink-0">{it.cmd}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {showMeetingModal && (
+        <MeetingMinutesModal
+          lang={lang}
+          onClose={() => setShowMeetingModal(false)}
+          onInsertIntoWord={(html, meetingTitle) => {
+            insertHtmlAtCursor(html);
+            notify(`Đã chèn "${meetingTitle}" kèm Sơ đồ & Bảng Action Items vào Word!`);
+          }}
+          onCreateExcelTasks={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  notify(`Đã tạo Bảng giao việc Excel "${sheetTitle}"!`);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {automationModalTab && (
+        <CompanyProfileAndWorkflowModal
+          lang={lang}
+          initialTab={automationModalTab}
+          onClose={() => setAutomationModalTab(null)}
+          onApplyProfileToDoc={(profile) => {
+            const raw = editorRef.current ? editorRef.current.innerHTML : payload.html;
+            const res = applyCompanyProfileToHtml(raw, profile);
+            const filled = sanitizeDocumentHtml(res.html);
+            if (editorRef.current) {
+              editorRef.current.innerHTML = filled;
+              lastHtmlRef.current = filled;
+            }
+            onChange({ ...payload, html: filled, footerText: profile.companyName });
+            notify(`Đã tự động điền thông tin "${profile.companyName}" (${res.replacements} vị trí)!`);
+          }}
+          onInsertSignatureBlock={(profile) => {
+            insertHtmlAtCursor(buildCompanySignatureBlockHtml(profile));
+            notify('Đã chèn khối thông tin & chữ ký công ty!');
+          }}
+          onRunWorkflow={handleRunWorkflowPreset}
         />
       )}
     </div>

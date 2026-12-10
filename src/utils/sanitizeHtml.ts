@@ -14,12 +14,12 @@ const ALLOWED_TAGS = new Set([
 ]);
 
 const ALLOWED_ATTRS = new Set([
-  'id', 'href', 'src', 'alt', 'style', 'colspan', 'rowspan', 'align', 'valign', 'width', 'height',
+  'id', 'href', 'src', 'alt', 'referrerpolicy', 'style', 'colspan', 'rowspan', 'align', 'valign', 'width', 'height',
   'cellpadding', 'cellspacing', 'border', 'color', 'face', 'size',
   'class', 'contenteditable', 'data-page-break', 'data-break-label', 'data-excel-link-id', 'data-comment-id', 'data-caption-type', 'data-equation',
   'data-table-theme', 'data-xref-target', 'data-endnote-id', 'data-section-orientation',
   'data-bookmark', 'data-citation-id', 'data-shape-type', 'title',
-  'data-tab-cm', 'data-tab-align', 'data-tab-leader',
+  'data-tab-cm', 'data-tab-align', 'data-tab-leader', 'data-reader-block', 'data-reader-heading',
   // Safe static SVG attributes
   'xmlns', 'viewbox', 'preserveaspectratio', 'd', 'points', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
   'cx', 'cy', 'r', 'rx', 'ry', 'dx', 'dy', 'fill', 'fill-opacity', 'stroke', 'stroke-width',
@@ -39,6 +39,7 @@ const ALLOWED_CLASSES = new Set([
   'word-shape-block', 'word-diagram-block', 'word-vietqr-card', 'word-barcode-card',
   'word-initial-sign', 'word-dispatch-num',
   'word-tab-stop', 'word-tab-leader-dots', 'word-tab-leader-dashes', 'word-tab-leader-underline', 'word-tab-bar',
+  'word-visual-banner', 'word-kpi-grid',
 ]);
 
 export function sanitizeDocumentHtml(rawHtml: string): string {
