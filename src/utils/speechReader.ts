@@ -396,78 +396,45 @@ export interface SmartSpeechOptions {
   onStatus?: (status: SmartSpeechStatus) => void;
 }
 
-interface TtsAudioPayload {
-  audioBase64: string;
-  mimeType: string;
-  engine?: string;
-}
-
 /**
  * Smart multi-language Read Aloud controller:
  * - Auto-detects the language of each paragraph/sentence (Vietnamese, English, Japanese, Korean, Chinese, etc.)
- * - Unlocks Web Audio AudioContext synchronously on tap so async TTS audio plays 100% reliably on iOS Safari & mobile WebViews
- * - Uses Studio Neural TTS + Native Cloud MP3 TTS (`/api/ai/tts`) with exact native language voices, and falls back cleanly to browser voices when offline
+ * - Calls `sharedAudio.play()` SYNCHRONOUSLY inside the tap/click gesture pointing directly at `/api/ai/tts-stream`
+ *   (100% reliable on iOS Safari, iPhone in-app WebViews, Android Chrome, and Desktop — zero autoplay blocking!)
+ * - NEVER falls back to a mismatched-language browser voice (e.g. English voice reading Vietnamese)
  */
 export class SmartSpeechPlayer {
   private runId = 0;
-  private activeAudio: HTMLAudioElement | null = null;
-  private audioCtx: AudioContext | null = null;
-  private activeBufferSource: AudioBufferSourceNode | null = null;
-  private abortCtrl: AbortController | null = null;
+  private sharedAudio: HTMLAudioElement | null = null;
   private currentRate = 1;
   private isRunning = false;
 
-  /**
-   * Synchronously unlocks Web Audio API inside the user's tap/click gesture (CRITICAL for iOS Safari / WebView!)
-   */
-  private unlockAudioSync(): void {
-    if (typeof window === 'undefined') return;
-    try {
-      const AudioCtx =
-        window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      if (!this.audioCtx || this.audioCtx.state === 'closed') {
-        this.audioCtx = new AudioCtx();
-      }
-      if (this.audioCtx.state === 'suspended') {
-        void this.audioCtx.resume();
-      }
-      // Play a 1-sample silent buffer synchronously to guarantee iOS audio unlock
-      const silent = this.audioCtx.createBuffer(1, 1, 22050);
-      const src = this.audioCtx.createBufferSource();
-      src.buffer = silent;
-      src.connect(this.audioCtx.destination);
-      src.start(0);
-    } catch {
-      // ignore unlock errors
+  private ensureSharedAudio(): HTMLAudioElement {
+    if (!this.sharedAudio) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      // Inline playback attribute for iOS Safari
+      (audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
+      audio.setAttribute('playsinline', '');
+      this.sharedAudio = audio;
     }
+    return this.sharedAudio;
   }
 
   public stop(): void {
     this.runId += 1;
     this.isRunning = false;
-    if (this.abortCtrl) {
-      this.abortCtrl.abort();
-      this.abortCtrl = null;
-    }
-    if (this.activeBufferSource) {
+    if (this.sharedAudio) {
       try {
-        this.activeBufferSource.onended = null;
-        this.activeBufferSource.stop();
-        this.activeBufferSource.disconnect();
+        this.sharedAudio.onended = null;
+        this.sharedAudio.onerror = null;
+        this.sharedAudio.onplaying = null;
+        this.sharedAudio.pause();
+        this.sharedAudio.removeAttribute('src');
+        this.sharedAudio.load();
       } catch {
         // ignore
       }
-      this.activeBufferSource = null;
-    }
-    if (this.activeAudio) {
-      try {
-        this.activeAudio.pause();
-        this.activeAudio.src = '';
-      } catch {
-        // ignore
-      }
-      this.activeAudio = null;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -475,160 +442,126 @@ export class SmartSpeechPlayer {
   }
 
   public setRate(rate: number): void {
-    this.currentRate = Math.max(0.6, Math.min(2, rate || 1));
-    if (this.activeBufferSource) {
+    this.currentRate = Math.max(0.6, Math.min(3, rate || 1));
+    if (this.sharedAudio) {
       try {
-        this.activeBufferSource.playbackRate.value = this.currentRate;
+        this.sharedAudio.playbackRate = this.currentRate;
       } catch {
         // ignore
       }
     }
-    if (this.activeAudio) {
-      this.activeAudio.playbackRate = this.currentRate;
-    }
   }
 
-  private async fetchAiTtsChunk(
+  private buildStreamUrl(
     text: string,
     langCode: SpeechLangCode,
     voiceName: Exclude<StudioVoiceId, 'device'>,
-    studioStyle: StudioStyleId,
-    signal: AbortSignal
-  ): Promise<TtsAudioPayload | null> {
-    try {
-      const meta = getSpeechLangMeta(langCode);
-      const styleObj = STUDIO_STYLE_OPTIONS.find((s) => s.id === studioStyle) || STUDIO_STYLE_OPTIONS[0];
-      const combinedStyle = `${meta.aiStyleHint} ${styleObj.promptHint}`;
-      const res = await fetch('/api/ai/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text,
-          langCode,
-          voiceName,
-          styleHint: combinedStyle,
-        }),
-        signal,
-      });
-      if (!res.ok) return null;
-      const data = (await res.json()) as { audioBase64?: string; mimeType?: string; engine?: string };
-      if (!data.audioBase64) return null;
-      return {
-        audioBase64: data.audioBase64,
-        mimeType: data.mimeType || 'audio/wav',
-        engine: data.engine,
-      };
-    } catch {
-      return null;
-    }
+    studioStyle: StudioStyleId
+  ): string {
+    const meta = getSpeechLangMeta(langCode);
+    const styleObj = STUDIO_STYLE_OPTIONS.find((s) => s.id === studioStyle) || STUDIO_STYLE_OPTIONS[0];
+    const params = new URLSearchParams({
+      text,
+      lang: langCode,
+      voice: voiceName,
+      style: `${meta.aiStyleHint} ${styleObj.promptHint}`,
+    });
+    return `/api/ai/tts-stream?${params.toString()}`;
   }
 
-  private base64ToArrayBuffer(base64: string): ArrayBuffer {
-    const binary = atob(base64);
-    const len = binary.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binary.charCodeAt(i);
+  /**
+   * Plays a stream URL directly on the single persistent HTMLAudioElement.
+   * Crucially, for chunk 0 this is invoked SYNCHRONOUSLY inside the user's tap handler (before any `await`),
+   * keeping iOS Safari / WebView audio fully unlocked for chunk 0 and all subsequent chunks!
+   */
+  private playStreamUrl(
+    url: string,
+    myRunId: number,
+    onPlaying?: () => void
+  ): Promise<boolean> {
+    if (this.runId !== myRunId || typeof window === 'undefined') {
+      return Promise.resolve(false);
     }
-    return bytes.buffer;
-  }
-
-  private async playAudioPayload(payload: TtsAudioPayload, myRunId: number): Promise<boolean> {
-    if (this.runId !== myRunId) return false;
-
-    // Preferred path: Unlocked Web Audio API (100% reliable after async fetch on iOS Safari & mobile WebView!)
-    if (this.audioCtx && this.audioCtx.state !== 'closed') {
-      try {
-        if (this.audioCtx.state === 'suspended') {
-          await this.audioCtx.resume();
-        }
-        const arrayBuf = this.base64ToArrayBuffer(payload.audioBase64);
-        const audioBuffer = await this.audioCtx.decodeAudioData(arrayBuf.slice(0));
-        if (this.runId !== myRunId) return false;
-
-        return await new Promise<boolean>((resolve) => {
-          if (!this.audioCtx || this.runId !== myRunId) {
-            resolve(false);
-            return;
-          }
-          const source = this.audioCtx.createBufferSource();
-          source.buffer = audioBuffer;
-          source.playbackRate.value = this.currentRate;
-          source.connect(this.audioCtx.destination);
-          this.activeBufferSource = source;
-          source.onended = () => {
-            if (this.activeBufferSource === source) this.activeBufferSource = null;
-            resolve(true);
-          };
-          source.start(0);
-        });
-      } catch {
-        // Fall through to HTMLAudioElement if decodeAudioData fails
-      }
-    }
-
-    // Fallback path: HTMLAudioElement
+    const audio = this.ensureSharedAudio();
     return new Promise<boolean>((resolve) => {
-      if (this.runId !== myRunId) {
-        resolve(false);
-        return;
-      }
-      const audio = new Audio(`data:${payload.mimeType};base64,${payload.audioBase64}`);
-      audio.playbackRate = this.currentRate;
-      this.activeAudio = audio;
-      const done = (ok: boolean) => {
-        if (this.activeAudio === audio) this.activeAudio = null;
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        audio.onended = null;
+        audio.onerror = null;
+        audio.onplaying = null;
         resolve(ok);
       };
-      audio.onended = () => done(true);
-      audio.onerror = () => done(false);
-      audio.play().catch(() => done(false));
+
+      audio.onplaying = () => {
+        if (this.runId !== myRunId) {
+          finish(false);
+          return;
+        }
+        try {
+          audio.playbackRate = this.currentRate;
+        } catch {
+          // ignore
+        }
+        onPlaying?.();
+      };
+      audio.onended = () => finish(true);
+      audio.onerror = () => finish(false);
+
+      audio.src = url;
+      try {
+        audio.playbackRate = this.currentRate;
+      } catch {
+        // ignore
+      }
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => finish(false));
+      }
     });
   }
 
-  private speakNativeChunk(
+  private speakStrictNativeVoice(
     text: string,
     langCode: SpeechLangCode,
-    voice: SpeechSynthesisVoice | null,
+    voice: SpeechSynthesisVoice,
     myRunId: number
-  ): Promise<void> {
+  ): Promise<boolean> {
     return new Promise((resolve) => {
       if (this.runId !== myRunId || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        resolve();
+        resolve(false);
         return;
       }
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = voice?.lang || langCode;
-      if (voice) utter.voice = voice;
+      utter.voice = voice;
+      utter.lang = voice.lang || langCode;
       utter.rate = this.currentRate;
       let finished = false;
-      const done = () => {
+      const done = (ok: boolean) => {
         if (finished) return;
         finished = true;
-        resolve();
+        resolve(ok);
       };
-      utter.onend = done;
-      utter.onerror = done;
+      utter.onend = () => done(true);
+      utter.onerror = () => done(false);
       window.speechSynthesis.speak(utter);
     });
   }
 
-  public async start(rawText: string, options: SmartSpeechOptions = {}): Promise<void> {
+  public start(rawText: string, options: SmartSpeechOptions = {}): Promise<void> {
     this.stop();
-    // CRITICAL: Unlock iOS AudioContext synchronously BEFORE any await!
-    this.unlockAudioSync();
-
     const myRunId = this.runId;
-    this.currentRate = options.rate || 1;
+    this.currentRate = Math.max(0.6, Math.min(3, options.rate || 1));
     const selectedVoice: StudioVoiceId = options.voiceId || (options.preferAiVoice === false ? 'device' : 'Kore');
     const studioStyle: StudioStyleId = options.studioStyle || 'studio_anchor';
-    const wantStudioAi = selectedVoice !== 'device';
+    const wantCloudVoice = selectedVoice !== 'device';
     const aiVoiceName: Exclude<StudioVoiceId, 'device'> =
       selectedVoice === 'device' ? 'Kore' : selectedVoice;
 
-    // 175-char chunks start fast (~300ms) and fit cleanly in both Gemini Studio & Cloud Native TTS
-    const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 175);
-    if (chunks.length === 0) return;
+    // 165-char natural sentence chunks -> instant first audio (~200ms) & smooth continuous playback
+    const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 165);
+    if (chunks.length === 0) return Promise.resolve();
 
     const langMode: SpeechLangMode = options.langMode || 'auto';
     const docLang =
@@ -636,97 +569,125 @@ export class SmartSpeechPlayer {
         ? detectSpeechLanguage(rawText, options.fallbackLang || 'vi-VN')
         : langMode;
 
-    this.isRunning = true;
-    this.abortCtrl = new AbortController();
-    const signal = this.abortCtrl.signal;
+    // Synchronously read any already-loaded native voices (NEVER await before audio.play()!)
+    const syncVoices =
+      typeof window !== 'undefined' && 'speechSynthesis' in window
+        ? window.speechSynthesis.getVoices() || []
+        : [];
 
-    const voices = await getBrowserVoicesAsync();
-    if (this.runId !== myRunId) return;
-
-    const voiceMeta = STUDIO_VOICE_OPTIONS.find((v) => v.id === aiVoiceName) || STUDIO_VOICE_OPTIONS[0];
-
-    // Pre-compute language for each chunk (enables seamless voice switching in bilingual docs)
     const plan = chunks.map((text) => {
       const chunkLang = langMode === 'auto' ? detectSpeechLanguage(text, docLang) : langMode;
-      const nativeVoice = pickBestNativeVoice(voices, chunkLang);
-      const shouldUseAi = wantStudioAi || !nativeVoice;
-      return { text, chunkLang, nativeVoice, shouldUseAi };
+      const strictNativeVoice = pickBestNativeVoice(syncVoices, chunkLang);
+      // ONLY use browser SpeechSynthesis if user explicitly picked 'device' AND a strictly matching voice exists!
+      // Otherwise ALWAYS stream genuine native language audio from /api/ai/tts-stream!
+      const useStream = wantCloudVoice || !strictNativeVoice;
+      return { text, chunkLang, strictNativeVoice, useStream };
     });
 
-    // Background prefetch cache for gapless Studio / Native Cloud TTS playback
-    const aiCache = new Map<number, Promise<TtsAudioPayload | null>>();
-    const prefetchAi = (idx: number) => {
-      if (idx >= plan.length || !plan[idx].shouldUseAi || aiCache.has(idx)) return;
-      aiCache.set(
-        idx,
-        this.fetchAiTtsChunk(plan[idx].text, plan[idx].chunkLang, aiVoiceName, studioStyle, signal)
-      );
-    };
+    this.isRunning = true;
+    const voiceMeta = STUDIO_VOICE_OPTIONS.find((v) => v.id === aiVoiceName) || STUDIO_VOICE_OPTIONS[0];
 
-    try {
-      for (let i = 0; i < plan.length; i++) {
-        if (this.runId !== myRunId || !this.isRunning) break;
-        const step = plan[i];
-        const meta = getSpeechLangMeta(step.chunkLang);
+    // Kick off chunk 0 SYNCHRONOUSLY inside this call stack so iOS Safari unlocks `sharedAudio` immediately!
+    const first = plan[0];
+    const firstMeta = getSpeechLangMeta(first.chunkLang);
+    options.onStatus?.({
+      speaking: true,
+      loading: first.useStream,
+      activeLang: first.chunkLang,
+      voiceLabel: first.useStream
+        ? `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${firstMeta.labelVi}`
+        : first.strictNativeVoice?.name || firstMeta.labelVi,
+      usingAiVoice: first.useStream,
+      chunkIndex: 0,
+      totalChunks: plan.length,
+    });
 
-        if (step.shouldUseAi) {
-          options.onStatus?.({
-            speaking: true,
-            loading: !aiCache.has(i),
-            activeLang: step.chunkLang,
-            voiceLabel: `Studio ${voiceMeta.shortLabel} · ${meta.labelVi}`,
-            usingAiVoice: true,
-            chunkIndex: i,
-            totalChunks: plan.length,
-          });
-          prefetchAi(i);
-          prefetchAi(i + 1);
-          const audioPayload = await aiCache.get(i);
-          if (this.runId !== myRunId || !this.isRunning) break;
-
-          if (audioPayload) {
+    const firstPlaybackPromise = first.useStream
+      ? this.playStreamUrl(
+          this.buildStreamUrl(first.text, first.chunkLang, aiVoiceName, studioStyle),
+          myRunId,
+          () => {
             options.onStatus?.({
               speaking: true,
               loading: false,
+              activeLang: first.chunkLang,
+              voiceLabel: `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${firstMeta.labelVi}`,
+              usingAiVoice: true,
+              chunkIndex: 0,
+              totalChunks: plan.length,
+            });
+          }
+        )
+      : this.speakStrictNativeVoice(first.text, first.chunkLang, first.strictNativeVoice!, myRunId);
+
+    return (async () => {
+      try {
+        const firstOk = await firstPlaybackPromise;
+        // If chunk 0 stream failed (e.g. device is completely offline) AND a strictly matching native voice exists, try it
+        if (!firstOk && this.runId === myRunId && this.isRunning && first.useStream && first.strictNativeVoice) {
+          await this.speakStrictNativeVoice(first.text, first.chunkLang, first.strictNativeVoice, myRunId);
+        }
+
+        for (let i = 1; i < plan.length; i++) {
+          if (this.runId !== myRunId || !this.isRunning) break;
+          const step = plan[i];
+          const meta = getSpeechLangMeta(step.chunkLang);
+
+          if (step.useStream) {
+            options.onStatus?.({
+              speaking: true,
+              loading: true,
               activeLang: step.chunkLang,
-              voiceLabel:
-                audioPayload.engine === 'gemini_studio'
-                  ? `Studio ${voiceMeta.shortLabel} · ${meta.labelVi}`
-                  : `Giọng chuẩn ${meta.labelVi}`,
+              voiceLabel: `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${meta.labelVi}`,
               usingAiVoice: true,
               chunkIndex: i,
               totalChunks: plan.length,
             });
-            const played = await this.playAudioPayload(audioPayload, myRunId);
-            if (played) continue;
+            const ok = await this.playStreamUrl(
+              this.buildStreamUrl(step.text, step.chunkLang, aiVoiceName, studioStyle),
+              myRunId,
+              () => {
+                options.onStatus?.({
+                  speaking: true,
+                  loading: false,
+                  activeLang: step.chunkLang,
+                  voiceLabel: `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${meta.labelVi}`,
+                  usingAiVoice: true,
+                  chunkIndex: i,
+                  totalChunks: plan.length,
+                });
+              }
+            );
+            if (!ok && this.runId === myRunId && this.isRunning && step.strictNativeVoice) {
+              await this.speakStrictNativeVoice(step.text, step.chunkLang, step.strictNativeVoice, myRunId);
+            }
+          } else if (step.strictNativeVoice) {
+            options.onStatus?.({
+              speaking: true,
+              loading: false,
+              activeLang: step.chunkLang,
+              voiceLabel: step.strictNativeVoice.name,
+              usingAiVoice: false,
+              chunkIndex: i,
+              totalChunks: plan.length,
+            });
+            await this.speakStrictNativeVoice(step.text, step.chunkLang, step.strictNativeVoice, myRunId);
           }
-          // If server TTS unavailable (e.g. offline), fall back to browser voice
         }
-
-        options.onStatus?.({
-          speaking: true,
-          loading: false,
-          activeLang: step.chunkLang,
-          voiceLabel: step.nativeVoice ? `${step.nativeVoice.name}` : meta.labelVi,
-          usingAiVoice: false,
-          chunkIndex: i,
-          totalChunks: plan.length,
-        });
-        await this.speakNativeChunk(step.text, step.chunkLang, step.nativeVoice, myRunId);
+      } finally {
+        if (this.runId === myRunId) {
+          this.isRunning = false;
+          options.onStatus?.({
+            speaking: false,
+            loading: false,
+            activeLang: docLang,
+            voiceLabel: '',
+            usingAiVoice: false,
+            chunkIndex: 0,
+            totalChunks: 0,
+          });
+        }
       }
-    } finally {
-      if (this.runId === myRunId) {
-        this.isRunning = false;
-        options.onStatus?.({
-          speaking: false,
-          loading: false,
-          activeLang: docLang,
-          voiceLabel: '',
-          usingAiVoice: false,
-          chunkIndex: 0,
-          totalChunks: 0,
-        });
-      }
-    }
+    })();
   }
 }

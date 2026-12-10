@@ -349,6 +349,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [pageJumpVal, setPageJumpVal] = useState('1');
   const [showPageNumMenu, setShowPageNumMenu] = useState(false);
   const [rulerGuideCm, setRulerGuideCm] = useState<number | null>(null);
+  const [readSpeed, setReadSpeed] = useState<number>(1);
 
   // Dedicated React Undo/Redo History Stack (replaces unreliable browser contentEditable undo)
   const historyStackRef = useRef<string[]>([payload.html]);
@@ -3013,7 +3014,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       fallbackLang: detected,
       voiceId: 'Kore',
       studioStyle: 'studio_anchor',
-      rate: 1,
+      rate: readSpeed,
       onStatus: (st) => {
         setIsSpeaking(st.speaking);
       },
@@ -5537,16 +5538,37 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <span>{lang === 'vi' ? 'Nói viết chữ' : 'Voice'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={toggleReadAloud}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap ${
-                isSpeaking ? 'bg-blue-600 text-white border-blue-600' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
-              }`}
-            >
-              {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-              <span>{isSpeaking ? (lang === 'vi' ? 'Dừng đọc' : 'Stop') : (lang === 'vi' ? 'Đọc văn bản' : 'Read')}</span>
-            </button>
+            <div className="flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shrink-0">
+              <button
+                type="button"
+                onClick={toggleReadAloud}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+                  isSpeaking ? 'bg-blue-600 text-white' : ''
+                }`}
+              >
+                {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                <span>{isSpeaking ? (lang === 'vi' ? 'Dừng đọc' : 'Stop') : (lang === 'vi' ? 'Đọc văn bản' : 'Read')}</span>
+              </button>
+              <select
+                value={readSpeed}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setReadSpeed(next);
+                  speechPlayerRef.current?.setRate(next);
+                }}
+                className="px-1.5 py-1.5 text-[11px] font-semibold bg-slate-50 dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 outline-none"
+                title={lang === 'vi' ? 'Tốc độ đọc (0.85x – 3.0x)' : 'Read speed (0.85x – 3.0x)'}
+              >
+                <option value={0.85}>0.85x</option>
+                <option value={1}>1x</option>
+                <option value={1.25}>1.25x</option>
+                <option value={1.5}>1.5x</option>
+                <option value={1.75}>1.75x</option>
+                <option value={2}>2x</option>
+                <option value={2.5}>2.5x</option>
+                <option value={3}>3x</option>
+              </select>
+            </div>
 
             <button
               type="button"

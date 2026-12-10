@@ -698,8 +698,21 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
         reader.readAsDataURL(blob);
       });
 
-      const rawMime = (explicitMime || blob.type || 'audio/webm').split(';')[0].trim().toLowerCase();
-      const mimeType = rawMime.startsWith('audio/') ? rawMime : 'audio/webm';
+      const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+      const isAppleBrowser =
+        /iPad|iPhone|iPod/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|Android/i.test(ua));
+      const rawMime = (explicitMime || blob.type || (isAppleBrowser ? 'audio/mp4' : 'audio/webm'))
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      const mimeType =
+        rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4'
+          ? 'audio/mp4'
+          : rawMime.startsWith('audio/')
+          ? rawMime
+          : isAppleBrowser
+          ? 'audio/mp4'
+          : 'audio/webm';
       const languageParam = dictLang === 'auto' ? 'auto' : dictLang === 'en-US' ? 'en' : 'vi';
 
       const res = await fetch('/api/ai/transcribe', {
@@ -713,6 +726,13 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       });
       const json = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
       if (!res.ok) {
+        if (res.status === 404 && !json.error) {
+          throw new Error(
+            lang === 'vi'
+              ? 'Máy chủ Production chưa cập nhật endpoint chép lời (404). Hãy triển khai lại (Deploy) hoặc tải lại trang.'
+              : 'Transcribe API not found on this deployment (404). Please redeploy or refresh.'
+          );
+        }
         throw new Error(json.error || `Lỗi chép lời (${res.status})`);
       }
       const finalText = (json.text || '').trim();

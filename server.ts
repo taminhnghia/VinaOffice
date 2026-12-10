@@ -546,17 +546,24 @@ async function startServer() {
     }
   });
 
-  // 6. AI Voice Dictation Transcription Endpoint (gemini-3.5-transcribe)
+  // 6. AI Voice Dictation Transcription Endpoint (gemini-3.5-transcribe on v1beta + gemini-4-hydrogen fallback)
   app.post('/api/ai/transcribe', async (req, res) => {
     try {
       const { audioBase64, mimeType = 'audio/webm', language = 'auto' } = req.body ?? {};
       if (!audioBase64 || typeof audioBase64 !== 'string') {
         return res.status(400).json({ error: 'Thiếu dữ liệu âm thanh để chép lời.' });
       }
-      const ai = getGeminiClient();
       const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
-      const baseMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
-      const safeMime = baseMime.startsWith('audio/') ? baseMime : 'audio/webm';
+      const rawMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+      let safeMime = 'audio/webm';
+      if (rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4') {
+        safeMime = 'audio/mp4';
+      } else if (rawMime === 'audio/mp3' || rawMime === 'audio/mpeg') {
+        safeMime = 'audio/mpeg';
+      } else if (rawMime.startsWith('audio/')) {
+        safeMime = rawMime;
+      }
+
       const prompt =
         language === 'en'
           ? 'Transcribe this speech accurately into clean, properly punctuated English text suitable for a Word document. Return ONLY the transcribed text with no commentary.'
@@ -564,22 +571,46 @@ async function startServer() {
           ? 'Chép lại chính xác đoạn giọng nói tiếng Việt này thành văn bản chuẩn dấu câu, viết hoa đầu câu, phù hợp chèn thẳng vào tài liệu Word. Chỉ trả về đúng văn bản đã nghe được, không thêm giải thích.'
           : 'Auto-detect the spoken language (Vietnamese, English, or bilingual) and transcribe this speech accurately with proper punctuation and capitalization for a Word document. Return ONLY the transcribed text with no commentary.';
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-transcribe',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: safeMime,
-                data: cleanedBase64,
-              },
+      const audioContents = {
+        parts: [
+          {
+            inlineData: {
+              mimeType: safeMime,
+              data: cleanedBase64,
             },
-            { text: prompt },
-          ],
-        },
-      });
+          },
+          { text: prompt },
+        ],
+      };
 
-      res.json({ text: (response.text || '').trim() });
+      let textOut = '';
+      try {
+        // Dedicated v1beta client avoids 404 NOT_FOUND on SDK 3.x default v1 for gemini-3.5-transcribe
+        const betaAi = getTtsGeminiClient();
+        const response = await betaAi.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: audioContents,
+        });
+        textOut = (response.text || '').trim();
+      } catch (primaryErr) {
+        const primaryStatus = getHttpStatus(primaryErr);
+        // If gemini-3.5-transcribe returns 404/400 (model unavailable or format mismatch), fall back to multimodal gemini-4-hydrogen
+        if (primaryStatus === 404 || primaryStatus === 400) {
+          const ai = getGeminiClient();
+          const fallbackResp = await ai.models.generateContent({
+            model: MODEL,
+            contents: audioContents,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          });
+          textOut = (fallbackResp.text || '').trim();
+        } else {
+          throw primaryErr;
+        }
+      }
+
+      res.json({ text: textOut });
     } catch (error) {
       sendAiError(res, 'AI Transcribe Error', error, 'Voice transcription failed');
     }
@@ -968,7 +999,9 @@ async function startServer() {
     }
   });
 
-  // 12. Multi-Language Natural Text-to-Speech (Gemini Studio TTS + Automatic Native Cloud MP3 Fallback)
+  // 12. Multi-Language Natural Text-to-Speech (Gemini Studio TTS + Instant Native Cloud MP3 Fallback)
+  let geminiTtsCooldownUntil = 0;
+
   const mapLangToCloudTts = (langCode: string): string => {
     const lc = String(langCode || 'vi-VN').toLowerCase().replace('_', '-');
     if (lc.startsWith('vi')) return 'vi';
@@ -1002,51 +1035,54 @@ async function startServer() {
     return parts;
   };
 
-  const fetchNativeCloudTtsMp3 = async (text: string, langCode: string): Promise<string | null> => {
-    const tl = mapLangToCloudTts(langCode);
-    const segments = splitForCloudTts(text, 175);
-    const buffers: Buffer[] = [];
-    for (const seg of segments) {
-      const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(
-        tl
-      )}&q=${encodeURIComponent(seg)}`;
-      const resp = await fetch(url, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          Referer: 'https://translate.google.com/',
-        },
-      });
-      if (!resp.ok) {
-        return null;
+  const fetchNativeCloudTtsMp3Buffer = async (text: string, langCode: string): Promise<Buffer | null> => {
+    try {
+      const tl = mapLangToCloudTts(langCode);
+      const segments = splitForCloudTts(text, 175);
+      const buffers: Buffer[] = [];
+      for (const seg of segments) {
+        const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(
+          tl
+        )}&q=${encodeURIComponent(seg)}`;
+        const resp = await fetch(url, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Referer: 'https://translate.google.com/',
+          },
+        });
+        if (!resp.ok) {
+          return null;
+        }
+        const arrBuf = await resp.arrayBuffer();
+        if (arrBuf.byteLength > 0) {
+          buffers.push(Buffer.from(arrBuf));
+        }
       }
-      const arrBuf = await resp.arrayBuffer();
-      if (arrBuf.byteLength > 0) {
-        buffers.push(Buffer.from(arrBuf));
-      }
+      if (buffers.length === 0) return null;
+      return Buffer.concat(buffers);
+    } catch {
+      return null;
     }
-    if (buffers.length === 0) return null;
-    return Buffer.concat(buffers).toString('base64');
   };
 
-  app.post('/api/ai/tts', async (req, res) => {
-    try {
-      const { text = '', langCode = 'vi-VN', styleHint = '', voiceName = 'Kore' } = req.body ?? {};
-      const cleanedText = String(text).trim().slice(0, 1000);
-      if (!cleanedText) {
-        return res.status(400).json({ error: 'Nội dung cần đọc đang trống.' });
-      }
-
-      // Attempt 1: Gemini 3.8 Studio Neural TTS (when API key has active quota/billing)
+  const synthesizeSpeechBuffer = async (
+    cleanedText: string,
+    langCode: string,
+    voiceName: string,
+    styleHint: string
+  ): Promise<{ buffer: Buffer; mimeType: string; engine: 'gemini_studio' | 'cloud_native' } | null> => {
+    // Attempt 1: Gemini 3.8 Studio Neural TTS (skip if recently returned 403/503/400/429 to avoid latency & stderr noise)
+    if (Date.now() > geminiTtsCooldownUntil) {
       try {
         const ttsAi = getTtsGeminiClient();
         const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
-        const safeVoice = allowedVoices.has(String(voiceName)) ? String(voiceName) : 'Kore';
+        const safeVoice = allowedVoices.has(voiceName) ? voiceName : 'Kore';
         const style =
-          String(styleHint || '').trim() ||
-          (String(langCode).toLowerCase().startsWith('vi')
+          styleHint.trim() ||
+          (langCode.toLowerCase().startsWith('vi')
             ? 'Read smoothly and naturally in native Vietnamese with accurate tones.'
-            : `Read clearly and naturally in native ${String(langCode)} pronunciation.`);
+            : `Read clearly and naturally in native ${langCode} pronunciation.`);
 
         const response = await ttsAi.models.generateContent({
           model: 'gemini-3.8-flash-lite-tts',
@@ -1075,30 +1111,79 @@ async function startServer() {
 
         const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
         if (base64Audio) {
-          return res.json({
-            audioBase64: base64Audio,
+          return {
+            buffer: Buffer.from(base64Audio, 'base64'),
             mimeType: 'audio/wav',
             engine: 'gemini_studio',
-          });
+          };
         }
       } catch (studioErr) {
-        console.warn(
-          'Gemini Studio TTS unavailable, falling back to native Cloud TTS:',
-          studioErr instanceof Error ? studioErr.message : studioErr
-        );
+        const status = getHttpStatus(studioErr);
+        // Back off cleanly when Gemini Studio TTS requires paid tier or is unavailable;
+        // fallback to native Cloud TTS below handles playback seamlessly without raising runtime errors.
+        geminiTtsCooldownUntil = Date.now() + (status === 403 || status === 503 ? 30 * 60_000 : 5 * 60_000);
       }
+    }
 
-      // Attempt 2: Guaranteed Native Cloud MP3 TTS (exact Vietnamese, English, Japanese, Korean, etc.)
-      const fallbackMp3 = await fetchNativeCloudTtsMp3(cleanedText, String(langCode));
-      if (fallbackMp3) {
-        return res.json({
-          audioBase64: fallbackMp3,
-          mimeType: 'audio/mpeg',
-          engine: 'cloud_native',
-        });
+    // Attempt 2: Guaranteed Native Cloud MP3 TTS (exact Vietnamese, English, Japanese, Korean, etc.)
+    const fallbackBuf = await fetchNativeCloudTtsMp3Buffer(cleanedText, langCode);
+    if (fallbackBuf) {
+      return {
+        buffer: fallbackBuf,
+        mimeType: 'audio/mpeg',
+        engine: 'cloud_native',
+      };
+    }
+    return null;
+  };
+
+  // Direct binary audio stream endpoint — ideal for synchronous HTMLAudioElement.play() on iOS Safari & mobile WebView!
+  app.get('/api/ai/tts-stream', async (req, res) => {
+    try {
+      const cleanedText = String(req.query.text || '').trim().slice(0, 600);
+      const langCode = String(req.query.lang || 'vi-VN').trim();
+      const voiceName = String(req.query.voice || 'Kore').trim();
+      const styleHint = String(req.query.style || '').trim();
+      if (!cleanedText) {
+        return res.status(400).send('Missing text');
       }
+      const result = await synthesizeSpeechBuffer(cleanedText, langCode, voiceName, styleHint);
+      if (!result) {
+        return res.status(502).send('TTS unavailable');
+      }
+      res.setHeader('Content-Type', result.mimeType);
+      res.setHeader('Content-Length', String(result.buffer.length));
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=600');
+      res.setHeader('X-TTS-Engine', result.engine);
+      return res.status(200).send(result.buffer);
+    } catch (error) {
+      console.error('AI TTS Stream Error:', error);
+      return res.status(500).send('TTS stream failed');
+    }
+  });
 
-      return res.status(502).json({ error: 'Không thể tạo âm thanh đọc lúc này.' });
+  app.post('/api/ai/tts', async (req, res) => {
+    try {
+      const { text = '', langCode = 'vi-VN', styleHint = '', voiceName = 'Kore' } = req.body ?? {};
+      const cleanedText = String(text).trim().slice(0, 1000);
+      if (!cleanedText) {
+        return res.status(400).json({ error: 'Nội dung cần đọc đang trống.' });
+      }
+      const result = await synthesizeSpeechBuffer(
+        cleanedText,
+        String(langCode),
+        String(voiceName),
+        String(styleHint || '')
+      );
+      if (!result) {
+        return res.status(502).json({ error: 'Không thể tạo âm thanh đọc lúc này.' });
+      }
+      return res.json({
+        audioBase64: result.buffer.toString('base64'),
+        mimeType: result.mimeType,
+        engine: result.engine,
+      });
     } catch (error) {
       sendAiError(res, 'AI TTS Error', error, 'Text-to-speech generation failed');
     }

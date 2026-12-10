@@ -145,8 +145,8 @@ export const ImmersiveReaderOverlay: React.FC<{
     }
     const parsed = new DOMParser().parseFromString(sanitizedHtml, 'text/html');
     const txt = (parsed.body.textContent || '').replace(/\s+/g, ' ').trim();
-    // Preserve block-level line breaks so per-paragraph language auto-detection switches voices cleanly
-    const blocks = Array.from(parsed.body.querySelectorAll('h1, h2, h3, h4, p, li, blockquote, tr'))
+    // Preserve block-level line breaks (including contentEditable <div> blocks!) so every line is read cleanly
+    const blocks = Array.from(parsed.body.children)
       .map((el) => (el.textContent || '').replace(/\s+/g, ' ').trim())
       .filter(Boolean);
     const structuredSpeech = blocks.length > 0 ? blocks.join('\n') : txt;
@@ -640,6 +640,10 @@ export const ImmersiveReaderOverlay: React.FC<{
             <option value={1}>1.0x</option>
             <option value={1.25}>1.25x</option>
             <option value={1.5}>1.5x</option>
+            <option value={1.75}>1.75x</option>
+            <option value={2}>2.0x</option>
+            <option value={2.5}>2.5x</option>
+            <option value={3}>3.0x</option>
           </select>
 
           <button
