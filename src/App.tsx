@@ -100,8 +100,19 @@ import {
   MeetingMinutesModal,
   type ExtractedInvoiceRow,
 } from './components/AutomationSuiteModals';
+import { SalesLandingPage } from './components/SalesLandingPage';
 
-type MainSection = 'hub' | 'templates' | 'word' | 'excel' | 'ppt' | 'converters' | 'security' | 'plans' | 'admin';
+type MainSection =
+  | 'landing'
+  | 'hub'
+  | 'templates'
+  | 'word'
+  | 'excel'
+  | 'ppt'
+  | 'converters'
+  | 'security'
+  | 'plans'
+  | 'admin';
 
 const LOCAL_DOCS_KEY = 'vinaoffice_local_docs_v1';
 const LOCAL_COMMENTS_KEY = 'vinaoffice_local_comments_v1';
@@ -137,7 +148,23 @@ function VinaOfficeApp() {
   const [authError, setAuthError] = useState('');
 
   // Navigation & UI State
-  const [section, setSection] = useState<MainSection>('hub');
+  const [section, setSection] = useState<MainSection>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('view') === 'landing' || params.get('sales') === '1') {
+        return 'landing';
+      }
+      if (params.get('view') === 'app' || params.get('doc')) {
+        return 'hub';
+      }
+      if (sessionStorage.getItem('vinaoffice_entered_app') === '1') {
+        return 'hub';
+      }
+    } catch {
+      // ignore URL/storage parsing errors
+    }
+    return 'landing';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileCreateSheetOpen, setMobileCreateSheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1217,6 +1244,43 @@ function VinaOfficeApp() {
     );
   }
 
+  // Standalone Full-Bleed Sales & Product Introduction Page
+  if (section === 'landing') {
+    const enterWorkspace = () => {
+      setSection('hub');
+      try {
+        sessionStorage.setItem('vinaoffice_entered_app', '1');
+        const url = new URL(window.location.href);
+        if (url.searchParams.has('view') || url.searchParams.has('sales')) {
+          url.searchParams.delete('view');
+          url.searchParams.delete('sales');
+          window.history.replaceState({}, '', url.toString());
+        }
+      } catch {
+        // ignore history/storage error
+      }
+    };
+
+    return (
+      <SalesLandingPage
+        lang={lang}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((d) => !d)}
+        cmsConfig={cmsConfig}
+        onEnterWorkspace={enterWorkspace}
+        onTryTemplate={(templateId) => {
+          const found =
+            WORKSPACE_TEMPLATES.find((item) => item.id === templateId) || WORKSPACE_TEMPLATES[0];
+          enterWorkspace();
+          if (found) {
+            void handleCreateFromTemplate(found);
+          }
+        }}
+        onSubmitTicket={handleSubmitTicket}
+      />
+    );
+  }
+
   // Workspace Sidebar Content (reused for desktop fixed sidebar & mobile slide-over)
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
@@ -1291,6 +1355,7 @@ function VinaOfficeApp() {
         {(
           [
             { id: 'hub', icon: FolderOpen, label: t(lang, 'navDashboard') },
+            { id: 'landing', icon: Megaphone, label: lang === 'vi' ? 'Trang giới thiệu & Bán hàng' : 'Product Sales Page' },
             { id: 'templates', icon: Sparkles, label: lang === 'vi' ? 'Kho mẫu tài liệu' : 'Template Gallery' },
             { id: 'word', icon: FileText, label: t(lang, 'navWord') },
             { id: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel') },
@@ -1763,6 +1828,14 @@ function VinaOfficeApp() {
                       >
                         <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                         <span>{lang === 'vi' ? 'Khám phá Kho mẫu' : 'Explore Templates'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSection('landing')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+                      >
+                        <Megaphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>{lang === 'vi' ? 'Trang giới thiệu bán hàng' : 'Product Sales Page'}</span>
                       </button>
                     </div>
                   </div>
