@@ -366,6 +366,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [textSnippets, setTextSnippets] = useState<TextSnippetItem[]>(() => loadSnippets());
   const [currentPage, setCurrentPage] = useState(1);
   const [measuredPaperHeight, setMeasuredPaperHeight] = useState(1123);
+  const [manualBreakSeams, setManualBreakSeams] = useState<number[]>([]);
+  const isRunningPaginationRef = useRef(false);
   const [showPageJump, setShowPageJump] = useState(false);
   const [pageJumpVal, setPageJumpVal] = useState('1');
   const [showPageNumMenu, setShowPageNumMenu] = useState(false);
@@ -527,6 +529,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       const pb = node as HTMLElement;
       pb.style.removeProperty('margin-top');
       pb.style.removeProperty('margin-bottom');
+    });
+    clone.querySelectorAll('[data-auto-page-push="1"]').forEach((node) => {
+      const pushed = node as HTMLElement;
+      const origMt = pushed.getAttribute('data-orig-mt');
+      if (origMt) pushed.style.marginTop = origMt;
+      else pushed.style.removeProperty('margin-top');
+      pushed.removeAttribute('data-auto-page-push');
+      pushed.removeAttribute('data-orig-mt');
     });
     return clone.innerHTML;
   };
@@ -3641,54 +3651,184 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     return `${payload.pageSize}${orientTxt ? ` ${orientTxt}` : ''} (${dims})`;
   }, [payload.pageSize, payload.orientation, lang]);
 
-  // True Physical A5 / A4 / Letter Standard Page Break Layout Engine:
-  // Pads every manual .word-page-break to the EXACT physical bottom edge of the active A5/A4/Letter sheet!
+  // Unified Smart Non-Splitting Physical A5 / A4 / Letter Pagination Engine:
+  // 1. Snaps every manual .word-page-break cleanly into the exact 36px sheet gap between physical pages.
+  // 2. Automatically pushes charts, SVG diagrams, banners, tables, orphan headings, and colliding paragraphs
+  //    past page seams so a divider bar NEVER slices across a chart, table, or line of text.
+  // 3. Re-runs automatically when images finish loading or container resizes, with exact sheetStride page count.
   useEffect(() => {
     const editor = editorRef.current;
     const paper = pagePaperRef.current;
     if (!editor || !paper) return;
 
-    const raf = requestAnimationFrame(() => {
-      const breaks = Array.from(editor.querySelectorAll('.word-page-break, .word-section-break')) as HTMLElement[];
-      if (breaks.length === 0) return;
+    let rafId = 0;
 
-      const isPrintLayout = (payload.viewMode || 'print') === 'print';
-      const zoomFactor = Math.max(0.25, (payload.zoom || 100) / 100);
-      const sheetStride = pageHeightPx + SHEET_GAP_PX;
-      const topMarginPx = Math.round(marginsCm.top * CM_TO_PX);
+    const runPaginationLayout = () => {
+      if (isRunningPaginationRef.current) return;
+      isRunningPaginationRef.current = true;
+      try {
+        const isPrintLayout = (payload.viewMode || 'print') === 'print';
+        const zoomFactor = Math.max(0.25, (payload.zoom || 100) / 100);
+        const sheetStride = pageHeightPx + SHEET_GAP_PX;
+        const edStyle = window.getComputedStyle(editor);
+        const topMarginPx = Math.max(20, Math.round(parseFloat(edStyle.paddingTop) || marginsCm.top * CM_TO_PX));
+        const bottomMarginPx = Math.max(24, Math.round(parseFloat(edStyle.paddingBottom) || marginsCm.bottom * CM_TO_PX));
+        const usablePageH = Math.max(260, pageHeightPx - topMarginPx - bottomMarginPx);
 
-      // Reset computed screen padding first so measurements stay accurate when typing/deleting above a break
-      breaks.forEach((pb) => {
-        pb.style.marginTop = '';
-        pb.style.marginBottom = '';
-      });
+        // Step 1: Reset previous runtime screen-only pagination spacers
+        editor.querySelectorAll('.word-page-break, .word-section-break').forEach((node) => {
+          const pb = node as HTMLElement;
+          pb.style.marginTop = '';
+          pb.style.marginBottom = '';
+        });
+        editor.querySelectorAll('[data-auto-page-push="1"]').forEach((node) => {
+          const pushed = node as HTMLElement;
+          const origMt = pushed.getAttribute('data-orig-mt');
+          if (origMt) pushed.style.marginTop = origMt;
+          else pushed.style.removeProperty('margin-top');
+          pushed.removeAttribute('data-auto-page-push');
+          pushed.removeAttribute('data-orig-mt');
+        });
 
-      const paperTop = paper.getBoundingClientRect().top;
-      breaks.forEach((pb, idx) => {
-        const label =
-          lang === 'vi'
-            ? `✂ Hết Trang ${idx + 1} · ${pageSizeSpecLabel} ── Qua Trang ${idx + 2} · Nhấn đúp để xóa`
-            : `✂ End of Page ${idx + 1} · ${pageSizeSpecLabel} ── Page ${idx + 2} · Double-click to remove`;
-        pb.setAttribute('data-break-label', label);
+        const paperTop = paper.getBoundingClientRect().top;
+        const occupiedSeams: number[] = [];
+        const children = Array.from(editor.children) as HTMLElement[];
 
-        if (!isPrintLayout) {
-          pb.style.marginTop = '16px';
-          pb.style.marginBottom = '16px';
-          return;
+        // Step 2: Walk top-level blocks in order
+        for (let i = 0; i < children.length; i++) {
+          const el = children[i];
+          const isManualBreak =
+            el.classList.contains('word-page-break') || el.classList.contains('word-section-break');
+
+          if (isManualBreak) {
+            if (!isPrintLayout) {
+              el.style.marginTop = '16px';
+              el.style.marginBottom = '16px';
+              continue;
+            }
+            const curTop = (el.getBoundingClientRect().top - paperTop) / zoomFactor;
+            const pageIdx = Math.max(0, Math.floor(Math.max(0, curTop) / sheetStride));
+            const targetSeamTop = pageIdx * sheetStride + pageHeightPx;
+            const pushDown = Math.max(8, Math.round(targetSeamTop - curTop));
+            el.style.marginTop = `${pushDown}px`;
+            el.style.marginBottom = `${topMarginPx}px`;
+            const label =
+              lang === 'vi'
+                ? `✂ Hết Trang ${pageIdx + 1} · ${pageSizeSpecLabel} ── Trang ${pageIdx + 2} · Nhấn đúp để xóa`
+                : `✂ End of Page ${pageIdx + 1} · ${pageSizeSpecLabel} ── Page ${pageIdx + 2} · Double-click to remove`;
+            el.setAttribute('data-break-label', label);
+            if (!occupiedSeams.includes(pageIdx)) occupiedSeams.push(pageIdx);
+            continue;
+          }
+
+          if (!isPrintLayout) continue;
+
+          const rect = el.getBoundingClientRect();
+          const elH = rect.height / zoomFactor;
+          if (elH <= 1) continue;
+
+          const elTop = (rect.top - paperTop) / zoomFactor;
+          const pageIdx = Math.max(0, Math.floor(Math.max(0, elTop) / sheetStride));
+          const sheetStart = pageIdx * sheetStride;
+          const sheetContentStart = sheetStart + topMarginPx;
+          const sheetContentEnd = sheetStart + pageHeightPx - bottomMarginPx;
+          const nextSheetContentStart = (pageIdx + 1) * sheetStride + topMarginPx;
+
+          // Never push an element that is already near the top of its page
+          const alreadyNearTop = elTop <= sheetContentStart + 44;
+          if (alreadyNearTop) continue;
+
+          const isHeading = /^H[1-4]$/.test(el.tagName);
+          const isAtomic =
+            el.tagName === 'FIGURE' ||
+            el.tagName === 'TABLE' ||
+            el.tagName === 'BLOCKQUOTE' ||
+            el.tagName === 'PRE' ||
+            el.classList.contains('word-visual-banner') ||
+            el.classList.contains('word-chart-figure') ||
+            el.classList.contains('word-diagram-block') ||
+            el.classList.contains('word-kpi-grid') ||
+            el.classList.contains('word-callout') ||
+            el.classList.contains('word-exec-summary') ||
+            el.classList.contains('word-cover-page');
+
+          let shouldPush = false;
+          if (isHeading) {
+            // Keep heading with at least 110px of following content (prevents orphan headings)
+            if (elTop + elH + 110 > sheetContentEnd) shouldPush = true;
+          } else if (isAtomic) {
+            // Keep charts, SVG diagrams, banners, KPI strips, and tables intact on one page
+            if (elH <= usablePageH && (elTop + elH > sheetContentEnd + 4 || elTop >= sheetContentEnd - 8)) {
+              shouldPush = true;
+            }
+          } else {
+            // Prevent short paragraphs / list blocks from sitting underneath the 36px page seam bar
+            if (elTop >= sheetContentEnd - 4 || (elH <= 130 && elTop + elH > sheetContentEnd + 4)) {
+              shouldPush = true;
+            }
+          }
+
+          if (shouldPush) {
+            const delta = Math.round(nextSheetContentStart - elTop);
+            if (delta > 6 && delta < pageHeightPx) {
+              const origInlineMt = el.style.marginTop || '';
+              const computedMt = parseFloat(window.getComputedStyle(el).marginTop) || 0;
+              el.setAttribute('data-orig-mt', origInlineMt);
+              el.setAttribute('data-auto-page-push', '1');
+              el.style.marginTop = `${Math.round(computedMt + delta)}px`;
+            }
+          }
         }
 
-        const curTopUnscaled = (pb.getBoundingClientRect().top - paperTop) / zoomFactor;
-        const posInCurrentSheet = ((curTopUnscaled % sheetStride) + sheetStride) % sheetStride;
-        const remainingToSheetBottom = Math.max(12, Math.round(pageHeightPx - posInCurrentSheet));
-        pb.style.marginTop = `${remainingToSheetBottom}px`;
-        pb.style.marginBottom = `${Math.max(24, topMarginPx)}px`;
-      });
+        // Step 3: Measure exact bottom of final visible block to compute accurate page count
+        let maxContentBottom = pageHeightPx;
+        for (let i = children.length - 1; i >= 0; i--) {
+          const c = children[i];
+          const r = c.getBoundingClientRect();
+          if (r.height <= 0 && !c.classList.contains('word-page-break')) continue;
+          const bottomRel = (r.bottom - paperTop) / zoomFactor + bottomMarginPx;
+          if (bottomRel > maxContentBottom) maxContentBottom = bottomRel;
+          break;
+        }
 
-      const h = paper.scrollHeight || pageHeightPx;
-      setMeasuredPaperHeight((prev) => (Math.abs(prev - h) > 6 ? h : prev));
+        const finalH = Math.max(pageHeightPx, Math.round(maxContentBottom));
+        setMeasuredPaperHeight((prev) => (Math.abs(prev - finalH) > 4 ? finalH : prev));
+        setManualBreakSeams((prev) =>
+          prev.length === occupiedSeams.length && prev.every((v, idx) => v === occupiedSeams[idx])
+            ? prev
+            : occupiedSeams
+        );
+      } finally {
+        isRunningPaginationRef.current = false;
+      }
+    };
+
+    const schedule = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(runPaginationLayout);
+    };
+
+    schedule();
+
+    // Re-layout when any banner/embedded image finishes decoding
+    const imgs = Array.from(editor.querySelectorAll('img'));
+    imgs.forEach((img) => {
+      if (!img.complete) img.addEventListener('load', schedule, { once: true });
     });
 
-    return () => cancelAnimationFrame(raf);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        if (!isRunningPaginationRef.current) schedule();
+      });
+      ro.observe(editor);
+    }
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      imgs.forEach((img) => img.removeEventListener('load', schedule));
+      ro?.disconnect();
+    };
   }, [
     payload.html,
     payload.pageSize,
@@ -3701,32 +3841,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     payload.zoom,
     pageHeightPx,
     marginsCm.top,
+    marginsCm.bottom,
     pageSizeSpecLabel,
     lang,
   ]);
 
-  // Measure natural content height from editorRef (excluding snapped sheet minHeight) so standard pagination auto-grows & shrinks cleanly as lines fill a page
-  useEffect(() => {
-    const ed = editorRef.current;
-    if (!ed) return;
-    const measureContent = () => {
-      const padBottom = Math.round(marginsCm.bottom * CM_TO_PX);
-      const lastChild = ed.lastElementChild as HTMLElement | null;
-      const contentBottom = lastChild
-        ? lastChild.offsetTop + lastChild.offsetHeight + padBottom + 36
-        : ed.scrollHeight;
-      const naturalH = Math.max(pageHeightPx, contentBottom);
-      setMeasuredPaperHeight((prev) => (Math.abs(prev - naturalH) > 4 ? naturalH : prev));
-    };
-    measureContent();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measureContent);
-    ro.observe(ed);
-    return () => ro.disconnect();
-  }, [pageHeightPx, marginsCm.bottom, payload.html, payload.pageSize, payload.orientation, payload.margins, payload.lineSpacing]);
-
   const sheetStridePx = pageHeightPx + SHEET_GAP_PX;
-  const heightBasedPages = Math.max(1, Math.ceil(Math.max(1, measuredPaperHeight - 16) / pageHeightPx));
+  const heightBasedPages = Math.max(1, Math.ceil(Math.max(1, measuredPaperHeight - 28) / sheetStridePx));
   const totalPages = Math.max(1, stats.manualBreaks + 1, heightBasedPages);
   const snappedTotalPaperHeightPx =
     (payload.viewMode || 'print') === 'print'
@@ -6965,6 +7086,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               {(payload.viewMode === 'print' || !payload.viewMode) &&
                 totalPages > 1 &&
                 Array.from({ length: totalPages - 1 }, (_, idx) => {
+                  if (manualBreakSeams.includes(idx)) return null;
                   const yPos = (idx + 1) * pageHeightPx + idx * SHEET_GAP_PX;
                   return (
                     <div

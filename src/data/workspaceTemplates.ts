@@ -3,6 +3,7 @@ import { VN_OFFICE_TEMPLATES_52, type VnTemplateFillFields } from './vnOfficeTem
 import { buildVnExcelTemplate } from '../components/ExcelAdvancedModals';
 import {
   TEMPLATE_VISUAL_ASSETS,
+  WORD_PAGE_BREAK_HTML,
   buildBarChartSvgHtml,
   buildCompanySignatureBlockHtml,
   buildDonutChartSvgHtml,
@@ -145,6 +146,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
           { label: 'Quý III', value: 21.6, color: '#1d4ed8' },
           { label: 'Quý IV', value: 24.8, color: '#0f766e' },
         ])}
+        ${WORD_PAGE_BREAK_HTML}
         <h2>2. Cơ cấu Nguồn thu theo Mảng Kinh doanh</h2>
         ${buildDonutChartSvgHtml('Tỷ trọng doanh thu theo khối sản phẩm', '24,8 Tỷ', [
           { label: 'Giải pháp Doanh nghiệp (B2B SaaS)', value: 11.4, color: '#1d4ed8' },
@@ -195,6 +197,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
           { name: 'Di trú dữ liệu & kiểm thử UAT', owner: 'QA & DevOps', startCol: 3, spanCols: 2, color: '#d97706' },
           { name: 'Đào tạo nhân sự & bàn giao chính thức', owner: 'PM & Customer Success', startCol: 4, spanCols: 2, color: '#4f46e5' },
         ])}
+        ${WORD_PAGE_BREAK_HTML}
         <h2>3. Dự toán Ngân sách &amp; Lịch Thanh toán</h2>
         <table>
           <thead><tr><th>Đợt</th><th>Mốc bàn giao nghiệm thu</th><th>Tỷ lệ</th><th>Giá trị (VNĐ)</th><th>Hạn thanh toán</th></tr></thead>
@@ -204,6 +207,11 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
             <tr><td>Đợt 3</td><td>Nghiệm thu Go-Live &amp; chuyển giao mã nguồn</td><td>30%</td><td>165.000.000 VNĐ</td><td>${upcomingDate(45)}</td></tr>
           </tbody>
         </table>
+        <h2>4. Cam kết Chất lượng Dịch vụ (SLA) &amp; Bảo hành</h2>
+        <ul>
+          <li>Cam kết thời gian hoạt động hệ thống (Uptime) tối thiểu <strong>99,9%</strong>, sao lưu tự động hàng ngày trên hạ tầng đám mây bảo mật.</li>
+          <li>Bảo hành kỹ thuật miễn phí <strong>12 tháng</strong> kể từ ngày nghiệm thu và hỗ trợ đào tạo nhân sự vận hành trực tiếp.</li>
+        </ul>
         ${buildCompanySignatureBlockHtml(profile)}
       `;
       return buildVisualWordPayload(html, 'Đề xuất Dự án Chuyển đổi số');
@@ -236,6 +244,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
           <li>Phê duyệt ngân sách triển khai chiến dịch chuyển đổi số và chuẩn hóa bộ mẫu doanh nghiệp trong quý này.</li>
           <li>Áp dụng quy trình đối soát hóa đơn điện tử hàng tuần và báo cáo dòng tiền tự động mỗi sáng thứ Hai.</li>
         </ul>
+        ${WORD_PAGE_BREAK_HTML}
         <h2>3. Bảng Giao việc Chi tiết (Action Items)</h2>
         <table>
           <thead><tr><th>STT</th><th>Đầu việc cụ thể</th><th>Người phụ trách</th><th>Hạn chót</th><th>Mức ưu tiên</th></tr></thead>
@@ -245,6 +254,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
             <tr><td>3</td><td>Thiết kế bộ Slide giới thiệu sản phẩm cho hội thảo khách hàng</td><td>Team Marketing</td><td>${upcomingDate(10)}</td><td>Trung bình</td></tr>
           </tbody>
         </table>
+        ${buildCompanySignatureBlockHtml(profile)}
       `;
       return buildVisualWordPayload(html, 'Biên bản Họp Chiến lược & OKR');
     },
@@ -276,6 +286,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
           { label: 'PR Báo chí & Sự kiện Ra mắt', value: 110, color: '#d97706' },
           { label: 'CRM, Email & Dự phòng tối ưu', value: 70, color: '#6366f1' },
         ])}
+        ${WORD_PAGE_BREAK_HTML}
         <h2>2. Phễu Hành trình Khách hàng (Conversion Funnel)</h2>
         ${buildProcessFlowSvgHtml('Quy trình chuyển đổi khách hàng đa điểm chạm', [
           { num: 'NHẬN BIẾT', title: '2,4M Reach', detail: 'Video ngắn & PR báo chí', color: '#2563eb' },
@@ -292,6 +303,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
             <tr><td>Sustain</td><td>Retargeting, hội thảo doanh nghiệp &amp; chăm sóc CRM</td><td>Tỷ lệ chuyển đổi trả phí ≥ 14%</td><td>${upcomingDate(30)}</td></tr>
           </tbody>
         </table>
+        ${buildCompanySignatureBlockHtml(profile)}
       `;
       return buildVisualWordPayload(html, 'Kế hoạch Marketing IMC');
     },
@@ -311,6 +323,12 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
         ${buildVisualBannerHtml(TEMPLATE_VISUAL_ASSETS.financeAnalytics, 'Báo cáo phân tích tài chính, dòng tiền & hiệu quả đầu tư doanh nghiệp')}
         <h1>BÁO CÁO PHÂN TÍCH TÀI CHÍNH &amp; DÒNG TIỀN</h1>
         <p><strong>Đơn vị báo cáo:</strong> ${profile.companyName} · <strong>Kỳ đối soát đến ngày:</strong> ${upcomingDate(14)}</p>
+        ${buildKpiStripHtml([
+          { label: 'Doanh thu thực hiện', value: '19,85 Tỷ', delta: 'Đạt 110,3% kế hoạch', color: '#1d4ed8' },
+          { label: 'Lợi nhuận trước thuế', value: '6,25 Tỷ', delta: 'Vượt +38,9% chỉ tiêu', color: '#047857' },
+          { label: 'Dòng tiền ròng T6', value: '+1,28 Tỷ', delta: 'Tăng 2,06× so với T1', color: '#0f766e' },
+        ])}
+        <h2>1. Biểu đồ Dòng tiền Ròng 6 Tháng</h2>
         ${buildBarChartSvgHtml('Dòng tiền ròng hoạt động kinh doanh 6 tháng gần nhất', 'Triệu VNĐ', [
           { label: 'Tháng 1', value: 620, color: '#0284c7' },
           { label: 'Tháng 2', value: 740, color: '#0284c7' },
@@ -319,7 +337,8 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
           { label: 'Tháng 5', value: 1120, color: '#0f766e' },
           { label: 'Tháng 6', value: 1280, color: '#047857' },
         ])}
-        <h2>Bảng Tổng hợp Kết quả Hoạt động (P&amp;L)</h2>
+        ${WORD_PAGE_BREAK_HTML}
+        <h2>2. Bảng Tổng hợp Kết quả Hoạt động (P&amp;L)</h2>
         <table>
           <thead><tr><th>Chỉ tiêu tài chính</th><th>Kế hoạch</th><th>Thực hiện</th><th>Hoàn thành (%)</th></tr></thead>
           <tbody>
@@ -329,6 +348,11 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
             <tr><td><strong>Lợi nhuận trước thuế (EBT)</strong></td><td><strong>4.500.000.000 VNĐ</strong></td><td><strong>6.250.000.000 VNĐ</strong></td><td><strong>138,9%</strong></td></tr>
           </tbody>
         </table>
+        <h2>3. Nhận định &amp; Khuyến nghị Quản trị Dòng tiền</h2>
+        <ul>
+          <li>Biên lợi nhuận trước thuế đạt <strong>31,5%</strong> nhờ kiểm soát tốt chi phí quản lý (-4,1% so với dự toán).</li>
+          <li>Duy trì quỹ dự phòng thanh khoản tương đương tối thiểu <strong>3 tháng chi phí vận hành</strong> và tự động hóa đối chiếu công nợ khách hàng trước ngày 25 hàng tháng.</li>
+        </ul>
         ${buildCompanySignatureBlockHtml(profile)}
       `;
       return buildVisualWordPayload(html, 'Báo cáo Phân tích Tài chính');
@@ -349,7 +373,8 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
         'Ứng dụng AI tối ưu vận hành doanh nghiệp vừa và nhỏ tại Việt Nam',
         undefined,
         undefined,
-        `<h2>Sơ đồ Khung Nghiên cứu &amp; Kết quả Khảo sát (N = 250)</h2>
+        `${WORD_PAGE_BREAK_HTML}
+        <h2>PHỤ LỤC: SƠ ĐỒ KHUNG NGHIÊN CỨU &amp; KẾT QUẢ KHẢO SÁT (N = 250)</h2>
         ${buildProcessFlowSvgHtml('Quy trình thực hiện đề tài nghiên cứu', [
           { num: 'BƯỚC 1', title: 'Tổng quan lý thuyết', detail: 'Hệ thống tài liệu tham khảo', color: '#1d4ed8' },
           { num: 'BƯỚC 2', title: 'Thu thập dữ liệu', detail: 'Khảo sát 250 doanh nghiệp', color: '#0f766e' },
@@ -377,12 +402,14 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
         'Chuyên viên Phân tích Dữ liệu / Quản trị Kinh doanh',
         undefined,
         undefined,
-        buildBarChartSvgHtml('Biểu đồ mức độ thành thạo kỹ năng chuyên môn', 'Điểm / 100', [
+        `${WORD_PAGE_BREAK_HTML}
+        <h2>PHỤ LỤC NĂNG LỰC CHUYÊN MÔN &amp; ĐÁNH GIÁ KỸ NĂNG</h2>
+        ${buildBarChartSvgHtml('Biểu đồ mức độ thành thạo kỹ năng chuyên môn', 'Điểm / 100', [
           { label: 'Excel & SQL', value: 92, color: '#047857' },
           { label: 'Phân tích BI', value: 86, color: '#1d4ed8' },
           { label: 'Thuyết trình', value: 88, color: '#2563eb' },
           { label: 'Tiếng Anh', value: 84, color: '#4f46e5' },
-        ])
+        ])}`
       ),
   },
   {

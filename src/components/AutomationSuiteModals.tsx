@@ -23,6 +23,7 @@ import {
 import type { AppLanguage, ExcelPayload, OfficeDocument, WordPayload } from '../types';
 import {
   TEMPLATE_VISUAL_ASSETS,
+  WORD_PAGE_BREAK_HTML,
   buildCompanySignatureBlockHtml,
   buildOrgChartSvgHtml,
   buildVisualBannerHtml,
@@ -273,6 +274,7 @@ export const MeetingMinutesModal: React.FC<{
       <h2>1. Các Quyết nghị &amp; Nội dung Thống nhất</h2>
       <ul>${decisionsHtml}</ul>
       ${orgDiagram}
+      ${WORD_PAGE_BREAK_HTML}
       <h2>2. Bảng Phân công Đầu việc (Action Items)</h2>
       <table>
         <thead><tr><th>STT</th><th>Đầu việc cụ thể</th><th>Phụ trách</th><th>Hạn chót</th><th>Ưu tiên</th></tr></thead>

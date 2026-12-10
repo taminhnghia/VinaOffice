@@ -302,6 +302,30 @@
   .word-auto-page-divider {
     display: none !important;
   }
+  .word-editor-canvas figure,
+  .word-editor-canvas .word-chart-figure,
+  .word-editor-canvas .word-diagram-block,
+  .word-editor-canvas .word-visual-banner,
+  .word-editor-canvas .word-kpi-grid,
+  .word-editor-canvas table,
+  .word-editor-canvas tr,
+  .word-editor-canvas blockquote,
+  .word-editor-canvas .word-callout,
+  #vinaoffice-print-mount figure,
+  #vinaoffice-print-mount table,
+  #vinaoffice-print-mount tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .word-editor-canvas h1,
+  .word-editor-canvas h2,
+  .word-editor-canvas h3,
+  #vinaoffice-print-mount h1,
+  #vinaoffice-print-mount h2,
+  #vinaoffice-print-mount h3 {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
 }
 
 .word-editor-canvas .word-callout {

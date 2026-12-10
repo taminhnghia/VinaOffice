@@ -16,6 +16,9 @@ export const TEMPLATE_VISUAL_ASSETS = {
   financeAnalytics: '/src/assets/images/tpl_finance_analytics_1796908543231.jpg',
 } as const;
 
+export const WORD_PAGE_BREAK_HTML =
+  '<div class="word-page-break" contenteditable="false" data-page-break="true"></div>';
+
 // ============================================================================
 // 1. RICH SVG CHART & DIAGRAM GENERATORS (Print-safe, Sanitizer-safe, Editable)
 // ============================================================================
@@ -68,7 +71,7 @@ export function buildBarChartSvgHtml(
     })
     .join('');
 
-  return `<figure class="word-chart-figure" style="margin:16px 0;padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+  return `<figure class="word-chart-figure" style="margin:10px 0 12px 0;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;break-inside:avoid;page-break-inside:avoid;">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" style="display:block;max-width:100%;height:auto;">
       <text x="${padL}" y="20" font-size="13" font-weight="700" fill="#0f172a" font-family="Plus Jakarta Sans, Arial, sans-serif">${escapeSvgText(title)}</text>
       <text x="${w - padR}" y="20" text-anchor="end" font-size="10" fill="#64748b" font-family="Plus Jakarta Sans, Arial, sans-serif">Đơn vị: ${escapeSvgText(unit)}</text>
@@ -117,7 +120,7 @@ export function buildDonutChartSvgHtml(title: string, centerLabel: string, data:
     })
     .join('');
 
-  return `<figure class="word-chart-figure" style="margin:16px 0;padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;">
+  return `<figure class="word-chart-figure" style="margin:10px 0 12px 0;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;break-inside:avoid;page-break-inside:avoid;">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 220" width="100%" style="display:block;max-width:100%;height:auto;">
       <text x="16" y="22" font-size="13" font-weight="700" fill="#0f172a" font-family="Plus Jakarta Sans, Arial, sans-serif">${escapeSvgText(title)}</text>
       <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="26" />
@@ -154,7 +157,7 @@ export function buildProcessFlowSvgHtml(
     })
     .join('');
 
-  return `<figure class="word-diagram-block" style="margin:16px 0;padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+  return `<figure class="word-diagram-block" style="margin:10px 0 12px 0;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;break-inside:avoid;page-break-inside:avoid;">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 156" width="100%" style="display:block;max-width:100%;height:auto;">
       <text x="16" y="24" font-size="13" font-weight="700" fill="#0f172a" font-family="Plus Jakarta Sans, Arial, sans-serif">${escapeSvgText(title)}</text>
       ${nodes}
@@ -196,7 +199,7 @@ export function buildGanttRoadmapSvgHtml(
     })
     .join('');
 
-  return `<figure class="word-diagram-block" style="margin:16px 0;padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;">
+  return `<figure class="word-diagram-block" style="margin:10px 0 12px 0;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;break-inside:avoid;page-break-inside:avoid;">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" style="display:block;max-width:100%;height:auto;">
       <text x="14" y="20" font-size="13" font-weight="700" fill="#0f172a" font-family="Plus Jakarta Sans, Arial, sans-serif">${escapeSvgText(title)}</text>
       <rect x="12" y="30" width="${leftW - 12}" height="22" fill="#e2e8f0" />
@@ -231,7 +234,7 @@ export function buildOrgChartSvgHtml(
   const firstCx = 16 + bw / 2;
   const lastCx = 16 + (count - 1) * (bw + 16) + bw / 2;
 
-  return `<figure class="word-diagram-block" style="margin:16px 0;padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+  return `<figure class="word-diagram-block" style="margin:10px 0 12px 0;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;break-inside:avoid;page-break-inside:avoid;">
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} 190" width="100%" style="display:block;max-width:100%;height:auto;">
       <text x="16" y="22" font-size="13" font-weight="700" fill="#0f172a" font-family="Plus Jakarta Sans, Arial, sans-serif">${escapeSvgText(title)}</text>
       <rect x="${rootX}" y="38" width="220" height="50" rx="10" fill="#1e3a8a" />
@@ -245,23 +248,23 @@ export function buildOrgChartSvgHtml(
 }
 
 export function buildVisualBannerHtml(imageUrl: string, caption: string): string {
-  return `<figure class="word-visual-banner" style="margin:0 0 18px 0;padding:0;border-radius:10px;overflow:hidden;border:1px solid #e2e8f0;background:#f8fafc;">
-    <img src="${imageUrl}" alt="${escapeSvgText(caption)}" referrerpolicy="no-referrer" style="width:100%;max-height:220px;object-fit:cover;display:block;" />
-    <figcaption style="padding:8px 12px;font-size:11px;color:#475569;font-style:italic;border-top:1px solid #e2e8f0;">${escapeSvgText(caption)}</figcaption>
+  return `<figure class="word-visual-banner" style="margin:0 0 12px 0;padding:0;border-radius:10px;overflow:hidden;border:1px solid #e2e8f0;background:#f8fafc;break-inside:avoid;page-break-inside:avoid;">
+    <img src="${imageUrl}" alt="${escapeSvgText(caption)}" referrerpolicy="no-referrer" style="width:100%;height:172px;object-fit:cover;display:block;" />
+    <figcaption style="padding:6px 12px;font-size:11px;color:#475569;font-style:italic;border-top:1px solid #e2e8f0;">${escapeSvgText(caption)}</figcaption>
   </figure>`;
 }
 
 export function buildKpiStripHtml(items: { label: string; value: string; delta: string; color: string }[]): string {
   const cells = items
     .map(
-      (it) => `<td style="width:${Math.floor(100 / Math.max(1, items.length))}%;padding:12px 14px;border:1px solid #e2e8f0;background:#f8fafc;vertical-align:top;">
-        <div style="font-size:11px;color:#64748b;font-weight:600;margin-bottom:4px;">${escapeSvgText(it.label)}</div>
-        <div style="font-size:20px;font-weight:800;color:${it.color};line-height:1.2;">${escapeSvgText(it.value)}</div>
-        <div style="font-size:11px;color:#334155;margin-top:4px;">${escapeSvgText(it.delta)}</div>
+      (it) => `<td style="width:${Math.floor(100 / Math.max(1, items.length))}%;padding:10px 12px;border:1px solid #e2e8f0;background:#f8fafc;vertical-align:top;">
+        <div style="font-size:10.5px;color:#64748b;font-weight:600;margin-bottom:3px;">${escapeSvgText(it.label)}</div>
+        <div style="font-size:18px;font-weight:800;color:${it.color};line-height:1.2;">${escapeSvgText(it.value)}</div>
+        <div style="font-size:10.5px;color:#334155;margin-top:3px;">${escapeSvgText(it.delta)}</div>
       </td>`
     )
     .join('');
-  return `<table class="word-kpi-grid" style="width:100%;border-collapse:separate;border-spacing:8px 0;margin:14px 0;"><tbody><tr>${cells}</tr></tbody></table>`;
+  return `<table class="word-kpi-grid" style="width:100%;border-collapse:separate;border-spacing:8px 0;margin:10px 0;break-inside:avoid;page-break-inside:avoid;"><tbody><tr>${cells}</tr></tbody></table>`;
 }
 
 function escapeSvgText(text: string): string {
@@ -801,10 +804,11 @@ export function buildWordReportFromExcelSnapshot(
     <p><em>Nguồn dữ liệu: Excel Pro (${escapeSvgText(snap.sheetName)}) · Lập tự động ${dateStr}</em></p>
     ${kpiHtml}
     ${chartSvg}
+    ${WORD_PAGE_BREAK_HTML}
     ${narrative}
     <h2>2. Bảng Dữ liệu Chi tiết</h2>
     <table><thead><tr>${tableHead}</tr></thead><tbody>${tableBody}</tbody></table>
-    <p></p>
+    ${buildCompanySignatureBlockHtml(loadCompanyProfile())}
   `;
 
   return {

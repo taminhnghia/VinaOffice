@@ -107,7 +107,16 @@ export function printDocumentReliable(opts: PrintOptions): 'printed' | 'sandbox_
       size: ${pageSize} ${orientation};
       margin: ${margins.top}cm ${margins.right}cm ${margins.bottom}cm ${margins.left}cm;
     }
-    #vinaoffice-print-mount table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+    #vinaoffice-print-mount table { border-collapse: collapse; width: 100%; margin: 10px 0; break-inside: avoid; page-break-inside: avoid; }
+    #vinaoffice-print-mount tr,
+    #vinaoffice-print-mount figure,
+    #vinaoffice-print-mount .word-chart-figure,
+    #vinaoffice-print-mount .word-diagram-block,
+    #vinaoffice-print-mount .word-visual-banner,
+    #vinaoffice-print-mount .word-kpi-grid { break-inside: avoid; page-break-inside: avoid; }
+    #vinaoffice-print-mount h1,
+    #vinaoffice-print-mount h2,
+    #vinaoffice-print-mount h3 { break-after: avoid; page-break-after: avoid; }
     #vinaoffice-print-mount th, #vinaoffice-print-mount td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
     #vinaoffice-print-mount th { background: #f1f5f9; font-weight: 600; }
     #vinaoffice-print-mount img { max-width: 100%; height: auto; }
@@ -116,7 +125,7 @@ export function printDocumentReliable(opts: PrintOptions): 'printed' | 'sandbox_
     #vinaoffice-print-mount .vina-blank-line { min-height: 1em; margin: 0 0 0.55em 0; }
     #vinaoffice-print-mount p { min-height: 1em; margin: 0 0 0.55em 0; }
     #vinaoffice-print-mount p:empty::before { content: "\\00a0"; display: inline-block; }
-    #vinaoffice-print-mount .word-callout { padding: 12px 14px; border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 6px; margin: 12px 0; }
+    #vinaoffice-print-mount .word-callout { padding: 12px 14px; border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 6px; margin: 12px 0; break-inside: avoid; page-break-inside: avoid; }
     ${opts.extraCss || ''}
   `;
 
