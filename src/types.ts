@@ -485,6 +485,7 @@ export type AdminPermission =
   | 'rewards'
   | 'leads'
   | 'tickets'
+  | 'feedback'
   | 'pricing'
   | 'rbac';
 
@@ -601,6 +602,54 @@ export interface TrialLeadItem {
   createdAt: number;
   updatedAt: number;
 }
+
+export type FeedbackCategory =
+  | 'feature_request'
+  | 'bug_report'
+  | 'upgrade_request'
+  | 'suggestion'
+  | 'other';
+
+export type FeedbackModuleArea =
+  | 'vinadoc'
+  | 'vinasheet'
+  | 'vinaslide'
+  | 'utilities'
+  | 'account_billing'
+  | 'system';
+
+export type FeedbackPriority = 'low' | 'normal' | 'high' | 'critical';
+
+export type FeedbackStatus =
+  | 'new'
+  | 'reviewing'
+  | 'planned'
+  | 'in_progress'
+  | 'shipped'
+  | 'closed';
+
+export interface MemberFeedbackItem {
+  id: string;
+  userId: string;
+  authorName: string;
+  category: FeedbackCategory;
+  moduleArea: FeedbackModuleArea;
+  priority: FeedbackPriority;
+  title: string;
+  description: string;
+  envNote: string;
+  status: FeedbackStatus;
+  isPublic: boolean;
+  subscribeUpdates: boolean;
+  upvotes: number;
+  upvoterUids: string[];
+  adminReply: string;
+  adminRepliedBy: string;
+  adminRepliedAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
 
 
 

@@ -24,6 +24,11 @@ import type {
   CmsConfigData,
   DocumentComment,
   DocumentVersion,
+  FeedbackCategory,
+  FeedbackModuleArea,
+  FeedbackPriority,
+  FeedbackStatus,
+  MemberFeedbackItem,
   OfficeDocument,
   PartnerVoucherItem,
   ReferralRecordItem,
@@ -47,6 +52,7 @@ export const ALL_ADMIN_PERMISSIONS: AdminPermission[] = [
   'rewards',
   'leads',
   'tickets',
+  'feedback',
   'pricing',
   'rbac',
 ];
@@ -58,12 +64,12 @@ export const ADMIN_TIER_PRESETS: Record<
   super_admin: {
     labelVi: 'Super Admin (Toàn quyền)',
     labelEn: 'Super Admin (Full)',
-    permissions: ['overview', 'users', 'features', 'rewards', 'leads', 'tickets', 'pricing', 'rbac'],
+    permissions: ['overview', 'users', 'features', 'rewards', 'leads', 'tickets', 'feedback', 'pricing', 'rbac'],
   },
   ops_manager: {
     labelVi: 'Quản lý Vận hành & Tính năng',
     labelEn: 'Operations & Features Manager',
-    permissions: ['overview', 'users', 'features', 'pricing', 'tickets'],
+    permissions: ['overview', 'users', 'features', 'pricing', 'tickets', 'feedback'],
   },
   finance_admin: {
     labelVi: 'Tài chính, Voucher & Affiliate',
@@ -73,7 +79,7 @@ export const ADMIN_TIER_PRESETS: Record<
   support_admin: {
     labelVi: 'CSKH, Upsell & Hỗ trợ',
     labelEn: 'Customer Success & Support',
-    permissions: ['overview', 'leads', 'tickets'],
+    permissions: ['overview', 'leads', 'tickets', 'feedback'],
   },
 };
 
@@ -1555,3 +1561,246 @@ export async function adminUpdateReferralRecord(
     handleFirestoreError(error, OperationType.UPDATE, `referralEvents/${safeId}`);
   }
 }
+
+// ============================================================================
+// Member Feedback, Issue Reports, Upgrade Requests & Improvement Roadmap
+// ============================================================================
+
+function mapMemberFeedback(id: string, data: Record<string, unknown>): MemberFeedbackItem {
+  const validCategories: FeedbackCategory[] = [
+    'feature_request',
+    'bug_report',
+    'upgrade_request',
+    'suggestion',
+    'other',
+  ];
+  const validModules: FeedbackModuleArea[] = [
+    'vinadoc',
+    'vinasheet',
+    'vinaslide',
+    'utilities',
+    'account_billing',
+    'system',
+  ];
+  const validPriorities: FeedbackPriority[] = ['low', 'normal', 'high', 'critical'];
+  const validStatuses: FeedbackStatus[] = [
+    'new',
+    'reviewing',
+    'planned',
+    'in_progress',
+    'shipped',
+    'closed',
+  ];
+  const cat = validCategories.includes(data.category as FeedbackCategory)
+    ? (data.category as FeedbackCategory)
+    : 'suggestion';
+  const mod = validModules.includes(data.moduleArea as FeedbackModuleArea)
+    ? (data.moduleArea as FeedbackModuleArea)
+    : 'system';
+  const prio = validPriorities.includes(data.priority as FeedbackPriority)
+    ? (data.priority as FeedbackPriority)
+    : 'normal';
+  const st = validStatuses.includes(data.status as FeedbackStatus)
+    ? (data.status as FeedbackStatus)
+    : 'new';
+
+  return {
+    id,
+    userId: String(data.userId || ''),
+    authorName: String(data.authorName || 'Thành viên'),
+    category: cat,
+    moduleArea: mod,
+    priority: prio,
+    title: String(data.title || ''),
+    description: String(data.description || ''),
+    envNote: String(data.envNote || ''),
+    status: st,
+    isPublic: Boolean(data.isPublic),
+    subscribeUpdates: Boolean(data.subscribeUpdates),
+    upvotes: typeof data.upvotes === 'number' ? data.upvotes : 0,
+    upvoterUids: Array.isArray(data.upvoterUids)
+      ? (data.upvoterUids as string[]).slice(0, 200)
+      : [],
+    adminReply: String(data.adminReply || ''),
+    adminRepliedBy: String(data.adminRepliedBy || ''),
+    adminRepliedAt: typeof data.adminRepliedAt === 'number' ? data.adminRepliedAt : 0,
+    createdAt: toMillis(data.createdAt),
+    updatedAt: toMillis(data.updatedAt),
+  };
+}
+
+export async function submitMemberFeedback(
+  user: User,
+  input: {
+    category: FeedbackCategory;
+    moduleArea: FeedbackModuleArea;
+    priority: FeedbackPriority;
+    title: string;
+    description: string;
+    envNote?: string;
+    isPublic: boolean;
+    subscribeUpdates: boolean;
+  }
+): Promise<MemberFeedbackItem> {
+  const fid = sanitizeId(`fb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `memberFeedback/${fid}`;
+  const cleanTitle = clampString(input.title, 180, 'Góp ý cải thiện');
+  const cleanDesc = clampString(input.description, 4000, 'Nội dung góp ý của thành viên.');
+  const cleanEnv = (input.envNote || '').trim().slice(0, 200);
+  const authorName = clampString(user.displayName || 'Thành viên VinaOffice', 100, 'Thành viên');
+
+  const payload = {
+    userId: user.uid,
+    authorName,
+    category: input.category,
+    moduleArea: input.moduleArea,
+    priority: input.priority,
+    title: cleanTitle.length < 3 ? `${cleanTitle}   `.slice(0, 3) : cleanTitle,
+    description: cleanDesc.length < 5 ? `${cleanDesc}     `.slice(0, 5) : cleanDesc,
+    envNote: cleanEnv,
+    status: 'new' as const,
+    isPublic: Boolean(input.isPublic),
+    subscribeUpdates: Boolean(input.subscribeUpdates),
+    upvotes: 0,
+    upvoterUids: [] as string[],
+    adminReply: '',
+    adminRepliedBy: '',
+    adminRepliedAt: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'memberFeedback', fid), payload);
+    return {
+      id: fid,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function loadMyFeedback(user: User): Promise<MemberFeedbackItem[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'memberFeedback'), where('userId', '==', user.uid), limit(60))
+    );
+    const list: MemberFeedbackItem[] = [];
+    snap.forEach((d) => list.push(mapMemberFeedback(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'memberFeedback');
+  }
+}
+
+export async function loadPublicFeedbackBoard(): Promise<MemberFeedbackItem[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'memberFeedback'), where('isPublic', '==', true), limit(80))
+    );
+    const list: MemberFeedbackItem[] = [];
+    snap.forEach((d) => list.push(mapMemberFeedback(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.upvotes - a.upvotes || b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'memberFeedback');
+  }
+}
+
+export async function toggleFeedbackUpvote(
+  user: User,
+  item: MemberFeedbackItem
+): Promise<{ upvotes: number; upvoterUids: string[] }> {
+  const safeId = sanitizeId(item.id);
+  const path = `memberFeedback/${safeId}`;
+  const already = item.upvoterUids.includes(user.uid);
+  if (!already && item.upvoterUids.length >= 200) {
+    return { upvotes: item.upvotes, upvoterUids: item.upvoterUids };
+  }
+  const nextUids = already
+    ? item.upvoterUids.filter((id) => id !== user.uid)
+    : [...item.upvoterUids, user.uid];
+  const nextCount = already ? Math.max(0, item.upvotes - 1) : item.upvotes + 1;
+
+  try {
+    await updateDoc(doc(db, 'memberFeedback', safeId), {
+      upvotes: nextCount,
+      upvoterUids: nextUids,
+      updatedAt: serverTimestamp(),
+    });
+    return { upvotes: nextCount, upvoterUids: nextUids };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleFeedbackSubscribeUpdates(
+  feedbackId: string,
+  subscribeUpdates: boolean
+): Promise<void> {
+  const safeId = sanitizeId(feedbackId);
+  try {
+    await updateDoc(doc(db, 'memberFeedback', safeId), {
+      subscribeUpdates: Boolean(subscribeUpdates),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `memberFeedback/${safeId}`);
+  }
+}
+
+export async function adminLoadAllFeedback(): Promise<MemberFeedbackItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'memberFeedback'), limit(150)));
+    const list: MemberFeedbackItem[] = [];
+    snap.forEach((d) => list.push(mapMemberFeedback(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'memberFeedback');
+  }
+}
+
+export async function adminUpdateFeedback(
+  actor: User,
+  feedbackId: string,
+  patch: {
+    status?: FeedbackStatus;
+    priority?: FeedbackPriority;
+    isPublic?: boolean;
+    adminReply?: string;
+  }
+): Promise<void> {
+  const safeId = sanitizeId(feedbackId);
+  const path = `memberFeedback/${safeId}`;
+  const updatePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.status !== undefined) updatePayload.status = patch.status;
+  if (patch.priority !== undefined) updatePayload.priority = patch.priority;
+  if (patch.isPublic !== undefined) updatePayload.isPublic = Boolean(patch.isPublic);
+  if (patch.adminReply !== undefined) {
+    const cleanReply = patch.adminReply.trim().slice(0, 2000);
+    updatePayload.adminReply = cleanReply;
+    updatePayload.adminRepliedBy = cleanReply
+      ? clampString(actor.displayName || actor.email || 'Admin CMS', 100)
+      : '';
+    updatePayload.adminRepliedAt = cleanReply ? Date.now() : 0;
+  }
+  try {
+    await updateDoc(doc(db, 'memberFeedback', safeId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteFeedback(feedbackId: string): Promise<void> {
+  const safeId = sanitizeId(feedbackId);
+  try {
+    await deleteDoc(doc(db, 'memberFeedback', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `memberFeedback/${safeId}`);
+  }
+}
+

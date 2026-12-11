@@ -7,6 +7,8 @@ import {
   Building2,
   Calculator,
   CalendarRange,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   ClipboardList,
   Command,
@@ -614,6 +616,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
   const isVi = lang === 'vi';
   const [activeCat, setActiveCat] = useState<UtilityCategoryKey>('featured');
   const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
 
   const availableUtilities = useMemo(() => {
     if (!disabledToolIds || disabledToolIds.length === 0) return ALL_UTILITIES;
@@ -650,37 +653,40 @@ export const OfficeUtilitiesDirectory: React.FC<{
     return availableUtilities.filter((u) => u.category === activeCat);
   }, [activeCat, query, availableUtilities]);
 
+  const hasSearch = query.trim().length > 0;
+  const shouldClamp = !hasSearch && !expanded && filteredTools.length > 8;
+  const visibleTools = shouldClamp ? filteredTools.slice(0, 8) : filteredTools;
+  const hiddenCount = filteredTools.length - visibleTools.length;
+
   return (
-    <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-5 space-y-3.5 shadow-2xs">
+    <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5 space-y-2.5 shadow-2xs">
       {/* Compact Header + Search + Ctrl+K */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div>
-          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2 min-w-0">
+          <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
             {isVi
-              ? `Trung tâm Tiện ích Văn phòng (${availableUtilities.length} công cụ phân loại)`
-              : `Office Utilities Hub (${availableUtilities.length} Categorized Tools)`}
+              ? `Trung tâm Tiện ích Văn phòng (${availableUtilities.length})`
+              : `Office Utilities Hub (${availableUtilities.length})`}
           </h2>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {isVi
-              ? 'Chọn theo nhóm nghiệp vụ hoặc gõ từ khóa để mở ngay trong 1 giây — đa số chạy 0đ trực tiếp tại máy.'
-              : 'Browse by workflow category or search instantly — most tools run 100% free on-device.'}
-          </p>
+          <span className="hidden lg:inline text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            {isVi ? '— Đa số chạy 0đ trực tiếp tại máy' : '— Most run free on-device'}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="relative flex-1 sm:w-60">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative flex-1 sm:w-56">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isVi ? 'Tìm: báo giá, VietQR, PDF, RACI...' : 'Search: quote, PDF, RACI...'}
-              className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+              placeholder={isVi ? 'Tìm: báo giá, VietQR, PDF...' : 'Search: quote, PDF, RACI...'}
+              className="w-full pl-8 pr-6 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -689,91 +695,143 @@ export const OfficeUtilitiesDirectory: React.FC<{
           <button
             type="button"
             onClick={() => onLaunchTool('command_palette')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-blue-500 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-blue-500 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0"
             title={isVi ? 'Mở Thanh lệnh nhanh toàn cục (Ctrl + K)' : 'Open Global Command Palette (Ctrl + K)'}
           >
-            <Command className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <Command className="w-3 h-3 text-blue-600 dark:text-blue-400" />
             <span className="hidden md:inline">Ctrl+K</span>
           </button>
         </div>
       </div>
 
-      {/* Category Filter Tabs */}
-      {!query.trim() && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
-          {CATEGORIES.map((cat) => {
-            const active = activeCat === cat.key;
-            return (
-              <button
-                key={cat.key}
-                type="button"
-                onClick={() => setActiveCat(cat.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${
-                  active
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
-                }`}
-              >
-                <span>{isVi ? cat.labelVi : cat.labelEn}</span>
-                <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-md ${
+      {/* Category Filter Tabs + Compact Expand Toggle */}
+      {!hasSearch && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 -mx-0.5 px-0.5">
+            {CATEGORIES.map((cat) => {
+              const active = activeCat === cat.key;
+              return (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveCat(cat.key);
+                    setExpanded(false);
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
                     active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
                   }`}
                 >
-                  {counts[cat.key]}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{isVi ? cat.labelVi : cat.labelEn}</span>
+                  <span
+                    className={`text-[10px] font-medium ${
+                      active ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
+                    }`}
+                  >
+                    {counts[cat.key]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredTools.length > 8 && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+            >
+              {expanded ? (
+                <>
+                  <span>{isVi ? 'Thu gọn' : 'Show less'}</span>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </>
+              ) : (
+                <>
+                  <span>{isVi ? `Xem thêm (+${hiddenCount})` : `More (+${hiddenCount})`}</span>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+          )}
         </div>
       )}
 
-      {/* Tool Grid */}
+      {/* Compact Tool Grid */}
       {filteredTools.length === 0 ? (
-        <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+        <div className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
           {isVi
             ? `Không tìm thấy tiện ích phù hợp với "${query}". Thử từ khóa khác hoặc bấm Ctrl+K.`
             : `No tools matched "${query}". Try another keyword or press Ctrl+K.`}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          {filteredTools.map((tool) => {
-            const IconComp = tool.icon;
-            return (
-              <button
-                key={tool.id}
-                type="button"
-                onClick={() => onLaunchTool(tool.id)}
-                className="group text-left p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-900 transition-all flex items-start gap-2.5"
-              >
-                <div className={`w-8 h-8 rounded-lg ${tool.iconStyle} flex items-center justify-center shrink-0 mt-0.5`}>
-                  <IconComp className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-1.5">
-                    <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                      {isVi ? tool.titleVi : tool.titleEn}
-                    </span>
-                    <span
-                      className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                        tool.pricing === '0đ'
-                          ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'
-                      }`}
-                    >
-                      {tool.pricing}
-                    </span>
+        <>
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 ${
+              expanded || hasSearch ? 'max-h-[240px] overflow-y-auto pr-0.5' : ''
+            }`}
+          >
+            {visibleTools.map((tool) => {
+              const IconComp = tool.icon;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  onClick={() => onLaunchTool(tool.id)}
+                  title={`${isVi ? tool.titleVi : tool.titleEn} — ${isVi ? tool.descVi : tool.descEn}`}
+                  className="group text-left px-2.5 py-2 rounded-lg bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-900 transition-colors flex items-center gap-2 min-w-0"
+                >
+                  <div className={`w-7 h-7 rounded-md ${tool.iconStyle} flex items-center justify-center shrink-0`}>
+                    <IconComp className="w-3.5 h-3.5" />
                   </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
-                    {isVi ? tool.descVi : tool.descEn}
-                  </p>
-                </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                        {isVi ? tool.titleVi : tool.titleEn}
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold shrink-0 ${
+                          tool.pricing === '0đ'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-indigo-600 dark:text-indigo-400'
+                        }`}
+                      >
+                        {tool.pricing}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+                      {isVi ? tool.descVi : tool.descEn}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredTools.length > 8 && !hasSearch && (
+            <div className="sm:hidden flex justify-center pt-0.5">
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400"
+              >
+                {expanded ? (
+                  <>
+                    <span>{isVi ? 'Thu gọn' : 'Show less'}</span>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    <span>{isVi ? `Xem thêm (+${hiddenCount})` : `More (+${hiddenCount})`}</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                )}
               </button>
-            );
-          })}
-        </div>
+            </div>
+          )}
+        </>
       )}
     </section>
   );

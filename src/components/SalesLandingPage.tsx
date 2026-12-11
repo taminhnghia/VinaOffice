@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage, CmsConfigData } from '../types';
 import { BRAND_LOGO_URL } from '../constants/branding';
+import { PWAInstallButton } from './PwaWidgets';
 import salesHeroImg from '../assets/images/sales_hero_workspace_1796910594512.jpg';
 import salesTeamImg from '../assets/images/sales_team_collab_1796910597246.jpg';
 import salesMobileImg from '../assets/images/sales_mobile_office_1796910597641.jpg';
@@ -1367,6 +1368,10 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               >
                 EN
               </button>
+            </div>
+
+            <div className="hidden sm:block">
+              <PWAInstallButton lang={lang} variant="landing" />
             </div>
 
             <button

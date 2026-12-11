@@ -1,18 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  Bell,
   CheckCircle2,
   Coins,
   Crown,
+  Download,
+  Eye,
+  EyeOff,
   Gift,
   KeyRound,
+  MessageSquareText,
   Plus,
   Save,
   Search,
+  Send,
   ShieldCheck,
   Sliders,
   Sparkles,
   Tag,
+  ThumbsUp,
   Ticket,
   ToggleLeft,
   ToggleRight,
@@ -26,6 +33,10 @@ import type {
   AdminTier,
   AppLanguage,
   CmsConfigData,
+  FeedbackCategory,
+  FeedbackPriority,
+  FeedbackStatus,
+  MemberFeedbackItem,
   PartnerVoucherItem,
   ReferralRecordItem,
   UserAccountProfile,
@@ -33,13 +44,21 @@ import type {
 } from '../types';
 import { ALL_UTILITIES } from './OfficeUtilitiesDirectory';
 import {
+  FEEDBACK_CATEGORIES,
+  FEEDBACK_MODULES,
+  FEEDBACK_PRIORITY_META,
+  FEEDBACK_STATUS_META,
+} from './MemberFeedbackView';
+import {
   ADMIN_TIER_PRESETS,
   ALL_ADMIN_PERMISSIONS,
+  adminDeleteFeedback,
   adminDeletePartnerVoucher,
   adminRevokeAdminRole,
   adminSaveAdminPermissions,
   adminSavePartnerVoucher,
   adminSeedDefaultPartnerVouchers,
+  adminUpdateFeedback,
   adminUpdateRedemptionStatus,
   adminUpdateReferralRecord,
   getPlanDisplayLabel,
@@ -57,6 +76,7 @@ const CORE_MODULES: { id: string; vi: string; en: string; descVi: string }[] = [
   { id: 'ai_copilot', vi: 'Trợ lý AI Copilot & Rà soát', en: 'AI Copilot Suite', descVi: 'Soạn thảo thông minh, rà soát hợp đồng AI' },
   { id: 'referral', vi: 'Chương trình Giới thiệu & Hoa hồng', en: 'Affiliate Referral', descVi: 'Cho phép thành viên tạo link mời và nhận hoa hồng' },
   { id: 'vouchers', vi: 'Tích điểm & Đổi Voucher Đối tác', en: 'Partner Vouchers', descVi: 'Cho phép thành viên dùng điểm đổi voucher đối tác' },
+  { id: 'feedback', vi: 'Cổng Góp ý & Lộ trình Cải thiện', en: 'Feedback & Roadmap', descVi: 'Góp ý tính năng, báo lỗi, nâng cấp và bình chọn cộng đồng' },
 ];
 
 const PERM_LABELS: Record<AdminPermission, { vi: string; en: string }> = {
@@ -66,6 +86,7 @@ const PERM_LABELS: Record<AdminPermission, { vi: string; en: string }> = {
   rewards: { vi: 'Voucher, Điểm & Hoa hồng', en: 'Vouchers & Affiliate' },
   leads: { vi: 'Email Dùng thử & Upsell', en: 'Trial Leads CRM' },
   tickets: { vi: 'Phiếu Hỗ trợ CSKH', en: 'Support Tickets' },
+  feedback: { vi: 'Góp ý & Cải thiện Phần mềm', en: 'Member Feedback' },
   pricing: { vi: 'Bảng giá & Banner CMS', en: 'Pricing & Banner' },
   rbac: { vi: 'Phân quyền Admin CMS', en: 'Admin CMS RBAC' },
 };
@@ -1180,3 +1201,442 @@ export const AdminRbacManagerTab: React.FC<AdminRbacManagerTabProps> = ({
     </div>
   );
 };
+
+// ============================================================================
+// 4. ADMIN FEEDBACK TRIAGE & PRODUCT IMPROVEMENT RESPONSE TAB
+// ============================================================================
+
+interface AdminFeedbackManagerTabProps {
+  actor: User;
+  lang: AppLanguage;
+  feedbackItems: MemberFeedbackItem[];
+  users: UserAccountProfile[];
+  onFeedbackChanged: (next: MemberFeedbackItem[]) => void;
+  showToast: (msg: string) => void;
+}
+
+export const AdminFeedbackManagerTab: React.FC<AdminFeedbackManagerTabProps> = ({
+  actor,
+  lang,
+  feedbackItems,
+  users,
+  onFeedbackChanged,
+  showToast,
+}) => {
+  const isVi = lang === 'vi';
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState<'all' | FeedbackCategory>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | FeedbackStatus>('all');
+  const [onlySubscribers, setOnlySubscribers] = useState(false);
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const userEmailByUid = useMemo(() => {
+    const map = new Map<string, string>();
+    users.forEach((u) => map.set(u.uid, u.email));
+    return map;
+  }, [users]);
+
+  const summary = useMemo(() => {
+    const total = feedbackItems.length;
+    const newCount = feedbackItems.filter((f) => f.status === 'new').length;
+    const bugsCount = feedbackItems.filter((f) => f.category === 'bug_report' && f.status !== 'shipped' && f.status !== 'closed').length;
+    const shippedCount = feedbackItems.filter((f) => f.status === 'shipped').length;
+    const subscribersCount = feedbackItems.filter((f) => f.subscribeUpdates).length;
+    return { total, newCount, bugsCount, shippedCount, subscribersCount };
+  }, [feedbackItems]);
+
+  const filtered = useMemo(() => {
+    return feedbackItems.filter((item) => {
+      if (catFilter !== 'all' && item.category !== catFilter) return false;
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (onlySubscribers && !item.subscribeUpdates) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const email = (userEmailByUid.get(item.userId) || '').toLowerCase();
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          item.authorName.toLowerCase().includes(q) ||
+          email.includes(q)
+        );
+      }
+      return true;
+    });
+  }, [feedbackItems, catFilter, statusFilter, onlySubscribers, search, userEmailByUid]);
+
+  const handlePatch = async (
+    item: MemberFeedbackItem,
+    patch: {
+      status?: FeedbackStatus;
+      priority?: FeedbackPriority;
+      isPublic?: boolean;
+      adminReply?: string;
+    },
+    successMsg: string
+  ) => {
+    setBusyId(item.id);
+    try {
+      await adminUpdateFeedback(actor, item.id, patch);
+      onFeedbackChanged(
+        feedbackItems.map((f) =>
+          f.id === item.id
+            ? {
+                ...f,
+                ...(patch.status !== undefined ? { status: patch.status } : {}),
+                ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
+                ...(patch.isPublic !== undefined ? { isPublic: patch.isPublic } : {}),
+                ...(patch.adminReply !== undefined
+                  ? {
+                      adminReply: patch.adminReply.trim(),
+                      adminRepliedBy: patch.adminReply.trim()
+                        ? actor.displayName || actor.email || 'Admin CMS'
+                        : '',
+                      adminRepliedAt: patch.adminReply.trim() ? Date.now() : 0,
+                    }
+                  : {}),
+                updatedAt: Date.now(),
+              }
+            : f
+        )
+      );
+      showToast(successMsg);
+    } catch {
+      showToast(isVi ? 'Không thể cập nhật góp ý. Kiểm tra quyền Admin.' : 'Failed to update feedback.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (item: MemberFeedbackItem) => {
+    setBusyId(item.id);
+    try {
+      await adminDeleteFeedback(item.id);
+      onFeedbackChanged(feedbackItems.filter((f) => f.id !== item.id));
+      showToast(isVi ? `Đã xóa góp ý "${item.title}"` : `Deleted "${item.title}"`);
+    } catch {
+      showToast(isVi ? 'Không thể xóa góp ý.' : 'Failed to delete feedback.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = [
+      'Tiêu đề',
+      'Loại',
+      'Phân hệ',
+      'Ưu tiên',
+      'Trạng thái',
+      'Người gửi',
+      'Email thành viên',
+      'Nhận tin cải thiện',
+      'Công khai Roadmap',
+      'Bình chọn (+1)',
+      'Nội dung',
+      'Phản hồi Admin',
+      'Ngày gửi',
+    ];
+    const rows = filtered.map((f) => [
+      f.title,
+      FEEDBACK_CATEGORIES.find((c) => c.id === f.category)?.vi || f.category,
+      FEEDBACK_MODULES.find((m) => m.id === f.moduleArea)?.vi || f.moduleArea,
+      FEEDBACK_PRIORITY_META[f.priority].vi,
+      FEEDBACK_STATUS_META[f.status].vi,
+      f.authorName,
+      userEmailByUid.get(f.userId) || '',
+      f.subscribeUpdates ? 'Có' : 'Không',
+      f.isPublic ? 'Công khai' : 'Nội bộ',
+      String(f.upvotes),
+      f.description,
+      f.adminReply,
+      new Date(f.createdAt).toLocaleString('vi-VN'),
+    ]);
+    const csv =
+      '\uFEFF' +
+      [header, ...rows]
+        .map((cols) => cols.map((c) => `"${String(c || '').replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `VinaOffice_GopY_CaiThien_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(isVi ? `Đã xuất ${filtered.length} góp ý ra file CSV!` : `Exported ${filtered.length} items!`);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* KPI Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="text-[11px] text-slate-500">Tổng góp ý</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+            {summary.total}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="text-[11px] text-slate-500">Mới chưa xử lý</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400 mt-1">
+            {summary.newCount}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="text-[11px] text-slate-500">Sự cố đang mở</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-red-600 dark:text-red-400 mt-1">
+            {summary.bugsCount}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="text-[11px] text-slate-500">Đã cải thiện</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+            {summary.shippedCount}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 col-span-2 lg:col-span-1">
+          <div className="text-[11px] text-slate-500">Đăng ký nhận tin cải thiện</div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 mt-1">
+            {summary.subscribersCount}
+          </div>
+        </div>
+      </div>
+
+      {/* Filters & Export Bar */}
+      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <MessageSquareText className="w-4 h-4 text-blue-600" />
+                <span>
+                  {isVi
+                    ? 'Tiếp nhận Góp ý, Sự cố, Nâng cấp & Phản hồi Cải thiện'
+                    : 'Member Feedback & Product Triage'}
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isVi
+                  ? 'Cập nhật trạng thái lộ trình, bật hiển thị công khai và gửi phản hồi chính thức trực tiếp về mục "Góp ý của tôi" của thành viên.'
+                  : 'Update roadmap status, moderate public board items, and reply directly to members.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-40 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isVi ? 'Xuất danh sách (.CSV)' : 'Export CSV'}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={isVi ? 'Tìm tiêu đề, nội dung, tên hoặc email thành viên...' : 'Search title, content, member...'}
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+              />
+            </div>
+            <select
+              value={catFilter}
+              onChange={(e) => setCatFilter(e.target.value as 'all' | FeedbackCategory)}
+              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              <option value="all">Tất cả loại ({feedbackItems.length})</option>
+              {FEEDBACK_CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.vi}
+                </option>
+              ))}
+            </select>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | FeedbackStatus)}
+              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+            >
+              <option value="all">Tất cả trạng thái</option>
+              {(Object.keys(FEEDBACK_STATUS_META) as FeedbackStatus[]).map((st) => (
+                <option key={st} value={st}>
+                  {FEEDBACK_STATUS_META[st].vi}
+                </option>
+              ))}
+            </select>
+            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={onlySubscribers}
+                onChange={(e) => setOnlySubscribers(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              <span>Chỉ người nhận tin cải thiện</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Feedback Items List */}
+        <div className="divide-y divide-slate-200 dark:divide-slate-800">
+          {filtered.map((item) => {
+            const email = userEmailByUid.get(item.userId) || '';
+            const draftReply = replyDrafts[item.id] ?? item.adminReply;
+            const catObj = FEEDBACK_CATEGORIES.find((c) => c.id === item.category);
+            const modObj = FEEDBACK_MODULES.find((m) => m.id === item.moduleArea);
+            const isBusy = busyId === item.id;
+
+            return (
+              <div key={item.id} className="p-4 sm:p-5 space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className={`font-semibold ${FEEDBACK_STATUS_META[item.status].textCls}`}>
+                        {FEEDBACK_STATUS_META[item.status].vi}
+                      </span>
+                      <span>·</span>
+                      <span className="font-medium text-slate-700 dark:text-slate-300">
+                        {catObj?.vi || item.category}
+                      </span>
+                      <span>·</span>
+                      <span>{modObj?.vi || item.moduleArea}</span>
+                      <span>·</span>
+                      <span className={FEEDBACK_PRIORITY_META[item.priority].textCls}>
+                        {FEEDBACK_PRIORITY_META[item.priority].vi}
+                      </span>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                        <ThumbsUp className="w-3 h-3" /> {item.upvotes}
+                      </span>
+                      {item.subscribeUpdates && (
+                        <>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium">
+                            <Bell className="w-3 h-3" /> Nhận tin cải thiện
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h3>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                      {item.description}
+                    </p>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2">
+                      <span>
+                        Thành viên: <strong className="text-slate-700 dark:text-slate-200">{item.authorName}</strong>
+                        {email ? ` (${email})` : ''}
+                      </span>
+                      <span>·</span>
+                      <span className="font-mono tabular-nums">
+                        {new Date(item.createdAt).toLocaleString('vi-VN')}
+                      </span>
+                      {item.envNote && (
+                        <>
+                          <span>·</span>
+                          <span>Ghi chú: {item.envNote}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quick Triage Controls */}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <select
+                      disabled={isBusy}
+                      value={item.status}
+                      onChange={(e) =>
+                        void handlePatch(
+                          item,
+                          { status: e.target.value as FeedbackStatus },
+                          `Đã chuyển trạng thái "${item.title}"`
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"
+                    >
+                      {(Object.keys(FEEDBACK_STATUS_META) as FeedbackStatus[]).map((st) => (
+                        <option key={st} value={st}>
+                          {FEEDBACK_STATUS_META[st].vi}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void handlePatch(
+                          item,
+                          { isPublic: !item.isPublic },
+                          item.isPublic ? 'Đã chuyển sang chế độ Nội bộ' : 'Đã hiển thị lên Bảng Lộ trình công khai'
+                        )
+                      }
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
+                        item.isPublic
+                          ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                      title="Bật/tắt hiển thị trên Bảng Đề xuất Cộng đồng"
+                    >
+                      {item.isPublic ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                      <span>{item.isPublic ? 'Công khai' : 'Nội bộ'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleDelete(item)}
+                      className="p-1.5 rounded-lg border border-red-200 dark:border-red-900 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+                      title="Xóa góp ý"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Admin Reply Composer */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row gap-2">
+                  <input
+                    value={draftReply}
+                    onChange={(e) =>
+                      setReplyDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                    }
+                    maxLength={2000}
+                    placeholder="Nhập phản hồi chính thức hoặc thông báo bản cải thiện cho thành viên..."
+                    className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void handlePatch(
+                        item,
+                        { adminReply: draftReply },
+                        'Đã lưu phản hồi gửi tới thành viên!'
+                      )
+                    }
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>{item.adminReply ? 'Cập nhật phản hồi' : 'Gửi phản hồi'}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {filtered.length === 0 && (
+            <div className="p-10 text-center text-xs text-slate-400">
+              {isVi
+                ? 'Chưa có góp ý hoặc yêu cầu cải thiện nào khớp bộ lọc.'
+                : 'No member feedback matches this filter.'}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+

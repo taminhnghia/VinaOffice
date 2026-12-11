@@ -13,6 +13,7 @@ import {
   Loader2,
   Mail,
   Megaphone,
+  MessageSquareText,
   RefreshCw,
   Save,
   Search,
@@ -33,6 +34,7 @@ import type {
   AdminPermission,
   AppLanguage,
   CmsConfigData,
+  MemberFeedbackItem,
   PartnerVoucherItem,
   ReferralRecordItem,
   SubscriptionPlanId,
@@ -48,6 +50,7 @@ import {
   adminCountCloudDocuments,
   adminDeleteTrialLead,
   adminLoadAdminMembers,
+  adminLoadAllFeedback,
   adminLoadAllPartnerVouchers,
   adminLoadAllReferrals,
   adminLoadAllTickets,
@@ -63,6 +66,7 @@ import {
 } from '../services/officeStore';
 import {
   AdminFeaturesManagerTab,
+  AdminFeedbackManagerTab,
   AdminRbacManagerTab,
   AdminRewardsAffiliateTab,
 } from './AdminCmsExtraTabs';
@@ -84,6 +88,7 @@ type AdminTab =
   | 'leads'
   | 'pricing_cms'
   | 'tickets'
+  | 'feedback'
   | 'rbac';
 
 const PLAN_OPTIONS: { id: 'student_free' | 'basic' | 'pro' | 'enterprise'; vi: string; en: string }[] = [
@@ -123,6 +128,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const [vouchers, setVouchers] = useState<PartnerVoucherItem[]>([]);
   const [referrals, setReferrals] = useState<ReferralRecordItem[]>([]);
   const [redemptions, setRedemptions] = useState<VoucherRedemptionItem[]>([]);
+  const [feedbackItems, setFeedbackItems] = useState<MemberFeedbackItem[]>([]);
   const [cloudDocsCount, setCloudDocsCount] = useState(0);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [busyTicketId, setBusyTicketId] = useState<string | null>(null);
@@ -154,7 +160,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const refreshAll = async () => {
     setLoading(true);
     try {
-      const [uList, aList, tList, lList, docCount, vList, refList, rdmList] = await Promise.all([
+      const [uList, aList, tList, lList, docCount, vList, refList, rdmList, fbList] = await Promise.all([
         can('users') || can('overview') || can('rbac') || can('rewards')
           ? adminLoadAllUsers().catch(() => [] as UserAccountProfile[])
           : Promise.resolve([] as UserAccountProfile[]),
@@ -175,6 +181,9 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
         can('rewards')
           ? adminLoadAllVoucherRedemptions().catch(() => [] as VoucherRedemptionItem[])
           : Promise.resolve([] as VoucherRedemptionItem[]),
+        can('feedback') || can('tickets') || can('overview')
+          ? adminLoadAllFeedback().catch(() => [] as MemberFeedbackItem[])
+          : Promise.resolve([] as MemberFeedbackItem[]),
       ]);
       const adminUidSet = new Set(aList.map((a) => a.uid));
       const mergedUsers = uList.map((u) => ({
@@ -190,6 +199,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       setVouchers(vList);
       setReferrals(refList);
       setRedemptions(rdmList);
+      setFeedbackItems(fbList);
       const nextDrafts: Record<string, string> = {};
       lList.forEach((l) => {
         nextDrafts[l.id] = l.note;
@@ -503,6 +513,12 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
               perm: 'tickets' as const,
               icon: Ticket,
               label: `${lang === 'vi' ? 'Hỗ trợ' : 'Tickets'} (${metrics.openTickets})`,
+            },
+            {
+              id: 'feedback' as const,
+              perm: 'feedback' as const,
+              icon: MessageSquareText,
+              label: `${lang === 'vi' ? 'Góp ý & Cải thiện' : 'Feedback'} (${feedbackItems.filter((f) => f.status === 'new').length})`,
             },
             {
               id: 'rbac' as const,
@@ -1449,7 +1465,19 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
             />
           )}
 
-          {/* TAB 7: GRANULAR ADMIN CMS RBAC */}
+          {/* TAB 7: MEMBER FEEDBACK & PRODUCT IMPROVEMENT TRIAGE */}
+          {tab === 'feedback' && (can('feedback') || can('tickets')) && (
+            <AdminFeedbackManagerTab
+              actor={user}
+              lang={lang}
+              feedbackItems={feedbackItems}
+              users={users}
+              onFeedbackChanged={setFeedbackItems}
+              showToast={showToast}
+            />
+          )}
+
+          {/* TAB 8: GRANULAR ADMIN CMS RBAC */}
           {tab === 'rbac' && can('rbac') && (
             <AdminRbacManagerTab
               actor={user}

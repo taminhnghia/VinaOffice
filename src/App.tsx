@@ -117,6 +117,7 @@ import { CollabDrawer, ShareModal } from './components/CollabDrawers';
 import { PlansAndSupportView, SecurityCenterView } from './components/EnterpriseViews';
 import { AdminCmsView } from './components/AdminCmsView';
 import { MemberAccountView, getSubscriptionExpiryStatus } from './components/MemberAccountView';
+import { MemberFeedbackView } from './components/MemberFeedbackView';
 import { AdvancedConverterHubView } from './components/AdvancedConverterHubView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -208,6 +209,7 @@ type MainSection =
   | 'security'
   | 'plans'
   | 'account'
+  | 'feedback'
   | 'admin';
 
 const LOCAL_DOCS_KEY = 'vinaoffice_local_docs_v1';
@@ -1517,6 +1519,16 @@ function VinaOfficeApp() {
         },
       },
       {
+        id: 'nav_feedback',
+        group: 'navigation',
+        label: isVi ? 'Góp ý, Báo sự cố & Đề xuất nâng cấp phần mềm' : 'Feedback, Bug Report & Feature Requests',
+        keywords: 'gop y bao loi su co nang cap cai thien phan mem y kien dong gop',
+        onRun: () => {
+          setActiveDocId(null);
+          setSection('feedback');
+        },
+      },
+      {
         id: 'nav_hub',
         group: 'navigation',
         label: isVi ? 'Về Không gian làm việc chính (Hub)' : 'Go to Workspace Hub',
@@ -2414,6 +2426,7 @@ function VinaOfficeApp() {
             { id: 'ppt' as const, modKey: 'ppt', icon: Presentation, label: t(lang, 'navPpt') },
             { id: 'converters' as const, modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích' : 'Converters & Tools' },
             { id: 'account' as const, icon: UserCheck, label: lang === 'vi' ? 'Tài khoản & Điểm thưởng' : 'Account & Rewards' },
+            { id: 'feedback' as const, modKey: 'feedback', icon: MessageSquareText, label: lang === 'vi' ? 'Góp ý & Cải thiện' : 'Feedback & Updates' },
             { id: 'security' as const, icon: ShieldCheck, label: t(lang, 'navSecurity') },
             { id: 'plans' as const, icon: Headphones, label: t(lang, 'navPlans') },
           ]
@@ -2634,6 +2647,14 @@ function VinaOfficeApp() {
                   ? lang === 'vi'
                     ? 'Chuyển đổi & Tiện ích'
                     : 'Converters & Tools'
+                  : section === 'account'
+                  ? lang === 'vi'
+                    ? 'Tài khoản & Điểm thưởng'
+                    : 'Account & Rewards'
+                  : section === 'feedback'
+                  ? lang === 'vi'
+                    ? 'Góp ý & Cải thiện phần mềm'
+                    : 'Feedback & Software Updates'
                   : section === 'security'
                   ? t(lang, 'navSecurity')
                   : section === 'admin'
@@ -2685,6 +2706,22 @@ function VinaOfficeApp() {
                 Ctrl+K
               </kbd>
             </button>
+            {!(cmsConfig.disabledModules || []).includes('feedback') && (
+              <button
+                type="button"
+                onClick={() => setSection('feedback')}
+                className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  section === 'feedback'
+                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-blue-400 text-slate-700 dark:text-slate-200'
+                }`}
+                title={lang === 'vi' ? 'Góp ý, báo sự cố & nhận tin cải thiện phần mềm' : 'Feedback, bug reports & software updates'}
+              >
+                <MessageSquareText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>{lang === 'vi' ? 'Góp ý' : 'Feedback'}</span>
+              </button>
+            )}
+            <PWAInstallButton lang={lang} variant="header" />
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -2839,6 +2876,8 @@ function VinaOfficeApp() {
                 </button>
               </div>
             )
+          ) : section === 'feedback' ? (
+            <MemberFeedbackView user={user} lang={lang} onSignIn={handleGoogleSignIn} />
           ) : section === 'templates' ? (
             <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -2971,37 +3010,37 @@ function VinaOfficeApp() {
               onSubmitTicket={handleSubmitTicket}
             />
           ) : (
-            <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-6">
-              {/* Compact Editorial Brand Showcase Card (Displays VinaOffice Studio Thumbnail) */}
+            <div className="max-w-6xl mx-auto px-3.5 sm:px-5 py-2.5 sm:py-3.5 space-y-2.5 sm:space-y-3">
+              {/* Compact Editorial Brand Showcase Strip (Fits neatly inside single viewport) */}
               {section === 'hub' && (
-                <section className="relative overflow-hidden rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs grid grid-cols-1 md:grid-cols-12 items-center">
-                  <div className="md:col-span-7 p-4 sm:p-6 space-y-2.5 sm:space-y-3">
+                <section className="relative overflow-hidden rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs grid grid-cols-1 md:grid-cols-12 items-center">
+                  <div className="md:col-span-8 p-3 sm:px-4 sm:py-3 space-y-1.5">
                     <div className="flex items-center gap-2">
                       <img
                         src={BRAND_LOGO_URL}
                         alt="VinaOffice AI"
                         referrerPolicy="no-referrer"
-                        className="w-6 h-6 rounded-md object-cover shadow-2xs"
+                        className="w-5 h-5 rounded object-cover shadow-2xs shrink-0"
                       />
-                      <span className="text-[11px] font-semibold tracking-wide uppercase text-blue-600 dark:text-blue-400">
+                      <span className="text-[10.5px] font-semibold tracking-wide uppercase text-blue-600 dark:text-blue-400">
                         VinaOffice Cloud Suite
                       </span>
                     </div>
-                    <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-snug">
+                    <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-white leading-snug">
                       {lang === 'vi'
                         ? 'VinaDoc chuẩn Việt Nam, Bảng tính VinaSheet & Trình chiếu VinaSlide đa thiết bị'
                         : 'Vietnamese-Ready VinaDoc, VinaSheet & VinaSlide Across Every Device'}
                     </h1>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xl">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-2xl">
                       {lang === 'vi'
-                        ? 'Khổ giấy A5/A4/Letter chuẩn in ấn, hơn 80 biểu mẫu thực chiến cho văn phòng, học sinh và sinh viên, đồng bộ đám mây tức thì.'
+                        ? 'Khổ giấy A5/A4/Letter chuẩn in ấn, hơn 80 biểu mẫu thực chiến cho văn phòng & sinh viên, đồng bộ đám mây tức thì.'
                         : 'Print-ready A5/A4/Letter layouts, 80+ real-world templates, and instant cloud sync.'}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       <button
                         type="button"
                         onClick={() => handleCreateDoc('word')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors shadow-2xs"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11.5px] font-semibold transition-colors shadow-2xs"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>{lang === 'vi' ? 'Soạn VinaDoc ngay' : 'New VinaDoc'}</span>
@@ -3009,7 +3048,7 @@ function VinaOfficeApp() {
                       <button
                         type="button"
                         onClick={() => setSection('templates')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11.5px] font-semibold transition-colors"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                         <span>{lang === 'vi' ? 'Khám phá Kho mẫu' : 'Explore Templates'}</span>
@@ -3017,14 +3056,14 @@ function VinaOfficeApp() {
                       <button
                         type="button"
                         onClick={() => setSection('landing')}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11.5px] font-semibold transition-colors"
                       >
                         <Megaphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         <span>{lang === 'vi' ? 'Trang giới thiệu bán hàng' : 'Product Sales Page'}</span>
                       </button>
                     </div>
                   </div>
-                  <div className="md:col-span-5 h-32 sm:h-40 md:h-full relative overflow-hidden bg-slate-100 dark:bg-slate-800 border-t md:border-t-0 md:border-l border-slate-200/70 dark:border-slate-800">
+                  <div className="hidden md:block md:col-span-4 h-[108px] relative overflow-hidden bg-slate-100 dark:bg-slate-800 border-l border-slate-200/70 dark:border-slate-800">
                     <img
                       src={OG_THUMBNAIL_URL}
                       alt="VinaOffice AI Suite Preview"
@@ -3035,8 +3074,8 @@ function VinaOfficeApp() {
                 </section>
               )}
 
-              {/* Quick-Start Office Suite Launcher — Sleek 3-Column Compact Row on Mobile, Rich Cards on Desktop */}
-              <section className="grid grid-cols-3 md:grid-cols-3 gap-2.5 sm:gap-4">
+              {/* Quick-Start Office Suite Launcher — Compact Single-Row Tiles */}
+              <section className="grid grid-cols-3 gap-2 sm:gap-2.5">
                 {[
                   {
                     type: 'word' as const,
@@ -3044,8 +3083,8 @@ function VinaOfficeApp() {
                     title: t(lang, 'newWord'),
                     desc:
                       lang === 'vi'
-                        ? 'Soạn thảo chuẩn A5/A4/Letter, Tab thước cm, Đánh số trang & 80 biểu mẫu.'
-                        : 'Paginated A5/A4/Letter editor with tabs, page numbers & 80 templates.',
+                        ? 'Chuẩn A5/A4/Letter, Tab thước cm & 80 biểu mẫu NĐ 30.'
+                        : 'Paginated A5/A4/Letter editor & 80 templates.',
                     icon: FileText,
                     accent: 'text-blue-600 dark:text-blue-400',
                     iconBg: 'bg-blue-50 dark:bg-blue-950/60',
@@ -3057,8 +3096,8 @@ function VinaOfficeApp() {
                     title: t(lang, 'newExcel'),
                     desc:
                       lang === 'vi'
-                        ? 'Công thức động, bảng lương TNCN, P&L dòng tiền, GPA & biểu đồ.'
-                        : 'Live formulas, payroll, P&L cashflow, GPA calculator & charts.',
+                        ? 'Công thức động, bảng lương TNCN, P&L & biểu đồ.'
+                        : 'Live formulas, payroll, P&L cashflow & charts.',
                     icon: FileSpreadsheet,
                     accent: 'text-emerald-600 dark:text-emerald-400',
                     iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
@@ -3070,8 +3109,8 @@ function VinaOfficeApp() {
                     title: t(lang, 'newPpt'),
                     desc:
                       lang === 'vi'
-                        ? 'Canvas 16:9 kéo thả, trình chiếu toàn màn hình & mẫu Pitch Deck.'
-                        : 'Interactive 16:9 canvas, fullscreen presenter & Pitch Deck templates.',
+                        ? 'Canvas 16:9 kéo thả, trình chiếu & mẫu Pitch Deck.'
+                        : 'Interactive 16:9 canvas & Pitch Deck templates.',
                     icon: Presentation,
                     accent: 'text-orange-600 dark:text-orange-400',
                     iconBg: 'bg-orange-50 dark:bg-orange-950/60',
@@ -3082,30 +3121,28 @@ function VinaOfficeApp() {
                     key={card.type}
                     type="button"
                     onClick={() => handleCreateDoc(card.type)}
-                    className={`text-left p-3 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 ${card.hover} transition-all shadow-2xs hover:shadow-sm flex flex-col justify-between gap-2 sm:gap-3`}
+                    className={`text-left px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 ${card.hover} transition-all shadow-2xs flex items-center gap-2.5 min-w-0`}
                   >
-                    <div className="flex items-center justify-between">
-                      <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl ${card.iconBg} flex items-center justify-center`}>
-                        <card.icon className={`w-4 h-4 sm:w-5 sm:h-5 ${card.accent}`} />
-                      </div>
-                      <Plus className="w-4 h-4 text-slate-400 hidden sm:block" />
+                    <div className={`w-8 h-8 rounded-lg ${card.iconBg} flex items-center justify-center shrink-0`}>
+                      <card.icon className={`w-4 h-4 ${card.accent}`} />
                     </div>
-                    <div>
-                      <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white sm:hidden">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate sm:hidden">
                         {card.short}
                       </div>
-                      <div className="hidden sm:block text-sm font-semibold text-slate-900 dark:text-white">
+                      <div className="hidden sm:block text-xs font-bold text-slate-900 dark:text-white truncate">
                         {card.title}
                       </div>
-                      <p className="hidden sm:block text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                      <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {card.desc}
                       </p>
                     </div>
+                    <Plus className="w-3.5 h-3.5 text-slate-400 hidden sm:block shrink-0" />
                   </button>
                 ))}
               </section>
 
-              {/* Unified Categorized Office Utilities Directory (39 Tools organized into clean tabs + live search + Admin CMS Feature Flags) */}
+              {/* Unified Categorized Office Utilities Directory (Compact 2-row default + live search + Admin CMS Feature Flags) */}
               {section === 'hub' && (
                 <OfficeUtilitiesDirectory
                   lang={lang}
@@ -3114,9 +3151,9 @@ function VinaOfficeApp() {
                 />
               )}
 
-              {/* Featured Multi-Format Templates Strip (Visual Cover Thumbnails + SVG Charts/Diagrams) */}
+              {/* Featured Multi-Format Templates Strip (Compact height so entire Hub fits cleanly on 1 desktop screen) */}
               {section === 'hub' && (
-                <section className="space-y-2.5">
+                <section className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
                       {lang === 'vi' ? 'Kho mẫu có Hình ảnh, Biểu đồ & Sơ đồ nổi bật' : 'Visual Featured Templates'}
@@ -3124,12 +3161,12 @@ function VinaOfficeApp() {
                     <button
                       type="button"
                       onClick={() => setSection('templates')}
-                      className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                      className="text-[11.5px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                     >
                       {lang === 'vi' ? `Xem tất cả (${WORKSPACE_TEMPLATES.length})` : 'Browse all'}
                     </button>
                   </div>
-                  <div className="flex lg:grid lg:grid-cols-4 gap-2.5 sm:gap-3 overflow-x-auto pb-1 -mx-4 px-4 lg:mx-0 lg:px-0 snap-x">
+                  <div className="flex lg:grid lg:grid-cols-4 gap-2.5 overflow-x-auto pb-0.5 -mx-3.5 px-3.5 lg:mx-0 lg:px-0 snap-x">
                     {[
                       WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_word_exec_quarterly') || WORKSPACE_TEMPLATES[0],
                       WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_word_tech_proposal') || WORKSPACE_TEMPLATES[1],
@@ -3145,10 +3182,10 @@ function VinaOfficeApp() {
                             key={tpl.id}
                             type="button"
                             onClick={() => handleCreateFromTemplate(tpl)}
-                            className="group snap-start shrink-0 w-64 lg:w-auto text-left rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-400 transition-all flex flex-col"
+                            className="group snap-start shrink-0 w-56 lg:w-auto text-left rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-400 transition-all flex flex-col"
                           >
                             {tpl.previewImage && (
-                              <div className="aspect-[16/9] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 border-b border-slate-200/70 dark:border-slate-800">
+                              <div className="h-[74px] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 border-b border-slate-200/70 dark:border-slate-800">
                                 <img
                                   src={tpl.previewImage}
                                   alt={tpl.title}
@@ -3157,20 +3194,17 @@ function VinaOfficeApp() {
                                 />
                               </div>
                             )}
-                            <div className="p-3 space-y-1.5">
-                              <div className="flex items-center gap-2">
-                                <div className={`w-6 h-6 rounded-lg ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>
-                                  <IconComp className="w-3.5 h-3.5" />
+                            <div className="p-2 space-y-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <div className={`w-5 h-5 rounded ${meta.bg} ${meta.color} flex items-center justify-center shrink-0`}>
+                                  <IconComp className="w-3 h-3" />
                                 </div>
-                                <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                <span className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
                                   {meta.label} · {tpl.categoryLabel}
                                 </span>
                               </div>
-                              <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                              <div className="text-[11.5px] font-bold text-slate-900 dark:text-white line-clamp-1">
                                 {tpl.title}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                                {tpl.visualHighlights || tpl.subtitle}
                               </div>
                             </div>
                           </button>

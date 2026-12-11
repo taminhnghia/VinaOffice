@@ -284,6 +284,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMemberFeedback(data) {
+      return data.keys().hasAll([
+          'userId', 'authorName', 'category', 'moduleArea', 'priority',
+          'title', 'description', 'envNote', 'status', 'isPublic',
+          'subscribeUpdates', 'upvotes', 'upvoterUids',
+          'adminReply', 'adminRepliedBy', 'adminRepliedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'authorName', 'category', 'moduleArea', 'priority',
+          'title', 'description', 'envNote', 'status', 'isPublic',
+          'subscribeUpdates', 'upvotes', 'upvoterUids',
+          'adminReply', 'adminRepliedBy', 'adminRepliedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.category in ['feature_request', 'bug_report', 'upgrade_request', 'suggestion', 'other']
+        && data.moduleArea in ['vinadoc', 'vinasheet', 'vinaslide', 'utilities', 'account_billing', 'system']
+        && data.priority in ['low', 'normal', 'high', 'critical']
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 180
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 4000
+        && data.envNote is string && data.envNote.size() <= 200
+        && data.status in ['new', 'reviewing', 'planned', 'in_progress', 'shipped', 'closed']
+        && data.isPublic is bool
+        && data.subscribeUpdates is bool
+        && data.upvotes is number && data.upvotes >= 0 && data.upvotes <= 100000
+        && isValidStringList(data.upvoterUids, 200, 128)
+        && data.adminReply is string && data.adminReply.size() <= 2000
+        && data.adminRepliedBy is string && data.adminRepliedBy.size() <= 100
+        && data.adminRepliedAt is number && data.adminRepliedAt >= 0 && data.adminRepliedAt <= 4102444800000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
@@ -593,6 +628,83 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
       allow delete: if hasAdminPerm('leads') && isValidId(leadId);
+    }
+
+    // --- Collection: /memberFeedback/{feedbackId} (PII-Free Feedback, Roadmap Upvotes & Admin Replies) ---
+    match /memberFeedback/{feedbackId} {
+      allow get: if isValidId(feedbackId) && (
+        existing().isPublic == true
+        || (isSignedIn() && (existing().userId == request.auth.uid || hasAdminPerm('feedback') || hasAdminPerm('tickets')))
+      );
+      allow list: if existing().isPublic == true
+        || (isSignedIn() && (existing().userId == request.auth.uid || hasAdminPerm('feedback') || hasAdminPerm('tickets')));
+      allow create: if isVerified()
+        && isValidId(feedbackId)
+        && isValidMemberFeedback(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'new'
+        && incoming().upvotes == 0
+        && incoming().upvoterUids.size() == 0
+        && incoming().adminReply == ''
+        && incoming().adminRepliedBy == ''
+        && incoming().adminRepliedAt == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(feedbackId)
+        && isValidMemberFeedback(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Action 1: Admin Triage, Status Roadmap & Official Response
+            (hasAdminPerm('feedback') || hasAdminPerm('tickets'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'priority', 'isPublic', 'adminReply', 'adminRepliedBy', 'adminRepliedAt', 'updatedAt'
+            ])
+          )
+          || (
+            // Action 2: Owner Edit while still 'new' (Terminal/Triaged State Lock)
+            existing().userId == request.auth.uid
+            && existing().status == 'new'
+            && incoming().status == 'new'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'category', 'moduleArea', 'priority', 'title', 'description', 'envNote', 'isPublic', 'subscribeUpdates', 'updatedAt'
+            ])
+          )
+          || (
+            // Action 3: Owner Toggle Update Notifications while not closed
+            existing().userId == request.auth.uid
+            && existing().status != 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['subscribeUpdates', 'updatedAt'])
+          )
+          || (
+            // Action 4: Verified Community Member Atomic Upvote / Un-upvote on Public Roadmap
+            existing().isPublic == true
+            && existing().status != 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvoterUids', 'updatedAt'])
+            && (
+              (
+                !(request.auth.uid in existing().upvoterUids)
+                && request.auth.uid in incoming().upvoterUids
+                && incoming().upvotes == existing().upvotes + 1
+                && incoming().upvoterUids.size() == existing().upvoterUids.size() + 1
+              )
+              || (
+                request.auth.uid in existing().upvoterUids
+                && !(request.auth.uid in incoming().upvoterUids)
+                && incoming().upvotes == existing().upvotes - 1
+                && incoming().upvoterUids.size() == existing().upvoterUids.size() - 1
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(feedbackId) && (
+        hasAdminPerm('feedback')
+        || hasAdminPerm('tickets')
+        || (isVerified() && existing().userId == request.auth.uid && existing().status == 'new')
+      );
     }
 
     // --- Connection validation sentinel (read-only) ---

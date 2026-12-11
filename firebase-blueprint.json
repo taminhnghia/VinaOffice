@@ -216,6 +216,51 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "source", "templateId", "lang", "status", "note", "utmSource", "createdAt", "updatedAt"]
+    },
+    "MemberFeedback": {
+      "title": "MemberFeedback",
+      "description": "Member feedback, bug reports, upgrade requests, improvement suggestions, community upvotes, and Admin CMS official replies.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["feature_request", "bug_report", "upgrade_request", "suggestion", "other"] },
+        "moduleArea": { "type": "string", "enum": ["vinadoc", "vinasheet", "vinaslide", "utilities", "account_billing", "system"] },
+        "priority": { "type": "string", "enum": ["low", "normal", "high", "critical"] },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "envNote": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["new", "reviewing", "planned", "in_progress", "shipped", "closed"] },
+        "isPublic": { "type": "boolean" },
+        "subscribeUpdates": { "type": "boolean" },
+        "upvotes": { "type": "number" },
+        "upvoterUids": { "type": "array", "description": "Bounded list (<=200) of UIDs who upvoted a public improvement item." },
+        "adminReply": { "type": "string", "maxLength": 2000 },
+        "adminRepliedBy": { "type": "string", "maxLength": 100 },
+        "adminRepliedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "authorName",
+        "category",
+        "moduleArea",
+        "priority",
+        "title",
+        "description",
+        "envNote",
+        "status",
+        "isPublic",
+        "subscribeUpdates",
+        "upvotes",
+        "upvoterUids",
+        "adminReply",
+        "adminRepliedBy",
+        "adminRepliedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -262,6 +307,10 @@
     "/trialLeads/{leadId}": {
       "schema": { "$ref": "#/entities/TrialLead" },
       "description": "1-tap free trial email leads captured for upsell CRM; write-only dropbox on create, strictly admin-only read/manage."
+    },
+    "/memberFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/MemberFeedback" },
+      "description": "PII-free member feedback, bug reports, upgrade needs, improvement roadmap upvotes, and Admin CMS responses."
     }
   }
 }
