@@ -311,6 +311,8 @@ export interface ExcelSheet {
   colCount?: number;
   merges?: ExcelMergeRange[];
   validations?: Record<string, string[]>; // e.g. { "C2": ["Đã duyệt", "Chờ duyệt", "Từ chối"] }
+  dependentValidations?: Record<string, { sourceCell: string; mapping: Record<string, string[]> }>;
+  numberValidations?: Record<string, { min?: number; max?: number; label?: string }>;
   sparklines?: Record<string, ExcelSparklineConfig>;
   rowGroups?: ExcelRowGroup[];
   notes?: Record<string, string>;
@@ -368,7 +370,16 @@ export interface SlideElement {
 }
 
 export type SlideThemeId = 'navy' | 'minimal' | 'emerald' | 'midnight' | 'terracotta';
-export type SlideTransition = 'fade' | 'slide' | 'zoom' | 'none';
+export type SlideTransition = 'fade' | 'slide' | 'zoom' | 'morph' | 'none';
+
+export interface SlideMasterConfig {
+  brandName?: string;
+  logoUrl?: string;
+  accentColor?: string;
+  fontFamily?: string;
+  footerText?: string;
+  showSlideNumbers?: boolean;
+}
 
 export interface SlideItem {
   id: string;
@@ -384,6 +395,7 @@ export interface PptPayload {
   transition: SlideTransition;
   slides: SlideItem[];
   activeSlideIndex: number;
+  master?: SlideMasterConfig;
 }
 
 export interface OfficeDocument {
@@ -466,6 +478,18 @@ export type UserRole = 'member' | 'admin';
 export type AccountStatus = 'active' | 'suspended';
 export type SubscriptionPlanId = 'student_free' | 'basic' | 'pro' | 'enterprise' | 'free' | 'sme';
 
+export type AdminPermission =
+  | 'overview'
+  | 'users'
+  | 'features'
+  | 'rewards'
+  | 'leads'
+  | 'tickets'
+  | 'pricing'
+  | 'rbac';
+
+export type AdminTier = 'super_admin' | 'ops_manager' | 'finance_admin' | 'support_admin';
+
 export interface UserAccountProfile {
   uid: string;
   displayName: string;
@@ -473,6 +497,14 @@ export interface UserAccountProfile {
   photoURL?: string;
   preferredLang: AppLanguage;
   plan: SubscriptionPlanId;
+  planExpiresAt?: number; // epoch ms (0 or undefined = lifetime / free)
+  expiryReminderDays?: number; // e.g., 7 days before expiry
+  referralCode?: string;
+  referredByCode?: string;
+  referredCount?: number;
+  commissionBalance?: number; // VNĐ available
+  commissionTotalEarned?: number; // VNĐ lifetime
+  loyaltyPoints?: number;
   role: UserRole;
   accountStatus: AccountStatus;
   orgName?: string;
@@ -485,6 +517,8 @@ export interface AdminMemberRecord {
   email: string;
   displayName: string;
   grantedBy: string;
+  adminTier?: AdminTier;
+  permissions?: AdminPermission[];
   createdAt: number;
 }
 
@@ -498,7 +532,57 @@ export interface CmsConfigData {
   enterprisePriceMonthly: number;
   annualDiscountPct: number;
   supportHotline: string;
+  disabledTools?: string[];
+  disabledModules?: string[];
+  commissionRatePct?: number;
+  pointsPerReferral?: number;
   updatedBy: string;
+  updatedAt: number;
+}
+
+export interface PartnerVoucherItem {
+  id: string;
+  partnerName: string;
+  title: string;
+  description: string;
+  category: 'coffee_food' | 'shopping' | 'travel' | 'tech_office' | 'education';
+  pointsCost: number;
+  faceValueVnd: number;
+  codePrefix: string;
+  stock: number;
+  active: boolean;
+  expiresAt: number; // epoch ms
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface VoucherRedemptionItem {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  voucherId: string;
+  partnerName: string;
+  voucherTitle: string;
+  pointsCost: number;
+  voucherCode: string;
+  status: 'issued' | 'used' | 'cancelled';
+  createdAt: number;
+}
+
+export interface ReferralRecordItem {
+  id: string;
+  referrerUid: string;
+  referrerEmail: string;
+  referralCode: string;
+  refereeEmail: string;
+  refereeName: string;
+  planPurchased: SubscriptionPlanId;
+  commissionVnd: number;
+  pointsAwarded: number;
+  status: 'pending' | 'approved' | 'paid' | 'rejected';
+  note: string;
+  createdAt: number;
   updatedAt: number;
 }
 
@@ -517,5 +601,6 @@ export interface TrialLeadItem {
   createdAt: number;
   updatedAt: number;
 }
+
 
 

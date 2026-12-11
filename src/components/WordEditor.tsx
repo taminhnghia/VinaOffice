@@ -115,15 +115,25 @@ import {
   IdCard,
   ChevronLeft,
   ChevronRight,
+  AlertTriangle,
   Banknote,
   BookOpenCheck,
   MessageSquareText,
   CalendarRange,
   ClipboardCheck,
   Filter,
+  Landmark,
   Plane,
   ReceiptText,
 } from 'lucide-react';
+import {
+  ClauseSnippetLibraryModal,
+  convertVnEncoding,
+  DebtReminderVietQrModal,
+  GanttTimelineProModal,
+  MoneyWordsAndLoanProModal,
+  VnEncodingConverterModal,
+} from './MsOfficeProSuiteModals';
 import type {
   AppLanguage,
   DocType,
@@ -461,6 +471,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     | 'data_cleaner'
     | 'fct_calc'
     | 'weekly_report'
+    | 'vn_encoding'
+    | 'clause_library'
+    | 'gantt_pro'
+    | 'debt_reminder'
+    | 'money_loan_pro'
     | null
   >(null);
   const [slashMenu, setSlashMenu] = useState<{
@@ -4763,8 +4778,34 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     <span className="text-[10px] text-slate-500 mt-0.5">{st.label}</span>
                   </button>
                 ))}
+                <select
+                  aria-label="Style Set Preset"
+                  value={payload.documentTheme || 'default'}
+                  onChange={(e) => {
+                    const theme = e.target.value as WordDocumentTheme;
+                    const presets: Record<WordDocumentTheme, Partial<WordPayload>> = {
+                      default: { documentTheme: 'default', fontFamily: 'Times New Roman', lineSpacing: 1.5, margins: 'normal' },
+                      nd30_official: { documentTheme: 'nd30_official', fontFamily: 'Times New Roman', lineSpacing: 1.35, margins: 'vn_official' },
+                      corporate_blue: { documentTheme: 'corporate_blue', fontFamily: 'Plus Jakarta Sans', lineSpacing: 1.5, margins: 'normal' },
+                      academic_thesis: { documentTheme: 'academic_thesis', fontFamily: 'Times New Roman', lineSpacing: 1.65, margins: 'vn_official' },
+                      modern_minimal: { documentTheme: 'modern_minimal', fontFamily: 'Be Vietnam Pro', lineSpacing: 1.5, margins: 'narrow' },
+                      editorial_press: { documentTheme: 'editorial_press', fontFamily: 'Merriweather', lineSpacing: 1.65, margins: 'wide' },
+                    };
+                    onChange({ ...payload, ...(presets[theme] || presets.default) });
+                    notify(lang === 'vi' ? 'Đã áp dụng Bộ Style chuẩn toàn tài liệu!' : 'Applied Style Set preset!');
+                  }}
+                  title={lang === 'vi' ? 'Bộ Style Preset 1 chạm (NĐ 30, Hợp đồng, Báo cáo, Luận văn)' : '1-Click Style Set Presets'}
+                  className="h-11 px-2 text-[11px] font-semibold rounded border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+                >
+                  <option value="default">Style: Chuẩn</option>
+                  <option value="nd30_official">NĐ 30 Hành chính</option>
+                  <option value="corporate_blue">Báo cáo Executive</option>
+                  <option value="academic_thesis">Luận văn Đại học</option>
+                  <option value="modern_minimal">Hợp đồng Hiện đại</option>
+                  <option value="editorial_press">Ấn phẩm Biên tập</option>
+                </select>
               </div>
-              <div className="text-[10px] text-center text-slate-400 mt-1">Styles</div>
+              <div className="text-[10px] text-center text-slate-400 mt-1">Styles &amp; Presets</div>
             </div>
 
             {/* Group 5: Editing & AutoCorrect */}
@@ -5528,6 +5569,32 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   >
                     <GraduationCap className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>Sinh viên &amp; Mẫu chuẩn</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInsertMenuGroup(null);
+                      insertHtmlAtCursor(
+                        `<table style="width:100%;border-collapse:collapse;border:none;margin:6px 0"><tbody>` +
+                          `<tr><td style="border:none;padding:4px 0;white-space:nowrap;width:1%">Họ và tên:&nbsp;</td><td style="border:none;border-bottom:1px dotted #334155;padding:4px 0">&nbsp;</td></tr>` +
+                          `<tr><td style="border:none;padding:4px 0;white-space:nowrap">Ngày sinh:&nbsp;</td><td style="border:none;border-bottom:1px dotted #334155;padding:4px 0">...../...../........ &nbsp;&nbsp;&nbsp; Số CCCD: .......................................</td></tr>` +
+                          `<tr><td style="border:none;padding:4px 0;white-space:nowrap">Địa chỉ liên hệ:&nbsp;</td><td style="border:none;border-bottom:1px dotted #334155;padding:4px 0">&nbsp;</td></tr>` +
+                          `</tbody></table>`
+                      );
+                      notify('Đã chèn dòng chấm điền form hành chính thẳng mép phải!');
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Minus className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Dòng chấm điền form (........)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setProToolModal('clause_library'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <BookMarked className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Kho Điều khoản Mẫu (Clause Library)</span>
                   </button>
                   <button
                     type="button"
@@ -6918,7 +6985,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
             <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 hidden sm:block" />
 
-            {/* 7. Kho Tiện ích Văn phòng (22) */}
+            {/* 7. Kho Tiện ích Văn phòng (27) */}
             <button
               type="button"
               onClick={() => {
@@ -6927,10 +6994,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 setShowOfficeToolsHub(true);
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-2xs"
-              title="Mở kho 22 tiện ích Văn phòng & Soạn thảo nhanh phân loại gọn (Báo giá, VietQR, NĐ 30, Hợp đồng, RACI, Tính toán...)"
+              title="Mở kho 27 tiện ích Văn phòng & Soạn thảo nhanh phân loại gọn (Báo giá, VietQR, NĐ 30, Gantt, Công nợ, Chuyển mã VN, Điều khoản mẫu...)"
             >
               <Grid className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Tiện ích Văn phòng (22) ▾' : 'Office Tools (22) ▾'}</span>
+              <span>{lang === 'vi' ? 'Tiện ích Văn phòng (27) ▾' : 'Office Tools (27) ▾'}</span>
             </button>
 
             {/* Quick 1-click Stop/Play badges only when actively running */}
@@ -10058,6 +10125,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   items: [
                     { label: lang === 'vi' ? 'Sổ Công văn & Cấp số NĐ 30' : 'Dispatch Ledger', icon: BookOpenCheck, badge: '0đ', run: () => setProToolModal('dispatch_ledger') },
                     { label: lang === 'vi' ? 'Làm sạch Văn bản Dán PDF/Zalo' : 'Smart Paste Cleaner', icon: Eraser, badge: '0đ', run: () => setProToolModal('text_cleaner') },
+                    { label: lang === 'vi' ? 'Chuyển mã TCVN3 / VNI ↔ Unicode' : 'VN Font Encoding Converter', icon: Languages, badge: '0đ', run: () => setProToolModal('vn_encoding') },
+                    { label: lang === 'vi' ? 'Kho Điều khoản Mẫu & Snippet' : 'Clause & Snippet Library', icon: BookMarked, badge: '0đ', run: () => setProToolModal('clause_library') },
                     { label: lang === 'vi' ? 'Quyết định & Dự toán Công tác' : 'Business Trip Order', icon: Plane, badge: '0đ', run: () => setProToolModal('business_trip') },
                     { label: lang === 'vi' ? 'Biên bản Bàn giao 3 bên' : '3-Party Handover', icon: ClipboardCheck, badge: '0đ', run: () => setProToolModal('handover_protocol') },
                     { label: lang === 'vi' ? 'Hồ sơ Công ty & Macro 1 chạm' : 'Company Profile & Flows', icon: Building2, badge: '0đ', run: () => setAutomationModalTab('workflows') },
@@ -10069,6 +10138,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   items: [
                     { label: lang === 'vi' ? 'Tạo Báo giá Bán hàng & VietQR' : 'Sales Quotation & QR', icon: ReceiptText, badge: '0đ', run: () => setProToolModal('sales_quote') },
                     { label: lang === 'vi' ? 'Phiếu Thu/Chi TT200 & VietQR' : 'TT200 Voucher & QR', icon: Banknote, badge: '0đ', run: () => setProToolModal('payment_voucher') },
+                    { label: lang === 'vi' ? 'Công nợ Quá hạn, Lãi phạt & Nhắc nợ QR' : 'Overdue Debt & VietQR Notice', icon: AlertTriangle, badge: '0đ', run: () => setProToolModal('debt_reminder') },
+                    { label: lang === 'vi' ? 'Đọc số Tiền Việt–Anh & Tính Lãi vay' : 'Currency Words & Loan Schedule', icon: Landmark, badge: '0đ', run: () => setProToolModal('money_loan_pro') },
                     { label: lang === 'vi' ? 'So sánh Báo giá 3 NCC & Chọn thầu' : '3-Vendor Quote Matrix', icon: Scale, badge: '0đ', run: () => setProToolModal('vendor_quote') },
                     { label: lang === 'vi' ? 'Tính Lương Gross/Net, OT & Ngày công' : 'VN Gross/Net & OT', icon: Calculator, badge: '0đ', run: () => setProToolModal('vn_calc_pro') },
                     { label: lang === 'vi' ? 'Thuế Nhà thầu FCT, Chiết khấu & Quy đổi' : 'FCT, Discounts & FX', icon: Calculator, badge: '0đ', run: () => setProToolModal('fct_calc') },
@@ -10088,6 +10159,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 {
                   group: lang === 'vi' ? '4. Sơ đồ, Báo cáo, Họp & Chuyển đổi' : '4. Diagrams, Reports & Convert',
                   items: [
+                    { label: lang === 'vi' ? 'Biểu đồ Gantt & Tiến độ Dự án Pro' : 'Gantt Timeline Pro', icon: CalendarRange, badge: '0đ', run: () => setProToolModal('gantt_pro') },
                     { label: lang === 'vi' ? 'Sơ đồ Tổ chức (SVG) & Ma trận RACI' : 'Org Chart & RACI', icon: Network, badge: '0đ', run: () => setProToolModal('org_raci') },
                     { label: lang === 'vi' ? 'Nhật ký Báo cáo Tuần → Báo cáo Tháng' : 'Weekly → Monthly Report', icon: CalendarRange, badge: '0đ+AI', run: () => setProToolModal('weekly_report') },
                     { label: lang === 'vi' ? 'Chat Zalo / Email → Biên bản Chốt việc' : 'Chat → Action Brief', icon: MessageSquareText, badge: '0đ+AI', run: () => setProToolModal('chat_to_action') },
@@ -10321,6 +10393,126 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             onCreateWordDoc
               ? (docTitle, wordPayload, folder) => {
                   onCreateWordDoc(docTitle, wordPayload, folder || 'Báo cáo Định kỳ');
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'vn_encoding' && (
+        <VnEncodingConverterModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn văn bản Unicode sạch vào VinaDoc!' : 'Inserted converted Unicode text!');
+          }}
+          onConvertCurrentDoc={(mode) => {
+            if (!editorRef.current) return;
+            const walker = document.createTreeWalker(editorRef.current, NodeFilter.SHOW_TEXT);
+            let node: Node | null;
+            while ((node = walker.nextNode())) {
+              if (node.nodeValue && node.nodeValue.trim()) {
+                node.nodeValue = convertVnEncoding(node.nodeValue, mode).output;
+              }
+            }
+            syncFromDom();
+            notify(lang === 'vi' ? 'Đã chuyển đổi bảng mã cho toàn bộ tài liệu hiện tại!' : 'Converted entire document encoding!');
+          }}
+        />
+      )}
+
+      {proToolModal === 'clause_library' && (
+        <ClauseSnippetLibraryModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn điều khoản mẫu vào VinaDoc!' : 'Inserted clause snippet!');
+          }}
+        />
+      )}
+
+      {proToolModal === 'gantt_pro' && (
+        <GanttTimelineProModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Biểu đồ Gantt + Bảng Tiến độ vào VinaDoc!' : 'Inserted Gantt timeline!');
+          }}
+          onExportSheet={
+            onCreateExcelDoc
+              ? (sheetTitle, headers, rows) => {
+                  const cells: Record<string, string> = {};
+                  const styles: Record<string, { bold?: boolean; bg?: string }> = {};
+                  headers.forEach((h, c) => {
+                    const col = String.fromCharCode(65 + c);
+                    cells[`${col}1`] = h;
+                    styles[`${col}1`] = { bold: true, bg: '#e2e8f0' };
+                  });
+                  rows.forEach((r, rIdx) => {
+                    r.forEach((val, c) => {
+                      const col = String.fromCharCode(65 + c);
+                      cells[`${col}${rIdx + 2}`] = val;
+                    });
+                  });
+                  onCreateExcelDoc(sheetTitle, {
+                    activeSheetId: 'gantt_1',
+                    sheets: [{ id: 'gantt_1', name: 'Tiến độ Gantt', cells, styles }],
+                  });
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'debt_reminder' && (
+        <DebtReminderVietQrModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Công văn Nhắc nợ + VietQR vào VinaDoc!' : 'Inserted overdue notice!');
+          }}
+        />
+      )}
+
+      {proToolModal === 'money_loan_pro' && (
+        <MoneyWordsAndLoanProModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn kết quả vào VinaDoc!' : 'Inserted result into VinaDoc!');
+          }}
+          onExportSheet={
+            onCreateExcelDoc
+              ? (sheetTitle, headers, rows) => {
+                  const cells: Record<string, string> = {};
+                  const styles: Record<string, { bold?: boolean; bg?: string }> = {};
+                  headers.forEach((h, c) => {
+                    const col = String.fromCharCode(65 + c);
+                    cells[`${col}1`] = h;
+                    styles[`${col}1`] = { bold: true, bg: '#e2e8f0' };
+                  });
+                  rows.forEach((r, rIdx) => {
+                    r.forEach((val, c) => {
+                      const col = String.fromCharCode(65 + c);
+                      cells[`${col}${rIdx + 2}`] = val;
+                    });
+                  });
+                  onCreateExcelDoc(sheetTitle, {
+                    activeSheetId: 'loan_1',
+                    sheets: [{ id: 'loan_1', name: 'Lịch trả nợ', cells, styles }],
+                  });
                   setProToolModal(null);
                 }
               : undefined

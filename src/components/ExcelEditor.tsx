@@ -156,6 +156,7 @@ import {
   buildWordReportFromExcelSnapshot,
   extractExcelSheetSnapshot,
 } from '../utils/automationEngine';
+import { ExcelWhatIfProModal } from './ExcelWhatIfModals';
 
 interface ExcelEditorProps {
   title: string;
@@ -268,6 +269,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [showBatchInvoiceModal, setShowBatchInvoiceModal] = useState(false);
   const [exportingCrossApp, setExportingCrossApp] = useState<'word' | 'ppt' | null>(null);
+  const [whatIfTab, setWhatIfTab] = useState<'goalseek' | 'scenarios' | 'audit' | 'validation' | null>(null);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
 
@@ -2525,6 +2527,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               <span>{lang === 'vi' ? 'Lịch Vay & Đối chiếu 2 Sheet' : 'Loan & Recon'}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setWhatIfTab('goalseek')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Goal Seek tìm mục tiêu, So sánh 3 Kịch bản What-If, Quét lỗi công thức & Dropdown phụ thuộc"
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Goal Seek · Kịch bản · Quét lỗi' : 'Goal Seek · What-If · Audit'}</span>
+            </button>
+
             <select
               aria-label="VN Financial Templates"
               defaultValue=""
@@ -3537,7 +3549,11 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                         const key = `${colLetter}${rowNum}`;
                         if (mergeLayout.covered.has(key)) return null;
                         const span = mergeLayout.spans.get(key);
-                        const dropdownOpts = activeSheet.validations?.[key];
+                        const depRule = activeSheet.dependentValidations?.[key];
+                        const depParentVal = depRule ? String(evaluatedMap[depRule.sourceCell] ?? activeSheet.cells[depRule.sourceCell] ?? '').trim() : '';
+                        const dropdownOpts =
+                          (depRule && depParentVal && depRule.mapping[depParentVal]?.length ? depRule.mapping[depParentVal] : undefined) ||
+                          activeSheet.validations?.[key];
                         const isAnchor = anchorCell === key;
                         const isSelectionBottomRight =
                           rowNum === selectedBounds.maxR && ci === selectedBounds.maxC;
@@ -3552,6 +3568,13 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                         const isDependent = auditHighlights.dependents.has(key);
                         const evalVal = evaluatedMap[key] ?? '';
                         const rawFormulaText = activeSheet.cells[key] ?? '';
+                        const numValRule = activeSheet.numberValidations?.[key];
+                        const isNumOutOfRange =
+                          Boolean(numValRule) &&
+                          rawFormulaText.trim() !== '' &&
+                          (!Number.isFinite(Number(evalVal)) ||
+                            (numValRule?.min !== undefined && Number(evalVal) < numValRule.min) ||
+                            (numValRule?.max !== undefined && Number(evalVal) > numValRule.max));
                         const formatted = activeSheet.showFormulas
                           ? rawFormulaText
                           : formatCellValue(evalVal, st.format, st.decimals);
@@ -3563,8 +3586,9 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                             ? Math.min(100, Math.round((evalVal / colMaxNumeric[colLetter]) * 100))
                             : 0;
 
-                        const borderClass =
-                          st.border === 'all'
+                        const borderClass = isNumOutOfRange
+                          ? 'border-2 border-rose-500 bg-rose-50/50 dark:bg-rose-950/30'
+                          : st.border === 'all'
                             ? 'border-slate-700 dark:border-slate-300'
                             : st.border === 'bottom'
                             ? 'border-slate-200 dark:border-slate-800 border-b-2 border-b-slate-800 dark:border-b-slate-200'
@@ -4597,6 +4621,39 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           lang={lang}
           onClose={() => setShowBatchInvoiceModal(false)}
           onExportRowsToExcel={handleBatchInvoicesToSheet}
+        />
+      )}
+
+      {whatIfTab && (
+        <ExcelWhatIfProModal
+          lang={lang}
+          sheet={activeSheet}
+          evaluatedMap={evaluatedMap}
+          anchorCell={anchorCell}
+          initialTab={whatIfTab}
+          onApplyCellValue={(cell, value, message) => {
+            setCellRaw(cell, value);
+            notify(message);
+          }}
+          onUpdateSheet={(updater, message) => {
+            updateActiveSheet(updater);
+            notify(message);
+          }}
+          onCreateScenarioSheet={(sheetName, cells, styles) => {
+            const newId = `sh_scen_${Date.now()}`;
+            const nextSheets: ExcelSheet[] = [
+              ...payload.sheets,
+              { id: newId, name: sheetName, cells, styles },
+            ];
+            commitChange({ ...payload, sheets: nextSheets, activeSheetId: newId });
+            notify(lang === 'vi' ? `Đã tạo Sheet "${sheetName}"!` : `Created sheet "${sheetName}"!`);
+          }}
+          onJumpToCell={(cell) => {
+            setAnchorCell(cell);
+            setFocusCell(cell);
+            notify(lang === 'vi' ? `Đã chuyển tới ô ${cell}` : `Jumped to ${cell}`);
+          }}
+          onClose={() => setWhatIfTab(null)}
         />
       )}
     </div>

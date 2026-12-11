@@ -58,12 +58,14 @@ import {
   Tag,
   Trash2,
   UploadCloud,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import { auth, FIREBASE_AUTH_SETTINGS_URL, formatFriendlyCloudError, googleProvider } from './firebase';
 import { t } from './i18n';
 import type {
+  AdminPermission,
   AppLanguage,
   AuditEvent,
   CmsConfigData,
@@ -87,7 +89,6 @@ import { WORKSPACE_TEMPLATES, type WorkspaceTemplateItem } from './data/workspac
 import { BRAND_LOGO_URL, DEFAULT_AVATAR_URL, OG_THUMBNAIL_URL } from './constants/branding';
 import {
   addCloudComment,
-  checkUserIsAdmin,
   createCloudDocument,
   createCloudSupportTicket,
   DEFAULT_CMS_CONFIG,
@@ -95,6 +96,7 @@ import {
   deleteCloudDocument,
   ensureUserProfile,
   fetchSharedDocumentById,
+  getCurrentAdminAccess,
   getPlanDisplayLabel,
   loadCloudSupportTickets,
   loadCloudVersions,
@@ -114,6 +116,7 @@ import { PowerPointEditor } from './components/PowerPointEditor';
 import { CollabDrawer, ShareModal } from './components/CollabDrawers';
 import { PlansAndSupportView, SecurityCenterView } from './components/EnterpriseViews';
 import { AdminCmsView } from './components/AdminCmsView';
+import { MemberAccountView, getSubscriptionExpiryStatus } from './components/MemberAccountView';
 import { AdvancedConverterHubView } from './components/AdvancedConverterHubView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -186,6 +189,13 @@ import {
   OfficeUtilitiesDirectory,
   type UnifiedOfficeToolId,
 } from './components/OfficeUtilitiesDirectory';
+import {
+  ClauseSnippetLibraryModal,
+  DebtReminderVietQrModal,
+  GanttTimelineProModal,
+  MoneyWordsAndLoanProModal,
+  VnEncodingConverterModal,
+} from './components/MsOfficeProSuiteModals';
 
 type MainSection =
   | 'landing'
@@ -197,6 +207,7 @@ type MainSection =
   | 'converters'
   | 'security'
   | 'plans'
+  | 'account'
   | 'admin';
 
 const LOCAL_DOCS_KEY = 'vinaoffice_local_docs_v1';
@@ -226,6 +237,8 @@ function VinaOfficeApp() {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserAccountProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [adminPermissions, setAdminPermissions] = useState<AdminPermission[]>([]);
   const [templateTypeFilter, setTemplateTypeFilter] = useState<'all' | DocType>('all');
   const [templateSearch, setTemplateSearch] = useState('');
   const [cmsConfig, setCmsConfig] = useState<CmsConfigData>(DEFAULT_CMS_CONFIG);
@@ -295,6 +308,11 @@ function VinaOfficeApp() {
     | 'data_cleaner'
     | 'fct_calc'
     | 'weekly_report'
+    | 'vn_encoding'
+    | 'clause_library'
+    | 'gantt_pro'
+    | 'debt_reminder'
+    | 'money_loan_pro'
     | null
   >(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
@@ -385,16 +403,34 @@ function VinaOfficeApp() {
     loadCmsConfig().then(setCmsConfig).catch(() => {});
   }, []);
 
-  // Auth Readiness Gate + RBAC Role Check (Isolated via allSettled so one auxiliary error never blocks session)
+  // Capture ?ref=CODE affiliate invite link on arrival
+  useEffect(() => {
+    try {
+      const refParam = new URLSearchParams(window.location.search).get('ref');
+      if (refParam && refParam.trim().length >= 3) {
+        localStorage.setItem('vinaoffice_ref_code', refParam.trim().toUpperCase().slice(0, 32));
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Auth Readiness Gate + Granular RBAC Role Check (Isolated via allSettled so one auxiliary error never blocks session)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       setAuthReady(true);
       setSyncError('');
       if (u) {
+        let capturedRef = '';
+        try {
+          capturedRef = localStorage.getItem('vinaoffice_ref_code') || '';
+        } catch {
+          capturedRef = '';
+        }
         const [profileRes, adminRes, ticketsRes] = await Promise.allSettled([
-          ensureUserProfile(u, lang),
-          checkUserIsAdmin(u),
+          ensureUserProfile(u, lang, capturedRef),
+          getCurrentAdminAccess(u),
           loadCloudSupportTickets(u),
         ]);
         const resolvedProfile = profileRes.status === 'fulfilled' ? profileRes.value : null;
@@ -403,14 +439,23 @@ function VinaOfficeApp() {
         } else if (profileRes.status === 'rejected') {
           setSyncError(formatFriendlyCloudError(profileRes.reason, lang));
         }
-        const resolvedAdmin = adminRes.status === 'fulfilled' ? adminRes.value : false;
-        setIsAdmin(resolvedAdmin || resolvedProfile?.role === 'admin');
+        if (adminRes.status === 'fulfilled') {
+          setIsAdmin(adminRes.value.isAdmin || resolvedProfile?.role === 'admin');
+          setIsSuperAdmin(adminRes.value.isSuperAdmin);
+          setAdminPermissions(adminRes.value.permissions);
+        } else {
+          setIsAdmin(resolvedProfile?.role === 'admin');
+          setIsSuperAdmin(false);
+          setAdminPermissions([]);
+        }
         if (ticketsRes.status === 'fulfilled') {
           setTickets(ticketsRes.value);
         }
       } else {
         setUserProfile(null);
         setIsAdmin(false);
+        setIsSuperAdmin(false);
+        setAdminPermissions([]);
         setSection((curr) => (curr === 'admin' ? 'hub' : curr));
       }
     });
@@ -1131,6 +1176,11 @@ function VinaOfficeApp() {
         | 'email'
         | 'diff'
         | 'command_hub'
+        | 'vn_encoding'
+        | 'clause_library'
+        | 'gantt_pro'
+        | 'debt_reminder'
+        | 'money_loan_pro'
     ) => {
       const overlayTools = new Set([
         'voice_form',
@@ -1143,6 +1193,11 @@ function VinaOfficeApp() {
         'pdf_toolkit',
         'payment_voucher',
         'office_labels',
+        'vn_encoding',
+        'clause_library',
+        'gantt_pro',
+        'debt_reminder',
+        'money_loan_pro',
         'mini_form',
         'chat_to_action',
         'sales_quote',
@@ -1390,6 +1445,76 @@ function VinaOfficeApp() {
         keywords: 'sinh vien khoa luan luan van apa ieee flashcard',
         subtitle: isVi ? 'Căn lề khóa luận chuẩn + APA/IEEE' : 'Thesis formatter & study cards',
         onRun: () => openTool('student_study'),
+      },
+      ...(!(cmsConfig.disabledTools || []).includes('vn_encoding')
+        ? [
+            {
+              id: 'tool_vn_encoding',
+              group: 'tools' as const,
+              label: isVi ? 'Chuyển mã Font TCVN3 / VNI ↔ Unicode (0đ)' : 'TCVN3 / VNI ↔ Unicode Converter',
+              keywords: 'chuyen ma font tcvn3 vni unicode loi font abc',
+              subtitle: isVi ? 'Cứu văn bản nhà nước bị lỗi font ngay lập tức' : 'Fix legacy Vietnamese encoding instantly',
+              onRun: () => openTool('vn_encoding'),
+            },
+          ]
+        : []),
+      ...(!(cmsConfig.disabledTools || []).includes('clause_library')
+        ? [
+            {
+              id: 'tool_clause_library',
+              group: 'tools' as const,
+              label: isVi ? 'Thư viện Điều khoản Hợp đồng & Đoạn mẫu (0đ)' : 'Contract Clause & Snippet Library',
+              keywords: 'dieu khoan hop dong bao mat nda bat kha khang phat vi pham',
+              subtitle: isVi ? 'Chèn nhanh điều khoản pháp lý + tự lưu đoạn dùng lại' : 'Insert legal clauses & reusable snippets',
+              onRun: () => openTool('clause_library'),
+            },
+          ]
+        : []),
+      ...(!(cmsConfig.disabledTools || []).includes('gantt_pro')
+        ? [
+            {
+              id: 'tool_gantt_pro',
+              group: 'tools' as const,
+              label: isVi ? 'Lịch Tiến độ Dự án Gantt Pro (0đ)' : 'Gantt Project Timeline Pro',
+              keywords: 'gantt tien do du an ke hoach lich trinh',
+              subtitle: isVi ? 'Tự trừ T7/CN, vẽ thanh Gantt SVG xuất Word/Excel' : 'Skip weekends & export Gantt to Word/Excel',
+              onRun: () => openTool('gantt_pro'),
+            },
+          ]
+        : []),
+      ...(!(cmsConfig.disabledTools || []).includes('debt_reminder')
+        ? [
+            {
+              id: 'tool_debt_reminder',
+              group: 'tools' as const,
+              label: isVi ? 'Tính Lãi Quá hạn & Thư Nhắc nợ VietQR (0đ)' : 'Overdue Debt & VietQR Reminder',
+              keywords: 'cong no nhac no lai qua han vietqr thanh toan',
+              subtitle: isVi ? '3 cấp độ thư nhắc nợ + mã VietQR thanh toán đúng số tiền' : '3-tier reminders with auto VietQR',
+              onRun: () => openTool('debt_reminder'),
+            },
+          ]
+        : []),
+      ...(!(cmsConfig.disabledTools || []).includes('money_loan_pro')
+        ? [
+            {
+              id: 'tool_money_loan_pro',
+              group: 'tools' as const,
+              label: isVi ? 'Đọc Số tiền Việt–Anh & Lịch Trả nợ Vay (0đ)' : 'Bilingual Money-to-Words & Loan Schedule',
+              keywords: 'doc so tien bang chu song ngu tieng anh vay von tra gop',
+              subtitle: isVi ? 'Đổi số thành chữ VND/USD/EUR + lịch gốc lãi ngân hàng' : 'Spell currency VI/EN & amortization table',
+              onRun: () => openTool('money_loan_pro'),
+            },
+          ]
+        : []),
+      {
+        id: 'nav_account',
+        group: 'navigation',
+        label: isVi ? 'Tài khoản, Thời hạn gói, Hoa hồng & Đổi Voucher' : 'Member Account, Affiliate & Vouchers',
+        keywords: 'tai khoan goi cuoc het han hoa hong gioi thieu tich diem voucher',
+        onRun: () => {
+          setActiveDocId(null);
+          setSection('account');
+        },
       },
       {
         id: 'nav_hub',
@@ -1693,6 +1818,138 @@ function VinaOfficeApp() {
           onClose={() => setProOfficeModal(null)}
           onCreateWordDoc={(docTitle, wordPayload, folder) => {
             handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Báo cáo Định kỳ');
+            setProOfficeModal(null);
+          }}
+        />
+      )}
+
+      {proOfficeModal === 'vn_encoding' && (
+        <VnEncodingConverterModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onInsertHtml={(html, docTitle) => {
+            handleCreateCustomDoc(
+              'word',
+              docTitle || (lang === 'vi' ? 'Văn bản đã chuyển mã Unicode' : 'Converted Unicode Document'),
+              { ...createBlankWordPayload(), html },
+              'Chuyển mã Font VN'
+            );
+            setProOfficeModal(null);
+          }}
+        />
+      )}
+
+      {proOfficeModal === 'clause_library' && (
+        <ClauseSnippetLibraryModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onInsertHtml={(html, docTitle) => {
+            handleCreateCustomDoc(
+              'word',
+              docTitle || (lang === 'vi' ? 'Điều khoản Hợp đồng Mẫu' : 'Contract Clause'),
+              { ...createBlankWordPayload(), html },
+              'Thư viện Điều khoản'
+            );
+            setProOfficeModal(null);
+          }}
+        />
+      )}
+
+      {proOfficeModal === 'gantt_pro' && (
+        <GanttTimelineProModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onInsertHtml={(html, docTitle) => {
+            handleCreateCustomDoc(
+              'word',
+              docTitle || 'Tiến độ Dự án Gantt',
+              { ...createBlankWordPayload(), html },
+              'Quản lý Dự án'
+            );
+            setProOfficeModal(null);
+          }}
+          onExportSheet={(sheetTitle, headers, rows) => {
+            const cells: Record<string, string> = {};
+            const styles: ExcelPayload['sheets'][number]['styles'] = {};
+            headers.forEach((h, cIdx) => {
+              const col = String.fromCharCode(65 + cIdx);
+              cells[`${col}1`] = h;
+              styles[`${col}1`] = { bold: true, bg: '#eff6ff', color: '#1e3a8a', align: 'center' };
+            });
+            rows.forEach((row, rIdx) => {
+              row.forEach((val, cIdx) => {
+                const col = String.fromCharCode(65 + cIdx);
+                cells[`${col}${rIdx + 2}`] = val;
+              });
+            });
+            const sid = `sheet_gantt_${Date.now()}`;
+            handleCreateCustomDoc(
+              'excel',
+              sheetTitle,
+              {
+                activeSheetId: sid,
+                sheets: [{ id: sid, name: 'Gantt Pro', cells, styles, freezeRow1: true, colCount: Math.max(8, headers.length) }],
+              },
+              'Quản lý Dự án'
+            );
+            setProOfficeModal(null);
+          }}
+        />
+      )}
+
+      {proOfficeModal === 'debt_reminder' && (
+        <DebtReminderVietQrModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onInsertHtml={(html, docTitle) => {
+            handleCreateCustomDoc(
+              'word',
+              docTitle || 'Thông báo Đối chiếu Công nợ',
+              { ...createBlankWordPayload(), html },
+              'Công nợ & VietQR'
+            );
+            setProOfficeModal(null);
+          }}
+        />
+      )}
+
+      {proOfficeModal === 'money_loan_pro' && (
+        <MoneyWordsAndLoanProModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onInsertHtml={(html, docTitle) => {
+            handleCreateCustomDoc(
+              'word',
+              docTitle || 'Bảng Đọc số tiền & Lịch trả nợ',
+              { ...createBlankWordPayload(), html },
+              'Tài chính & Kế toán'
+            );
+            setProOfficeModal(null);
+          }}
+          onExportSheet={(sheetTitle, headers, rows) => {
+            const cells: Record<string, string> = {};
+            const styles: ExcelPayload['sheets'][number]['styles'] = {};
+            headers.forEach((h, cIdx) => {
+              const col = String.fromCharCode(65 + cIdx);
+              cells[`${col}1`] = h;
+              styles[`${col}1`] = { bold: true, bg: '#ecfdf5', color: '#065f46', align: 'center' };
+            });
+            rows.forEach((row, rIdx) => {
+              row.forEach((val, cIdx) => {
+                const col = String.fromCharCode(65 + cIdx);
+                cells[`${col}${rIdx + 2}`] = val;
+              });
+            });
+            const sid = `sheet_loan_${Date.now()}`;
+            handleCreateCustomDoc(
+              'excel',
+              sheetTitle,
+              {
+                activeSheetId: sid,
+                sheets: [{ id: sid, name: 'Lịch trả nợ', cells, styles, freezeRow1: true, colCount: Math.max(8, headers.length) }],
+              },
+              'Tài chính & Kế toán'
+            );
             setProOfficeModal(null);
           }}
         />
@@ -2149,37 +2406,40 @@ function VinaOfficeApp() {
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
         {(
           [
-            { id: 'hub', icon: FolderOpen, label: t(lang, 'navDashboard') },
-            { id: 'landing', icon: Megaphone, label: lang === 'vi' ? 'Trang giới thiệu & Bán hàng' : 'Product Sales Page' },
-            { id: 'templates', icon: Sparkles, label: lang === 'vi' ? 'Kho mẫu tài liệu' : 'Template Gallery' },
-            { id: 'word', icon: FileText, label: t(lang, 'navWord') },
-            { id: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel') },
-            { id: 'ppt', icon: Presentation, label: t(lang, 'navPpt') },
-            { id: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích' : 'Converters & Tools' },
-            { id: 'security', icon: ShieldCheck, label: t(lang, 'navSecurity') },
-            { id: 'plans', icon: Headphones, label: t(lang, 'navPlans') },
-          ] as const
-        ).map((item) => {
-          const active = section === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setSection(item.id);
-                setMobileMenuOpen(false);
-              }}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                active
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
-                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              <item.icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+            { id: 'hub' as const, icon: FolderOpen, label: t(lang, 'navDashboard') },
+            { id: 'landing' as const, icon: Megaphone, label: lang === 'vi' ? 'Trang giới thiệu & Bán hàng' : 'Product Sales Page' },
+            { id: 'templates' as const, modKey: 'templates', icon: Sparkles, label: lang === 'vi' ? 'Kho mẫu tài liệu' : 'Template Gallery' },
+            { id: 'word' as const, modKey: 'word', icon: FileText, label: t(lang, 'navWord') },
+            { id: 'excel' as const, modKey: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel') },
+            { id: 'ppt' as const, modKey: 'ppt', icon: Presentation, label: t(lang, 'navPpt') },
+            { id: 'converters' as const, modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích' : 'Converters & Tools' },
+            { id: 'account' as const, icon: UserCheck, label: lang === 'vi' ? 'Tài khoản & Điểm thưởng' : 'Account & Rewards' },
+            { id: 'security' as const, icon: ShieldCheck, label: t(lang, 'navSecurity') },
+            { id: 'plans' as const, icon: Headphones, label: t(lang, 'navPlans') },
+          ]
+        )
+          .filter((item) => !('modKey' in item && item.modKey && (cmsConfig.disabledModules || []).includes(item.modKey)))
+          .map((item) => {
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setSection(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                <item.icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
 
         {isAdmin && (
           <div className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-800">
@@ -2476,6 +2736,43 @@ function VinaOfficeApp() {
           </div>
         )}
 
+        {/* Automatic Subscription Expiry Reminder Banner */}
+        {(() => {
+          const expStatus = getSubscriptionExpiryStatus(userProfile);
+          if (!user || (!expStatus.isExpired && !expStatus.isExpiringSoon)) return null;
+          return (
+            <div
+              className={`px-4 sm:px-6 py-2 text-xs font-medium flex flex-wrap items-center justify-between gap-2 border-b ${
+                expStatus.isExpired
+                  ? 'bg-red-50 dark:bg-red-950/60 border-red-200 dark:border-red-900 text-red-800 dark:text-red-200'
+                  : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-900 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {expStatus.isExpired
+                    ? lang === 'vi'
+                      ? 'Gói dịch vụ của bạn đã hết hạn sử dụng. Gia hạn ngay để giữ liền mạch lưu trữ Cloud & tính năng Pro.'
+                      : 'Your subscription plan has expired. Renew now.'
+                    : lang === 'vi'
+                    ? `Nhắc gia hạn: Gói ${getPlanDisplayLabel(userProfile?.plan, 'vi')} còn ${expStatus.daysLeft} ngày nữa sẽ hết hạn (${new Date(
+                        userProfile?.planExpiresAt || 0
+                      ).toLocaleDateString('vi-VN')}).`
+                    : `Renewal reminder: Your plan expires in ${expStatus.daysLeft} days.`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSection('account')}
+                className="px-2.5 py-1 rounded bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold shrink-0"
+              >
+                {lang === 'vi' ? 'Quản lý & Gia hạn →' : 'Manage & Renew →'}
+              </button>
+            </div>
+          );
+        })()}
+
         {/* Dashboard Cloud Sync Error Banner */}
         {syncError && (
           <div className="px-4 sm:px-6 py-2 bg-red-50 dark:bg-red-950/60 border-b border-red-200 dark:border-red-900 text-red-700 dark:text-red-200 text-xs flex items-center justify-between gap-3">
@@ -2501,7 +2798,47 @@ function VinaOfficeApp() {
               lang={lang}
               cmsConfig={cmsConfig}
               onCmsConfigSaved={setCmsConfig}
+              adminPermissions={adminPermissions}
+              isSuperAdmin={isSuperAdmin}
             />
+          ) : section === 'account' ? (
+            user && userProfile ? (
+              <MemberAccountView
+                user={user}
+                lang={lang}
+                profile={userProfile}
+                cmsConfig={cmsConfig}
+                onProfileUpdated={setUserProfile}
+                onOpenPlans={() => setSection('plans')}
+                onRequestRenewTicket={async (subject, message) => {
+                  await handleSubmitTicket(subject, message, 'high');
+                }}
+              />
+            ) : (
+              <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
+                  <UserCheck className="w-6 h-6" />
+                </div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {lang === 'vi'
+                    ? 'Đăng nhập để quản trị Tài khoản, Hoa hồng & Điểm thưởng'
+                    : 'Sign in to access Member Account & Rewards'}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {lang === 'vi'
+                    ? 'Theo dõi thời hạn sử dụng gói, bật nhắc gia hạn tự động, lấy link giới thiệu hưởng hoa hồng và đổi điểm lấy Voucher Highlands, Grab, Shopee.'
+                    : 'Track subscription expiry, affiliate commissions, and redeem loyalty points for partner vouchers.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>{t(lang, 'signInGoogle')}</span>
+                </button>
+              </div>
+            )
           ) : section === 'templates' ? (
             <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -2768,9 +3105,13 @@ function VinaOfficeApp() {
                 ))}
               </section>
 
-              {/* Unified Categorized Office Utilities Directory (34 Tools organized into clean tabs + live search) */}
+              {/* Unified Categorized Office Utilities Directory (39 Tools organized into clean tabs + live search + Admin CMS Feature Flags) */}
               {section === 'hub' && (
-                <OfficeUtilitiesDirectory lang={lang} onLaunchTool={handleLaunchUnifiedTool} />
+                <OfficeUtilitiesDirectory
+                  lang={lang}
+                  onLaunchTool={handleLaunchUnifiedTool}
+                  disabledToolIds={cmsConfig.disabledTools || []}
+                />
               )}
 
               {/* Featured Multi-Format Templates Strip (Visual Cover Thumbnails + SVG Charts/Diagrams) */}

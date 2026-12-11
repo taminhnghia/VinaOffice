@@ -134,6 +134,14 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
   const [presenting, setPresenting] = useState(false);
   const [showPresenterNotes, setShowPresenterNotes] = useState(false);
+  const [presenterViewMode, setPresenterViewMode] = useState(false);
+  const [laserEnabled, setLaserEnabled] = useState(false);
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
+  const [presenterSeconds, setPresenterSeconds] = useState(0);
+  const [timerRunning, setTimerRunning] = useState(true);
+  const [showMasterModal, setShowMasterModal] = useState(false);
+  const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
+  const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
   const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
   const [dragging, setDragging] = useState<{
     id: string;
@@ -142,6 +150,17 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     origX: number;
     origY: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (!presenting) {
+      setPresenterSeconds(0);
+      setLaserPos(null);
+      return;
+    }
+    if (!timerRunning) return;
+    const id = window.setInterval(() => setPresenterSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [presenting, timerRunning]);
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const undoStackRef = useRef<PptPayload[]>([]);
   const redoStackRef = useRef<PptPayload[]>([]);
@@ -480,13 +499,63 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragging || !canvasRef.current) return;
+    if (!dragging || !canvasRef.current || !activeSlide) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const dxPct = ((e.clientX - dragging.startX) / rect.width) * 100;
     const dyPct = ((e.clientY - dragging.startY) / rect.height) * 100;
-    const nextX = Math.max(0, Math.min(90, Math.round((dragging.origX + dxPct) * 10) / 10));
-    const nextY = Math.max(0, Math.min(90, Math.round((dragging.origY + dyPct) * 10) / 10));
+    let nextX = Math.max(0, Math.min(90, Math.round((dragging.origX + dxPct) * 10) / 10));
+    let nextY = Math.max(0, Math.min(90, Math.round((dragging.origY + dyPct) * 10) / 10));
+
+    // Smart magnetic snap guides (canvas center + sibling alignment within 1.5%)
+    const currentEl = activeSlide.elements.find((el) => el.id === dragging.id);
+    let gX: number | null = null;
+    let gY: number | null = null;
+    if (currentEl) {
+      const centerX = nextX + currentEl.w / 2;
+      const centerY = nextY + currentEl.h / 2;
+      if (Math.abs(centerX - 50) <= 1.5) {
+        nextX = Math.round((50 - currentEl.w / 2) * 10) / 10;
+        gX = 50;
+      }
+      if (Math.abs(centerY - 50) <= 1.5) {
+        nextY = Math.round((50 - currentEl.h / 2) * 10) / 10;
+        gY = 50;
+      }
+      for (const sib of activeSlide.elements) {
+        if (sib.id === currentEl.id) continue;
+        if (gX === null && Math.abs(nextX - sib.x) <= 1.2) {
+          nextX = sib.x;
+          gX = sib.x;
+        }
+        if (gY === null && Math.abs(nextY - sib.y) <= 1.2) {
+          nextY = sib.y;
+          gY = sib.y;
+        }
+      }
+    }
+    setSnapGuideX(gX);
+    setSnapGuideY(gY);
     updateElement(dragging.id, { x: nextX, y: nextY });
+  };
+
+  const distributeElements = (axis: 'horizontal' | 'vertical') => {
+    if (!activeSlide || activeSlide.elements.length < 3) return;
+    const sorted = [...activeSlide.elements].sort((a, b) => (axis === 'horizontal' ? a.x - b.x : a.y - b.y));
+    const first = sorted[0];
+    const last = sorted[sorted.length - 1];
+    const start = axis === 'horizontal' ? first.x : first.y;
+    const end = axis === 'horizontal' ? last.x : last.y;
+    const step = (end - start) / (sorted.length - 1);
+    const posMap = new Map<string, number>();
+    sorted.forEach((el, i) => posMap.set(el.id, Math.round((start + step * i) * 10) / 10));
+    updateSlide(activeIdx, (s) => ({
+      ...s,
+      elements: s.elements.map((el) =>
+        axis === 'horizontal'
+          ? { ...el, x: posMap.get(el.id) ?? el.x }
+          : { ...el, y: posMap.get(el.id) ?? el.y }
+      ),
+    }));
   };
 
   const buildSlidesInnerHtml = () =>
@@ -1067,8 +1136,18 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           <option value="fade">Fade</option>
           <option value="slide">Slide</option>
           <option value="zoom">Zoom</option>
+          <option value="morph">Morph Pro</option>
           <option value="none">None</option>
         </select>
+
+        <button
+          type="button"
+          onClick={() => setShowMasterModal(true)}
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap shrink-0"
+          title="Cài Logo, Màu thương hiệu, Font chữ & Chân trang đồng bộ toàn bộ Slide"
+        >
+          <span>{lang === 'vi' ? 'Slide Master' : 'Slide Master'}</span>
+        </button>
 
         <div className="flex items-center gap-1.5 ml-auto shrink-0">
           <button
@@ -1172,6 +1251,14 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               className="w-12 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
             />
           </label>
+          <div className="flex items-center gap-1 pl-2 border-l border-slate-200 dark:border-slate-700">
+            <button type="button" onClick={() => updateElement(selectedEl.id, { x: 4 })} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Căn mép trái Slide">Trái</button>
+            <button type="button" onClick={() => updateElement(selectedEl.id, { x: Math.max(0, Math.round((50 - selectedEl.w / 2) * 10) / 10) })} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Căn giữa ngang Slide">Giữa H</button>
+            <button type="button" onClick={() => updateElement(selectedEl.id, { x: Math.max(0, Math.round((96 - selectedEl.w) * 10) / 10) })} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Căn mép phải Slide">Phải</button>
+            <button type="button" onClick={() => updateElement(selectedEl.id, { y: Math.max(0, Math.round((50 - selectedEl.h / 2) * 10) / 10) })} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Căn giữa dọc Slide">Giữa V</button>
+            <button type="button" onClick={() => distributeElements('horizontal')} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Dàn đều khoảng cách ngang (3+ đối tượng)">Dàn H</button>
+            <button type="button" onClick={() => distributeElements('vertical')} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Dàn đều khoảng cách dọc (3+ đối tượng)">Dàn V</button>
+          </div>
           <button
             type="button"
             onClick={deleteSelectedElement}
@@ -1264,7 +1351,11 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             className="flex-1 overflow-hidden p-2 sm:p-6 flex items-center justify-center"
             onClick={() => setSelectedElId(null)}
             onPointerMove={handlePointerMove}
-            onPointerUp={() => setDragging(null)}
+            onPointerUp={() => {
+              setDragging(null);
+              setSnapGuideX(null);
+              setSnapGuideY(null);
+            }}
           >
             {activeSlide && (
               <div
@@ -1282,22 +1373,67 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                     height: '517.5px',
                     transform: `scale(${stageScale})`,
                     backgroundColor: activeSlide.bgOverride || theme.bg,
+                    fontFamily: payload.master?.fontFamily || undefined,
                   }}
                 >
-                  {/* Top subtle brand bar */}
+                  {/* Top subtle brand bar (Slide Master accent override) */}
                   <div
                     className="absolute top-0 inset-x-0 h-1.5"
-                    style={{ backgroundColor: theme.accent }}
+                    style={{ backgroundColor: payload.master?.accentColor || theme.accent }}
                   />
+
+                  {/* Slide Master Header Brand / Logo */}
+                  {(payload.master?.logoUrl || payload.master?.brandName) && (
+                    <div className="absolute top-3 right-4 flex items-center gap-2 pointer-events-none opacity-85">
+                      {payload.master.logoUrl && (
+                        <img
+                          src={payload.master.logoUrl}
+                          alt="Brand logo"
+                          referrerPolicy="no-referrer"
+                          className="h-6 max-w-[96px] object-contain"
+                        />
+                      )}
+                      {payload.master.brandName && (
+                        <span className="text-[11px] font-bold tracking-wide" style={{ color: payload.master.accentColor || theme.headingColor }}>
+                          {payload.master.brandName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Magnetic Smart Alignment Guides */}
+                  {snapGuideX !== null && (
+                    <div
+                      className="absolute top-0 bottom-0 w-px bg-orange-500/90 pointer-events-none z-40"
+                      style={{ left: `${snapGuideX}%` }}
+                    />
+                  )}
+                  {snapGuideY !== null && (
+                    <div
+                      className="absolute left-0 right-0 h-px bg-orange-500/90 pointer-events-none z-40"
+                      style={{ top: `${snapGuideY}%` }}
+                    />
+                  )}
 
                   {activeSlide.elements.map((el) => renderSlideElement(el, true))}
 
-                  <div
-                    className="absolute bottom-2.5 right-4 text-[12px] font-mono tabular-nums opacity-55"
-                    style={{ color: theme.textColor }}
-                  >
-                    {activeIdx + 1} / {slides.length}
-                  </div>
+                  {payload.master?.footerText && (
+                    <div
+                      className="absolute bottom-2.5 left-4 text-[11px] opacity-60 pointer-events-none"
+                      style={{ color: theme.textColor }}
+                    >
+                      {payload.master.footerText}
+                    </div>
+                  )}
+
+                  {(payload.master?.showSlideNumbers ?? true) && (
+                    <div
+                      className="absolute bottom-2.5 right-4 text-[12px] font-mono tabular-nums opacity-55 pointer-events-none"
+                      style={{ color: theme.textColor }}
+                    >
+                      {activeIdx + 1} / {slides.length}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1499,25 +1635,118 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         )}
       </div>
 
-      {/* Fullscreen Presentation Mode Overlay */}
+      {/* Fullscreen Presentation & Presenter View Pro Overlay */}
       {presenting && activeSlide && (
-        <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-8">
-          <div
-            className="relative w-full max-w-[1200px] aspect-video rounded-lg shadow-2xl overflow-hidden transition-all duration-300"
-            style={{ backgroundColor: activeSlide.bgOverride || theme.bg }}
-          >
-            <div className="absolute top-0 inset-x-0 h-1.5" style={{ backgroundColor: theme.accent }} />
-            {activeSlide.elements.map((el) => renderSlideElement(el, false))}
+        <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-6">
+          <div className={`w-full max-w-[1360px] flex-1 min-h-0 flex flex-col ${presenterViewMode ? 'lg:flex-row gap-5 items-center' : 'items-center justify-center'}`}>
+            <div
+              onMouseMove={(e) => {
+                if (!laserEnabled) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                setLaserPos({
+                  x: ((e.clientX - r.left) / r.width) * 100,
+                  y: ((e.clientY - r.top) / r.height) * 100,
+                });
+              }}
+              onMouseLeave={() => setLaserPos(null)}
+              className={`relative w-full ${presenterViewMode ? 'lg:flex-1' : 'max-w-[1200px]'} aspect-video rounded-lg shadow-2xl overflow-hidden transition-all duration-300 ${laserEnabled ? 'cursor-none' : ''}`}
+              style={{
+                backgroundColor: activeSlide.bgOverride || theme.bg,
+                fontFamily: payload.master?.fontFamily || undefined,
+              }}
+            >
+              <div className="absolute top-0 inset-x-0 h-1.5" style={{ backgroundColor: payload.master?.accentColor || theme.accent }} />
+              {payload.master?.brandName && (
+                <div className="absolute top-3 right-4 text-xs font-bold opacity-80" style={{ color: payload.master.accentColor || theme.headingColor }}>
+                  {payload.master.brandName}
+                </div>
+              )}
+              {activeSlide.elements.map((el) => renderSlideElement(el, false))}
+              {payload.master?.footerText && (
+                <div className="absolute bottom-2.5 left-4 text-xs opacity-60" style={{ color: theme.textColor }}>
+                  {payload.master.footerText}
+                </div>
+              )}
+              {(payload.master?.showSlideNumbers ?? true) && (
+                <div className="absolute bottom-2.5 right-4 text-xs font-mono tabular-nums opacity-60" style={{ color: theme.textColor }}>
+                  {activeIdx + 1} / {slides.length}
+                </div>
+              )}
+              {laserEnabled && laserPos && (
+                <div
+                  className="pointer-events-none absolute w-4 h-4 -ml-2 -mt-2 rounded-full bg-red-500 shadow-[0_0_16px_4px_rgba(239,68,68,0.9)] z-50"
+                  style={{ left: `${laserPos.x}%`, top: `${laserPos.y}%` }}
+                />
+              )}
+            </div>
+
+            {presenterViewMode && (
+              <div className="w-full lg:w-80 shrink-0 flex flex-col gap-3 bg-slate-900 border border-slate-800 rounded-xl p-4 text-slate-200 max-h-full overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                  <span className="text-xs font-bold text-orange-400">
+                    {lang === 'vi' ? 'Chế độ Diễn giả (Presenter)' : 'Presenter Console'}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono tabular-nums text-sm font-bold text-white">
+                      {String(Math.floor(presenterSeconds / 60)).padStart(2, '0')}:{String(presenterSeconds % 60).padStart(2, '0')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTimerRunning((v) => !v)}
+                      className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] hover:bg-slate-700"
+                    >
+                      {timerRunning ? 'Tạm dừng' : 'Tiếp'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPresenterSeconds(0)}
+                      className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] hover:bg-slate-700"
+                    >
+                      00:00
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
+                    {lang === 'vi' ? 'Slide tiếp theo' : 'Next slide'}
+                  </div>
+                  {slides[activeIdx + 1] ? (
+                    <div
+                      className="w-full aspect-video rounded-lg border border-slate-700 p-3 flex flex-col justify-center overflow-hidden"
+                      style={{ backgroundColor: slides[activeIdx + 1].bgOverride || theme.bg }}
+                    >
+                      <div className="text-xs font-bold line-clamp-2" style={{ color: theme.headingColor }}>
+                        {slides[activeIdx + 1].elements.find((e) => e.type === 'heading')?.content || slides[activeIdx + 1].title}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-lg border border-dashed border-slate-700 text-center text-xs text-slate-500">
+                      {lang === 'vi' ? 'Đây là slide cuối cùng' : 'End of presentation'}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1">
+                  <div className="text-[11px] font-semibold text-slate-400 mb-1">
+                    {t(lang, 'pptSpeakerNotes')}
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs leading-relaxed text-slate-200 min-h-[110px] whitespace-pre-wrap">
+                    {activeSlide.speakerNotes || (lang === 'vi' ? 'Chưa có ghi chú lời nói cho slide này.' : 'No speaker notes for this slide.')}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {showPresenterNotes && activeSlide.speakerNotes && (
-            <div className="mt-4 max-w-[960px] w-full p-3 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200">
+          {!presenterViewMode && showPresenterNotes && activeSlide.speakerNotes && (
+            <div className="mt-3 max-w-[960px] w-full p-3 rounded-lg bg-slate-900 border border-slate-700 text-xs text-slate-200">
               <span className="font-semibold text-orange-400 mr-2">{t(lang, 'pptSpeakerNotes')}:</span>
               {activeSlide.speakerNotes}
             </div>
           )}
 
-          <div className="mt-5 flex items-center gap-3 bg-slate-900/90 border border-slate-700 px-4 py-2 rounded-lg text-white text-xs">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2 bg-slate-900/95 border border-slate-700 px-4 py-2 rounded-xl text-white text-xs">
             <button
               type="button"
               onClick={() => onChange({ ...payload, activeSlideIndex: Math.max(0, activeIdx - 1) })}
@@ -1540,6 +1769,20 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             <div className="h-4 w-px bg-slate-700 mx-1" />
             <button
               type="button"
+              onClick={() => setPresenterViewMode((v) => !v)}
+              className={`px-2.5 py-1 rounded font-semibold ${presenterViewMode ? 'bg-orange-600 text-white' : 'hover:bg-slate-800'}`}
+            >
+              {lang === 'vi' ? 'Chế độ Diễn giả' : 'Presenter View'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setLaserEnabled((v) => !v)}
+              className={`px-2.5 py-1 rounded font-semibold ${laserEnabled ? 'bg-red-600 text-white' : 'hover:bg-slate-800'}`}
+            >
+              {lang === 'vi' ? 'Bút Laser đỏ' : 'Laser Pointer'}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowPresenterNotes((v) => !v)}
               className="px-2 py-1 rounded hover:bg-slate-800"
             >
@@ -1553,6 +1796,92 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             >
               ESC · {t(lang, 'close')}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Slide Master & Brand Kit Modal */}
+      {showMasterModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {lang === 'vi' ? 'Slide Master & Bộ nhận diện Thương hiệu' : 'Slide Master & Brand Kit'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {lang === 'vi' ? 'Áp dụng đồng bộ lên toàn bộ slide trong bài thuyết trình' : 'Sync branding across every slide in this deck'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowMasterModal(false)} className="p-1 text-slate-400 hover:text-slate-700">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">{lang === 'vi' ? 'Tên thương hiệu / Công ty (Góc phải trên)' : 'Brand Name'}</span>
+                <input
+                  type="text"
+                  value={payload.master?.brandName || ''}
+                  onChange={(e) => onChange({ ...payload, master: { ...(payload.master || {}), brandName: e.target.value } })}
+                  placeholder="VD: VINAOFFICE CORP"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">{lang === 'vi' ? 'Chân trang cố định (Footer)' : 'Slide Footer'}</span>
+                <input
+                  type="text"
+                  value={payload.master?.footerText || ''}
+                  onChange={(e) => onChange({ ...payload, master: { ...(payload.master || {}), footerText: e.target.value } })}
+                  placeholder="VD: Tài liệu lưu hành nội bộ © 2026"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">{lang === 'vi' ? 'Màu nhấn thương hiệu' : 'Brand Accent'}</span>
+                  <input
+                    type="color"
+                    value={payload.master?.accentColor || theme.accent}
+                    onChange={(e) => onChange({ ...payload, master: { ...(payload.master || {}), accentColor: e.target.value } })}
+                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">{lang === 'vi' ? 'Phông chữ toàn bộ Slide' : 'Global Font'}</span>
+                  <select
+                    value={payload.master?.fontFamily || ''}
+                    onChange={(e) => onChange({ ...payload, master: { ...(payload.master || {}), fontFamily: e.target.value || undefined } })}
+                    className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                  >
+                    <option value="">Mặc định giao diện</option>
+                    <option value="'Plus Jakarta Sans', sans-serif">Plus Jakarta Sans</option>
+                    <option value="'Be Vietnam Pro', sans-serif">Be Vietnam Pro</option>
+                    <option value="'Times New Roman', serif">Times New Roman</option>
+                    <option value="'Merriweather', serif">Merriweather</option>
+                  </select>
+                </label>
+              </div>
+              <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={payload.master?.showSlideNumbers ?? true}
+                  onChange={(e) => onChange({ ...payload, master: { ...(payload.master || {}), showSlideNumbers: e.target.checked } })}
+                  className="rounded border-slate-300 text-orange-600"
+                />
+                <span>{lang === 'vi' ? 'Hiển thị số thứ tự trang ở góc phải dưới' : 'Show slide numbers in bottom-right'}</span>
+              </label>
+            </div>
+            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
+              <button
+                type="button"
+                onClick={() => setShowMasterModal(false)}
+                className="px-4 py-2 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold"
+              >
+                {lang === 'vi' ? 'Xong' : 'Done'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -2,137 +2,66 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user account profile storing role (admin/member), subscription plan, status, and preferences.",
+      "description": "Private user account profile storing role, subscription plan, expiry date, reminder preference, referral code, commission wallet, loyalty points, and status.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "photoURL": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "preferredLang": {
-          "type": "string",
-          "enum": ["vi", "en"]
-        },
-        "plan": {
-          "type": "string",
-          "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"]
-        },
-        "role": {
-          "type": "string",
-          "enum": ["member", "admin"]
-        },
-        "accountStatus": {
-          "type": "string",
-          "enum": ["active", "suspended"]
-        },
-        "orgName": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "preferredLang": { "type": "string", "enum": ["vi", "en"] },
+        "plan": { "type": "string", "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"] },
+        "planExpiresAt": { "type": "number", "description": "Subscription expiration epoch milliseconds (0 for lifetime/free)." },
+        "expiryReminderDays": { "type": "number", "description": "Days prior to expiry to display renewal reminder banner (1-60)." },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
+        "referredByCode": { "type": "string", "maxLength": 24 },
+        "referredCount": { "type": "number" },
+        "commissionBalance": { "type": "number" },
+        "commissionTotalEarned": { "type": "number" },
+        "loyaltyPoints": { "type": "number" },
+        "role": { "type": "string", "enum": ["member", "admin"] },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "orgName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "email", "preferredLang", "plan", "createdAt", "updatedAt"]
     },
     "AdminMember": {
       "title": "AdminMember",
-      "description": "Authorized CMS administrator allowlist record checked by Firestore isAdmin() helper.",
+      "description": "Authorized CMS administrator allowlist record with granular RBAC tier and permission flags.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "grantedBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "adminTier": { "type": "string", "enum": ["super_admin", "ops_manager", "finance_admin", "support_admin"] },
+        "permissions": { "type": "array", "description": "Bounded list (<=12) of Admin CMS module permissions." },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "displayName", "grantedBy", "createdAt"]
     },
     "CmsConfig": {
       "title": "CmsConfig",
-      "description": "Global CMS pricing configuration and system announcement banner managed exclusively by admins.",
+      "description": "Global CMS pricing, announcement banner, feature/utility toggles, and affiliate/loyalty rates managed by admins.",
       "type": "object",
       "properties": {
-        "announcementEnabled": {
-          "type": "boolean"
-        },
-        "announcementText": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "announcementType": {
-          "type": "string",
-          "enum": ["info", "promo", "warning"]
-        },
-        "studentPriceMonthly": {
-          "type": "number"
-        },
-        "basicPriceMonthly": {
-          "type": "number"
-        },
-        "proPriceMonthly": {
-          "type": "number"
-        },
-        "enterprisePriceMonthly": {
-          "type": "number"
-        },
-        "annualDiscountPct": {
-          "type": "number"
-        },
-        "supportHotline": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "updatedBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "announcementEnabled": { "type": "boolean" },
+        "announcementText": { "type": "string", "maxLength": 300 },
+        "announcementType": { "type": "string", "enum": ["info", "promo", "warning"] },
+        "studentPriceMonthly": { "type": "number" },
+        "basicPriceMonthly": { "type": "number" },
+        "proPriceMonthly": { "type": "number" },
+        "enterprisePriceMonthly": { "type": "number" },
+        "annualDiscountPct": { "type": "number" },
+        "supportHotline": { "type": "string", "maxLength": 120 },
+        "disabledTools": { "type": "array", "description": "Bounded list (<=60) of globally disabled office utility IDs." },
+        "disabledModules": { "type": "array", "description": "Bounded list (<=12) of globally disabled core module IDs." },
+        "commissionRatePct": { "type": "number" },
+        "pointsPerReferral": { "type": "number" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "announcementEnabled",
@@ -148,117 +77,96 @@
         "updatedAt"
       ]
     },
+    "PartnerVoucher": {
+      "title": "PartnerVoucher",
+      "description": "Partner reward voucher catalog redeemable with member loyalty points.",
+      "type": "object",
+      "properties": {
+        "partnerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "enum": ["coffee_food", "shopping", "travel", "tech_office", "education"] },
+        "pointsCost": { "type": "number" },
+        "faceValueVnd": { "type": "number" },
+        "codePrefix": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "stock": { "type": "number" },
+        "active": { "type": "boolean" },
+        "expiresAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["partnerName", "title", "description", "category", "pointsCost", "faceValueVnd", "codePrefix", "stock", "active", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "VoucherRedemption": {
+      "title": "VoucherRedemption",
+      "description": "Member loyalty point redemption record issuing a partner voucher code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "voucherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "voucherTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "pointsCost": { "type": "number" },
+        "voucherCode": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["issued", "used", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "userName", "voucherId", "partnerName", "voucherTitle", "pointsCost", "voucherCode", "status", "createdAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Affiliate referral submission tracking commission and loyalty points for referring members.",
+      "type": "object",
+      "properties": {
+        "referrerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referrerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "refereeEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "refereeName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "planPurchased": { "type": "string", "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"] },
+        "commissionVnd": { "type": "number" },
+        "pointsAwarded": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "paid", "rejected"] },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUid", "referrerEmail", "referralCode", "refereeEmail", "refereeName", "planPurchased", "commissionVnd", "pointsAwarded", "status", "note", "createdAt", "updatedAt"]
+    },
     "OfficeDocument": {
       "title": "OfficeDocument",
       "description": "Cloud-synced Word document, Excel spreadsheet, or PowerPoint presentation.",
       "type": "object",
       "properties": {
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "type": {
-          "type": "string",
-          "enum": ["word", "excel", "ppt"]
-        },
-        "folder": {
-          "type": "string",
-          "maxLength": 60
-        },
-        "starred": {
-          "type": "boolean"
-        },
-        "confidential": {
-          "type": "boolean"
-        },
-        "shareMode": {
-          "type": "string",
-          "enum": ["private", "team_view", "team_edit"]
-        },
-        "collaboratorEmails": {
-          "type": "array",
-          "description": "Bounded list of up to 20 invited collaborator emails."
-        },
-        "payload": {
-          "type": "object",
-          "description": "Structured native map containing Word HTML/settings, Excel workbook sheets, or PowerPoint slides."
-        },
-        "lastEditedBy": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "type": { "type": "string", "enum": ["word", "excel", "ppt"] },
+        "folder": { "type": "string", "maxLength": 60 },
+        "starred": { "type": "boolean" },
+        "confidential": { "type": "boolean" },
+        "shareMode": { "type": "string", "enum": ["private", "team_view", "team_edit"] },
+        "collaboratorEmails": { "type": "array", "description": "Bounded list of up to 20 invited collaborator emails." },
+        "payload": { "type": "object" },
+        "lastEditedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "ownerId",
-        "ownerName",
-        "title",
-        "type",
-        "folder",
-        "starred",
-        "confidential",
-        "shareMode",
-        "collaboratorEmails",
-        "payload",
-        "lastEditedBy",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["ownerId", "ownerName", "title", "type", "folder", "starred", "confidential", "shareMode", "collaboratorEmails", "payload", "lastEditedBy", "createdAt", "updatedAt"]
     },
     "DocumentComment": {
       "title": "DocumentComment",
       "description": "Collaborative review comment on a document.",
       "type": "object",
       "properties": {
-        "docId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "authorId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "authorName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "text": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2000
-        },
-        "resolved": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["docId", "authorId", "authorName", "text", "resolved", "createdAt"]
     },
@@ -267,35 +175,12 @@
       "description": "Point-in-time snapshot of an office document for version history restoration.",
       "type": "object",
       "properties": {
-        "docId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "authorId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "authorName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "label": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 120
-        },
-        "payload": {
-          "type": "object"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "payload": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["docId", "authorId", "authorName", "label", "payload", "createdAt"]
     },
@@ -304,90 +189,31 @@
       "description": "24/7 enterprise customer support ticket.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "userName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "subject": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "message": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4000
-        },
-        "priority": {
-          "type": "string",
-          "enum": ["normal", "high", "urgent"]
-        },
-        "status": {
-          "type": "string",
-          "enum": ["open", "resolved"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "userName", "subject", "message", "priority", "status", "createdAt", "updatedAt"]
     },
     "TrialLead": {
       "title": "TrialLead",
-      "description": "1-tap free trial email lead captured from the landing page for Admin CMS upsell outreach (write-only dropbox for visitors, admin-only read/manage).",
+      "description": "1-tap free trial email lead captured from the landing page for Admin CMS upsell outreach.",
       "type": "object",
       "properties": {
-        "email": {
-          "type": "string",
-          "format": "email",
-          "minLength": 5,
-          "maxLength": 160,
-          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
-        },
-        "source": {
-          "type": "string",
-          "enum": ["landing_hero", "landing_modal", "landing_template", "workspace_prompt"]
-        },
-        "templateId": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "lang": {
-          "type": "string",
-          "enum": ["vi", "en"]
-        },
-        "status": {
-          "type": "string",
-          "enum": ["new", "contacted", "converted", "unsubscribed"]
-        },
-        "note": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "utmSource": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
+        "source": { "type": "string", "enum": ["landing_hero", "landing_modal", "landing_template", "workspace_prompt"] },
+        "templateId": { "type": "string", "maxLength": 80 },
+        "lang": { "type": "string", "enum": ["vi", "en"] },
+        "status": { "type": "string", "enum": ["new", "contacted", "converted", "unsubscribed"] },
+        "note": { "type": "string", "maxLength": 500 },
+        "utmSource": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "source", "templateId", "lang", "status", "note", "utmSource", "createdAt", "updatedAt"]
     }
@@ -395,15 +221,27 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user account profiles, RBAC role, account status, and subscription plan."
+      "description": "Private user account profiles, plan expiry, referral/commission wallet, loyalty points, and status."
     },
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminMember" },
-      "description": "Admin CMS role allowlist readable only by self/admin and writable exclusively by verified admins."
+      "description": "Granular RBAC Admin CMS allowlist with tier and module permissions."
     },
     "/cmsConfig/{configId}": {
       "schema": { "$ref": "#/entities/CmsConfig" },
-      "description": "Public non-PII pricing tier overrides and system announcement banner editable only by admins."
+      "description": "Public non-PII pricing, feature/utility toggles, and affiliate/loyalty rates editable only by authorized admins."
+    },
+    "/partnerVouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/PartnerVoucher" },
+      "description": "Partner voucher catalog readable by members and managed by admins with rewards permission."
+    },
+    "/voucherRedemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/VoucherRedemption" },
+      "description": "Member voucher redemptions isolated to owner or rewards-authorized admins."
+    },
+    "/referralEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Affiliate referral records isolated to referrer or rewards/users-authorized admins."
     },
     "/documents/{docId}": {
       "schema": { "$ref": "#/entities/OfficeDocument" },
@@ -423,7 +261,7 @@
     },
     "/trialLeads/{leadId}": {
       "schema": { "$ref": "#/entities/TrialLead" },
-      "description": "1-tap free trial email leads captured for upsell CRM; write-only dropbox on create, strictly admin-only read, list, update, and delete."
+      "description": "1-tap free trial email leads captured for upsell CRM; write-only dropbox on create, strictly admin-only read/manage."
     }
   }
 }

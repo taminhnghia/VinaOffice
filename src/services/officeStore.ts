@@ -13,15 +13,20 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   AdminMemberRecord,
+  AdminPermission,
+  AdminTier,
   AppLanguage,
   CmsConfigData,
   DocumentComment,
   DocumentVersion,
   OfficeDocument,
+  PartnerVoucherItem,
+  ReferralRecordItem,
   SubscriptionPlanId,
   SupportTicketItem,
   TrialLeadItem,
@@ -29,10 +34,48 @@ import type {
   TrialLeadStatus,
   UserAccountProfile,
   UserRole,
+  VoucherRedemptionItem,
 } from '../types';
 
 export const SUPER_ADMIN_EMAILS = ['tmn26101980@gmail.com', 'taminhnghia.com@gmail.com'] as const;
 export const SUPER_ADMIN_EMAIL = SUPER_ADMIN_EMAILS[0];
+
+export const ALL_ADMIN_PERMISSIONS: AdminPermission[] = [
+  'overview',
+  'users',
+  'features',
+  'rewards',
+  'leads',
+  'tickets',
+  'pricing',
+  'rbac',
+];
+
+export const ADMIN_TIER_PRESETS: Record<
+  AdminTier,
+  { labelVi: string; labelEn: string; permissions: AdminPermission[] }
+> = {
+  super_admin: {
+    labelVi: 'Super Admin (Toàn quyền)',
+    labelEn: 'Super Admin (Full)',
+    permissions: ['overview', 'users', 'features', 'rewards', 'leads', 'tickets', 'pricing', 'rbac'],
+  },
+  ops_manager: {
+    labelVi: 'Quản lý Vận hành & Tính năng',
+    labelEn: 'Operations & Features Manager',
+    permissions: ['overview', 'users', 'features', 'pricing', 'tickets'],
+  },
+  finance_admin: {
+    labelVi: 'Tài chính, Voucher & Affiliate',
+    labelEn: 'Finance, Vouchers & Affiliate',
+    permissions: ['overview', 'rewards', 'pricing', 'leads'],
+  },
+  support_admin: {
+    labelVi: 'CSKH, Upsell & Hỗ trợ',
+    labelEn: 'Customer Success & Support',
+    permissions: ['overview', 'leads', 'tickets'],
+  },
+};
 
 export function isSuperAdminEmail(email?: string | null): boolean {
   if (!email) return false;
@@ -50,6 +93,10 @@ export const DEFAULT_CMS_CONFIG: CmsConfigData = {
   enterprisePriceMonthly: 129000,
   annualDiscountPct: 20,
   supportHotline: '1900 6868 · support@vinaoffice.vn',
+  disabledTools: [],
+  disabledModules: [],
+  commissionRatePct: 15,
+  pointsPerReferral: 200,
   updatedBy: 'System',
   updatedAt: Date.now(),
 };
@@ -128,6 +175,12 @@ function prepareCleanPayload(payload: OfficeDocument['payload']): Record<string,
   return safeMap;
 }
 
+function generateReferralCode(uid: string): string {
+  const clean = uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6);
+  const rand = Math.random().toString(36).slice(2, 5).toUpperCase();
+  return `VO${(clean + rand).slice(0, 6)}`;
+}
+
 function mapUserProfile(id: string, data: Record<string, unknown>): UserAccountProfile {
   const email = String(data.email || '');
   const isSuper = isSuperAdminEmail(email);
@@ -138,6 +191,14 @@ function mapUserProfile(id: string, data: Record<string, unknown>): UserAccountP
     photoURL: data.photoURL ? String(data.photoURL) : undefined,
     preferredLang: data.preferredLang === 'en' ? 'en' : 'vi',
     plan: (data.plan as SubscriptionPlanId) || 'student_free',
+    planExpiresAt: typeof data.planExpiresAt === 'number' ? data.planExpiresAt : 0,
+    expiryReminderDays: typeof data.expiryReminderDays === 'number' ? data.expiryReminderDays : 7,
+    referralCode: data.referralCode ? String(data.referralCode) : undefined,
+    referredByCode: data.referredByCode ? String(data.referredByCode) : undefined,
+    referredCount: typeof data.referredCount === 'number' ? data.referredCount : 0,
+    commissionBalance: typeof data.commissionBalance === 'number' ? data.commissionBalance : 0,
+    commissionTotalEarned: typeof data.commissionTotalEarned === 'number' ? data.commissionTotalEarned : 0,
+    loyaltyPoints: typeof data.loyaltyPoints === 'number' ? data.loyaltyPoints : 0,
     role: isSuper ? 'admin' : data.role === 'admin' ? 'admin' : 'member',
     accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
     orgName: data.orgName ? String(data.orgName) : undefined,
@@ -146,19 +207,55 @@ function mapUserProfile(id: string, data: Record<string, unknown>): UserAccountP
   };
 }
 
-export async function checkUserIsAdmin(user: User): Promise<boolean> {
+export interface AdminAccessInfo {
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  tier: AdminTier;
+  permissions: AdminPermission[];
+}
+
+export async function getCurrentAdminAccess(user: User): Promise<AdminAccessInfo> {
   if (user.emailVerified && isSuperAdminEmail(user.email)) {
-    return true;
+    return {
+      isAdmin: true,
+      isSuperAdmin: true,
+      tier: 'super_admin',
+      permissions: [...ALL_ADMIN_PERMISSIONS],
+    };
   }
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
-    return snap.exists();
+    if (!snap.exists()) {
+      return { isAdmin: false, isSuperAdmin: false, tier: 'support_admin', permissions: [] };
+    }
+    const data = snap.data() as Record<string, unknown>;
+    const tier = (data.adminTier as AdminTier) || 'ops_manager';
+    const rawPerms = Array.isArray(data.permissions)
+      ? (data.permissions.filter((p) =>
+          ALL_ADMIN_PERMISSIONS.includes(p as AdminPermission)
+        ) as AdminPermission[])
+      : [...ALL_ADMIN_PERMISSIONS];
+    return {
+      isAdmin: true,
+      isSuperAdmin: false,
+      tier,
+      permissions: rawPerms.length > 0 ? rawPerms : ['overview'],
+    };
   } catch {
-    return false;
+    return { isAdmin: false, isSuperAdmin: false, tier: 'support_admin', permissions: [] };
   }
 }
 
-export async function ensureUserProfile(user: User, preferredLang: AppLanguage): Promise<UserAccountProfile> {
+export async function checkUserIsAdmin(user: User): Promise<boolean> {
+  const info = await getCurrentAdminAccess(user);
+  return info.isAdmin;
+}
+
+export async function ensureUserProfile(
+  user: User,
+  preferredLang: AppLanguage,
+  capturedRefCode?: string
+): Promise<UserAccountProfile> {
   const path = `users/${user.uid}`;
   try {
     const ref = doc(db, 'users', user.uid);
@@ -166,8 +263,10 @@ export async function ensureUserProfile(user: User, preferredLang: AppLanguage):
     const nextDisplayName = clampString(user.displayName || user.email || 'Người dùng', 100);
     const nextEmail = clampString(user.email || 'user@vinaoffice.vn', 160);
     const nextPhoto = (user.photoURL || '').slice(0, 500);
+    const cleanRefBy = (capturedRefCode || '').trim().toUpperCase().slice(0, 32);
 
     if (!snap.exists()) {
+      const refCode = generateReferralCode(user.uid);
       await setDoc(ref, {
         uid: user.uid,
         displayName: nextDisplayName,
@@ -175,6 +274,14 @@ export async function ensureUserProfile(user: User, preferredLang: AppLanguage):
         photoURL: nextPhoto,
         preferredLang,
         plan: 'student_free',
+        planExpiresAt: 0,
+        expiryReminderDays: 7,
+        referralCode: refCode,
+        referredByCode: cleanRefBy,
+        referredCount: 0,
+        commissionBalance: 0,
+        commissionTotalEarned: 0,
+        loyaltyPoints: 0,
         role: 'member',
         accountStatus: 'active',
         createdAt: serverTimestamp(),
@@ -187,6 +294,14 @@ export async function ensureUserProfile(user: User, preferredLang: AppLanguage):
         photoURL: nextPhoto || undefined,
         preferredLang,
         plan: 'student_free',
+        planExpiresAt: 0,
+        expiryReminderDays: 7,
+        referralCode: refCode,
+        referredByCode: cleanRefBy || undefined,
+        referredCount: 0,
+        commissionBalance: 0,
+        commissionTotalEarned: 0,
+        loyaltyPoints: 0,
         role: isSuperAdminEmail(user.email) ? 'admin' : 'member',
         accountStatus: 'active',
         createdAt: Date.now(),
@@ -194,20 +309,28 @@ export async function ensureUserProfile(user: User, preferredLang: AppLanguage):
       };
     } else {
       const existingData = snap.data() as Record<string, unknown>;
+      const missingRefCode = !existingData.referralCode;
+      const generatedCode = missingRefCode ? generateReferralCode(user.uid) : String(existingData.referralCode);
       const needsSync =
         existingData.displayName !== nextDisplayName ||
         (existingData.photoURL || '') !== nextPhoto ||
-        existingData.preferredLang !== preferredLang;
+        existingData.preferredLang !== preferredLang ||
+        missingRefCode ||
+        (!existingData.referredByCode && Boolean(cleanRefBy));
       if (needsSync) {
         try {
-          await updateDoc(ref, {
+          const patch: Record<string, unknown> = {
             displayName: nextDisplayName,
             photoURL: nextPhoto,
             preferredLang,
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (missingRefCode) patch.referralCode = generatedCode;
+          if (!existingData.referredByCode && cleanRefBy) patch.referredByCode = cleanRefBy;
+          await updateDoc(ref, patch);
+          existingData.referralCode = generatedCode;
+          if (!existingData.referredByCode && cleanRefBy) existingData.referredByCode = cleanRefBy;
         } catch (updateErr) {
-          // Do not block session login if profile metadata refresh fails on a legacy record
           console.warn('Profile metadata refresh skipped:', updateErr);
         }
       }
@@ -215,6 +338,34 @@ export async function ensureUserProfile(user: User, preferredLang: AppLanguage):
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateMemberSelfProfile(
+  user: User,
+  patch: {
+    orgName?: string;
+    expiryReminderDays?: number;
+    referredByCode?: string;
+    referralCode?: string;
+  }
+): Promise<void> {
+  const path = `users/${user.uid}`;
+  try {
+    const updatePayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.orgName !== undefined) updatePayload.orgName = patch.orgName.trim().slice(0, 120);
+    if (patch.expiryReminderDays !== undefined) {
+      updatePayload.expiryReminderDays = Math.max(1, Math.min(90, Math.round(patch.expiryReminderDays)));
+    }
+    if (patch.referredByCode !== undefined) {
+      updatePayload.referredByCode = patch.referredByCode.trim().toUpperCase().slice(0, 32);
+    }
+    if (patch.referralCode !== undefined && patch.referralCode.trim().length >= 3) {
+      updatePayload.referralCode = patch.referralCode.trim().toUpperCase().slice(0, 32);
+    }
+    await updateDoc(doc(db, 'users', user.uid), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -234,6 +385,10 @@ export async function loadCmsConfig(): Promise<CmsConfigData> {
       enterprisePriceMonthly: typeof d.enterprisePriceMonthly === 'number' ? d.enterprisePriceMonthly : 129000,
       annualDiscountPct: typeof d.annualDiscountPct === 'number' ? d.annualDiscountPct : 20,
       supportHotline: String(d.supportHotline || DEFAULT_CMS_CONFIG.supportHotline),
+      disabledTools: Array.isArray(d.disabledTools) ? (d.disabledTools as string[]).slice(0, 120) : [],
+      disabledModules: Array.isArray(d.disabledModules) ? (d.disabledModules as string[]).slice(0, 30) : [],
+      commissionRatePct: typeof d.commissionRatePct === 'number' ? d.commissionRatePct : 15,
+      pointsPerReferral: typeof d.pointsPerReferral === 'number' ? d.pointsPerReferral : 200,
       updatedBy: String(d.updatedBy || 'Admin'),
       updatedAt: toMillis(d.updatedAt),
     };
@@ -245,6 +400,13 @@ export async function loadCmsConfig(): Promise<CmsConfigData> {
 export async function saveCmsConfig(user: User, config: CmsConfigData): Promise<void> {
   const path = 'cmsConfig/global';
   try {
+    const cleanDisabledTools = Array.from(
+      new Set((config.disabledTools || []).map((t) => t.trim().slice(0, 64)).filter(Boolean))
+    ).slice(0, 120);
+    const cleanDisabledModules = Array.from(
+      new Set((config.disabledModules || []).map((m) => m.trim().slice(0, 40)).filter(Boolean))
+    ).slice(0, 30);
+
     await setDoc(doc(db, 'cmsConfig', 'global'), {
       announcementEnabled: Boolean(config.announcementEnabled),
       announcementText: (config.announcementText || '').trim().slice(0, 300),
@@ -255,6 +417,10 @@ export async function saveCmsConfig(user: User, config: CmsConfigData): Promise<
       enterprisePriceMonthly: Math.max(0, Math.min(10000000, Math.round(Number(config.enterprisePriceMonthly) || 0))),
       annualDiscountPct: Math.max(0, Math.min(60, Math.round(Number(config.annualDiscountPct) || 0))),
       supportHotline: (config.supportHotline || '').trim().slice(0, 120),
+      disabledTools: cleanDisabledTools,
+      disabledModules: cleanDisabledModules,
+      commissionRatePct: Math.max(0, Math.min(50, Math.round(Number(config.commissionRatePct ?? 15)))),
+      pointsPerReferral: Math.max(0, Math.min(100000, Math.round(Number(config.pointsPerReferral ?? 200)))),
       updatedBy: clampString(user.displayName || user.email || 'Admin', 100),
       updatedAt: serverTimestamp(),
     });
@@ -285,6 +451,10 @@ export async function adminLoadAdminMembers(): Promise<AdminMemberRecord[]> {
         email: String(data.email || ''),
         displayName: String(data.displayName || 'Admin'),
         grantedBy: String(data.grantedBy || ''),
+        adminTier: (data.adminTier as AdminTier) || 'ops_manager',
+        permissions: Array.isArray(data.permissions)
+          ? (data.permissions as AdminPermission[])
+          : [...ALL_ADMIN_PERMISSIONS],
         createdAt: toMillis(data.createdAt),
       });
     });
@@ -294,14 +464,80 @@ export async function adminLoadAdminMembers(): Promise<AdminMemberRecord[]> {
   }
 }
 
+export async function adminSaveAdminPermissions(
+  actor: User,
+  target: { uid: string; email: string; displayName: string },
+  adminTier: AdminTier,
+  permissions: AdminPermission[]
+): Promise<void> {
+  const safeUid = sanitizeId(target.uid);
+  const path = `admins/${safeUid}`;
+  const cleanPerms = Array.from(
+    new Set(permissions.filter((p) => ALL_ADMIN_PERMISSIONS.includes(p)))
+  );
+  const finalPerms: AdminPermission[] = cleanPerms.length > 0 ? cleanPerms : ['overview'];
+  try {
+    const ref = doc(db, 'admins', safeUid);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      await updateDoc(ref, {
+        email: clampString(target.email, 160, 'admin@vinaoffice.vn'),
+        displayName: clampString(target.displayName, 100, 'Admin'),
+        grantedBy: clampString(actor.email || actor.displayName || 'Super Admin', 160),
+        adminTier,
+        permissions: finalPerms,
+      });
+    } else {
+      await setDoc(ref, {
+        uid: safeUid,
+        email: clampString(target.email, 160, 'admin@vinaoffice.vn'),
+        displayName: clampString(target.displayName, 100, 'Admin'),
+        grantedBy: clampString(actor.email || actor.displayName || 'Super Admin', 160),
+        adminTier,
+        permissions: finalPerms,
+        createdAt: serverTimestamp(),
+      });
+    }
+    // Keep /users/{uid}.role aligned if user doc exists
+    await updateDoc(doc(db, 'users', safeUid), {
+      role: 'admin',
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function adminRevokeAdminRole(targetUid: string, targetEmail?: string): Promise<void> {
+  if (isSuperAdminEmail(targetEmail)) return;
+  const safeUid = sanitizeId(targetUid);
+  const path = `admins/${safeUid}`;
+  try {
+    await deleteDoc(doc(db, 'admins', safeUid));
+    await updateDoc(doc(db, 'users', safeUid), {
+      role: 'member',
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function adminUpdateUserAccount(
   actor: User,
   targetUser: UserAccountProfile,
   patch: {
     plan?: SubscriptionPlanId;
+    planExpiresAt?: number;
+    loyaltyPoints?: number;
+    commissionBalance?: number;
+    commissionTotalEarned?: number;
+    referredCount?: number;
     role?: UserRole;
     accountStatus?: 'active' | 'suspended';
     orgName?: string;
+    adminTier?: AdminTier;
+    permissions?: AdminPermission[];
   }
 ): Promise<void> {
   const safeUid = sanitizeId(targetUser.uid);
@@ -311,6 +547,21 @@ export async function adminUpdateUserAccount(
       updatedAt: serverTimestamp(),
     };
     if (patch.plan !== undefined) updatePayload.plan = patch.plan;
+    if (patch.planExpiresAt !== undefined) {
+      updatePayload.planExpiresAt = Math.max(0, Math.round(patch.planExpiresAt));
+    }
+    if (patch.loyaltyPoints !== undefined) {
+      updatePayload.loyaltyPoints = Math.max(0, Math.min(100000000, Math.round(patch.loyaltyPoints)));
+    }
+    if (patch.commissionBalance !== undefined) {
+      updatePayload.commissionBalance = Math.max(0, Math.round(patch.commissionBalance));
+    }
+    if (patch.commissionTotalEarned !== undefined) {
+      updatePayload.commissionTotalEarned = Math.max(0, Math.round(patch.commissionTotalEarned));
+    }
+    if (patch.referredCount !== undefined) {
+      updatePayload.referredCount = Math.max(0, Math.round(patch.referredCount));
+    }
     if (patch.role !== undefined) updatePayload.role = patch.role;
     if (patch.accountStatus !== undefined) updatePayload.accountStatus = patch.accountStatus;
     if (patch.orgName !== undefined) updatePayload.orgName = patch.orgName.trim().slice(0, 120);
@@ -319,13 +570,14 @@ export async function adminUpdateUserAccount(
 
     // Keep /admins/{uid} allowlist synchronized with RBAC role changes
     if (patch.role === 'admin') {
-      await setDoc(doc(db, 'admins', safeUid), {
-        uid: safeUid,
-        email: clampString(targetUser.email, 160, 'admin@vinaoffice.vn'),
-        displayName: clampString(targetUser.displayName, 100, 'Admin'),
-        grantedBy: clampString(actor.email || actor.displayName || 'Super Admin', 160),
-        createdAt: serverTimestamp(),
-      });
+      const tier = patch.adminTier || 'ops_manager';
+      const perms = patch.permissions || ADMIN_TIER_PRESETS[tier].permissions;
+      await adminSaveAdminPermissions(
+        actor,
+        { uid: safeUid, email: targetUser.email, displayName: targetUser.displayName },
+        tier,
+        perms
+      );
     } else if (patch.role === 'member' && !isSuperAdminEmail(targetUser.email)) {
       await deleteDoc(doc(db, 'admins', safeUid)).catch(() => {});
     }
@@ -854,5 +1106,452 @@ export async function adminDeleteTrialLead(leadId: string): Promise<void> {
     await deleteDoc(doc(db, 'trialLeads', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================================
+// Partner Vouchers, Loyalty Points Redemptions & Affiliate Referrals
+// ============================================================================
+
+function mapPartnerVoucher(id: string, data: Record<string, unknown>): PartnerVoucherItem {
+  const cat = String(data.category || 'shopping');
+  const validCat = (['coffee_food', 'shopping', 'travel', 'tech_office', 'education'].includes(cat)
+    ? cat
+    : 'shopping') as PartnerVoucherItem['category'];
+  return {
+    id,
+    partnerName: String(data.partnerName || 'Đối tác'),
+    title: String(data.title || 'Ưu đãi thành viên'),
+    description: String(data.description || ''),
+    category: validCat,
+    pointsCost: typeof data.pointsCost === 'number' ? data.pointsCost : 100,
+    faceValueVnd: typeof data.faceValueVnd === 'number' ? data.faceValueVnd : 50000,
+    codePrefix: String(data.codePrefix || 'VINA'),
+    stock: typeof data.stock === 'number' ? data.stock : 0,
+    active: Boolean(data.active),
+    expiresAt: typeof data.expiresAt === 'number' ? data.expiresAt : Date.now() + 90 * 86400_000,
+    createdAt: toMillis(data.createdAt),
+    updatedAt: toMillis(data.updatedAt),
+  };
+}
+
+export async function loadActivePartnerVouchers(): Promise<PartnerVoucherItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'partnerVouchers'), limit(60)));
+    const list: PartnerVoucherItem[] = [];
+    snap.forEach((d) => {
+      const item = mapPartnerVoucher(d.id, d.data() as Record<string, unknown>);
+      if (item.active) list.push(item);
+    });
+    return list.sort((a, b) => a.pointsCost - b.pointsCost);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'partnerVouchers');
+  }
+}
+
+export async function adminLoadAllPartnerVouchers(): Promise<PartnerVoucherItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'partnerVouchers'), limit(80)));
+    const list: PartnerVoucherItem[] = [];
+    snap.forEach((d) => list.push(mapPartnerVoucher(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'partnerVouchers');
+  }
+}
+
+export async function adminSavePartnerVoucher(
+  input: Omit<PartnerVoucherItem, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+): Promise<PartnerVoucherItem> {
+  const isNew = !input.id;
+  const safeId = input.id
+    ? sanitizeId(input.id)
+    : sanitizeId(`vch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `partnerVouchers/${safeId}`;
+  const cleanData = {
+    partnerName: clampString(input.partnerName, 80, 'Đối tác'),
+    title: clampString(input.title, 140, 'Ưu đãi đối tác'),
+    description: (input.description || '').trim().slice(0, 400),
+    category: input.category,
+    pointsCost: Math.max(1, Math.min(1000000, Math.round(Number(input.pointsCost) || 100))),
+    faceValueVnd: Math.max(0, Math.min(50000000, Math.round(Number(input.faceValueVnd) || 0))),
+    codePrefix: clampString(input.codePrefix.toUpperCase().replace(/[^A-Z0-9]/g, ''), 16, 'VINA'),
+    stock: Math.max(0, Math.min(100000, Math.round(Number(input.stock) || 0))),
+    active: Boolean(input.active),
+    expiresAt: Math.max(0, Math.round(Number(input.expiresAt) || Date.now() + 180 * 86400_000)),
+  };
+  try {
+    const ref = doc(db, 'partnerVouchers', safeId);
+    if (isNew) {
+      await setDoc(ref, {
+        ...cleanData,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        ...cleanData,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
+      id: safeId,
+      ...cleanData,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function adminDeletePartnerVoucher(voucherId: string): Promise<void> {
+  const safeId = sanitizeId(voucherId);
+  try {
+    await deleteDoc(doc(db, 'partnerVouchers', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `partnerVouchers/${safeId}`);
+  }
+}
+
+export async function adminSeedDefaultPartnerVouchers(): Promise<PartnerVoucherItem[]> {
+  const expiry = Date.now() + 180 * 86400_000;
+  const presets: Array<Omit<PartnerVoucherItem, 'id' | 'createdAt' | 'updatedAt'>> = [
+    {
+      partnerName: 'Highlands Coffee',
+      title: 'E-Voucher Highlands Coffee 50.000đ',
+      description: 'Áp dụng cho toàn bộ đồ uống và bánh tại hệ thống Highlands Coffee toàn quốc.',
+      category: 'coffee_food',
+      pointsCost: 250,
+      faceValueVnd: 50000,
+      codePrefix: 'HL50K',
+      stock: 100,
+      active: true,
+      expiresAt: expiry,
+    },
+    {
+      partnerName: 'Grab Việt Nam',
+      title: 'Mã ưu đãi GrabCar / GrabFood 50.000đ',
+      description: 'Giảm trực tiếp 50.000đ cho chuyến xe đi làm hoặc đơn đặt cơm trưa văn phòng.',
+      category: 'travel',
+      pointsCost: 250,
+      faceValueVnd: 50000,
+      codePrefix: 'GRAB50',
+      stock: 100,
+      active: true,
+      expiresAt: expiry,
+    },
+    {
+      partnerName: 'Shopee',
+      title: 'Voucher mua sắm Shopee 100.000đ',
+      description: 'Áp dụng đơn hàng từ 200.000đ cho ngành hàng Thiết bị văn phòng & Công nghệ.',
+      category: 'shopping',
+      pointsCost: 480,
+      faceValueVnd: 100000,
+      codePrefix: 'SHP100',
+      stock: 80,
+      active: true,
+      expiresAt: expiry,
+    },
+    {
+      partnerName: 'Fahasa',
+      title: 'Phiếu mua sách & văn phòng phẩm Fahasa 100.000đ',
+      description: 'Đổi sách kỹ năng, sổ tay và dụng cụ văn phòng tại Fahasa.com hoặc nhà sách.',
+      category: 'education',
+      pointsCost: 450,
+      faceValueVnd: 100000,
+      codePrefix: 'FHS100',
+      stock: 80,
+      active: true,
+      expiresAt: expiry,
+    },
+    {
+      partnerName: 'Xanh SM',
+      title: 'Thẻ đi taxi điện Xanh SM 50.000đ',
+      description: 'Di chuyển xanh, êm ái đi họp gặp đối tác không phụ thu giờ cao điểm.',
+      category: 'travel',
+      pointsCost: 240,
+      faceValueVnd: 50000,
+      codePrefix: 'XSM50',
+      stock: 100,
+      active: true,
+      expiresAt: expiry,
+    },
+    {
+      partnerName: 'VinaOffice Cloud',
+      title: 'Gia hạn +1 Tháng Gói Pro miễn phí',
+      description: 'Đổi điểm thưởng trực tiếp thành 30 ngày sử dụng Gói Pro không giới hạn AI.',
+      category: 'tech_office',
+      pointsCost: 300,
+      faceValueVnd: 49000,
+      codePrefix: 'VOPRO',
+      stock: 500,
+      active: true,
+      expiresAt: expiry,
+    },
+  ];
+
+  const created: PartnerVoucherItem[] = [];
+  for (const preset of presets) {
+    const saved = await adminSavePartnerVoucher(preset);
+    created.push(saved);
+  }
+  return created;
+}
+
+export async function redeemPartnerVoucher(
+  user: User,
+  profile: UserAccountProfile,
+  voucher: PartnerVoucherItem
+): Promise<{ redemption: VoucherRedemptionItem; nextPoints: number }> {
+  const currentPts = Math.max(0, Math.round(profile.loyaltyPoints || 0));
+  if (currentPts < voucher.pointsCost) {
+    throw new Error('INSUFFICIENT_POINTS');
+  }
+  const nextPoints = currentPts - voucher.pointsCost;
+  const rid = sanitizeId(`rdm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const randomSuffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+  const voucherCode = `${voucher.codePrefix.toUpperCase()}-${randomSuffix}`.slice(0, 48);
+
+  const redemptionData = {
+    userId: user.uid,
+    userEmail: clampString(user.email || profile.email, 160, 'member@vinaoffice.vn'),
+    userName: clampString(profile.displayName || user.displayName || 'Thành viên', 100),
+    voucherId: sanitizeId(voucher.id),
+    partnerName: clampString(voucher.partnerName, 80, 'Đối tác'),
+    voucherTitle: clampString(voucher.title, 140, 'Voucher'),
+    pointsCost: voucher.pointsCost,
+    voucherCode,
+    status: 'issued' as const,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'voucherRedemptions', rid), redemptionData);
+    batch.update(doc(db, 'users', user.uid), {
+      loyaltyPoints: nextPoints,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return {
+      redemption: {
+        id: rid,
+        userId: user.uid,
+        userEmail: redemptionData.userEmail,
+        userName: redemptionData.userName,
+        voucherId: redemptionData.voucherId,
+        partnerName: redemptionData.partnerName,
+        voucherTitle: redemptionData.voucherTitle,
+        pointsCost: redemptionData.pointsCost,
+        voucherCode,
+        status: 'issued',
+        createdAt: Date.now(),
+      },
+      nextPoints,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `voucherRedemptions/${rid}`);
+  }
+}
+
+function mapRedemption(id: string, data: Record<string, unknown>): VoucherRedemptionItem {
+  return {
+    id,
+    userId: String(data.userId || ''),
+    userEmail: String(data.userEmail || ''),
+    userName: String(data.userName || 'Thành viên'),
+    voucherId: String(data.voucherId || ''),
+    partnerName: String(data.partnerName || ''),
+    voucherTitle: String(data.voucherTitle || ''),
+    pointsCost: typeof data.pointsCost === 'number' ? data.pointsCost : 0,
+    voucherCode: String(data.voucherCode || ''),
+    status: (data.status === 'used' || data.status === 'cancelled'
+      ? data.status
+      : 'issued') as VoucherRedemptionItem['status'],
+    createdAt: toMillis(data.createdAt),
+  };
+}
+
+export async function loadUserVoucherRedemptions(user: User): Promise<VoucherRedemptionItem[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'voucherRedemptions'), where('userId', '==', user.uid), limit(50))
+    );
+    const list: VoucherRedemptionItem[] = [];
+    snap.forEach((d) => list.push(mapRedemption(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'voucherRedemptions');
+  }
+}
+
+export async function adminLoadAllVoucherRedemptions(): Promise<VoucherRedemptionItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'voucherRedemptions'), limit(120)));
+    const list: VoucherRedemptionItem[] = [];
+    snap.forEach((d) => list.push(mapRedemption(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'voucherRedemptions');
+  }
+}
+
+export async function adminUpdateRedemptionStatus(
+  redemptionId: string,
+  status: VoucherRedemptionItem['status']
+): Promise<void> {
+  const safeId = sanitizeId(redemptionId);
+  try {
+    await updateDoc(doc(db, 'voucherRedemptions', safeId), { status });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `voucherRedemptions/${safeId}`);
+  }
+}
+
+function mapReferral(id: string, data: Record<string, unknown>): ReferralRecordItem {
+  return {
+    id,
+    referrerUid: String(data.referrerUid || ''),
+    referrerEmail: String(data.referrerEmail || ''),
+    referralCode: String(data.referralCode || ''),
+    refereeEmail: String(data.refereeEmail || ''),
+    refereeName: String(data.refereeName || ''),
+    planPurchased: (data.planPurchased as SubscriptionPlanId) || 'basic',
+    commissionVnd: typeof data.commissionVnd === 'number' ? data.commissionVnd : 0,
+    pointsAwarded: typeof data.pointsAwarded === 'number' ? data.pointsAwarded : 0,
+    status: (['pending', 'approved', 'paid', 'rejected'].includes(String(data.status))
+      ? data.status
+      : 'pending') as ReferralRecordItem['status'],
+    note: String(data.note || ''),
+    createdAt: toMillis(data.createdAt),
+    updatedAt: toMillis(data.updatedAt),
+  };
+}
+
+export async function submitReferralRecord(
+  user: User,
+  profile: UserAccountProfile,
+  cmsConfig: CmsConfigData,
+  input: {
+    refereeName: string;
+    refereeEmail: string;
+    planPurchased: SubscriptionPlanId;
+    note?: string;
+  }
+): Promise<ReferralRecordItem> {
+  const eid = sanitizeId(`ref_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const normPlan = normalizePlanId(input.planPurchased);
+  const monthlyPrice =
+    normPlan === 'enterprise'
+      ? cmsConfig.enterprisePriceMonthly
+      : normPlan === 'pro'
+      ? cmsConfig.proPriceMonthly
+      : normPlan === 'basic'
+      ? cmsConfig.basicPriceMonthly
+      : 0;
+  const rate = Math.max(0, Math.min(50, cmsConfig.commissionRatePct ?? 15));
+  const estCommission = Math.round((monthlyPrice * 12 * rate) / 100);
+  const estPoints = Math.max(0, Math.round(cmsConfig.pointsPerReferral ?? 200));
+  const refCode = profile.referralCode || generateReferralCode(user.uid);
+
+  const payload = {
+    referrerUid: user.uid,
+    referrerEmail: clampString(user.email || profile.email, 160, 'member@vinaoffice.vn'),
+    referralCode: clampString(refCode, 32, 'VINA'),
+    refereeEmail: clampString(input.refereeEmail.trim().toLowerCase(), 160, 'friend@company.vn'),
+    refereeName: clampString(input.refereeName, 100, 'Khách giới thiệu'),
+    planPurchased: normPlan,
+    commissionVnd: estCommission,
+    pointsAwarded: estPoints,
+    status: 'pending' as const,
+    note: (input.note || '').trim().slice(0, 500),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'referralEvents', eid), payload);
+    return {
+      id: eid,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `referralEvents/${eid}`);
+  }
+}
+
+export async function loadUserReferrals(user: User): Promise<ReferralRecordItem[]> {
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'referralEvents'), where('referrerUid', '==', user.uid), limit(50))
+    );
+    const list: ReferralRecordItem[] = [];
+    snap.forEach((d) => list.push(mapReferral(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'referralEvents');
+  }
+}
+
+export async function adminLoadAllReferrals(): Promise<ReferralRecordItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'referralEvents'), limit(120)));
+    const list: ReferralRecordItem[] = [];
+    snap.forEach((d) => list.push(mapReferral(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'referralEvents');
+  }
+}
+
+export async function adminUpdateReferralRecord(
+  record: ReferralRecordItem,
+  patch: {
+    status?: ReferralRecordItem['status'];
+    commissionVnd?: number;
+    pointsAwarded?: number;
+    note?: string;
+  },
+  creditReferrerNow = false
+): Promise<void> {
+  const safeId = sanitizeId(record.id);
+  const nextCommission =
+    patch.commissionVnd !== undefined ? Math.max(0, Math.round(patch.commissionVnd)) : record.commissionVnd;
+  const nextPoints =
+    patch.pointsAwarded !== undefined ? Math.max(0, Math.round(patch.pointsAwarded)) : record.pointsAwarded;
+  const nextStatus = patch.status ?? record.status;
+
+  try {
+    await updateDoc(doc(db, 'referralEvents', safeId), {
+      status: nextStatus,
+      commissionVnd: nextCommission,
+      pointsAwarded: nextPoints,
+      note: (patch.note ?? record.note).trim().slice(0, 500),
+      updatedAt: serverTimestamp(),
+    });
+
+    if (creditReferrerNow && record.referrerUid) {
+      const userRef = doc(db, 'users', sanitizeId(record.referrerUid));
+      const userSnap = await getDoc(userRef);
+      if (userSnap.exists()) {
+        const uData = userSnap.data() as Record<string, unknown>;
+        const curBal = typeof uData.commissionBalance === 'number' ? uData.commissionBalance : 0;
+        const curTotal = typeof uData.commissionTotalEarned === 'number' ? uData.commissionTotalEarned : 0;
+        const curPts = typeof uData.loyaltyPoints === 'number' ? uData.loyaltyPoints : 0;
+        const curRefs = typeof uData.referredCount === 'number' ? uData.referredCount : 0;
+        await updateDoc(userRef, {
+          commissionBalance: curBal + nextCommission,
+          commissionTotalEarned: curTotal + nextCommission,
+          loyaltyPoints: curPts + nextPoints,
+          referredCount: curRefs + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `referralEvents/${safeId}`);
   }
 }

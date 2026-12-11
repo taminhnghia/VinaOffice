@@ -28,11 +28,31 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isSuperAdmin() {
+      return isVerified() && request.auth.token.email in ['tmn26101980@gmail.com', 'taminhnghia.com@gmail.com'];
+    }
+
+    function isAdminDocPresent() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email in ['tmn26101980@gmail.com', 'taminhnghia.com@gmail.com'] ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      return isSuperAdmin() || isAdminDocPresent();
+    }
+
+    function hasAdminPerm(perm) {
+      return isSuperAdmin() || (
+        isAdminDocPresent() && (
+          !('permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)
+          || perm in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions
+        )
       );
+    }
+
+    function isValidStringList(listVal, maxItems, maxItemLen) {
+      return listVal is list
+        && listVal.size() <= maxItems
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= maxItemLen));
     }
 
     // --- Validation Blueprints (Anti-Update-Gap) ---
@@ -40,7 +60,10 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredLang', 'plan', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'displayName', 'email', 'photoURL', 'preferredLang',
-          'plan', 'role', 'accountStatus', 'orgName', 'createdAt', 'updatedAt'
+          'plan', 'planExpiresAt', 'expiryReminderDays',
+          'referralCode', 'referredByCode', 'referredCount',
+          'commissionBalance', 'commissionTotalEarned', 'loyaltyPoints',
+          'role', 'accountStatus', 'orgName', 'createdAt', 'updatedAt'
         ])
         && data.uid == userId
         && isValidId(data.uid)
@@ -49,6 +72,14 @@ service cloud.firestore {
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
         && data.preferredLang in ['vi', 'en']
         && data.plan in ['student_free', 'basic', 'pro', 'enterprise', 'free', 'sme']
+        && (!('planExpiresAt' in data) || (data.planExpiresAt is number && data.planExpiresAt >= 0 && data.planExpiresAt <= 4102444800000))
+        && (!('expiryReminderDays' in data) || (data.expiryReminderDays is number && data.expiryReminderDays >= 1 && data.expiryReminderDays <= 90))
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 3 && data.referralCode.size() <= 32))
+        && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 32))
+        && (!('referredCount' in data) || (data.referredCount is number && data.referredCount >= 0 && data.referredCount <= 100000))
+        && (!('commissionBalance' in data) || (data.commissionBalance is number && data.commissionBalance >= 0 && data.commissionBalance <= 5000000000))
+        && (!('commissionTotalEarned' in data) || (data.commissionTotalEarned is number && data.commissionTotalEarned >= 0 && data.commissionTotalEarned <= 5000000000))
+        && (!('loyaltyPoints' in data) || (data.loyaltyPoints is number && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 100000000))
         && (!('role' in data) || data.role in ['member', 'admin'])
         && (!('accountStatus' in data) || data.accountStatus in ['active', 'suspended'])
         && (!('orgName' in data) || (data.orgName is string && data.orgName.size() <= 120))
@@ -58,12 +89,14 @@ service cloud.firestore {
 
     function isValidAdminMember(data, adminUid) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'grantedBy', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'grantedBy', 'adminTier', 'permissions', 'createdAt'])
         && data.uid == adminUid
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 160
+        && (!('adminTier' in data) || data.adminTier in ['super_admin', 'ops_manager', 'finance_admin', 'support_admin'])
+        && (!('permissions' in data) || isValidStringList(data.permissions, 12, 32))
         && data.createdAt is timestamp;
     }
 
@@ -78,6 +111,7 @@ service cloud.firestore {
           'announcementEnabled', 'announcementText', 'announcementType',
           'studentPriceMonthly', 'basicPriceMonthly', 'proPriceMonthly',
           'enterprisePriceMonthly', 'annualDiscountPct', 'supportHotline',
+          'disabledTools', 'disabledModules', 'commissionRatePct', 'pointsPerReferral',
           'updatedBy', 'updatedAt'
         ])
         && data.announcementEnabled is bool
@@ -89,7 +123,82 @@ service cloud.firestore {
         && data.enterprisePriceMonthly is number && data.enterprisePriceMonthly >= 0 && data.enterprisePriceMonthly <= 10000000
         && data.annualDiscountPct is number && data.annualDiscountPct >= 0 && data.annualDiscountPct <= 60
         && data.supportHotline is string && data.supportHotline.size() <= 120
+        && (!('disabledTools' in data) || isValidStringList(data.disabledTools, 120, 64))
+        && (!('disabledModules' in data) || isValidStringList(data.disabledModules, 30, 40))
+        && (!('commissionRatePct' in data) || (data.commissionRatePct is number && data.commissionRatePct >= 0 && data.commissionRatePct <= 50))
+        && (!('pointsPerReferral' in data) || (data.pointsPerReferral is number && data.pointsPerReferral >= 0 && data.pointsPerReferral <= 100000))
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPartnerVoucher(data) {
+      return data.keys().hasAll([
+          'partnerName', 'title', 'description', 'category',
+          'pointsCost', 'faceValueVnd', 'codePrefix', 'stock',
+          'active', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'partnerName', 'title', 'description', 'category',
+          'pointsCost', 'faceValueVnd', 'codePrefix', 'stock',
+          'active', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.partnerName is string && data.partnerName.size() >= 1 && data.partnerName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.description is string && data.description.size() <= 400
+        && data.category in ['coffee_food', 'shopping', 'travel', 'tech_office', 'education']
+        && data.pointsCost is number && data.pointsCost >= 1 && data.pointsCost <= 1000000
+        && data.faceValueVnd is number && data.faceValueVnd >= 0 && data.faceValueVnd <= 50000000
+        && data.codePrefix is string && data.codePrefix.size() >= 2 && data.codePrefix.size() <= 16
+        && data.stock is number && data.stock >= 0 && data.stock <= 100000
+        && data.active is bool
+        && data.expiresAt is number && data.expiresAt >= 0 && data.expiresAt <= 4102444800000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoucherRedemption(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'voucherId', 'partnerName',
+          'voucherTitle', 'pointsCost', 'voucherCode', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'voucherId', 'partnerName',
+          'voucherTitle', 'pointsCost', 'voucherCode', 'status', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && isValidId(data.voucherId)
+        && data.partnerName is string && data.partnerName.size() >= 1 && data.partnerName.size() <= 80
+        && data.voucherTitle is string && data.voucherTitle.size() >= 1 && data.voucherTitle.size() <= 140
+        && data.pointsCost is number && data.pointsCost >= 1 && data.pointsCost <= 1000000
+        && data.voucherCode is string && data.voucherCode.size() >= 4 && data.voucherCode.size() <= 48
+        && data.status in ['issued', 'used', 'cancelled']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReferralRecord(data) {
+      return data.keys().hasAll([
+          'referrerUid', 'referrerEmail', 'referralCode', 'refereeEmail',
+          'refereeName', 'planPurchased', 'commissionVnd', 'pointsAwarded',
+          'status', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'referrerUid', 'referrerEmail', 'referralCode', 'refereeEmail',
+          'refereeName', 'planPurchased', 'commissionVnd', 'pointsAwarded',
+          'status', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.referrerUid)
+        && data.referrerEmail is string && data.referrerEmail.size() >= 3 && data.referrerEmail.size() <= 160
+        && data.referralCode is string && data.referralCode.size() >= 3 && data.referralCode.size() <= 32
+        && data.refereeEmail is string && data.refereeEmail.size() >= 5 && data.refereeEmail.size() <= 160
+        && data.refereeName is string && data.refereeName.size() >= 1 && data.refereeName.size() <= 100
+        && data.planPurchased in ['student_free', 'basic', 'pro', 'enterprise', 'free', 'sme']
+        && data.commissionVnd is number && data.commissionVnd >= 0 && data.commissionVnd <= 100000000
+        && data.pointsAwarded is number && data.pointsAwarded >= 0 && data.pointsAwarded <= 1000000
+        && data.status in ['pending', 'approved', 'paid', 'rejected']
+        && data.note is string && data.note.size() <= 500
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -196,27 +305,32 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/documents/$(docId)).data;
     }
 
-    // --- Collection: /admins/{adminUid} (Strict Admin Role Allowlist) ---
+    // --- Collection: /admins/{adminUid} (Granular Admin CMS RBAC Allowlist) ---
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
       allow list: if isAdmin();
-      allow create: if isAdmin()
+      allow create: if hasAdminPerm('rbac')
         && isValidId(adminUid)
         && isValidAdminMember(incoming(), adminUid)
         && incoming().createdAt == request.time;
-      allow update: if false;
-      allow delete: if isAdmin() && isValidId(adminUid);
+      allow update: if hasAdminPerm('rbac')
+        && isValidId(adminUid)
+        && isValidAdminMember(incoming(), adminUid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'grantedBy', 'adminTier', 'permissions']);
+      allow delete: if hasAdminPerm('rbac') && isValidId(adminUid);
     }
 
-    // --- Collection: /cmsConfig/{configId} (Public Non-PII Pricing & Banner, Admin-Only Write) ---
+    // --- Collection: /cmsConfig/{configId} (Public Non-PII Config, Scoped Admin Write) ---
     match /cmsConfig/{configId} {
       allow get: if isValidId(configId);
       allow list: if isAdmin();
-      allow create: if isAdmin()
+      allow create: if (hasAdminPerm('pricing') || hasAdminPerm('features') || hasAdminPerm('rewards'))
         && isValidId(configId)
         && isValidCmsConfig(incoming())
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if (hasAdminPerm('pricing') || hasAdminPerm('features') || hasAdminPerm('rewards'))
         && isValidId(configId)
         && isValidCmsConfig(incoming())
         && incoming().updatedAt == request.time;
@@ -225,8 +339,8 @@ service cloud.firestore {
 
     // --- Collection: /users/{userId} (Strict PII Isolation & Anti-Privilege-Escalation) ---
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || hasAdminPerm('users') || hasAdminPerm('rewards') || hasAdminPerm('rbac') || hasAdminPerm('overview'));
+      allow list: if hasAdminPerm('users') || hasAdminPerm('rewards') || hasAdminPerm('rbac') || hasAdminPerm('overview');
       allow create: if isVerified()
         && isValidId(userId)
         && request.auth.uid == userId
@@ -234,6 +348,10 @@ service cloud.firestore {
         && incoming().plan in ['student_free', 'free']
         && (!('role' in incoming()) || incoming().role == 'member')
         && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        && (!('loyaltyPoints' in incoming()) || incoming().loyaltyPoints == 0)
+        && (!('commissionBalance' in incoming()) || incoming().commissionBalance == 0)
+        && (!('commissionTotalEarned' in incoming()) || incoming().commissionTotalEarned == 0)
+        && (!('referredCount' in incoming()) || incoming().referredCount == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
@@ -244,14 +362,90 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin()
+          hasAdminPerm('users')
+          || hasAdminPerm('rewards')
           || (
+            // Self profile update (non-monetary, non-privilege fields only)
             request.auth.uid == userId
             && incoming().plan == existing().plan
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'preferredLang', 'orgName', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'preferredLang', 'orgName',
+              'expiryReminderDays', 'referralCode', 'referredByCode', 'updatedAt'
+            ])
+          )
+          || (
+            // Self loyalty points deduction ONLY during voucher redemption (decrease-only, zero self-minting)
+            request.auth.uid == userId
+            && incoming().plan == existing().plan
+            && 'loyaltyPoints' in existing()
+            && 'loyaltyPoints' in incoming()
+            && incoming().loyaltyPoints < existing().loyaltyPoints
+            && incoming().diff(existing()).affectedKeys().hasOnly(['loyaltyPoints', 'updatedAt'])
           )
         );
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if hasAdminPerm('users') && isValidId(userId);
+    }
+
+    // --- Collection: /partnerVouchers/{voucherId} (Partner Reward Catalog) ---
+    match /partnerVouchers/{voucherId} {
+      allow get: if isSignedIn() && isValidId(voucherId);
+      allow list: if isSignedIn();
+      allow create: if hasAdminPerm('rewards')
+        && isValidId(voucherId)
+        && isValidPartnerVoucher(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if hasAdminPerm('rewards')
+        && isValidId(voucherId)
+        && isValidPartnerVoucher(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if hasAdminPerm('rewards') && isValidId(voucherId);
+    }
+
+    // --- Collection: /voucherRedemptions/{redemptionId} (Member Voucher Claims) ---
+    match /voucherRedemptions/{redemptionId} {
+      allow get: if isSignedIn() && isValidId(redemptionId) && (existing().userId == request.auth.uid || hasAdminPerm('rewards'));
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || hasAdminPerm('rewards'));
+      allow create: if isVerified()
+        && isValidId(redemptionId)
+        && isValidVoucherRedemption(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'issued'
+        && incoming().createdAt == request.time;
+      allow update: if hasAdminPerm('rewards')
+        && isValidId(redemptionId)
+        && isValidVoucherRedemption(incoming())
+        && incoming().userId == existing().userId
+        && incoming().voucherId == existing().voucherId
+        && incoming().pointsCost == existing().pointsCost
+        && incoming().voucherCode == existing().voucherCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if hasAdminPerm('rewards') && isValidId(redemptionId);
+    }
+
+    // --- Collection: /referralEvents/{eventId} (Affiliate Referrals & Commission Tracking) ---
+    match /referralEvents/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (existing().referrerUid == request.auth.uid || hasAdminPerm('rewards'));
+      allow list: if isSignedIn() && (existing().referrerUid == request.auth.uid || hasAdminPerm('rewards'));
+      allow create: if isVerified()
+        && isValidId(eventId)
+        && isValidReferralRecord(incoming())
+        && incoming().referrerUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if hasAdminPerm('rewards')
+        && isValidId(eventId)
+        && isValidReferralRecord(incoming())
+        && incoming().referrerUid == existing().referrerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'commissionVnd', 'pointsAwarded', 'planPurchased', 'note', 'updatedAt'
+        ]);
+      allow delete: if hasAdminPerm('rewards') && isValidId(eventId);
     }
 
     // --- Collection: /documents/{docId} ---
@@ -353,8 +547,8 @@ service cloud.firestore {
 
     // --- Collection: /supportTickets/{ticketId} ---
     match /supportTickets/{ticketId} {
-      allow get: if isSignedIn() && isValidId(ticketId) && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(ticketId) && (existing().userId == request.auth.uid || hasAdminPerm('tickets'));
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || hasAdminPerm('tickets'));
       allow create: if isVerified()
         && isValidId(ticketId)
         && isValidSupportTicket(incoming())
@@ -369,7 +563,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin()
+          hasAdminPerm('tickets')
           || (
             // Terminal State Lock: Non-admins cannot update once status is 'resolved'
             existing().status != 'resolved'
@@ -377,20 +571,20 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['message', 'priority', 'status', 'updatedAt'])
           )
         );
-      allow delete: if isAdmin() && isValidId(ticketId);
+      allow delete: if hasAdminPerm('tickets') && isValidId(ticketId);
     }
 
     // --- Collection: /trialLeads/{leadId} (Write-only public lead dropbox, Admin-only read/manage) ---
     match /trialLeads/{leadId} {
-      allow get: if isAdmin() && isValidId(leadId);
-      allow list: if isAdmin();
+      allow get: if hasAdminPerm('leads') && isValidId(leadId);
+      allow list: if hasAdminPerm('leads');
       allow create: if isValidId(leadId)
         && isValidTrialLead(incoming())
         && incoming().status == 'new'
         && incoming().note == ''
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('leads')
         && isValidId(leadId)
         && isValidTrialLead(incoming())
         && incoming().email == existing().email
@@ -398,7 +592,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(leadId);
+      allow delete: if hasAdminPerm('leads') && isValidId(leadId);
     }
 
     // --- Connection validation sentinel (read-only) ---

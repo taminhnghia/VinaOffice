@@ -8,6 +8,8 @@ import {
   Crown,
   Download,
   FileStack,
+  Gift,
+  KeyRound,
   Loader2,
   Mail,
   Megaphone,
@@ -17,6 +19,7 @@ import {
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  Sliders,
   Ticket,
   Trash2,
   UserCheck,
@@ -27,39 +30,61 @@ import {
 } from 'lucide-react';
 import type {
   AdminMemberRecord,
+  AdminPermission,
   AppLanguage,
   CmsConfigData,
+  PartnerVoucherItem,
+  ReferralRecordItem,
   SubscriptionPlanId,
   SupportTicketItem,
   TrialLeadItem,
   TrialLeadStatus,
   UserAccountProfile,
   UserRole,
+  VoucherRedemptionItem,
 } from '../types';
 import {
+  ALL_ADMIN_PERMISSIONS,
   adminCountCloudDocuments,
   adminDeleteTrialLead,
   adminLoadAdminMembers,
+  adminLoadAllPartnerVouchers,
+  adminLoadAllReferrals,
   adminLoadAllTickets,
   adminLoadAllTrialLeads,
   adminLoadAllUsers,
+  adminLoadAllVoucherRedemptions,
   adminUpdateTicketStatus,
   adminUpdateTrialLead,
   adminUpdateUserAccount,
-  getPlanDisplayLabel,
   isSuperAdminEmail,
   normalizePlanId,
   saveCmsConfig,
 } from '../services/officeStore';
+import {
+  AdminFeaturesManagerTab,
+  AdminRbacManagerTab,
+  AdminRewardsAffiliateTab,
+} from './AdminCmsExtraTabs';
 
 interface AdminCmsViewProps {
   user: User;
   lang: AppLanguage;
   cmsConfig: CmsConfigData;
   onCmsConfigSaved: (next: CmsConfigData) => void;
+  adminPermissions?: AdminPermission[];
+  isSuperAdmin?: boolean;
 }
 
-type AdminTab = 'overview' | 'leads' | 'users' | 'pricing_cms' | 'tickets';
+type AdminTab =
+  | 'overview'
+  | 'users'
+  | 'features'
+  | 'rewards'
+  | 'leads'
+  | 'pricing_cms'
+  | 'tickets'
+  | 'rbac';
 
 const PLAN_OPTIONS: { id: 'student_free' | 'basic' | 'pro' | 'enterprise'; vi: string; en: string }[] = [
   { id: 'student_free', vi: 'Miễn phí Sinh viên (0đ)', en: 'Student Free (0đ)' },
@@ -80,13 +105,24 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   lang,
   cmsConfig,
   onCmsConfigSaved,
+  adminPermissions,
+  isSuperAdmin = false,
 }) => {
+  const effectivePerms = useMemo<AdminPermission[]>(
+    () => (isSuperAdmin || !adminPermissions ? [...ALL_ADMIN_PERMISSIONS] : adminPermissions),
+    [adminPermissions, isSuperAdmin]
+  );
+  const can = (perm: AdminPermission) => isSuperAdmin || effectivePerms.includes(perm);
+
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<UserAccountProfile[]>([]);
   const [admins, setAdmins] = useState<AdminMemberRecord[]>([]);
   const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
   const [leads, setLeads] = useState<TrialLeadItem[]>([]);
+  const [vouchers, setVouchers] = useState<PartnerVoucherItem[]>([]);
+  const [referrals, setReferrals] = useState<ReferralRecordItem[]>([]);
+  const [redemptions, setRedemptions] = useState<VoucherRedemptionItem[]>([]);
   const [cloudDocsCount, setCloudDocsCount] = useState(0);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [busyTicketId, setBusyTicketId] = useState<string | null>(null);
@@ -118,12 +154,27 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const refreshAll = async () => {
     setLoading(true);
     try {
-      const [uList, aList, tList, lList, docCount] = await Promise.all([
-        adminLoadAllUsers(),
-        adminLoadAdminMembers(),
-        adminLoadAllTickets(),
-        adminLoadAllTrialLeads().catch(() => [] as TrialLeadItem[]),
+      const [uList, aList, tList, lList, docCount, vList, refList, rdmList] = await Promise.all([
+        can('users') || can('overview') || can('rbac') || can('rewards')
+          ? adminLoadAllUsers().catch(() => [] as UserAccountProfile[])
+          : Promise.resolve([] as UserAccountProfile[]),
+        adminLoadAdminMembers().catch(() => [] as AdminMemberRecord[]),
+        can('tickets') || can('overview')
+          ? adminLoadAllTickets().catch(() => [] as SupportTicketItem[])
+          : Promise.resolve([] as SupportTicketItem[]),
+        can('leads') || can('overview')
+          ? adminLoadAllTrialLeads().catch(() => [] as TrialLeadItem[])
+          : Promise.resolve([] as TrialLeadItem[]),
         adminCountCloudDocuments(),
+        can('rewards')
+          ? adminLoadAllPartnerVouchers().catch(() => [] as PartnerVoucherItem[])
+          : Promise.resolve([] as PartnerVoucherItem[]),
+        can('rewards')
+          ? adminLoadAllReferrals().catch(() => [] as ReferralRecordItem[])
+          : Promise.resolve([] as ReferralRecordItem[]),
+        can('rewards')
+          ? adminLoadAllVoucherRedemptions().catch(() => [] as VoucherRedemptionItem[])
+          : Promise.resolve([] as VoucherRedemptionItem[]),
       ]);
       const adminUidSet = new Set(aList.map((a) => a.uid));
       const mergedUsers = uList.map((u) => ({
@@ -136,6 +187,9 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       setAdmins(aList);
       setTickets(tList);
       setLeads(lList);
+      setVouchers(vList);
+      setReferrals(refList);
+      setRedemptions(rdmList);
       const nextDrafts: Record<string, string> = {};
       lList.forEach((l) => {
         nextDrafts[l.id] = l.note;
@@ -285,7 +339,14 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
 
   const handleUpdateUser = async (
     target: UserAccountProfile,
-    patch: { plan?: SubscriptionPlanId; role?: UserRole; accountStatus?: 'active' | 'suspended' }
+    patch: {
+      plan?: SubscriptionPlanId;
+      planExpiresAt?: number;
+      loyaltyPoints?: number;
+      commissionBalance?: number;
+      role?: UserRole;
+      accountStatus?: 'active' | 'suspended';
+    }
   ) => {
     if (patch.role === 'member' && isSuperAdminEmail(target.email)) {
       showToast(lang === 'vi' ? 'Không thể hạ quyền Super Admin hệ thống.' : 'Cannot demote system Super Admin.');
@@ -300,6 +361,9 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
             ? {
                 ...u,
                 ...(patch.plan !== undefined ? { plan: patch.plan } : {}),
+                ...(patch.planExpiresAt !== undefined ? { planExpiresAt: patch.planExpiresAt } : {}),
+                ...(patch.loyaltyPoints !== undefined ? { loyaltyPoints: patch.loyaltyPoints } : {}),
+                ...(patch.commissionBalance !== undefined ? { commissionBalance: patch.commissionBalance } : {}),
                 ...(patch.role !== undefined ? { role: patch.role } : {}),
                 ...(patch.accountStatus !== undefined ? { accountStatus: patch.accountStatus } : {}),
                 updatedAt: Date.now(),
@@ -404,46 +468,69 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
         </div>
       )}
 
-      {/* Admin CMS Tab Navigation */}
+      {/* Admin CMS Tab Navigation (RBAC Filtered) */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-3">
         {(
           [
-            { id: 'overview', icon: ShieldCheck, label: lang === 'vi' ? 'Tổng quan' : 'Overview' },
+            { id: 'overview' as const, perm: 'overview' as const, icon: ShieldCheck, label: lang === 'vi' ? 'Tổng quan' : 'Overview' },
             {
-              id: 'leads',
-              icon: UserPlus,
-              label: `${lang === 'vi' ? 'Email Dùng thử & Upsell' : 'Trial Leads'} (${leads.length})`,
-            },
-            {
-              id: 'users',
+              id: 'users' as const,
+              perm: 'users' as const,
               icon: Users,
-              label: `${lang === 'vi' ? 'Thành viên & Phân quyền' : 'Members & RBAC'} (${users.length})`,
+              label: `${lang === 'vi' ? 'Thành viên & Hạn gói' : 'Members'} (${users.length})`,
             },
-            { id: 'pricing_cms', icon: Settings2, label: lang === 'vi' ? 'Cấu hình Gói & Banner CMS' : 'Pricing & CMS' },
             {
-              id: 'tickets',
-              icon: Ticket,
-              label: `${lang === 'vi' ? 'Phiếu hỗ trợ' : 'Tickets'} (${metrics.openTickets})`,
+              id: 'features' as const,
+              perm: 'features' as const,
+              icon: Sliders,
+              label: lang === 'vi' ? 'Tính năng & Tiện ích' : 'Features & Tools',
             },
-          ] as const
-        ).map((item) => {
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              <item.icon className="w-3.5 h-3.5" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+            {
+              id: 'rewards' as const,
+              perm: 'rewards' as const,
+              icon: Gift,
+              label: `${lang === 'vi' ? 'Voucher & Hoa hồng' : 'Rewards & Affiliate'} (${referrals.filter((r) => r.status === 'pending').length})`,
+            },
+            {
+              id: 'leads' as const,
+              perm: 'leads' as const,
+              icon: UserPlus,
+              label: `${lang === 'vi' ? 'Email Dùng thử' : 'Leads'} (${leads.length})`,
+            },
+            { id: 'pricing_cms' as const, perm: 'pricing' as const, icon: Settings2, label: lang === 'vi' ? 'Bảng giá & Banner' : 'Pricing & CMS' },
+            {
+              id: 'tickets' as const,
+              perm: 'tickets' as const,
+              icon: Ticket,
+              label: `${lang === 'vi' ? 'Hỗ trợ' : 'Tickets'} (${metrics.openTickets})`,
+            },
+            {
+              id: 'rbac' as const,
+              perm: 'rbac' as const,
+              icon: KeyRound,
+              label: `${lang === 'vi' ? 'Phân quyền Admin' : 'Admin RBAC'} (${admins.length})`,
+            },
+          ]
+        )
+          .filter((item) => can(item.perm))
+          .map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <item.icon className="w-3.5 h-3.5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
       </div>
 
       {loading ? (
@@ -856,8 +943,9 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                   <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 text-left">
                     <tr>
                       <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Thành viên' : 'Member'}</th>
-                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Vai trò RBAC' : 'RBAC Role'}</th>
-                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Gói cước' : 'Subscription Plan'}</th>
+                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Vai trò' : 'Role'}</th>
+                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Gói & Thời hạn sử dụng' : 'Plan & Expiry'}</th>
+                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Điểm & Hoa hồng' : 'Points & Comm.'}</th>
                       <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Trạng thái' : 'Status'}</th>
                       <th className="px-4 py-3 font-medium text-right">{lang === 'vi' ? 'Thao tác' : 'Actions'}</th>
                     </tr>
@@ -866,6 +954,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                     {filteredUsers.map((u) => {
                       const isSuper = isSuperAdminEmail(u.email);
                       const isBusy = busyUid === u.uid;
+                      const baseExp = u.planExpiresAt && u.planExpiresAt > Date.now() ? u.planExpiresAt : Date.now();
                       return (
                         <tr key={u.uid} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                           <td className="px-4 py-3">
@@ -897,7 +986,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                           </td>
                           <td className="px-4 py-3">
                             <select
-                              disabled={isBusy || isSuper}
+                              disabled={isBusy || isSuper || !can('rbac')}
                               value={u.role}
                               onChange={(e) => handleUpdateUser(u, { role: e.target.value as UserRole })}
                               className={`px-2 py-1 rounded border text-xs font-medium ${
@@ -910,7 +999,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                               <option value="admin">Admin CMS</option>
                             </select>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3 space-y-1.5">
                             <select
                               disabled={isBusy}
                               value={normalizePlanId(u.plan)}
@@ -925,6 +1014,54 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                                 </option>
                               ))}
                             </select>
+                            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                              <span className="font-mono text-slate-500">
+                                {u.planExpiresAt && u.planExpiresAt > 0
+                                  ? `HSD: ${new Date(u.planExpiresAt).toLocaleDateString('vi-VN')}`
+                                  : 'Không giới hạn'}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleUpdateUser(u, { planExpiresAt: baseExp + 30 * 86400_000 })
+                                }
+                                className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-semibold hover:bg-blue-100"
+                              >
+                                +30n
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleUpdateUser(u, { planExpiresAt: baseExp + 365 * 86400_000 })
+                                }
+                                className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-100"
+                              >
+                                +1 năm
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-mono tabular-nums text-[11px]">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-amber-600 dark:text-amber-400">
+                                {(u.loyaltyPoints || 0).toLocaleString('vi-VN')} điểm
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleUpdateUser(u, { loyaltyPoints: (u.loyaltyPoints || 0) + 100 })
+                                }
+                                className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 font-sans font-bold text-[10px] hover:bg-amber-100"
+                                title="Thưởng nhanh +100 điểm"
+                              >
+                                +100
+                              </button>
+                            </div>
+                            <div className="text-emerald-700 dark:text-emerald-400">
+                              {(u.commissionBalance || 0).toLocaleString('vi-VN')} ₫
+                            </div>
                           </td>
                           <td className="px-4 py-3">
                             <span
@@ -978,7 +1115,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                     })}
                     {filteredUsers.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                        <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
                           {lang === 'vi' ? 'Không có thành viên phù hợp bộ lọc.' : 'No matching members.'}
                         </td>
                       </tr>
@@ -1282,6 +1419,46 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                 )}
               </div>
             </div>
+          )}
+
+          {/* TAB 5: FEATURES & UTILITIES SWITCHBOARD */}
+          {tab === 'features' && can('features') && (
+            <AdminFeaturesManagerTab
+              user={user}
+              lang={lang}
+              cmsConfig={cmsConfig}
+              onCmsConfigSaved={onCmsConfigSaved}
+              showToast={showToast}
+            />
+          )}
+
+          {/* TAB 6: PARTNER VOUCHERS, LOYALTY POINTS & AFFILIATE */}
+          {tab === 'rewards' && can('rewards') && (
+            <AdminRewardsAffiliateTab
+              user={user}
+              lang={lang}
+              cmsConfig={cmsConfig}
+              vouchers={vouchers}
+              referrals={referrals}
+              redemptions={redemptions}
+              onVouchersChanged={setVouchers}
+              onReferralsChanged={setReferrals}
+              onRedemptionsChanged={setRedemptions}
+              onCmsConfigSaved={onCmsConfigSaved}
+              showToast={showToast}
+            />
+          )}
+
+          {/* TAB 7: GRANULAR ADMIN CMS RBAC */}
+          {tab === 'rbac' && can('rbac') && (
+            <AdminRbacManagerTab
+              actor={user}
+              lang={lang}
+              users={users}
+              admins={admins}
+              onAdminsChanged={setAdmins}
+              showToast={showToast}
+            />
           )}
         </>
       )}

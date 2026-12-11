@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Banknote,
+  BookMarked,
   BookOpenCheck,
   Building2,
   Calculator,
@@ -15,6 +17,7 @@ import {
   FolderArchive,
   GraduationCap,
   IdCard,
+  Landmark,
   Languages,
   Layers,
   LayoutDashboard,
@@ -71,7 +74,12 @@ export type UnifiedOfficeToolId =
   | 'org_raci'
   | 'data_cleaner'
   | 'fct_calc'
-  | 'weekly_report';
+  | 'weekly_report'
+  | 'vn_encoding'
+  | 'clause_library'
+  | 'gantt_pro'
+  | 'debt_reminder'
+  | 'money_loan_pro';
 
 export type UtilityCategoryKey =
   | 'featured'
@@ -96,7 +104,7 @@ interface UtilityCardDef {
   keywords: string;
 }
 
-const ALL_UTILITIES: UtilityCardDef[] = [
+export const ALL_UTILITIES: UtilityCardDef[] = [
   // ---- 1. SOẠN THẢO & VĂN THƯ NĐ 30 ----
   {
     id: 'voice_form',
@@ -522,6 +530,70 @@ const ALL_UTILITIES: UtilityCardDef[] = [
     descEn: 'University thesis formatter, APA/IEEE bibliography & study flashcards.',
     keywords: 'sinh vien hoc tap khoa luan luan van apa ieee flashcard',
   },
+  {
+    id: 'vn_encoding',
+    category: 'drafting',
+    featured: true,
+    pricing: '0đ',
+    icon: Languages,
+    iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+    titleVi: 'Chuyển Bảng mã & Cứu lỗi Font VN (TCVN3/VNI)',
+    titleEn: 'VN Font Encoding Converter (TCVN3/VNI)',
+    descVi: 'Cứu 100% văn bản cũ lỗi phông .VnTime / VNI-Times sang Unicode chuẩn tức thì.',
+    descEn: 'Fix broken legacy .VnTime / VNI-Times Vietnamese text to Unicode instantly.',
+    keywords: 'chuyen ma tcvn3 vni vntime unicode sua loi font chu viet',
+  },
+  {
+    id: 'clause_library',
+    category: 'drafting',
+    featured: true,
+    pricing: '0đ',
+    icon: BookMarked,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'Kho Điều khoản Mẫu & Khối Chữ nhanh (Snippet)',
+    titleEn: 'Contract Clause & Quick Snippet Library',
+    descVi: 'Lưu sẵn điều khoản Bất khả kháng, Phạt 8%, NDA, Thông tin TK & Chữ ký — chèn 1 chạm.',
+    descEn: 'Save reusable legal clauses, bank details & signatures for 1-click insertion.',
+    keywords: 'dieu khoan mau hop dong snippet bat kha khang phat 8% nda chu ky',
+  },
+  {
+    id: 'debt_reminder',
+    category: 'finance',
+    featured: true,
+    pricing: '0đ',
+    icon: AlertTriangle,
+    iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400',
+    titleVi: 'Công nợ Quá hạn, Lãi phạt & Nhắc nợ VietQR',
+    titleEn: 'Overdue Debt, Late Penalty & VietQR Notice',
+    descVi: 'Tính ngày quá hạn, lãi chậm trả & xuất Thư/Công văn nhắc nợ 3 cấp độ kèm mã VietQR.',
+    descEn: 'Calculate late payment penalties & generate 3-tier reminder notices with VietQR.',
+    keywords: 'cong no qua han lai phat cham tra thu nhac no vietqr',
+  },
+  {
+    id: 'money_loan_pro',
+    category: 'finance',
+    pricing: '0đ',
+    icon: Landmark,
+    iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+    titleVi: 'Đọc số Tiền Việt–Anh & Tính Lãi vay Trả góp',
+    titleEn: 'Bilingual Money-to-Words & Loan Schedule',
+    descVi: 'Đọc số tiền ra chữ Việt/Anh chuẩn chứng từ & lập lịch trả góp dư nợ giảm dần ra VinaSheet.',
+    descEn: 'Exact VI/EN currency wording & full loan amortization schedules to VinaSheet.',
+    keywords: 'doc so tien bang chu viet anh tinh lai vay tra gop du no giam dan',
+  },
+  {
+    id: 'gantt_pro',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: CalendarRange,
+    iconStyle: 'bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400',
+    titleVi: 'Biểu đồ Gantt & Tiến độ Dự án (Trừ T7/CN)',
+    titleEn: 'Gantt Chart & Project Timeline Pro',
+    descVi: 'Tự tính ngày làm việc trừ cuối tuần, vẽ biểu đồ Gantt SVG sắc nét & xuất VinaDoc/VinaSheet.',
+    descEn: 'Auto-calculates working days, draws crisp SVG Gantt charts & exports to Doc/Sheet.',
+    keywords: 'bieu do gantt tien do du an timeline ke hoach svg',
+  },
 ];
 
 const CATEGORIES: { key: UtilityCategoryKey; labelVi: string; labelEn: string }[] = [
@@ -536,29 +608,36 @@ const CATEGORIES: { key: UtilityCategoryKey; labelVi: string; labelEn: string }[
 
 export const OfficeUtilitiesDirectory: React.FC<{
   lang: AppLanguage;
+  disabledToolIds?: string[];
   onLaunchTool: (toolId: UnifiedOfficeToolId) => void;
-}> = ({ lang, onLaunchTool }) => {
+}> = ({ lang, disabledToolIds = [], onLaunchTool }) => {
   const isVi = lang === 'vi';
   const [activeCat, setActiveCat] = useState<UtilityCategoryKey>('featured');
   const [query, setQuery] = useState('');
 
+  const availableUtilities = useMemo(() => {
+    if (!disabledToolIds || disabledToolIds.length === 0) return ALL_UTILITIES;
+    const blocked = new Set(disabledToolIds);
+    return ALL_UTILITIES.filter((u) => !blocked.has(u.id));
+  }, [disabledToolIds]);
+
   const counts = useMemo(() => {
     const map: Record<UtilityCategoryKey, number> = {
-      featured: ALL_UTILITIES.filter((u) => u.featured).length,
-      drafting: ALL_UTILITIES.filter((u) => u.category === 'drafting').length,
-      finance: ALL_UTILITIES.filter((u) => u.category === 'finance').length,
-      legal: ALL_UTILITIES.filter((u) => u.category === 'legal').length,
-      pdf_data: ALL_UTILITIES.filter((u) => u.category === 'pdf_data').length,
-      team: ALL_UTILITIES.filter((u) => u.category === 'team').length,
-      all: ALL_UTILITIES.length,
+      featured: availableUtilities.filter((u) => u.featured).length,
+      drafting: availableUtilities.filter((u) => u.category === 'drafting').length,
+      finance: availableUtilities.filter((u) => u.category === 'finance').length,
+      legal: availableUtilities.filter((u) => u.category === 'legal').length,
+      pdf_data: availableUtilities.filter((u) => u.category === 'pdf_data').length,
+      team: availableUtilities.filter((u) => u.category === 'team').length,
+      all: availableUtilities.length,
     };
     return map;
-  }, []);
+  }, [availableUtilities]);
 
   const filteredTools = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q) {
-      return ALL_UTILITIES.filter(
+      return availableUtilities.filter(
         (u) =>
           u.titleVi.toLowerCase().includes(q) ||
           u.titleEn.toLowerCase().includes(q) ||
@@ -566,10 +645,10 @@ export const OfficeUtilitiesDirectory: React.FC<{
           u.keywords.toLowerCase().includes(q)
       );
     }
-    if (activeCat === 'featured') return ALL_UTILITIES.filter((u) => u.featured);
-    if (activeCat === 'all') return ALL_UTILITIES;
-    return ALL_UTILITIES.filter((u) => u.category === activeCat);
-  }, [activeCat, query]);
+    if (activeCat === 'featured') return availableUtilities.filter((u) => u.featured);
+    if (activeCat === 'all') return availableUtilities;
+    return availableUtilities.filter((u) => u.category === activeCat);
+  }, [activeCat, query, availableUtilities]);
 
   return (
     <section className="rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-5 space-y-3.5 shadow-2xs">
@@ -578,8 +657,8 @@ export const OfficeUtilitiesDirectory: React.FC<{
         <div>
           <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
             {isVi
-              ? `Trung tâm Tiện ích Văn phòng (${ALL_UTILITIES.length} công cụ phân loại)`
-              : `Office Utilities Hub (${ALL_UTILITIES.length} Categorized Tools)`}
+              ? `Trung tâm Tiện ích Văn phòng (${availableUtilities.length} công cụ phân loại)`
+              : `Office Utilities Hub (${availableUtilities.length} Categorized Tools)`}
           </h2>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {isVi
