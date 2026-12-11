@@ -2180,6 +2180,135 @@ Trả về JSON đúng schema gồm:
     }
   });
 
+  // 8. Chat-to-Action & Brief Extractor (Zalo / Slack / Email thread -> Decisions + Action Table + Open Questions)
+  app.post('/api/ai/chat-to-action', async (req, res) => {
+    try {
+      const { text = '', contextTitle = '', lang = 'vi' } = req.body || {};
+      const cleaned = String(text || '').trim();
+      if (!cleaned) {
+        return res.status(400).json({ error: 'Vui lòng dán đoạn hội thoại Zalo / Email cần tóm tắt chốt việc.' });
+      }
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là trợ lý thư ký văn phòng Việt Nam chuyên phân tích chuỗi tin nhắn Zalo/Email/Slack dài.
+Hãy đọc kỹ đoạn hội thoại sau và trích xuất chính xác, ngắn gọn, không bịa đặt thông tin:
+- Tiêu đề ngữ cảnh (nếu có): ${String(contextTitle || '').slice(0, 160)}
+- Ngôn ngữ đầu ra: ${lang === 'en' ? 'English' : 'Tiếng Việt'}
+- Nội dung hội thoại:
+${cleaned.slice(0, 14000)}
+
+Trả về JSON theo đúng schema:
+- summaryTitle: tiêu đề ngắn gọn của biên bản chốt việc
+- decisions: mảng các quyết định / phương án đã chốt
+- actionItems: mảng đầu việc gồm task (nội dung việc), owner (người phụ trách hoặc "Chưa chỉ định"), deadline (hạn chót hoặc "Chưa chốt"), priority ("Cao" | "Trung bình" | "Thấp")
+- openQuestions: mảng các câu hỏi / vướng mắc còn bỏ ngỏ cần xác nhận thêm`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summaryTitle: { type: Type.STRING },
+              decisions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              actionItems: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    task: { type: Type.STRING },
+                    owner: { type: Type.STRING },
+                    deadline: { type: Type.STRING },
+                    priority: { type: Type.STRING },
+                  },
+                },
+              },
+              openQuestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        brief: {
+          summaryTitle: String(parsed.summaryTitle || contextTitle || 'Biên bản Chốt việc từ Hội thoại'),
+          decisions: Array.isArray(parsed.decisions) ? parsed.decisions.map(String).filter(Boolean) : [],
+          actionItems: Array.isArray(parsed.actionItems)
+            ? parsed.actionItems.map((item: Record<string, unknown>) => ({
+                task: String(item.task || ''),
+                owner: String(item.owner || 'Chưa chỉ định'),
+                deadline: String(item.deadline || 'Chưa chốt'),
+                priority: String(item.priority || 'Trung bình'),
+              })).filter((x: { task: string }) => x.task)
+            : [],
+          openQuestions: Array.isArray(parsed.openQuestions) ? parsed.openQuestions.map(String).filter(Boolean) : [],
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Chat-to-Action Error', error, 'Không thể tóm tắt hội thoại lúc này.');
+    }
+  });
+
+  // 9. Weekly Logbook & 1-1 Check-in -> Executive Monthly Report Synthesizer
+  app.post('/api/ai/weekly-to-monthly', async (req, res) => {
+    try {
+      const { monthLabel = '', author = '', department = '', entries = [], lang = 'vi' } = req.body || {};
+      if (!Array.isArray(entries) || entries.length === 0) {
+        return res.status(400).json({ error: 'Vui lòng nhập ít nhất 1 báo cáo tuần để tổng hợp báo cáo tháng.' });
+      }
+      const serialized = entries
+        .slice(0, 8)
+        .map(
+          (e: Record<string, unknown>, idx: number) =>
+            `--- ${String(e.weekLabel || `Tuần ${idx + 1}`)} ---\nĐã hoàn thành: ${String(e.done || '')}\nVướng mắc / Rủi ro: ${String(e.blockers || '')}\nKế hoạch tiếp theo: ${String(e.nextPlan || '')}\nGhi chú 1-1: ${String(e.oneOnOne || '')}`
+        )
+        .join('\n\n');
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là trợ lý điều hành chuyên tổng hợp các báo cáo công việc tuần & ghi chú họp 1-1 thành Báo cáo Tổng kết Tháng sắc sảo trình Ban Giám đốc.
+- Kỳ báo cáo: ${String(monthLabel || 'Tháng hiện tại')}
+- Nhân sự: ${String(author || 'Nhân sự')} — Phòng ban: ${String(department || 'Chuyên môn')}
+- Ngôn ngữ đầu ra: ${lang === 'en' ? 'English' : 'Tiếng Việt'}
+- Dữ liệu các tuần:
+${serialized.slice(0, 14000)}
+
+Trả về JSON theo đúng schema:
+- executiveSummary: 2-3 câu tóm lược bức tranh kết quả nổi bật nhất trong tháng
+- keyAchievements: mảng 4-7 thành tựu / kết quả chính đã hoàn thành (gộp trùng, ưu tiên kết quả định lượng)
+- challengesAndRisks: mảng các vướng mắc, tồn đọng và đề xuất tháo gỡ
+- nextMonthPriorities: mảng 3-6 mục tiêu trọng tâm cho tháng tới`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              executiveSummary: { type: Type.STRING },
+              keyAchievements: { type: Type.ARRAY, items: { type: Type.STRING } },
+              challengesAndRisks: { type: Type.ARRAY, items: { type: Type.STRING } },
+              nextMonthPriorities: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        summary: {
+          executiveSummary: String(parsed.executiveSummary || ''),
+          keyAchievements: Array.isArray(parsed.keyAchievements) ? parsed.keyAchievements.map(String).filter(Boolean) : [],
+          challengesAndRisks: Array.isArray(parsed.challengesAndRisks) ? parsed.challengesAndRisks.map(String).filter(Boolean) : [],
+          nextMonthPriorities: Array.isArray(parsed.nextMonthPriorities) ? parsed.nextMonthPriorities.map(String).filter(Boolean) : [],
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Weekly-to-Monthly Error', error, 'Không thể tổng hợp báo cáo tháng bằng AI lúc này.');
+    }
+  });
+
   // Ensure /api/* routes always return JSON (never fall through to Vite HTML <!doctype>)
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint không tồn tại hoặc máy chủ đang khởi động lại.' });

@@ -115,6 +115,14 @@ import {
   IdCard,
   ChevronLeft,
   ChevronRight,
+  Banknote,
+  BookOpenCheck,
+  MessageSquareText,
+  CalendarRange,
+  ClipboardCheck,
+  Filter,
+  Plane,
+  ReceiptText,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -169,6 +177,26 @@ import {
   PreFlightCheckModal,
   VnOfficeCalculatorsHubModal,
 } from './VnCalculatorsAndPreFlightModals';
+import {
+  DispatchNumberLedgerModal,
+  SmartPasteTextCleanerModal,
+} from './DispatchLedgerAndTextCleanerModals';
+import { VendorQuoteCompareModal } from './VendorQuoteAndPdfToolkitModals';
+import { PaymentVoucherVietQrModal } from './PaymentVoucherAndLabelsModals';
+import { ChatToActionBriefModal } from './OfficeSurveyAndChatActionModals';
+import {
+  BusinessTripOrderModal,
+  SalesQuotationBuilderModal,
+} from './SalesQuoteAndTripModals';
+import {
+  HandoverProtocolModal,
+  OrgChartAndRaciModal,
+} from './HandoverAndOrgRaciModals';
+import {
+  FctDiscountUnitCalcModal,
+  SheetDataCleanerModal,
+} from './DataCleanerAndFctCalcModals';
+import { WeeklyToMonthlyReportModal } from './WeeklyToMonthlyReportModal';
 import {
   QuickReviewChecklistDrawer,
   SplitReferencePane,
@@ -401,6 +429,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [automationModalTab, setAutomationModalTab] = useState<'profile' | 'workflows' | null>(null);
   const [showSplitRef, setShowSplitRef] = useState(false);
   const [showQuickReview, setShowQuickReview] = useState(false);
+  const [showOfficeToolsHub, setShowOfficeToolsHub] = useState(false);
+  const [officeToolSearch, setOfficeToolSearch] = useState('');
+  const [insertMenuGroup, setInsertMenuGroup] = useState<'media' | 'shapes' | 'sign_qr' | 'pages' | 'nd30' | 'more' | null>(null);
+  const [reviewMenuGroup, setReviewMenuGroup] = useState<'proofing' | 'compare' | 'ai' | 'security' | 'voice' | 'tools' | null>(null);
+
+  useEffect(() => {
+    setInsertMenuGroup(null);
+    setReviewMenuGroup(null);
+  }, [ribbonTab]);
   const [proToolModal, setProToolModal] = useState<
     | 'approval'
     | 'diff'
@@ -412,6 +449,18 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     | 'bilingual'
     | 'preflight'
     | 'vn_calc_pro'
+    | 'dispatch_ledger'
+    | 'text_cleaner'
+    | 'vendor_quote'
+    | 'payment_voucher'
+    | 'chat_to_action'
+    | 'sales_quote'
+    | 'business_trip'
+    | 'handover_protocol'
+    | 'org_raci'
+    | 'data_cleaner'
+    | 'fct_calc'
+    | 'weekly_report'
     | null
   >(null);
   const [slashMenu, setSlashMenu] = useState<{
@@ -4843,137 +4892,40 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         )}
 
         {ribbonTab === 'insert' && (
-          <div className="flex flex-wrap items-center gap-1.5 w-full">
-            {/* Create Floating Textbox & Shapes */}
-            <button
-              type="button"
-              onClick={() => insertTextbox('rect')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <TypeIcon className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Textbox' : 'Textbox'}</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5 w-full relative">
+            {(insertMenuGroup || showTablePicker || showPageNumMenu) && (
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => {
+                  setInsertMenuGroup(null);
+                  setShowTablePicker(false);
+                  setShowPageNumMenu(false);
+                }}
+              />
+            )}
 
-            <button
-              type="button"
-              onClick={() => setShowShapesModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold whitespace-nowrap"
-              title="Chèn Hình khối (Insert Shapes): 24 hình chữ nhật, tròn, mũi tên, ngôi sao, hộp thoại..."
-            >
-              <Shapes className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Shapes (Hình khối)' : 'Insert Shapes'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowDiagramModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
-              title="Vẽ Sơ đồ Tổ chức (Org Chart) & Lưu đồ Quy trình (Flowchart)"
-            >
-              <GitBranch className="w-3.5 h-3.5" />
-              <span>Sơ đồ Org/Flow</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowVietQrModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap"
-              title="Chèn Mã QR Chuyển khoản VietQR (Napas) & Mã vạch Barcode"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>VietQR &amp; Barcode</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowStampStudioModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-semibold whitespace-nowrap"
-              title="Tạo Con dấu tròn Công ty & Dấu vuông đỏ (Sao y, Đã thu tiền, Khẩn, Mật...)"
-            >
-              <Stamp className="w-3.5 h-3.5" />
-              <span>Con dấu điện tử</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowInitialsNumberingModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap"
-              title="Chữ ký nháy góc trang & Cấp số Công văn tự động tăng"
-            >
-              <Hash className="w-3.5 h-3.5" />
-              <span>Ký nháy &amp; Số CV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => insertTextbox('callout')}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-medium whitespace-nowrap"
-            >
-              <Square className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Hộp nổi' : 'Callout'}</span>
-            </button>
-
-            {/* Insert Floating Image with 8 Handles */}
-            <label className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap">
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Ảnh 8 Handle' : 'Float Image'}</span>
-              <input type="file" accept="image/*" onChange={(e) => handleImageUpload(e, true)} className="hidden" />
-            </label>
-
-            <label className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap">
-              <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === 'vi' ? 'Ảnh trong dòng' : 'Inline Img'}</span>
-              <input type="file" accept="image/*" onChange={(e) => handleImageUpload(e, false)} className="hidden" />
-            </label>
-
-            {/* Digital Hand Signature & Official Red Stamp */}
-            <button
-              type="button"
-              onClick={() => setShowSignStampModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 hover:bg-red-100 text-xs font-semibold whitespace-nowrap"
-            >
-              <PenTool className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Ký tay & Mộc' : 'Sign & Stamp'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowDigitalSignQrModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
-              title="Ký số + Đóng mộc + Mã QR xác thực công văn và xuất PDF"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>Ký số + QR PDF</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowMiniFormulaModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold whitespace-nowrap"
-              title="Chèn Bảng tính Mini tự tính công thức =SUM, =AVERAGE, =B2*C2"
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>Bảng Công thức</span>
-            </button>
-
-            {/* 8x8 Table Picker */}
-            <div className="relative">
+            {/* 1. Bảng (8x8 Picker + Bảng công thức + Bảng VinaSheet sống + Chữ → Bảng) */}
+            <div className="relative z-50">
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setShowTablePicker((v) => !v)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap ${
+                onClick={() => {
+                  setInsertMenuGroup(null);
+                  setShowPageNumMenu(false);
+                  setShowTablePicker((v) => !v);
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
                   showTablePicker
                     ? 'bg-blue-600 text-white border-blue-600'
-                    : 'border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800 hover:bg-blue-50 text-slate-800 dark:text-slate-100'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
                 }`}
               >
-                <Table className="w-3.5 h-3.5 text-blue-600" />
-                <span>{lang === 'vi' ? 'Chèn Bảng' : 'Table'}</span>
+                <Table className={`w-3.5 h-3.5 ${showTablePicker ? 'text-white' : 'text-blue-600'}`} />
+                <span>{lang === 'vi' ? 'Bảng' : 'Table'}</span>
                 <ChevronDown className="w-3 h-3 opacity-70" />
               </button>
               {showTablePicker && (
-                <div className="absolute left-0 top-full mt-1.5 p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 w-60">
+                <div className="absolute left-0 top-full mt-1.5 p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 w-64">
                   <div className="flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">
                     <span>{lang === 'vi' ? `Chèn bảng ${tableHover.r} × ${tableHover.c}` : `Table ${tableHover.r} × ${tableHover.c}`}</span>
                     <button type="button" onClick={() => setShowTablePicker(false)} className="text-slate-400 hover:text-slate-700">
@@ -4999,7 +4951,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       );
                     })}
                   </div>
-                  <div className="flex items-center gap-1 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-1 pb-2.5 mb-2 border-b border-slate-100 dark:border-slate-800">
                     {[
                       { r: 3, c: 3 },
                       { r: 4, c: 4 },
@@ -5016,115 +4968,357 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       </button>
                     ))}
                   </div>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => { setShowTablePicker(false); setShowMiniFormulaModal(true); }}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-teal-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Calculator className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                      <span>Bảng Công thức Mini (=SUM)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowTablePicker(false); setShowExcelLinkModal(true); }}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Table2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Bảng VinaSheet sống</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowTablePicker(false); setShowTextToTableModal(true); }}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Table2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>Chuyển Chữ → Bảng</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="relative shrink-0">
-              <button type="button" onClick={() => setShowLinkPopover((v) => !v)} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap">
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Link</span>
-              </button>
-              {showLinkPopover && (
-                <div className="absolute left-0 top-full mt-1 p-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-50 flex items-center gap-2 w-72">
-                  <input type="url" value={linkUrl} onChange={(e) => setLinkUrl(e.target.value)} className="flex-1 px-2.5 py-1.5 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800" />
-                  <button type="button" onClick={() => { if (linkUrl.trim()) exec('createLink', linkUrl.trim()); setShowLinkPopover(false); }} className="px-2.5 py-1.5 text-xs font-medium bg-blue-600 text-white rounded">OK</button>
-                </div>
-              )}
-            </div>
-
-            <button type="button" onClick={() => insertStandardPageBreak('blank')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0" title="Chèn Trang trắng (Blank Page)">
-              <FilePlus2 className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === 'vi' ? 'Trang trắng' : 'Blank Page'}</span>
-            </button>
-
-            <button type="button" onClick={() => insertStandardPageBreak('page')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0" title="Ngắt trang & Sang trang mới (Ctrl+Enter)">
-              <SeparatorHorizontal className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Ngắt trang (Ctrl+Enter)' : 'Page Break (Ctrl+Enter)'}</span>
-            </button>
-
-            <button type="button" onClick={() => setShowStudentPackModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0" title="Gói Sinh viên & Văn phòng chuẩn NĐ 30, Mục lục, Công thức, Cắt ảnh thẻ">
-              <GraduationCap className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Sinh viên & Mẫu chuẩn' : 'Student & Office Pack'}</span>
-            </button>
-
-            <button type="button" onClick={() => setShowWordArtModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 text-xs font-bold whitespace-nowrap shrink-0">
-              <span className="italic font-serif text-sm leading-none">A</span>
-              <span>WordArt</span>
-            </button>
-
-            <button type="button" onClick={() => setShowBookmarkModal(true)} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap shrink-0">
-              <Bookmark className="w-3.5 h-3.5 text-blue-600" />
-              <span>Bookmark{(payload.bookmarks?.length || 0) > 0 ? ` (${payload.bookmarks?.length})` : ''}</span>
-            </button>
-
-            <button type="button" onClick={() => setShowOnlineMediaModal(true)} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap shrink-0">
-              <Video className="w-3.5 h-3.5 text-rose-600" />
-              <span>Video Online</span>
-            </button>
-
-            <button type="button" onClick={insertVietnameseDate} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Ngày' : 'Date'}</span>
-            </button>
-
-            <div className="relative shrink-0">
-              <button type="button" onClick={() => setShowSymbols((v) => !v)} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap">
-                <span className="font-serif font-bold">Ω</span>
-                <span>{lang === 'vi' ? 'Ký hiệu' : 'Symbols'}</span>
-              </button>
-              {showSymbols && (
-                <div className="absolute left-0 top-full mt-1 p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg grid grid-cols-5 gap-1 z-50 w-48">
-                  {SPECIAL_SYMBOLS.map((sym) => (
-                    <button key={sym} type="button" onClick={() => { exec('insertText', sym); setShowSymbols(false); }} className="h-8 rounded hover:bg-blue-50 dark:hover:bg-slate-800 text-sm font-medium">{sym}</button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <button type="button" onClick={() => setSmartArtChartTab('smartart')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0">
-              <Network className="w-3.5 h-3.5" />
-              <span>SmartArt Pro</span>
-            </button>
-
-            <button type="button" onClick={() => setSmartArtChartTab('chart')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0">
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Biểu đồ Word</span>
-            </button>
-
-            <button type="button" onClick={() => setShowSmartArtModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap shrink-0">
-              <GitBranch className="w-3.5 h-3.5" />
-              <span>Sơ đồ & QR</span>
-            </button>
-
-            <button type="button" onClick={() => setShowExcelLinkModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap shrink-0">
-              <Table2 className="w-3.5 h-3.5" />
-              <span>Bảng Excel sống</span>
-            </button>
-
-            <button type="button" onClick={() => insertStandardPageBreak('page')} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-800 hover:bg-blue-50 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0" title="Ngắt 1 trang tiêu chuẩn (Ctrl+Enter)">
-              <SeparatorHorizontal className="w-3.5 h-3.5 text-blue-600" />
-              <span>Ngắt trang ({payload.pageSize})</span>
-            </button>
-
-            {/* Authentic Microsoft Word Page Number Picker (Header / Footer × Left / Center / Right) */}
-            <div className="relative shrink-0">
+            {/* 2. Ảnh & Media */}
+            <div className="relative z-50">
               <button
                 type="button"
-                onClick={() => setShowPageNumMenu((v) => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap ${
-                  payload.showPageNumbers ?? true
-                    ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                onClick={() => {
+                  setShowTablePicker(false);
+                  setShowPageNumMenu(false);
+                  setInsertMenuGroup((g) => (g === 'media' ? null : 'media'));
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  insertMenuGroup === 'media'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <ImageIcon className={`w-3.5 h-3.5 ${insertMenuGroup === 'media' ? 'text-white' : 'text-emerald-600'}`} />
+                <span>{lang === 'vi' ? 'Ảnh & Media' : 'Media'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {insertMenuGroup === 'media' && (
+                <div className="absolute left-0 top-full mt-1.5 w-60 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <label className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <ImageIcon className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-semibold">{lang === 'vi' ? 'Ảnh nổi 8 Handle' : 'Floating Image'}</div>
+                      <div className="text-[10px] text-slate-400">Kéo thả tự do, xoay &amp; chỉnh kích thước</div>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        handleImageUpload(e, true);
+                        setInsertMenuGroup(null);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  <label className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <ImageIcon className="w-4 h-4 text-blue-600 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-semibold">{lang === 'vi' ? 'Ảnh trong dòng' : 'Inline Image'}</div>
+                      <div className="text-[10px] text-slate-400">Chèn trực tiếp theo dòng chữ</div>
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        handleImageUpload(e, false);
+                        setInsertMenuGroup(null);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowOnlineMediaModal(true); }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-rose-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Video className="w-4 h-4 text-rose-600 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-semibold">Video Online</div>
+                      <div className="text-[10px] text-slate-400">Nhúng YouTube / liên kết video</div>
+                    </div>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Hình, Sơ đồ & Biểu đồ */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTablePicker(false);
+                  setShowPageNumMenu(false);
+                  setInsertMenuGroup((g) => (g === 'shapes' ? null : 'shapes'));
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  insertMenuGroup === 'shapes'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <Shapes className={`w-3.5 h-3.5 ${insertMenuGroup === 'shapes' ? 'text-white' : 'text-indigo-600'}`} />
+                <span>{lang === 'vi' ? 'Hình & Sơ đồ' : 'Shapes & Charts'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {insertMenuGroup === 'shapes' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Vẽ &amp; Chữ nghệ thuật
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); insertTextbox('rect'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <TypeIcon className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Textbox (Hộp văn bản nổi)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); insertTextbox('callout'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Square className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    <span>Hộp nổi (Callout)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowShapesModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Shapes className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Shapes (24 hình khối)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowWordArtModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-sky-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <span className="italic font-serif font-bold text-sm text-sky-600 w-3.5 text-center leading-none">A</span>
+                    <span>WordArt (Chữ nghệ thuật)</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  <div className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Sơ đồ &amp; Biểu đồ
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setSmartArtChartTab('smartart'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Network className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>SmartArt Pro</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setSmartArtChartTab('chart'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Biểu đồ VinaDoc</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowDiagramModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <GitBranch className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Sơ đồ Org / Flowchart</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowSmartArtModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-violet-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <GitBranch className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                    <span>Sơ đồ &amp; QR nhanh</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 4. Ký số, Con dấu & VietQR */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTablePicker(false);
+                  setShowPageNumMenu(false);
+                  setInsertMenuGroup((g) => (g === 'sign_qr' ? null : 'sign_qr'));
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  insertMenuGroup === 'sign_qr'
+                    ? 'bg-rose-600 text-white border-rose-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <Stamp className={`w-3.5 h-3.5 ${insertMenuGroup === 'sign_qr' ? 'text-white' : 'text-rose-600'}`} />
+                <span>{lang === 'vi' ? 'Ký số & Dấu QR' : 'Sign & QR'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {insertMenuGroup === 'sign_qr' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowSignStampModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <PenTool className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                    <span>Ký tay &amp; Mộc đỏ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowDigitalSignQrModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Ký số + QR xác thực PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowStampStudioModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-rose-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Stamp className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span>Con dấu điện tử (Tròn / Vuông)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowVietQrModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>VietQR Chuyển khoản &amp; Barcode</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowInitialsNumberingModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-amber-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Hash className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>Ký nháy &amp; Cấp số Công văn</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); insertSignatureBlock(); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Stamp className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Chèn Khối chữ ký chuẩn</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 5. Trang & Ngắt trang */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTablePicker(false);
+                  setShowPageNumMenu(false);
+                  setInsertMenuGroup((g) => (g === 'pages' ? null : 'pages'));
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  insertMenuGroup === 'pages'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <FilePlus2 className={`w-3.5 h-3.5 ${insertMenuGroup === 'pages' ? 'text-white' : 'text-blue-600'}`} />
+                <span>{lang === 'vi' ? 'Trang & Ngắt' : 'Pages'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {insertMenuGroup === 'pages' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); insertStandardPageBreak('page'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <SeparatorHorizontal className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Ngắt trang ({payload.pageSize} · Ctrl+Enter)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); insertStandardPageBreak('blank'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FilePlus2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    <span>Trang trắng (Blank Page)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowCoverPageModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <LayoutTemplate className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Trang bìa (6 mẫu đẹp)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInsertMenuGroup(null);
+                      insertHtmlAtCursor('<div class="word-landscape-section" data-section-orientation="landscape"><h3>PHỤ LỤC BẢNG BIỂU KHỔ NGANG (LANDSCAPE BAND)</h3><p>Nhập hoặc dán bảng số liệu nhiều cột tại đây...</p></div><p></p>');
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Columns2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
+                    <span>Khối Khổ Ngang (Landscape)</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 6. Số trang (Header / Footer × Left / Center / Right) */}
+            <div className="relative z-50 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setInsertMenuGroup(null);
+                  setShowTablePicker(false);
+                  setShowPageNumMenu((v) => !v);
+                }}
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  showPageNumMenu
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : (payload.showPageNumbers ?? true)
+                    ? 'border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
                 }`}
-                title="Đánh số trang chuẩn Microsoft Word (Bố trí ở Header hoặc Footer · Trái / Giữa / Phải)"
+                title="Đánh số trang chuẩn (Header hoặc Footer · Trái / Giữa / Phải)"
               >
                 <Hash className="w-3.5 h-3.5" />
                 <span>{lang === 'vi' ? 'Số trang' : 'Page Number'}</span>
-                <ChevronDown className="w-3 h-3" />
+                <ChevronDown className="w-3 h-3 opacity-70" />
               </button>
               {showPageNumMenu && (
-                <div className="absolute left-0 top-full mt-1 w-72 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 text-xs space-y-2.5">
+                <div className="absolute left-0 top-full mt-1.5 w-72 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 text-xs space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-800 dark:text-slate-100">
                       {lang === 'vi' ? 'Đánh số trang (Header / Footer)' : 'Page Number Placement'}
@@ -5259,49 +5453,227 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               )}
             </div>
 
-            <button type="button" onClick={() => insertHtmlAtCursor('<div class="word-landscape-section" data-section-orientation="landscape"><h3>PHỤ LỤC BẢNG BIỂU KHỔ NGANG (LANDSCAPE BAND)</h3><p>Nhập hoặc dán bảng số liệu nhiều cột tại đây...</p></div><p></p>')} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap shrink-0">
-              <span>Khối Khổ Ngang</span>
-            </button>
+            {/* 7. Mẫu NĐ 30 & Khối nhanh */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTablePicker(false);
+                  setShowPageNumMenu(false);
+                  setInsertMenuGroup((g) => (g === 'nd30' ? null : 'nd30'));
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  insertMenuGroup === 'nd30'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <FileCheck2 className={`w-3.5 h-3.5 ${insertMenuGroup === 'nd30' ? 'text-white' : 'text-blue-600'}`} />
+                <span>{lang === 'vi' ? 'Mẫu NĐ 30' : 'Templates'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {insertMenuGroup === 'nd30' && (
+                <div className="absolute right-0 sm:left-auto left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Thể thức NĐ 30/2020
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); insertVnOfficialHeader(); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Quốc hiệu &amp; Tiêu ngữ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); applyNd30Template('nd30_congvan'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Công văn hành chính</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); applyNd30Template('nd30_quyetdinh'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Quyết định Bổ nhiệm</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); applyNd30Template('nd30_totrinh'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    <span>Tờ trình Ngân sách</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); applyNd30Template('hd_kinhte'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Hợp đồng Kinh tế</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  <div className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Kho mẫu &amp; Khối lưu sẵn
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowStudentPackModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <GraduationCap className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Sinh viên &amp; Mẫu chuẩn</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setInsertMenuGroup(null); setShowQuickPartsModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Puzzle className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Quick Parts (Đoạn mẫu nhanh)</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <button type="button" onClick={applyDropCap} className="px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-serif font-bold whitespace-nowrap shrink-0" title="Drop Cap (Chữ cái lớn đầu đoạn)">
-              Drop Cap
-            </button>
+            {/* 8. Thêm: Công thức Toán, Link, Ngày, Ký hiệu Ω, Bookmark, Drop Cap, Code, Kẻ ngang */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowTablePicker(false);
+                  setShowPageNumMenu(false);
+                  setInsertMenuGroup((g) => (g === 'more' ? null : 'more'));
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  insertMenuGroup === 'more'
+                    ? 'bg-violet-600 text-white border-violet-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <Sigma className={`w-3.5 h-3.5 ${insertMenuGroup === 'more' ? 'text-white' : 'text-violet-600'}`} />
+                <span>{lang === 'vi' ? 'Toán · Link · Ω' : 'More'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {insertMenuGroup === 'more' && (
+                <div className="absolute right-0 sm:left-auto left-0 top-full mt-1.5 w-72 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-2">
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => { setInsertMenuGroup(null); setShowEquationModal(true); }}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-violet-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Sigma className="w-3.5 h-3.5 text-violet-600 shrink-0" />
+                      <span className="truncate">Công thức Toán</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setInsertMenuGroup(null); insertVietnameseDate(); }}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span className="truncate">Ngày Việt Nam</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setInsertMenuGroup(null); setShowBookmarkModal(true); }}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Bookmark className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span className="truncate">Bookmark{(payload.bookmarks?.length || 0) > 0 ? ` (${payload.bookmarks?.length})` : ''}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setInsertMenuGroup(null); applyDropCap(); }}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <span className="font-serif font-bold text-sm leading-none text-slate-700 dark:text-slate-200 w-3.5 text-center">D</span>
+                      <span className="truncate">Drop Cap</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setInsertMenuGroup(null); insertHtmlAtCursor('<pre><code>// Code\n</code></pre><p></p>'); }}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Code2 className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
+                      <span className="truncate">Khối Code</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setInsertMenuGroup(null); exec('insertHorizontalRule'); }}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                    >
+                      <Minus className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
+                      <span className="truncate">Đường kẻ ngang</span>
+                    </button>
+                  </div>
 
-            <select
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  applyNd30Template(e.target.value);
-                  e.target.value = '';
-                }
-              }}
-              className="h-8 px-2 text-xs font-semibold rounded-md bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 shrink-0"
-            >
-              <option value="" disabled>Mẫu NĐ 30/2020...</option>
-              <option value="nd30_congvan">Công văn hành chính</option>
-              <option value="nd30_quyetdinh">Quyết định Bổ nhiệm</option>
-              <option value="nd30_totrinh">Tờ trình Ngân sách</option>
-              <option value="hd_kinhte">Hợp đồng Kinh tế</option>
-            </select>
+                  {/* Inline Link Inserter */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      <Link2 className="w-3 h-3" />
+                      <span>Chèn Liên kết (Link)</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="url"
+                        value={linkUrl}
+                        onChange={(e) => setLinkUrl(e.target.value)}
+                        placeholder="https://..."
+                        className="flex-1 px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none focus:border-blue-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (linkUrl.trim()) exec('createLink', linkUrl.trim());
+                          setInsertMenuGroup(null);
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded"
+                      >
+                        Chèn
+                      </button>
+                    </div>
+                  </div>
 
-            <button type="button" onClick={insertVnOfficialHeader} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0">
-              <FileCheck2 className="w-3.5 h-3.5" />
-              <span>Quốc hiệu</span>
-            </button>
+                  {/* Inline Special Symbols */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Ký hiệu đặc biệt (Ω)
+                    </div>
+                    <div className="grid grid-cols-6 gap-1">
+                      {SPECIAL_SYMBOLS.map((sym) => (
+                        <button
+                          key={sym}
+                          type="button"
+                          onClick={() => {
+                            exec('insertText', sym);
+                            setInsertMenuGroup(null);
+                          }}
+                          className="h-7 rounded hover:bg-blue-50 dark:hover:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200"
+                        >
+                          {sym}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
 
-            <button type="button" onClick={insertSignatureBlock} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0">
-              <Stamp className="w-3.5 h-3.5" />
-              <span>Khối chữ ký</span>
-            </button>
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 hidden sm:block" />
 
-            <button type="button" onClick={() => setShowCoverPageModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0">
-              <LayoutTemplate className="w-3.5 h-3.5" />
-              <span>Trang bìa (6 mẫu)</span>
-            </button>
-
+            {/* 9. Lệnh nhanh (/) */}
             <button
               type="button"
               onClick={() => {
+                setInsertMenuGroup(null);
+                setShowTablePicker(false);
+                setShowPageNumMenu(false);
                 const rect = editorRef.current?.getBoundingClientRect();
                 setSlashMenu({
                   open: true,
@@ -5312,32 +5684,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 });
               }}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Gõ dấu / trong văn bản để chèn nhanh Biểu đồ SVG, Sơ đồ Gantt, Sơ đồ Quy trình, Ảnh bìa..."
+              title="Gõ dấu / trong văn bản để chèn nhanh Biểu đồ, Sơ đồ Gantt, Quy trình, Ảnh bìa..."
             >
               <Zap className="w-3.5 h-3.5" />
               <span>Lệnh nhanh ( / )</span>
-            </button>
-
-            <button type="button" onClick={() => setShowEquationModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 hover:bg-violet-100 text-xs font-semibold whitespace-nowrap shrink-0">
-              <Sigma className="w-3.5 h-3.5" />
-              <span>Công thức Toán</span>
-            </button>
-
-            <button type="button" onClick={() => setShowQuickPartsModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap shrink-0">
-              <Puzzle className="w-3.5 h-3.5" />
-              <span>Quick Parts</span>
-            </button>
-
-            <button type="button" onClick={() => setShowTextToTableModal(true)} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap shrink-0">
-              <Table2 className="w-3.5 h-3.5 text-blue-600" />
-              <span>Chữ → Bảng</span>
-            </button>
-
-            <button type="button" onClick={() => insertHtmlAtCursor('<pre><code>// Code\n</code></pre><p></p>')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Code Block">
-              <Code2 className="w-3.5 h-3.5" />
-            </button>
-            <button type="button" onClick={() => exec('insertHorizontalRule')} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Horizontal Line">
-              <Minus className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
@@ -6102,447 +6452,508 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         )}
 
         {ribbonTab === 'review' && (
-          <div className="flex flex-wrap items-center gap-1.5 w-full">
-            {/* Proofing & Language Group (Matches Official Word Review Screenshot!) */}
-            <button
-              type="button"
-              onClick={() => setProofingModalTab('proofing')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <SpellCheck className="w-3.5 h-3.5" />
-              <span>Chính tả & Ngữ pháp</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5 w-full relative">
+            {reviewMenuGroup && (
+              <div className="fixed inset-0 z-40" onClick={() => setReviewMenuGroup(null)} />
+            )}
 
-            <button
-              type="button"
-              onClick={() => setProofingModalTab('thesaurus')}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
-            >
-              <Tag className="w-3.5 h-3.5" />
-              <span>Đồng nghĩa</span>
-            </button>
+            {/* 1. Chính tả & Chuẩn hóa */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => setReviewMenuGroup((g) => (g === 'proofing' ? null : 'proofing'))}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  reviewMenuGroup === 'proofing'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <SpellCheck className={`w-3.5 h-3.5 ${reviewMenuGroup === 'proofing' ? 'text-white' : 'text-blue-600'}`} />
+                <span>{lang === 'vi' ? 'Chính tả & Chuẩn hóa' : 'Proofing'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {reviewMenuGroup === 'proofing' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setProofingModalTab('proofing'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <SpellCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Chính tả &amp; Ngữ pháp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); handleAutoPolishVn(); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Chuẩn hóa VN (1 chạm)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setProofingModalTab('thesaurus'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Tag className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>Từ đồng nghĩa</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setProofingModalTab('translate'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Dịch nhanh đa ngôn ngữ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowWordCountModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileBarChart2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Đếm từ &amp; Thống kê ({stats.words})</span>
+                  </button>
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setProToolModal('preflight'); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Kiểm tra trước khi In</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowInspectorModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>Kiểm tra chuẩn (Inspector)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowFindReplace((v) => !v); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Search className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
+                    <span>Tìm &amp; Thay thế</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowAutoCorrectModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-amber-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                    <span>Gõ tắt (AutoCorrect)</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setProofingModalTab('translate')}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
-            >
-              <Globe className="w-3.5 h-3.5" />
-              <span>Dịch nhanh</span>
-            </button>
+            {/* 2. Hiệu đính & So sánh */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => setReviewMenuGroup((g) => (g === 'compare' ? null : 'compare'))}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  reviewMenuGroup === 'compare'
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : showTrackDrawer || payload.trackChangesEnabled || showInlineComments || showSplitRef || showQuickReview
+                    ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <FileDiff className={`w-3.5 h-3.5 ${reviewMenuGroup === 'compare' ? 'text-white' : 'text-indigo-600'}`} />
+                <span>{lang === 'vi' ? 'Hiệu đính & So sánh' : 'Track & Compare'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {reviewMenuGroup === 'compare' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <div className="px-2.5 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Theo dõi &amp; Ghi chú
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowTrackDrawer((v) => !v); }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left ${
+                      showTrackDrawer || payload.trackChangesEnabled
+                        ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-semibold'
+                        : 'hover:bg-rose-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                      <span>
+                        Track Changes
+                        {(payload.trackedChanges?.filter((c) => c.status === 'pending').length || 0) > 0
+                          ? ` (${payload.trackedChanges?.filter((c) => c.status === 'pending').length})`
+                          : ''}
+                      </span>
+                    </span>
+                    {(showTrackDrawer || payload.trackChangesEnabled) && <span className="text-[10px] font-bold">BẬT</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const txt = window.getSelection()?.toString().trim() || '';
+                      setSelectedQuoteText(txt);
+                      setShowInlineComments((v) => !v);
+                      setReviewMenuGroup(null);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left ${
+                      showInlineComments
+                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 font-semibold'
+                        : 'hover:bg-amber-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <MessageSquarePlus className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>
+                        Bình luận @Tag{(payload.inlineComments?.length || 0) > 0 ? ` (${payload.inlineComments?.length})` : ''}
+                      </span>
+                    </span>
+                    {showInlineComments && <span className="text-[10px] font-bold">BẬT</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowQuickReview((v) => !v); }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left ${
+                      showQuickReview
+                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 font-semibold'
+                        : 'hover:bg-amber-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <CheckSquare className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>Đọc soát &amp; Ghi chú</span>
+                    </span>
+                    {showQuickReview && <span className="text-[10px] font-bold">BẬT</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowSplitRef((v) => !v); }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-left ${
+                      showSplitRef
+                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 font-semibold'
+                        : 'hover:bg-blue-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Columns2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>2 Màn hình đối chiếu</span>
+                    </span>
+                    {showSplitRef && <span className="text-[10px] font-bold">BẬT</span>}
+                  </button>
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  <div className="px-2.5 pt-0.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    So sánh phiên bản
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowCompareModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileDiff className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>So sánh văn bản</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowRedlineCompareModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <FileDiff className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>So sánh Redline (Thêm/Xóa)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowSideCompareModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Columns2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    <span>So sánh Song song (Đồng bộ)</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setShowWordCountModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
-            >
-              <FileBarChart2 className="w-3.5 h-3.5 text-blue-600" />
-              <span>Đếm từ ({stats.words})</span>
-            </button>
+            {/* 3. AI Trợ lý */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => setReviewMenuGroup((g) => (g === 'ai' ? null : 'ai'))}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  reviewMenuGroup === 'ai'
+                    ? 'bg-violet-600 text-white border-violet-600'
+                    : 'border-violet-200 dark:border-violet-800 bg-violet-50/70 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 hover:bg-violet-100'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'AI Trợ lý' : 'AI Assist'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {reviewMenuGroup === 'ai' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowWord365Copilot(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>AI Copilot NĐ 30 &amp; Tóm tắt</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowRedlineModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-rose-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Scale className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                    <span>AI Rà soát Hợp đồng</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowWordToSlidesModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-orange-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <Presentation className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                    <span>AI → VinaSlide (Trình chiếu)</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setShowTrackDrawer((v) => !v)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                showTrackDrawer || payload.trackChangesEnabled ? 'bg-rose-600 text-white' : 'border border-rose-200 bg-rose-50 text-rose-700'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>
-                Track Changes
-                {(payload.trackedChanges?.filter((c) => c.status === 'pending').length || 0) > 0
-                  ? ` (${payload.trackedChanges?.filter((c) => c.status === 'pending').length})`
-                  : ''}
-              </span>
-            </button>
+            {/* 4. Bảo mật & Ký */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => setReviewMenuGroup((g) => (g === 'security' ? null : 'security'))}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  reviewMenuGroup === 'security' || isDocLocked
+                    ? 'bg-rose-600 text-white border-rose-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                {isDocLocked ? <Lock className="w-3.5 h-3.5" /> : <ShieldCheck className={`w-3.5 h-3.5 ${reviewMenuGroup === 'security' ? 'text-white' : 'text-rose-600'}`} />}
+                <span>{isDocLocked ? 'Đang khóa' : lang === 'vi' ? 'Bảo mật & Ký' : 'Security'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {reviewMenuGroup === 'security' && (
+                <div className="absolute left-0 top-full mt-1.5 w-64 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowProtectModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-rose-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    {isDocLocked ? <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" /> : <ShieldCheck className="w-3.5 h-3.5 text-rose-600 shrink-0" />}
+                    <span>{isDocLocked ? 'Quản lý Khóa mật khẩu' : 'Bảo vệ / Mật khẩu'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowRedactionModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <EyeOff className="w-3.5 h-3.5 text-slate-700 dark:text-slate-300 shrink-0" />
+                    <span>Che mờ bảo mật (CCCD/SĐT/STK)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowAesVaultModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Khóa mã hóa AES-256</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowSignStampModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <PenTool className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                    <span>Ký tay &amp; Mộc đỏ</span>
+                  </button>
+                </div>
+              )}
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setShowCompareModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
-            >
-              <FileDiff className="w-3.5 h-3.5 text-blue-600" />
-              <span>So sánh văn bản</span>
-            </button>
+            {/* 5. Đọc & Giọng nói */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => setReviewMenuGroup((g) => (g === 'voice' ? null : 'voice'))}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  reviewMenuGroup === 'voice' || isSpeaking || showVoiceBar
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                {isSpeaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className={`w-3.5 h-3.5 ${reviewMenuGroup === 'voice' || showVoiceBar ? 'text-white' : 'text-blue-600'}`} />}
+                <span>
+                  {speechLoading
+                    ? 'Đang tải giọng...'
+                    : isSpeaking
+                    ? `Đang đọc · ${activeSpeechLang}`
+                    : lang === 'vi'
+                    ? 'Đọc & Giọng nói'
+                    : 'Speech'}
+                </span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {reviewMenuGroup === 'voice' && (
+                <div className="absolute right-0 sm:left-auto left-0 top-full mt-1.5 w-64 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => { setShowVoiceBar((v) => !v); setReviewMenuGroup(null); }}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold text-left ${
+                      showVoiceBar ? 'bg-red-600 text-white' : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Mic className="w-3.5 h-3.5 shrink-0" />
+                      <span>{lang === 'vi' ? 'Nói viết chữ (Mic)' : 'Voice Dictation'}</span>
+                    </span>
+                    <span className="text-[10px]">{showVoiceBar ? 'ĐANG BẬT' : 'BẬT'}</span>
+                  </button>
 
-            <button
-              type="button"
-              onClick={() => setShowRedlineModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <Scale className="w-3.5 h-3.5" />
-              <span>AI Rà soát Hợp đồng</span>
-            </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={toggleReadAloud}
+                      className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold ${
+                        isSpeaking
+                          ? 'bg-rose-600 text-white'
+                          : 'border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      {isSpeaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      <span>{isSpeaking ? 'Dừng đọc' : 'Đọc văn bản'}</span>
+                    </button>
+                    <select
+                      value={readSpeed}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setReadSpeed(next);
+                        speechPlayerRef.current?.setRate(next);
+                      }}
+                      className="px-2 py-1.5 text-xs font-semibold rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 outline-none"
+                      title="Tốc độ đọc (0.85x – 3.0x)"
+                    >
+                      <option value={0.85}>0.85x</option>
+                      <option value={1}>1x</option>
+                      <option value={1.25}>1.25x</option>
+                      <option value={1.5}>1.5x</option>
+                      <option value={1.75}>1.75x</option>
+                      <option value={2}>2x</option>
+                      <option value={2.5}>2.5x</option>
+                      <option value={3}>3x</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
 
+            {/* 6. Macro & Nhập tệp */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => setReviewMenuGroup((g) => (g === 'tools' ? null : 'tools'))}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap transition-colors ${
+                  recordingMacro
+                    ? 'bg-red-600 text-white border-red-600 animate-pulse'
+                    : reviewMenuGroup === 'tools'
+                    ? 'bg-slate-800 text-white border-slate-800'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-100'
+                }`}
+              >
+                <CircleDot className={`w-3.5 h-3.5 ${recordingMacro || reviewMenuGroup === 'tools' ? 'text-white' : 'text-red-500'}`} />
+                <span>{recordingMacro ? 'Đang ghi Macro...' : lang === 'vi' ? 'Macro & Nhập' : 'Macro & Import'}</span>
+                <ChevronDown className="w-3 h-3 opacity-70" />
+              </button>
+              {reviewMenuGroup === 'tools' && (
+                <div className="absolute right-0 sm:left-auto left-0 top-full mt-1.5 w-60 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (recordingMacro) {
+                        setRecordingMacro(false);
+                        notify(`Đã dừng ghi Macro (${macroSteps.length} bước). Bấm "Phát Macro" để dùng!`);
+                      } else {
+                        setMacroSteps([]);
+                        setRecordingMacro(true);
+                        notify('Đang ghi Macro... Hãy bấm các nút định dạng muốn lặp lại.');
+                      }
+                      setReviewMenuGroup(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-red-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
+                  >
+                    <CircleDot className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                    <span>{recordingMacro ? 'Dừng ghi Macro' : 'Ghi Macro định dạng'}</span>
+                  </button>
+                  {macroSteps.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => { setReviewMenuGroup(null); replayMacro(); }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-semibold text-emerald-700 dark:text-emerald-300 text-left"
+                    >
+                      <Play className="w-3.5 h-3.5 shrink-0" />
+                      <span>Phát Macro ({macroSteps.length} bước)</span>
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                  <label className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>{lang === 'vi' ? 'Nhập tệp .DOCX / HTML / MD' : 'Import .DOCX / HTML'}</span>
+                    <input
+                      type="file"
+                      accept=".docx,.html,.htm,.txt,.md"
+                      onChange={(e) => {
+                        handleImportFile(e);
+                        setReviewMenuGroup(null);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 hidden sm:block" />
+
+            {/* 7. Kho Tiện ích Văn phòng (22) */}
             <button
               type="button"
               onClick={() => {
-                if (recordingMacro) {
-                  setRecordingMacro(false);
-                  notify(`Đã dừng ghi Macro (${macroSteps.length} bước). Bấm "Phát Macro" để dùng!`);
-                } else {
-                  setMacroSteps([]);
-                  setRecordingMacro(true);
-                  notify('Đang ghi Macro... Hãy bấm các nút định dạng muốn lặp lại.');
-                }
+                setReviewMenuGroup(null);
+                setOfficeToolSearch('');
+                setShowOfficeToolsHub(true);
               }}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                recordingMacro ? 'bg-red-600 text-white animate-pulse' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
-              }`}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-2xs"
+              title="Mở kho 22 tiện ích Văn phòng & Soạn thảo nhanh phân loại gọn (Báo giá, VietQR, NĐ 30, Hợp đồng, RACI, Tính toán...)"
             >
-              <CircleDot className="w-3.5 h-3.5 text-red-500" />
-              <span>{recordingMacro ? 'Dừng Macro' : 'Ghi Macro'}</span>
+              <Grid className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Tiện ích Văn phòng (22) ▾' : 'Office Tools (22) ▾'}</span>
             </button>
 
-            {macroSteps.length > 0 && (
+            {/* Quick 1-click Stop/Play badges only when actively running */}
+            {isSpeaking && (
+              <button
+                type="button"
+                onClick={toggleReadAloud}
+                className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-rose-600 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                <VolumeX className="w-3.5 h-3.5" />
+                <span>Dừng đọc</span>
+              </button>
+            )}
+            {macroSteps.length > 0 && !recordingMacro && (
               <button
                 type="button"
                 onClick={replayMacro}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
               >
                 <Play className="w-3.5 h-3.5" />
                 <span>Phát Macro ({macroSteps.length})</span>
               </button>
             )}
-
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-0.5 shrink-0" />
-
-            <button
-              type="button"
-              onClick={() => setShowVoiceBar((v) => !v)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                showVoiceBar ? 'bg-red-600 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'
-              }`}
-            >
-              <Mic className="w-4 h-4" />
-              <span>{lang === 'vi' ? 'Nói viết chữ' : 'Voice'}</span>
-            </button>
-
-            <div className="flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shrink-0">
-              <button
-                type="button"
-                onClick={toggleReadAloud}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap ${
-                  isSpeaking ? 'bg-blue-600 text-white' : ''
-                }`}
-              >
-                {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                <span>
-                  {speechLoading
-                    ? (lang === 'vi' ? 'Đang tải giọng...' : 'Loading voice...')
-                    : isSpeaking
-                    ? `${lang === 'vi' ? 'Dừng' : 'Stop'} · ${activeSpeechLang}`
-                    : (lang === 'vi' ? 'Đọc văn bản' : 'Read')}
-                </span>
-              </button>
-              <select
-                value={readSpeed}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setReadSpeed(next);
-                  speechPlayerRef.current?.setRate(next);
-                }}
-                className="px-1.5 py-1.5 text-[11px] font-semibold bg-slate-50 dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 outline-none"
-                title={lang === 'vi' ? 'Tốc độ đọc (0.85x – 3.0x)' : 'Read speed (0.85x – 3.0x)'}
-              >
-                <option value={0.85}>0.85x</option>
-                <option value={1}>1x</option>
-                <option value={1.25}>1.25x</option>
-                <option value={1.5}>1.5x</option>
-                <option value={1.75}>1.75x</option>
-                <option value={2}>2x</option>
-                <option value={2.5}>2.5x</option>
-                <option value={3}>3x</option>
-              </select>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleAutoPolishVn}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Tự động sửa dấu câu, viết hoa đầu câu, định dạng VNĐ và đánh lại Điều 1..N chỉ bằng 1 chạm"
-            >
-              <Wand2 className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Chuẩn hóa VN' : 'VN Polish'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowMeetingModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Ghi âm hoặc dán ghi chú họp → Tự lập Biên bản họp + Bảng giao việc Excel"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Biên bản Họp AI' : 'Meeting AI'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setAutomationModalTab('workflows')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Hồ sơ Doanh nghiệp tự điền & Quy trình tự động hóa 1 chạm (No-code Macro)"
-            >
-              <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-              <span>{lang === 'vi' ? 'Hồ sơ & Macro' : 'Profile & Flows'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('approval')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Ký duyệt nội bộ, đóng dấu tròn đỏ công ty & mã QR xác thực"
-            >
-              <Stamp className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Ký duyệt QR' : 'QR Sign'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('id_ocr')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Quét ảnh CCCD / Giấy phép ĐKDN tự điền vào văn bản"
-            >
-              <IdCard className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Quét CCCD/GPKD' : 'ID/Biz OCR'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('diff')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="So sánh 2 phiên bản hợp đồng (Redline)"
-            >
-              <FileDiff className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'So sánh HĐ' : 'Redline'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('email')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Chuyển nhanh văn bản đang mở thành email gửi Ban Giám đốc / đối tác"
-            >
-              <Mail className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Email 1 chạm' : '1-Tap Email'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('legal_audit')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Trợ lý Pháp lý kiểm tra rủi ro hợp đồng theo Luật Việt Nam"
-            >
-              <Scale className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Pháp lý HĐ' : 'Legal Audit'}</span>
-            </button>
-
-            {onCreatePptDoc && (
-              <button
-                type="button"
-                onClick={() => setProToolModal('doc_to_slide')}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-orange-200 dark:border-orange-800 bg-white dark:bg-slate-800 text-orange-700 dark:text-orange-300 hover:bg-orange-50 text-xs font-semibold whitespace-nowrap shrink-0"
-                title="Chuyển tài liệu VinaDoc đang mở thành bộ slide VinaSlide 1 chạm"
-              >
-                <Presentation className="w-3.5 h-3.5" />
-                <span>{lang === 'vi' ? 'Tạo VinaSlide' : 'To VinaSlide'}</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('approval_share')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Trình duyệt nhiều cấp & Chia sẻ link mật khẩu / watermark chống chụp màn hình"
-            >
-              <Lock className="w-3.5 h-3.5 text-indigo-600" />
-              <span>{lang === 'vi' ? 'Duyệt & Link Mật' : 'Approval & Link'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSplitRef((v) => !v)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                showSplitRef
-                  ? 'border-blue-600 bg-blue-600 text-white'
-                  : 'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
-              }`}
-              title="Chế độ 2 màn hình song song: mở VinaSheet/VinaDoc/PDF bên trái để vừa xem số liệu vừa soạn bên phải (0đ)"
-            >
-              <Columns2 className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? '2 Màn hình' : 'Split Ref'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowQuickReview((v) => !v)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                showQuickReview
-                  ? 'border-amber-500 bg-amber-500 text-white'
-                  : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
-              }`}
-              title="Đọc soát & Ghi chú Hành động theo đoạn bôi đen (0đ)"
-            >
-              <CheckSquare className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Đọc soát' : 'Review List'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('preflight')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Kiểm tra lỗi chỗ trống, font, số điện thoại/MST & tự làm sạch trước khi In/Gửi (0đ)"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Kiểm tra In' : 'Pre-Flight'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('bilingual')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Dịch & Dàn Hợp đồng Song ngữ 2 cột đối chiếu (Việt ⇄ Anh/Nhật/Hàn/Trung)"
-            >
-              <Languages className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Song ngữ 2 cột' : 'Bilingual 2-Col'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setProToolModal('vn_calc_pro')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Tính nhanh Lương Gross/Net, OT BLLĐ 2019, Lãi chậm trả & Ngày công chuẩn VN (0đ)"
-            >
-              <Calculator className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{lang === 'vi' ? 'Tính Gross/OT' : 'VN Calc'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowFindReplace((v) => !v)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium whitespace-nowrap"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Tìm & Thay' : 'Find'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                const txt = window.getSelection()?.toString().trim() || '';
-                setSelectedQuoteText(txt);
-                setShowInlineComments((v) => !v);
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                showInlineComments ? 'bg-amber-500 text-white' : 'border border-amber-300 bg-amber-50 text-amber-800'
-              }`}
-            >
-              <MessageSquarePlus className="w-3.5 h-3.5" />
-              <span>
-                Bình luận @Tag{(payload.inlineComments?.length || 0) > 0 ? ` (${payload.inlineComments?.length})` : ''}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowProtectModal(true)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap ${
-                isDocLocked ? 'bg-rose-600 text-white' : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
-              }`}
-            >
-              {isDocLocked ? <Lock className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5 text-rose-600" />}
-              <span>{isDocLocked ? 'Đang khóa' : 'Bảo vệ / Mật khẩu'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowRedactionModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 text-white text-xs font-semibold whitespace-nowrap"
-              title="Tự động che mờ CCCD, SĐT, Email, STK, mức lương nhạy cảm trước khi xuất PDF"
-            >
-              <EyeOff className="w-3.5 h-3.5" />
-              <span>Che mờ bảo mật</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowRedlineCompareModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-indigo-300 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
-              title="So sánh 2 phiên bản văn bản/hợp đồng (Redline tô xanh thêm, gạch đỏ xóa)"
-            >
-              <FileDiff className="w-3.5 h-3.5" />
-              <span>So sánh Redline</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowAesVaultModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
-              title="Mã hóa / Mở khóa tài liệu bằng mật khẩu AES-256-GCM 100% offline"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Khóa AES-256</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowWord365Copilot(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>AI Copilot NĐ 30 & Tóm tắt</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowInspectorModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-200 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap"
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              <span>Kiểm tra chuẩn (Inspector)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowAutoCorrectModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium whitespace-nowrap"
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              <span>Gõ tắt</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSignStampModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 hover:bg-red-100 text-xs font-semibold whitespace-nowrap"
-            >
-              <PenTool className="w-3.5 h-3.5" />
-              <span>Ký tay & Mộc đỏ</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowWordToSlidesModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold whitespace-nowrap"
-            >
-              <Presentation className="w-3.5 h-3.5" />
-              <span>AI → PowerPoint</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowSideCompareModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold whitespace-nowrap"
-              title="So sánh 2 văn bản Song song có cuộn đồng bộ (Side-by-Side Sync Scroll)"
-            >
-              <Columns2 className="w-3.5 h-3.5" />
-              <span>So sánh Song song</span>
-            </button>
-
-            <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium cursor-pointer whitespace-nowrap">
-              <Upload className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === 'vi' ? 'Nhập .DOCX' : 'Import'}</span>
-              <input type="file" accept=".docx,.html,.htm,.txt,.md" onChange={handleImportFile} className="hidden" />
-            </label>
           </div>
         )}
 
@@ -9467,6 +9878,450 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               ? (sheetTitle, excelPayload) => {
                   onCreateExcelDoc(sheetTitle, excelPayload);
                   notify(lang === 'vi' ? `Đã tạo VinaSheet "${sheetTitle}"!` : `Created VinaSheet "${sheetTitle}"!`);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'dispatch_ledger' && (
+        <DispatchNumberLedgerModal
+          lang={lang}
+          initialSummary={title}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Quốc hiệu & Số hiệu văn bản vào VinaDoc!' : 'Inserted official header & dispatch code!');
+          }}
+          onExportToVinaSheet={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                  notify(lang === 'vi' ? `Đã xuất Sổ Công văn sang VinaSheet "${sheetTitle}"!` : `Exported dispatch ledger to "${sheetTitle}"!`);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'text_cleaner' && (
+        <SmartPasteTextCleanerModal
+          lang={lang}
+          initialText={window.getSelection()?.toString().trim() || ''}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn văn bản đã làm sạch vào VinaDoc!' : 'Inserted cleaned text!');
+          }}
+          onReplaceDocumentHtml={(html) => {
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(html);
+              onChange({ ...payload, html: editorRef.current.innerHTML });
+              setIsEditorEmpty(false);
+            } else {
+              onChange({ ...payload, html: sanitizeDocumentHtml(html) });
+            }
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã thay thế toàn bộ tài liệu bằng văn bản sạch!' : 'Replaced document with cleaned text!');
+          }}
+        />
+      )}
+
+      {proToolModal === 'vendor_quote' && (
+        <VendorQuoteCompareModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Bảng So sánh Báo giá 3 NCC vào VinaDoc!' : 'Inserted 3-Vendor Comparison Table!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Mua sắm & Báo giá');
+                  setProToolModal(null);
+                  notify(lang === 'vi' ? `Đã tạo Tờ trình "${docTitle}"!` : `Created proposal "${docTitle}"!`);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                  notify(lang === 'vi' ? `Đã xuất VinaSheet "${sheetTitle}"!` : `Created VinaSheet "${sheetTitle}"!`);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'payment_voucher' && (
+        <PaymentVoucherVietQrModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Phiếu Thu/Chi & mã VietQR vào VinaDoc!' : 'Inserted voucher & VietQR!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Phiếu Thu Chi & VietQR');
+                  setProToolModal(null);
+                  notify(lang === 'vi' ? `Đã tạo VinaDoc "${docTitle}"!` : `Created VinaDoc "${docTitle}"!`);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'chat_to_action' && (
+        <ChatToActionBriefModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Biên bản Chốt việc vào VinaDoc!' : 'Inserted Action Brief!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Biên bản Chốt việc');
+                  setProToolModal(null);
+                  notify(lang === 'vi' ? `Đã tạo VinaDoc "${docTitle}"!` : `Created VinaDoc "${docTitle}"!`);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                  notify(lang === 'vi' ? `Đã xuất Danh sách đầu việc ra VinaSheet "${sheetTitle}"!` : `Exported action list to "${sheetTitle}"!`);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {/* Categorized Quick-Tools Launcher Modal for VinaDoc */}
+      {showOfficeToolsHub && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setShowOfficeToolsHub(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {lang === 'vi' ? 'Tiện ích Văn phòng & Soạn thảo Nhanh (Phân loại gọn)' : 'Categorized Office & Fast-Drafting Tools'}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {lang === 'vi' ? 'Chọn công cụ để chèn trực tiếp vào văn bản VinaDoc đang mở hoặc tạo hồ sơ liên kết.' : 'Launch any tool to insert directly into this VinaDoc or create linked files.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="relative w-48 sm:w-60">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    autoFocus
+                    value={officeToolSearch}
+                    onChange={(e) => setOfficeToolSearch(e.target.value)}
+                    placeholder={lang === 'vi' ? 'Tìm nhanh tiện ích...' : 'Search tools...'}
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOfficeToolsHub(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              {[
+                {
+                  group: lang === 'vi' ? '1. Soạn thảo, Văn thư NĐ 30 & Nhân sự' : '1. Drafting, Decree 30 & HR',
+                  items: [
+                    { label: lang === 'vi' ? 'Sổ Công văn & Cấp số NĐ 30' : 'Dispatch Ledger', icon: BookOpenCheck, badge: '0đ', run: () => setProToolModal('dispatch_ledger') },
+                    { label: lang === 'vi' ? 'Làm sạch Văn bản Dán PDF/Zalo' : 'Smart Paste Cleaner', icon: Eraser, badge: '0đ', run: () => setProToolModal('text_cleaner') },
+                    { label: lang === 'vi' ? 'Quyết định & Dự toán Công tác' : 'Business Trip Order', icon: Plane, badge: '0đ', run: () => setProToolModal('business_trip') },
+                    { label: lang === 'vi' ? 'Biên bản Bàn giao 3 bên' : '3-Party Handover', icon: ClipboardCheck, badge: '0đ', run: () => setProToolModal('handover_protocol') },
+                    { label: lang === 'vi' ? 'Hồ sơ Công ty & Macro 1 chạm' : 'Company Profile & Flows', icon: Building2, badge: '0đ', run: () => setAutomationModalTab('workflows') },
+                    { label: lang === 'vi' ? 'Quét CCCD Chip & GPKD (OCR)' : 'ID / Business OCR', icon: IdCard, badge: '0đ', run: () => setProToolModal('id_ocr') },
+                  ],
+                },
+                {
+                  group: lang === 'vi' ? '2. Báo giá, Thanh toán VietQR & Tính toán' : '2. Quotes, VietQR & Calculators',
+                  items: [
+                    { label: lang === 'vi' ? 'Tạo Báo giá Bán hàng & VietQR' : 'Sales Quotation & QR', icon: ReceiptText, badge: '0đ', run: () => setProToolModal('sales_quote') },
+                    { label: lang === 'vi' ? 'Phiếu Thu/Chi TT200 & VietQR' : 'TT200 Voucher & QR', icon: Banknote, badge: '0đ', run: () => setProToolModal('payment_voucher') },
+                    { label: lang === 'vi' ? 'So sánh Báo giá 3 NCC & Chọn thầu' : '3-Vendor Quote Matrix', icon: Scale, badge: '0đ', run: () => setProToolModal('vendor_quote') },
+                    { label: lang === 'vi' ? 'Tính Lương Gross/Net, OT & Ngày công' : 'VN Gross/Net & OT', icon: Calculator, badge: '0đ', run: () => setProToolModal('vn_calc_pro') },
+                    { label: lang === 'vi' ? 'Thuế Nhà thầu FCT, Chiết khấu & Quy đổi' : 'FCT, Discounts & FX', icon: Calculator, badge: '0đ', run: () => setProToolModal('fct_calc') },
+                    { label: lang === 'vi' ? 'Làm sạch Dữ liệu Danh sách (Data Cleaner)' : 'List Data Cleaner', icon: Filter, badge: '0đ', run: () => setProToolModal('data_cleaner') },
+                  ],
+                },
+                {
+                  group: lang === 'vi' ? '3. Hợp đồng, Pháp lý & Duyệt ký' : '3. Contracts, Legal & Signing',
+                  items: [
+                    { label: lang === 'vi' ? 'Dịch & Dàn Hợp đồng Song ngữ 2 cột' : 'Bilingual 2-Col Contract', icon: Languages, badge: '0đ+AI', run: () => setProToolModal('bilingual') },
+                    { label: lang === 'vi' ? 'Trợ lý Pháp lý & Soát Hợp đồng VN' : 'VN Legal Auditor', icon: Scale, badge: 'AI', run: () => setProToolModal('legal_audit') },
+                    { label: lang === 'vi' ? 'So sánh 2 bản Hợp đồng (Redline)' : 'Contract Redline Diff', icon: FileDiff, badge: '0đ', run: () => setProToolModal('diff') },
+                    { label: lang === 'vi' ? 'Ký duyệt Nội bộ & Đóng dấu QR' : 'Digital Approval & Seal', icon: Stamp, badge: '0đ', run: () => setProToolModal('approval') },
+                    { label: lang === 'vi' ? 'Duyệt Nhiều cấp & Link Mật Watermark' : 'Approval & Protected Link', icon: Lock, badge: '0đ', run: () => setProToolModal('approval_share') },
+                  ],
+                },
+                {
+                  group: lang === 'vi' ? '4. Sơ đồ, Báo cáo, Họp & Chuyển đổi' : '4. Diagrams, Reports & Convert',
+                  items: [
+                    { label: lang === 'vi' ? 'Sơ đồ Tổ chức (SVG) & Ma trận RACI' : 'Org Chart & RACI', icon: Network, badge: '0đ', run: () => setProToolModal('org_raci') },
+                    { label: lang === 'vi' ? 'Nhật ký Báo cáo Tuần → Báo cáo Tháng' : 'Weekly → Monthly Report', icon: CalendarRange, badge: '0đ+AI', run: () => setProToolModal('weekly_report') },
+                    { label: lang === 'vi' ? 'Chat Zalo / Email → Biên bản Chốt việc' : 'Chat → Action Brief', icon: MessageSquareText, badge: '0đ+AI', run: () => setProToolModal('chat_to_action') },
+                    { label: lang === 'vi' ? 'Trợ lý Biên bản Họp AI' : 'AI Meeting Minutes', icon: FileText, badge: 'AI', run: () => setShowMeetingModal(true) },
+                    { label: lang === 'vi' ? 'Email Công việc 1 chạm từ Văn bản' : '1-Tap Executive Email', icon: Mail, badge: '0đ+AI', run: () => setProToolModal('email') },
+                    ...(onCreatePptDoc
+                      ? [{ label: lang === 'vi' ? 'Biến VinaDoc này → Bộ Slide VinaSlide' : 'Convert to VinaSlide', icon: Presentation, badge: '0đ+AI', run: () => setProToolModal('doc_to_slide') }]
+                      : []),
+                  ],
+                },
+              ].map((sec) => {
+                const q = officeToolSearch.trim().toLowerCase();
+                const visible = q ? sec.items.filter((i) => i.label.toLowerCase().includes(q)) : sec.items;
+                if (visible.length === 0) return null;
+                return (
+                  <div key={sec.group} className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      {sec.group}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {visible.map((item) => {
+                        const IconComp = item.icon;
+                        return (
+                          <button
+                            key={item.label}
+                            type="button"
+                            onClick={() => {
+                              setShowOfficeToolsHub(false);
+                              item.run();
+                            }}
+                            className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-800 text-left transition-colors"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <IconComp className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                              <span className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                {item.label}
+                              </span>
+                            </span>
+                            <span
+                              className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                item.badge === '0đ'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {proToolModal === 'sales_quote' && (
+        <SalesQuotationBuilderModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Bảng Báo giá Bán hàng & VietQR vào VinaDoc!' : 'Inserted Sales Quotation!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Báo giá Bán hàng');
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'business_trip' && (
+        <BusinessTripOrderModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Quyết định & Dự toán Công tác vào VinaDoc!' : 'Inserted Travel Order!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Quyết định Công tác');
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'handover_protocol' && (
+        <HandoverProtocolModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Biên bản Bàn giao 3 bên vào VinaDoc!' : 'Inserted Handover Protocol!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Hành chính Nhân sự');
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'org_raci' && (
+        <OrgChartAndRaciModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Sơ đồ Tổ chức / Ma trận RACI vào VinaDoc!' : 'Inserted Org Chart / RACI!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Quản trị & Tổ chức');
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'data_cleaner' && (
+        <SheetDataCleanerModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn danh sách dữ liệu sạch vào VinaDoc!' : 'Inserted cleaned data table!');
+          }}
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'fct_calc' && (
+        <FctDiscountUnitCalcModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn bảng giải trình FCT / Chiết khấu vào VinaDoc!' : 'Inserted calculation table!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Tính toán Văn phòng');
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  setProToolModal(null);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {proToolModal === 'weekly_report' && (
+        <WeeklyToMonthlyReportModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setProToolModal(null);
+            notify(lang === 'vi' ? 'Đã chèn Báo cáo Tổng kết Tháng vào VinaDoc!' : 'Inserted Monthly Report!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Báo cáo Định kỳ');
+                  setProToolModal(null);
                 }
               : undefined
           }
