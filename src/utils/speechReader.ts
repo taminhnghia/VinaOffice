@@ -152,6 +152,7 @@ export function getSpeechLangMeta(code: SpeechLangCode): SpeechLangMeta {
 
 // Vietnamese-exclusive characters (letters & tonal combinations that do not occur together in English/French/German)
 const VI_EXCLUSIVE_REGEX = /[ăâđêôơưĂÂĐÊÔƠƯạảãằắẳẵặầấẩẫậẹẻẽềếểễệỉĩịọỏõồốổỗộờớởỡợụủũừứửữựỳỷỹỵẠẢÃẰẮẲẴẶẦẤẨẪẬẸẺẼỀẾỂỄỆỈĨỊỌỎÕỒỐỔỖỘỜỚỞỠỢỤỦŨỪỨỬỮỰỲỶỸỴ]/g;
+const VI_ANY_DIACRITIC_REGEX = /[àáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵÀÁẢÃẠÈÉẺẼẸÌÍỈĨỊÒÓỎÕỌÙÚỦŨỤỲÝỶỸỴ]/g;
 
 const VI_COMMON_WORDS = new Set([
   'không', 'của', 'trong', 'được', 'với', 'những', 'người', 'này', 'việc', 'cho',
@@ -159,19 +160,32 @@ const VI_COMMON_WORDS = new Set([
   'đã', 'sẽ', 'đang', 'nếu', 'nhưng', 'vì', 'hoặc', 'báo', 'cáo', 'tài', 'liệu',
   'hợp', 'đồng', 'kính', 'gửi', 'cộng', 'hòa', 'xã', 'hội', 'việt', 'nam', 'chào',
   'mừng', 'bạn', 'anh', 'chị', 'công', 'ty', 'doanh', 'nghiệp', 'trình', 'bày',
+  'học', 'sinh', 'viên', 'nhân', 'sự', 'kế', 'toán', 'thuế', 'tiền', 'hàng', 'ngày',
+  'tháng', 'năm', 'quý', 'đầu', 'tư', 'phát', 'triển', 'quản', 'trị', 'thực', 'hiện',
+  'chúng', 'tôi', 'tất', 'cả', 'nhiều', 'hơn', 'nhất', 'phần', 'mềm', 'hệ', 'thống',
   'khong', 'cua', 'duoc', 'nhung', 'nguoi', 'viec', 'tai', 'lieu', 'tieng', 'viet',
 ]);
 
 const EN_COMMON_WORDS = new Set([
-  'the', 'and', 'for', 'that', 'with', 'this', 'from', 'have', 'will', 'your',
+  'the', 'and', 'for', 'that', 'with', 'this', 'from', 'have', 'will', 'your', 'you',
   'are', 'was', 'were', 'been', 'being', 'about', 'into', 'which', 'their', 'there',
-  'would', 'could', 'should', 'please', 'document', 'report', 'summary', 'project',
-  'overview', 'welcome', 'hello', 'thank', 'company', 'business', 'market', 'data',
+  'they', 'them', 'what', 'when', 'where', 'while', 'would', 'could', 'should', 'please',
+  'document', 'report', 'summary', 'project', 'overview', 'welcome', 'hello', 'thank',
+  'thanks', 'company', 'business', 'market', 'data', 'revenue', 'growth', 'team', 'our',
+  'can', 'not', 'but', 'all', 'more', 'also', 'than', 'then', 'only', 'over', 'such',
+  'each', 'other', 'some', 'many', 'most', 'very', 'just', 'make', 'made', 'using',
+  'used', 'use', 'work', 'working', 'office', 'cloud', 'smart', 'auto', 'voice', 'audio',
+  'english', 'vietnamese', 'language', 'meeting', 'contract', 'invoice', 'excel', 'word',
+  'slides', 'email', 'plan', 'price', 'free', 'student', 'enterprise', 'security', 'how',
+  'why', 'who', 'here', 'today', 'next', 'first', 'second', 'third', 'key', 'executive',
+  'financial', 'quarterly', 'annual', 'performance', 'strategy', 'roadmap', 'solution',
+  'platform', 'software', 'system', 'feature', 'features', 'users', 'customer', 'customers',
+  'support', 'service', 'services', 'management', 'analysis', 'table', 'chart', 'page',
 ]);
 
 const FR_COMMON_WORDS = new Set([
   'le', 'la', 'les', 'des', 'une', 'pour', 'avec', 'dans', 'sur', 'est', 'sont',
-  'nous', 'vous', 'bonjour', 'merci', 'document', 'rapport', 'entreprise', 'mais',
+  'nous', 'vous', 'bonjour', 'merci', 'rapport', 'entreprise', 'mais', 'être', 'avec',
 ]);
 
 const DE_COMMON_WORDS = new Set([
@@ -184,10 +198,14 @@ const ES_COMMON_WORDS = new Set([
   'hola', 'gracias', 'documento', 'informe', 'empresa', 'proyecto', 'sobre',
 ]);
 
+// Minimal valid 44-byte silent WAV URI used strictly to unlock HTMLAudioElement inside user tap gesture
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 /**
  * High-accuracy client-side language detection for Read Aloud.
- * Reliably distinguishes Vietnamese (with or without full diacritics), English,
- * Japanese, Korean, Chinese, Thai, Russian, French, German, and Spanish.
+ * Reliably distinguishes Vietnamese vs English (even sentence-by-sentence inside bilingual docs),
+ * as well as Japanese, Korean, Chinese, Thai, Russian, French, German, and Spanish.
  */
 export function detectSpeechLanguage(
   rawText: string,
@@ -197,23 +215,15 @@ export function detectSpeechLanguage(
   if (!text) return fallbackLang;
 
   // 1. Non-Latin script detection (instant & exact)
-  const kanaCount = (text.match(/[\u3040-\u309F\u30A0-\u30FF]/g) || []).length;
-  if (kanaCount >= 2) return 'ja-JP';
-
-  const hangulCount = (text.match(/[\uAC00-\uD7AF\u1100-\u11FF]/g) || []).length;
-  if (hangulCount >= 2) return 'ko-KR';
-
-  const thaiCount = (text.match(/[\u0E00-\u0E7F]/g) || []).length;
-  if (thaiCount >= 2) return 'th-TH';
-
-  const cyrillicCount = (text.match(/[\u0400-\u04FF]/g) || []).length;
-  if (cyrillicCount >= 3) return 'ru-RU';
-
-  const cjkCount = (text.match(/[\u4E00-\u9FFF]/g) || []).length;
-  if (cjkCount >= 2) return 'zh-CN';
+  if ((text.match(/[\u3040-\u309F\u30A0-\u30FF]/g) || []).length >= 2) return 'ja-JP';
+  if ((text.match(/[\uAC00-\uD7AF\u1100-\u11FF]/g) || []).length >= 2) return 'ko-KR';
+  if ((text.match(/[\u0E00-\u0E7F]/g) || []).length >= 2) return 'th-TH';
+  if ((text.match(/[\u0400-\u04FF]/g) || []).length >= 3) return 'ru-RU';
+  if ((text.match(/[\u4E00-\u9FFF]/g) || []).length >= 2) return 'zh-CN';
 
   // 2. Latin-script scoring (Vietnamese vs English vs French/German/Spanish)
   const viExclusiveHits = (text.match(VI_EXCLUSIVE_REGEX) || []).length;
+  const viAnyDiacriticHits = (text.match(VI_ANY_DIACRITIC_REGEX) || []).length;
   const words = text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
@@ -222,25 +232,40 @@ export function detectSpeechLanguage(
 
   if (words.length === 0) return fallbackLang;
 
-  let viScore = viExclusiveHits * 3.5;
+  let viScore = viExclusiveHits * 3.0 + viAnyDiacriticHits * 0.7;
   let enScore = 0;
   let frScore = (text.match(/[çœæÇŒÆ]/g) || []).length * 4;
   let deScore = (text.match(/[ßäöüÄÖÜ]/g) || []).length * 4;
   let esScore = (text.match(/[ñÑ¿¡]/g) || []).length * 5;
 
+  let pureAsciiWords = 0;
   for (const w of words) {
-    if (VI_COMMON_WORDS.has(w)) viScore += 2.2;
-    if (EN_COMMON_WORDS.has(w)) enScore += 2.0;
+    if (/^[a-z'-]+$/.test(w)) pureAsciiWords += 1;
+    if (VI_COMMON_WORDS.has(w)) viScore += 2.6;
+    if (EN_COMMON_WORDS.has(w)) enScore += 2.8;
+    if (/^[a-z]+(tion|ment|ing|ness|ity|ive|ous|able|ible|ful|less|ship|ware|ized|ised|ed|ly)$/i.test(w) && w.length >= 5) {
+      enScore += 1.8;
+    }
+    if (/[a-z]+('s|n't|'re|'ve|'ll|'m)$/i.test(w)) {
+      enScore += 2.2;
+    }
     if (FR_COMMON_WORDS.has(w)) frScore += 1.8;
     if (DE_COMMON_WORDS.has(w)) deScore += 1.8;
     if (ES_COMMON_WORDS.has(w)) esScore += 1.8;
   }
 
-  // Even 1 strictly Vietnamese-only character (đ, ă, ơ, ư, ệ, ồ, ủ, ỹ...) is an unmistakable Vietnamese signal
-  if (viExclusiveHits >= 1 && viScore >= frScore && viScore >= deScore && viScore >= esScore) {
-    return 'vi-VN';
+  // Zero Vietnamese diacritics at all -> strongly check for English even inside a Vietnamese document!
+  if (viExclusiveHits === 0 && viAnyDiacriticHits === 0) {
+    if (enScore >= 1.8 && enScore >= viScore && enScore >= frScore && enScore >= deScore && enScore >= esScore) {
+      return 'en-US';
+    }
+    // Pure ASCII multi-word phrase with zero Vietnamese common words (e.g. "Executive Summary Q3", "Revenue Forecast")
+    if (viScore < 2 && frScore < 2 && deScore < 2 && esScore < 2 && pureAsciiWords >= 2) {
+      return 'en-US';
+    }
   }
 
+  // Compare all language scores head-to-head so an English sentence mentioning "Việt Nam" still speaks English!
   const candidates: { code: SpeechLangCode; score: number }[] = [
     { code: 'vi-VN', score: viScore },
     { code: 'en-US', score: enScore },
@@ -251,10 +276,6 @@ export function detectSpeechLanguage(
   candidates.sort((a, b) => b.score - a.score);
 
   if (candidates[0].score < 1.5) {
-    // Pure ASCII text with English-like words and zero Vietnamese accents -> English when fallback isn't forced
-    if (viExclusiveHits === 0 && /[a-zA-Z]{3,}/.test(text) && !/[àáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵ]/i.test(text)) {
-      return fallbackLang === 'en-US' ? 'en-US' : fallbackLang;
-    }
     return fallbackLang;
   }
 
@@ -262,10 +283,11 @@ export function detectSpeechLanguage(
 }
 
 /**
- * Splits long text into natural paragraph/sentence chunks (~180-240 chars)
- * so browser SpeechSynthesis never truncates and bilingual docs can switch voices smoothly.
+ * Splits long text into natural sentence-aligned chunks (~140-175 chars).
+ * Keeps sentences of different languages (e.g. Vietnamese sentence followed by English sentence)
+ * in separate chunks so auto-detection switches voices cleanly sentence by sentence!
  */
-export function splitIntoSpeechChunks(rawText: string, maxChars = 220): string[] {
+export function splitIntoSpeechChunks(rawText: string, maxChars = 170): string[] {
   const cleaned = (rawText || '')
     .replace(/\r\n/g, '\n')
     .replace(/[ \t]+/g, ' ')
@@ -279,25 +301,29 @@ export function splitIntoSpeechChunks(rawText: string, maxChars = 220): string[]
 
   const chunks: string[] = [];
   for (const para of paragraphs) {
-    if (para.length <= maxChars) {
-      chunks.push(para);
-      continue;
-    }
-    // Split on sentence boundaries while keeping punctuation
     const sentences = para.match(/[^.!?。！？]+[.!?。！？]*\s*/g) || [para];
     let buf = '';
+    let bufLang: SpeechLangCode | null = null;
+
     for (const sent of sentences) {
       const s = sent.trim();
       if (!s) continue;
-      if (buf && (buf.length + 1 + s.length) > maxChars) {
+      const sLang = detectSpeechLanguage(s, bufLang || 'vi-VN');
+
+      // Flush buffer immediately if language changes (VI <-> EN) or length exceeds maxChars
+      if (buf && ((bufLang && sLang !== bufLang) || buf.length + 1 + s.length > maxChars)) {
         chunks.push(buf);
         buf = s;
+        bufLang = sLang;
       } else {
         buf = buf ? `${buf} ${s}` : s;
+        bufLang = bufLang || sLang;
       }
+
       // Guard ultra-long sentence without punctuation
-      while (buf.length > maxChars * 1.4) {
-        const cutIdx = buf.lastIndexOf(' ', maxChars);
+      while (buf.length > maxChars * 1.25) {
+        let cutIdx = buf.lastIndexOf(', ', maxChars);
+        if (cutIdx < 40) cutIdx = buf.lastIndexOf(' ', maxChars);
         const splitAt = cutIdx > 40 ? cutIdx : maxChars;
         chunks.push(buf.slice(0, splitAt).trim());
         buf = buf.slice(splitAt).trim();
@@ -401,24 +427,26 @@ export interface SmartSpeechOptions {
 
 export async function downloadSpeechAudioMp3(
   rawText: string,
-  langCode: SpeechLangCode,
+  langCode: SpeechLangCode | 'auto',
   voiceName: StudioVoiceId = 'Kore',
   fileName = 'vinaoffice-audio.mp3'
 ): Promise<boolean> {
-  const chunks = splitIntoSpeechChunks(rawText.slice(0, 6000), 170);
+  const chunks = splitIntoSpeechChunks(rawText.slice(0, 6000), 165);
   if (chunks.length === 0) return false;
   const safeVoice = voiceName === 'device' ? 'Kore' : voiceName;
+  const fallback = langCode === 'auto' ? detectSpeechLanguage(rawText, 'vi-VN') : langCode;
   const parts: BlobPart[] = [];
   for (const ch of chunks) {
+    const chunkLang = langCode === 'auto' ? detectSpeechLanguage(ch, fallback) : langCode;
     const params = new URLSearchParams({
       text: ch,
-      lang: langCode,
+      lang: chunkLang,
       voice: safeVoice,
     });
     const res = await fetch(`/api/ai/tts-stream?${params.toString()}`);
     if (!res.ok) continue;
     const buf = await res.arrayBuffer();
-    if (buf.byteLength > 0) parts.push(buf);
+    if (buf.byteLength > 200) parts.push(buf);
   }
   if (parts.length === 0) return false;
   const blob = new Blob(parts, { type: 'audio/mpeg' });
@@ -433,17 +461,24 @@ export async function downloadSpeechAudioMp3(
   return true;
 }
 
+interface PrefetchedCloudChunk {
+  blobUrl: string;
+  engine: string;
+  resolvedLang: SpeechLangCode;
+}
+
 /**
- * Smart multi-language Read Aloud controller:
- * - Auto-detects the language of each paragraph/sentence (Vietnamese, English, Japanese, Korean, Chinese, etc.)
- * - Calls `sharedAudio.play()` SYNCHRONOUSLY inside the tap/click gesture pointing directly at `/api/ai/tts-stream`
- *   (100% reliable on iOS Safari, iPhone in-app WebViews, Android Chrome, and Desktop — zero autoplay blocking!)
- * - Supports block-level follow-along highlighting, prev/next paragraph skipping, and speeds up to 3.0x
- * - NEVER falls back to a mismatched-language browser voice (e.g. English voice reading Vietnamese)
+ * Smart multi-language Cloud Read Aloud controller:
+ * - Auto-detects language per sentence (Vietnamese -> VI voice, English -> EN voice, etc.)
+ * - Unlocks HTMLAudioElement synchronously on click with a silent WAV (no stale audio.load() onerror race!)
+ * - Fetches verified Cloud TTS MP3/WAV blobs with background prefetching for gapless playback
+ * - Supports speeds 0.85x to 3.0x and never silently falls back to wrong-language browser speechSynthesis
  */
 export class SmartSpeechPlayer {
   private runId = 0;
   private sharedAudio: HTMLAudioElement | null = null;
+  private activeAbort: AbortController | null = null;
+  private activeBlobUrls = new Set<string>();
   private currentRate = 1;
   private isRunning = false;
 
@@ -451,7 +486,6 @@ export class SmartSpeechPlayer {
     if (!this.sharedAudio) {
       const audio = new Audio();
       audio.preload = 'auto';
-      // Inline playback attribute for iOS Safari
       (audio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
       audio.setAttribute('playsinline', '');
       this.sharedAudio = audio;
@@ -459,21 +493,52 @@ export class SmartSpeechPlayer {
     return this.sharedAudio;
   }
 
+  private revokeBlobUrl(url: string | null | undefined): void {
+    if (!url) return;
+    if (this.activeBlobUrls.has(url)) {
+      this.activeBlobUrls.delete(url);
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private revokeAllBlobUrls(): void {
+    for (const url of this.activeBlobUrls) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+    }
+    this.activeBlobUrls.clear();
+  }
+
   public stop(): void {
     this.runId += 1;
     this.isRunning = false;
+    if (this.activeAbort) {
+      try {
+        this.activeAbort.abort();
+      } catch {
+        // ignore
+      }
+      this.activeAbort = null;
+    }
     if (this.sharedAudio) {
       try {
         this.sharedAudio.onended = null;
         this.sharedAudio.onerror = null;
         this.sharedAudio.onplaying = null;
         this.sharedAudio.pause();
-        this.sharedAudio.removeAttribute('src');
-        this.sharedAudio.load();
+        this.sharedAudio.currentTime = 0;
       } catch {
         // ignore
       }
     }
+    this.revokeAllBlobUrls();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
@@ -507,13 +572,43 @@ export class SmartSpeechPlayer {
     return `/api/ai/tts-stream?${params.toString()}`;
   }
 
-  /**
-   * Plays a stream URL directly on the single persistent HTMLAudioElement.
-   * Crucially, for chunk 0 this is invoked SYNCHRONOUSLY inside the user's tap handler (before any `await`),
-   * keeping iOS Safari / WebView audio fully unlocked for chunk 0 and all subsequent chunks!
-   */
-  private playStreamUrl(
-    url: string,
+  private async fetchCloudAudioBlob(
+    text: string,
+    langCode: SpeechLangCode,
+    voiceName: Exclude<StudioVoiceId, 'device'>,
+    studioStyle: StudioStyleId,
+    signal: AbortSignal
+  ): Promise<PrefetchedCloudChunk | null> {
+    const url = this.buildStreamUrl(text, langCode, voiceName, studioStyle);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (signal.aborted) return null;
+      try {
+        const res = await fetch(url, { signal, cache: 'force-cache' });
+        if (!res.ok) continue;
+        const ctype = (res.headers.get('content-type') || '').toLowerCase();
+        if (ctype && !ctype.includes('audio') && !ctype.includes('octet-stream')) {
+          continue;
+        }
+        const blob = await res.blob();
+        if (blob.size < 200 || signal.aborted) continue;
+        const blobUrl = URL.createObjectURL(blob);
+        this.activeBlobUrls.add(blobUrl);
+        const headerLang = (res.headers.get('X-TTS-Lang') || langCode) as SpeechLangCode;
+        const engine = res.headers.get('X-TTS-Engine') || 'cloud_native';
+        return {
+          blobUrl,
+          engine,
+          resolvedLang: SUPPORTED_SPEECH_LANGS.some((l) => l.code === headerLang) ? headerLang : langCode,
+        };
+      } catch {
+        if (signal.aborted) return null;
+      }
+    }
+    return null;
+  }
+
+  private playBlobUrl(
+    blobUrl: string,
     myRunId: number,
     onPlaying?: () => void
   ): Promise<boolean> {
@@ -547,7 +642,7 @@ export class SmartSpeechPlayer {
       audio.onended = () => finish(true);
       audio.onerror = () => finish(false);
 
-      audio.src = url;
+      audio.src = blobUrl;
       try {
         audio.playbackRate = this.currentRate;
       } catch {
@@ -590,14 +685,17 @@ export class SmartSpeechPlayer {
   public start(rawText: string, options: SmartSpeechOptions = {}): Promise<void> {
     this.stop();
     const myRunId = this.runId;
+    const abortController = new AbortController();
+    this.activeAbort = abortController;
     this.currentRate = Math.max(0.6, Math.min(3, options.rate || 1));
+
     const selectedVoice: StudioVoiceId = options.voiceId || (options.preferAiVoice === false ? 'device' : 'Kore');
     const studioStyle: StudioStyleId = options.studioStyle || 'studio_anchor';
     const wantCloudVoice = selectedVoice !== 'device';
     const aiVoiceName: Exclude<StudioVoiceId, 'device'> =
       selectedVoice === 'device' ? 'Kore' : selectedVoice;
 
-    // Build chunk entries preserving DOM blockIndex when provided
+    // Build sentence-aligned chunk entries preserving DOM blockIndex when provided
     const rawEntries: { text: string; blockIndex?: number }[] = [];
     if (options.blocks && options.blocks.length > 0) {
       const startBlk = Math.max(0, options.startFromBlockIndex || 0);
@@ -623,116 +721,178 @@ export class SmartSpeechPlayer {
         ? detectSpeechLanguage(rawText, options.fallbackLang || 'vi-VN')
         : langMode;
 
-    // Synchronously read any already-loaded native voices (NEVER await before audio.play()!)
-    const syncVoices =
-      typeof window !== 'undefined' && 'speechSynthesis' in window
-        ? window.speechSynthesis.getVoices() || []
-        : [];
-
     const plan = rawEntries.map(({ text, blockIndex }) => {
       const chunkLang = langMode === 'auto' ? detectSpeechLanguage(text, docLang) : langMode;
-      const strictNativeVoice = pickBestNativeVoice(syncVoices, chunkLang);
-      const useStream = wantCloudVoice || !strictNativeVoice;
-      return { text, blockIndex, chunkLang, strictNativeVoice, useStream };
+      return { text, blockIndex, chunkLang };
     });
 
     this.isRunning = true;
     const voiceMeta = STUDIO_VOICE_OPTIONS.find((v) => v.id === aiVoiceName) || STUDIO_VOICE_OPTIONS[0];
 
-    // Kick off chunk 0 SYNCHRONOUSLY inside this call stack so iOS Safari unlocks `sharedAudio` immediately!
-    const first = plan[0];
-    const firstMeta = getSpeechLangMeta(first.chunkLang);
+    // Synchronously unlock sharedAudio inside the user click gesture using a valid silent WAV
+    if (wantCloudVoice && typeof window !== 'undefined') {
+      const audio = this.ensureSharedAudio();
+      try {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.onplaying = null;
+        audio.src = SILENT_WAV_DATA_URI;
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            // ignore silent unlock errors
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const firstMeta = getSpeechLangMeta(plan[0].chunkLang);
     options.onStatus?.({
       speaking: true,
-      loading: first.useStream,
-      activeLang: first.chunkLang,
-      voiceLabel: first.useStream
-        ? `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${firstMeta.labelVi}`
-        : first.strictNativeVoice?.name || firstMeta.labelVi,
-      usingAiVoice: first.useStream,
+      loading: wantCloudVoice,
+      activeLang: plan[0].chunkLang,
+      voiceLabel: wantCloudVoice
+        ? `Cloud ${voiceMeta.shortLabel} · ${firstMeta.labelVi}`
+        : firstMeta.labelVi,
+      usingAiVoice: wantCloudVoice,
       chunkIndex: 0,
       totalChunks: plan.length,
-      blockIndex: first.blockIndex,
+      blockIndex: plan[0].blockIndex,
     });
-
-    const firstPlaybackPromise = first.useStream
-      ? this.playStreamUrl(
-          this.buildStreamUrl(first.text, first.chunkLang, aiVoiceName, studioStyle),
-          myRunId,
-          () => {
-            options.onStatus?.({
-              speaking: true,
-              loading: false,
-              activeLang: first.chunkLang,
-              voiceLabel: `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${firstMeta.labelVi}`,
-              usingAiVoice: true,
-              chunkIndex: 0,
-              totalChunks: plan.length,
-              blockIndex: first.blockIndex,
-            });
-          }
-        )
-      : this.speakStrictNativeVoice(first.text, first.chunkLang, first.strictNativeVoice!, myRunId);
 
     return (async () => {
       try {
-        const firstOk = await firstPlaybackPromise;
-        if (!firstOk && this.runId === myRunId && this.isRunning && first.useStream && first.strictNativeVoice) {
-          await this.speakStrictNativeVoice(first.text, first.chunkLang, first.strictNativeVoice, myRunId);
-        }
+        const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const useCloud = wantCloudVoice && !offline;
+        const browserVoices = !useCloud ? await getBrowserVoicesAsync(500) : [];
 
-        for (let i = 1; i < plan.length; i++) {
+        let prefetchedNext: Promise<PrefetchedCloudChunk | null> | null = useCloud
+          ? this.fetchCloudAudioBlob(plan[0].text, plan[0].chunkLang, aiVoiceName, studioStyle, abortController.signal)
+          : null;
+
+        for (let i = 0; i < plan.length; i += 1) {
           if (this.runId !== myRunId || !this.isRunning) break;
           const step = plan[i];
           const meta = getSpeechLangMeta(step.chunkLang);
 
-          if (step.useStream) {
+          if (useCloud) {
             options.onStatus?.({
               speaking: true,
               loading: true,
               activeLang: step.chunkLang,
-              voiceLabel: `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${meta.labelVi}`,
+              voiceLabel: `Cloud ${voiceMeta.shortLabel} · ${meta.labelVi}`,
               usingAiVoice: true,
               chunkIndex: i,
               totalChunks: plan.length,
               blockIndex: step.blockIndex,
             });
-            const ok = await this.playStreamUrl(
-              this.buildStreamUrl(step.text, step.chunkLang, aiVoiceName, studioStyle),
-              myRunId,
-              () => {
+
+            const fetched = prefetchedNext
+              ? await prefetchedNext
+              : await this.fetchCloudAudioBlob(step.text, step.chunkLang, aiVoiceName, studioStyle, abortController.signal);
+            prefetchedNext = null;
+
+            if (this.runId !== myRunId || !this.isRunning) {
+              this.revokeBlobUrl(fetched?.blobUrl);
+              break;
+            }
+
+            // Start prefetching chunk i+1 in parallel while chunk i plays
+            if (i + 1 < plan.length) {
+              const nextStep = plan[i + 1];
+              prefetchedNext = this.fetchCloudAudioBlob(
+                nextStep.text,
+                nextStep.chunkLang,
+                aiVoiceName,
+                studioStyle,
+                abortController.signal
+              );
+            }
+
+            if (fetched) {
+              const resolvedMeta = getSpeechLangMeta(fetched.resolvedLang);
+              const engineTag = fetched.engine === 'gemini_studio' ? `Studio ${voiceMeta.shortLabel}` : 'Cloud Neural';
+              const played = await this.playBlobUrl(fetched.blobUrl, myRunId, () => {
                 options.onStatus?.({
                   speaking: true,
                   loading: false,
-                  activeLang: step.chunkLang,
-                  voiceLabel: `${wantCloudVoice ? `Studio ${voiceMeta.shortLabel}` : 'Giọng chuẩn'} · ${meta.labelVi}`,
+                  activeLang: fetched.resolvedLang,
+                  voiceLabel: `${engineTag} · ${resolvedMeta.labelVi}`,
                   usingAiVoice: true,
                   chunkIndex: i,
                   totalChunks: plan.length,
                   blockIndex: step.blockIndex,
                 });
-              }
-            );
-            if (!ok && this.runId === myRunId && this.isRunning && step.strictNativeVoice) {
-              await this.speakStrictNativeVoice(step.text, step.chunkLang, step.strictNativeVoice, myRunId);
+              });
+              this.revokeBlobUrl(fetched.blobUrl);
+              if (played) continue;
             }
-          } else if (step.strictNativeVoice) {
-            options.onStatus?.({
-              speaking: true,
-              loading: false,
-              activeLang: step.chunkLang,
-              voiceLabel: step.strictNativeVoice.name,
-              usingAiVoice: false,
-              chunkIndex: i,
-              totalChunks: plan.length,
-              blockIndex: step.blockIndex,
-            });
-            await this.speakStrictNativeVoice(step.text, step.chunkLang, step.strictNativeVoice, myRunId);
+
+            // Only fall back to strict matching-language device voice if Cloud TTS completely failed
+            if (this.runId === myRunId && this.isRunning) {
+              const voices = await getBrowserVoicesAsync(400);
+              const strictVoice = pickBestNativeVoice(voices, step.chunkLang);
+              if (strictVoice) {
+                options.onStatus?.({
+                  speaking: true,
+                  loading: false,
+                  activeLang: step.chunkLang,
+                  voiceLabel: `${strictVoice.name} (${meta.shortLabel})`,
+                  usingAiVoice: false,
+                  chunkIndex: i,
+                  totalChunks: plan.length,
+                  blockIndex: step.blockIndex,
+                });
+                await this.speakStrictNativeVoice(step.text, step.chunkLang, strictVoice, myRunId);
+              }
+            }
+          } else {
+            const strictVoice = pickBestNativeVoice(browserVoices, step.chunkLang);
+            if (strictVoice) {
+              options.onStatus?.({
+                speaking: true,
+                loading: false,
+                activeLang: step.chunkLang,
+                voiceLabel: strictVoice.name,
+                usingAiVoice: false,
+                chunkIndex: i,
+                totalChunks: plan.length,
+                blockIndex: step.blockIndex,
+              });
+              await this.speakStrictNativeVoice(step.text, step.chunkLang, strictVoice, myRunId);
+            } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+              // Device lacks native voice for this language (e.g. Vietnamese missing on OS) -> use Cloud TTS!
+              const cloudFallback = await this.fetchCloudAudioBlob(
+                step.text,
+                step.chunkLang,
+                aiVoiceName,
+                studioStyle,
+                abortController.signal
+              );
+              if (cloudFallback && this.runId === myRunId && this.isRunning) {
+                await this.playBlobUrl(cloudFallback.blobUrl, myRunId, () => {
+                  options.onStatus?.({
+                    speaking: true,
+                    loading: false,
+                    activeLang: cloudFallback.resolvedLang,
+                    voiceLabel: `Cloud Neural · ${meta.labelVi}`,
+                    usingAiVoice: true,
+                    chunkIndex: i,
+                    totalChunks: plan.length,
+                    blockIndex: step.blockIndex,
+                  });
+                });
+                this.revokeBlobUrl(cloudFallback.blobUrl);
+              }
+            }
           }
         }
       } finally {
         if (this.runId === myRunId) {
           this.isRunning = false;
+          this.revokeAllBlobUrls();
           options.onStatus?.({
             speaking: false,
             loading: false,

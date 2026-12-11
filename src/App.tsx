@@ -5,18 +5,29 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   Building2,
+  Calculator,
   Cloud,
   CloudOff,
+  Command,
   Crown,
+  FileDiff,
   FileSpreadsheet,
+  FileStack,
   FileText,
+  FolderArchive,
   FolderOpen,
   Globe,
+  GraduationCap,
   Headphones,
   History,
+  IdCard,
+  Languages,
+  Layers,
+  LayoutDashboard,
   Lock,
   LogIn,
   LogOut,
+  Mail,
   Megaphone,
   Menu,
   MessageSquare,
@@ -27,10 +38,13 @@ import {
   Receipt,
   RefreshCw,
   Save,
+  Scale,
   Search,
   Share2,
+  Shield,
   ShieldCheck,
   Sparkles,
+  Stamp,
   Star,
   Sun,
   Trash2,
@@ -101,6 +115,34 @@ import {
   type ExtractedInvoiceRow,
 } from './components/AutomationSuiteModals';
 import { SalesLandingPage } from './components/SalesLandingPage';
+import {
+  ContractDiffModal,
+  DigitalApprovalStampModal,
+  ExecutiveEmailComposerModal,
+  IdCardGpkdOcrModal,
+  OfficeCommandHubModal,
+  SmartMailMergeModal,
+} from './components/OfficeProSuiteModals';
+import {
+  LegalContractAuditorModal,
+  VatInvoiceLedgerModal,
+} from './components/VinaEnterpriseSuiteModals';
+import {
+  DocToVinaSlideModal,
+  SmartIndustryBundlesModal,
+} from './components/VinaSlideAndIndustryModals';
+import { ApprovalAndProtectedShareModal } from './components/ApprovalAndProtectedShareModal';
+import { StudentStudyAndThesisModal } from './components/StudentStudyAndThesisModal';
+import {
+  GlobalCommandPaletteModal,
+  VoiceToFormModal,
+  type CommandActionItem,
+} from './components/CommandPaletteAndVoiceFormModals';
+import {
+  BilingualContractModal,
+  PdfBinderModal,
+} from './components/BilingualAndPdfBinderModals';
+import { VnOfficeCalculatorsHubModal } from './components/VnCalculatorsAndPreFlightModals';
 
 type MainSection =
   | 'landing'
@@ -147,21 +189,22 @@ function VinaOfficeApp() {
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  // Navigation & UI State
+  // Navigation & UI State (Default to Sales Landing Page on entry unless opening a shared doc or ?view=app)
+  const [trialEmail, setTrialEmail] = useState<string>(() => {
+    try {
+      return localStorage.getItem('vinaoffice_trial_email') || '';
+    } catch {
+      return '';
+    }
+  });
   const [section, setSection] = useState<MainSection>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      if (params.get('view') === 'landing' || params.get('sales') === '1') {
-        return 'landing';
-      }
       if (params.get('view') === 'app' || params.get('doc')) {
         return 'hub';
       }
-      if (sessionStorage.getItem('vinaoffice_entered_app') === '1') {
-        return 'hub';
-      }
     } catch {
-      // ignore URL/storage parsing errors
+      // ignore URL parsing errors
     }
     return 'landing';
   });
@@ -174,6 +217,26 @@ function VinaOfficeApp() {
   const [collabTab, setCollabTab] = useState<'comments' | 'history' | 'chat' | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [hubAutomationModal, setHubAutomationModal] = useState<'meeting' | 'invoices' | 'profile' | null>(null);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [proOfficeModal, setProOfficeModal] = useState<
+    | 'mail_merge'
+    | 'approval'
+    | 'diff'
+    | 'id_ocr'
+    | 'email'
+    | 'command_hub'
+    | 'vat_ledger'
+    | 'legal_audit'
+    | 'doc_to_slide'
+    | 'industry_bundles'
+    | 'approval_share'
+    | 'student_study'
+    | 'voice_form'
+    | 'bilingual_contract'
+    | 'pdf_binder'
+    | 'vn_calculators'
+    | null
+  >(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [syncError, setSyncError] = useState('');
 
@@ -951,10 +1014,270 @@ function VinaOfficeApp() {
   }, [allDocs, section, hubFilter, searchQuery]);
 
   const docAccent = (type: DocType) => {
-    if (type === 'word') return { icon: FileText, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/50', label: 'Word' };
-    if (type === 'excel') return { icon: FileSpreadsheet, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950/50', label: 'Excel' };
-    return { icon: Presentation, color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-50 dark:bg-orange-950/50', label: 'PowerPoint' };
+    if (type === 'word') return { icon: FileText, color: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/50', label: 'VinaDoc' };
+    if (type === 'excel') return { icon: FileSpreadsheet, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-50 dark:bg-emerald-950/50', label: 'VinaSheet' };
+    return { icon: Presentation, color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-50 dark:bg-orange-950/50', label: 'VinaSlide' };
   };
+
+  // Global Ctrl+K / Cmd+K shortcut to open 0đ Command Palette anywhere in workspace/editors
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (section === 'landing' && !activeDoc) return;
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [section, activeDoc]);
+
+  const commandPaletteActions: CommandActionItem[] = useMemo(() => {
+    const isVi = lang === 'vi';
+    const openTool = (
+      tool:
+        | 'voice_form'
+        | 'bilingual_contract'
+        | 'pdf_binder'
+        | 'vn_calculators'
+        | 'mail_merge'
+        | 'id_ocr'
+        | 'vat_ledger'
+        | 'legal_audit'
+        | 'doc_to_slide'
+        | 'industry_bundles'
+        | 'approval_share'
+        | 'student_study'
+        | 'email'
+        | 'diff'
+        | 'command_hub'
+    ) => {
+      if (
+        activeDoc &&
+        tool !== 'voice_form' &&
+        tool !== 'bilingual_contract' &&
+        tool !== 'pdf_binder' &&
+        tool !== 'vn_calculators'
+      ) {
+        setActiveDocId(null);
+      }
+      setProOfficeModal(tool);
+    };
+    return [
+      {
+        id: 'new_vinadoc',
+        group: 'create',
+        label: isVi ? 'Tạo tài liệu VinaDoc mới' : 'New VinaDoc Document',
+        keywords: 'new doc word soan thao van ban nd30',
+        subtitle: isVi ? 'Soạn thảo chuẩn A4 & NĐ 30' : 'Standard A4 document editor',
+        onRun: () => handleCreateDoc('word'),
+      },
+      {
+        id: 'new_vinasheet',
+        group: 'create',
+        label: isVi ? 'Tạo bảng tính VinaSheet mới' : 'New VinaSheet Spreadsheet',
+        keywords: 'new sheet excel bang tinh cong thuc',
+        subtitle: isVi ? 'Bảng tính công thức & biểu đồ' : 'Formula spreadsheet & charts',
+        onRun: () => handleCreateDoc('excel'),
+      },
+      {
+        id: 'new_vinaslide',
+        group: 'create',
+        label: isVi ? 'Tạo bài trình chiếu VinaSlide mới' : 'New VinaSlide Presentation',
+        keywords: 'new slide ppt thuyet trinh trinh chieu',
+        subtitle: isVi ? 'Slide thuyết trình 16:9' : '16:9 presentation deck',
+        onRun: () => handleCreateDoc('ppt'),
+      },
+      {
+        id: 'tool_voice_form',
+        group: 'tools',
+        label: isVi ? 'Điền Biểu mẫu bằng Giọng nói (NĐ 30)' : 'Voice-to-Form Instant Drafter',
+        keywords: 'giong noi voice mic tam ung nghi phep de nghi nd30',
+        subtitle: isVi ? '0đ tại máy + tùy chọn AI trau chuốt' : 'Free on-device speech + optional AI',
+        onRun: () => openTool('voice_form'),
+      },
+      {
+        id: 'tool_bilingual',
+        group: 'tools',
+        label: isVi ? 'Dịch & Dàn Hợp đồng Song ngữ 2 cột' : 'Bilingual 2-Column Contract Studio',
+        keywords: 'dich song ngu hop dong bilingual translate en ja ko zh',
+        subtitle: isVi ? 'Việt ⇄ Anh / Nhật / Hàn / Trung' : 'VI ⇄ EN / JA / KO / ZH side-by-side',
+        onRun: () => openTool('bilingual_contract'),
+      },
+      {
+        id: 'tool_pdf_binder',
+        group: 'tools',
+        label: isVi ? 'Bộ Đóng gói Hồ sơ PDF (PDF Binder 0đ)' : '0đ PDF Dossier Binder',
+        keywords: 'ghep pdf binder ho so thanh toan muc luc danh so trang',
+        subtitle: isVi ? 'Gộp PDF + Ảnh + VinaDoc, thêm trang bìa & số trang' : 'Merge PDFs/images/docs with TOC & page numbers',
+        onRun: () => openTool('pdf_binder'),
+      },
+      {
+        id: 'tool_vn_calc',
+        group: 'tools',
+        label: isVi ? 'Bộ Tính nhanh Lương Gross/Net, OT & Lãi phạt (0đ)' : 'VN Salary Gross/Net, OT & Workdays Calc',
+        keywords: 'luong gross net bhxh thue tncn ot tang ca lai cham tra ngay cong',
+        subtitle: isVi ? 'Chuẩn BLLĐ 2019 & biểu thuế VN, chèn VinaDoc/VinaSheet' : 'Vietnam labor law calculators',
+        onRun: () => openTool('vn_calculators'),
+      },
+      {
+        id: 'tool_id_ocr',
+        group: 'tools',
+        label: isVi ? 'Quét CCCD gắn chip & GPKD (0đ)' : 'Free ID Card QR & Business License OCR',
+        keywords: 'cccd cmnd qr gpkd ocr quet',
+        subtitle: isVi ? 'Đọc QR chip & OCR tiếng Việt ngay tại máy' : 'Local QR & Vietnamese OCR',
+        onRun: () => openTool('id_ocr'),
+      },
+      {
+        id: 'tool_vat_ledger',
+        group: 'tools',
+        label: isVi ? 'Quét Hóa đơn VAT XML/PDF → VinaSheet' : 'Batch VAT Invoice XML/PDF → VinaSheet',
+        keywords: 'hoa don vat xml pdf ke toan bang ke',
+        subtitle: isVi ? 'Bóc tách MST, thuế GTGT & xuất bảng kê' : 'Extract tax IDs & VAT totals',
+        onRun: () => openTool('vat_ledger'),
+      },
+      {
+        id: 'tool_legal_audit',
+        group: 'tools',
+        label: isVi ? 'Trợ lý Pháp lý & Kiểm tra Hợp đồng VN' : 'Vietnam Legal Contract Auditor',
+        keywords: 'phap ly hop dong rui ro luat',
+        subtitle: isVi ? 'Rà soát điều khoản rủi ro theo Luật VN' : 'Audit clauses against Vietnam Law',
+        onRun: () => openTool('legal_audit'),
+      },
+      {
+        id: 'tool_doc_to_slide',
+        group: 'tools',
+        label: isVi ? 'Biến VinaDoc / VinaSheet → VinaSlide' : 'Convert Doc / Sheet → VinaSlide',
+        keywords: 'chuyen slide thuyet trinh pitch deck',
+        subtitle: isVi ? 'Sinh slide 1 chạm có ghi chú diễn giả' : '1-click structured presentation',
+        onRun: () => openTool('doc_to_slide'),
+      },
+      {
+        id: 'tool_industry_bundles',
+        group: 'tools',
+        label: isVi ? 'Kho Mẫu Ngành nghề & NĐ 30 Liên kết' : 'Smart Industry Bundles (Decree 30)',
+        keywords: 'mau nganh nghe nd30 to trinh quyet dinh nghiem thu',
+        subtitle: isVi ? '1 form sinh trọn bộ 3–4 hồ sơ liên kết' : 'Generate 3–4 linked official docs',
+        onRun: () => openTool('industry_bundles'),
+      },
+      {
+        id: 'tool_mail_merge',
+        group: 'tools',
+        label: isVi ? 'Trộn thư Hàng loạt (VinaSheet → VinaDoc)' : 'Smart Mail Merge',
+        keywords: 'tron thu mail merge hang loat hop dong',
+        subtitle: isVi ? 'Xuất hàng chục văn bản từ danh sách' : 'Bulk generate personalized docs',
+        onRun: () => openTool('mail_merge'),
+      },
+      {
+        id: 'tool_student',
+        group: 'tools',
+        label: isVi ? 'Học tập, Khóa luận & Flashcard (0đ)' : 'Student Thesis & Flashcards',
+        keywords: 'sinh vien khoa luan luan van apa ieee flashcard',
+        subtitle: isVi ? 'Căn lề khóa luận chuẩn + APA/IEEE' : 'Thesis formatter & study cards',
+        onRun: () => openTool('student_study'),
+      },
+      {
+        id: 'nav_hub',
+        group: 'navigation',
+        label: isVi ? 'Về Không gian làm việc chính (Hub)' : 'Go to Workspace Hub',
+        keywords: 'hub home trang chu khong gian',
+        onRun: () => {
+          setActiveDocId(null);
+          setSection('hub');
+        },
+      },
+      {
+        id: 'nav_templates',
+        group: 'navigation',
+        label: isVi ? 'Mở Kho mẫu tài liệu' : 'Open Template Gallery',
+        keywords: 'kho mau template bieu mau',
+        onRun: () => {
+          setActiveDocId(null);
+          setSection('templates');
+        },
+      },
+      {
+        id: 'nav_converters',
+        group: 'navigation',
+        label: isVi ? 'Chuyển đổi PDF / DOCX / XLSX' : 'Document Converters',
+        keywords: 'chuyen doi pdf docx xlsx convert',
+        onRun: () => {
+          setActiveDocId(null);
+          setSection('converters');
+        },
+      },
+      {
+        id: 'set_theme',
+        group: 'settings',
+        label: isVi ? (darkMode ? 'Chuyển giao diện Sáng' : 'Chuyển giao diện Tối') : darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        keywords: 'theme dark light sang toi giao dien',
+        onRun: () => setDarkMode((d) => !d),
+      },
+      {
+        id: 'set_lang',
+        group: 'settings',
+        label: isVi ? 'Chuyển ngôn ngữ sang Tiếng Anh (EN)' : 'Switch Language to Vietnamese (VI)',
+        keywords: 'language ngon ngu vi en tieng anh tieng viet',
+        onRun: () => setLang((l) => (l === 'vi' ? 'en' : 'vi')),
+      },
+    ];
+  }, [lang, darkMode, activeDoc]);
+
+  const sharedQuickModals = (
+    <>
+      {showCommandPalette && (
+        <GlobalCommandPaletteModal
+          lang={lang}
+          docs={allDocs}
+          actions={commandPaletteActions}
+          onOpenDoc={(docId) => setActiveDocId(docId)}
+          onClose={() => setShowCommandPalette(false)}
+        />
+      )}
+
+      {proOfficeModal === 'voice_form' && (
+        <VoiceToFormModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Biểu mẫu Giọng nói')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'bilingual_contract' && (
+        <BilingualContractModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Hợp đồng Song ngữ')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'pdf_binder' && (
+        <PdfBinderModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProOfficeModal(null)}
+        />
+      )}
+
+      {proOfficeModal === 'vn_calculators' && (
+        <VnOfficeCalculatorsHubModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Tính toán Văn phòng')
+          }
+          onCreateExcelDoc={(sheetTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', sheetTitle, excelPayload, folder || 'Tính toán Văn phòng')
+          }
+        />
+      )}
+    </>
+  );
 
   // If a document is open, render the full-screen Office Studio Editor
   if (activeDoc) {
@@ -1042,6 +1365,16 @@ function VinaOfficeApp() {
                 <span>{t(lang, 'saveNow')}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setShowCommandPalette(true)}
+              className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+              title={lang === 'vi' ? 'Mở Thanh lệnh nhanh toàn hệ thống (Ctrl + K)' : 'Open Global Command Palette (Ctrl + K)'}
+            >
+              <Command className="w-3.5 h-3.5" />
+              <kbd className="text-[10px] font-mono text-slate-500">Ctrl+K</kbd>
+            </button>
 
             <button
               type="button"
@@ -1163,6 +1496,7 @@ function VinaOfficeApp() {
               onSaveAs={handleSaveAsDoc}
               onCreatePptDoc={handleCreatePptFromWord}
               onCreateExcelDoc={(t, p) => handleCreateCustomDoc('excel', t, p, 'Họp & Giao việc')}
+              onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaDoc')}
               onChange={(next) => mutateActiveDoc((d) => ({ ...d, payload: next }))}
               onLocationChange={collab.sendLocation}
               showAiPanel={showAiPanel}
@@ -1239,17 +1573,34 @@ function VinaOfficeApp() {
           />
         )}
 
+        {sharedQuickModals}
         <OfflineIndicator lang={lang} />
       </div>
     );
   }
 
-  // Standalone Full-Bleed Sales & Product Introduction Page
+  // Standalone Full-Bleed Sales & Product Introduction Page (Default Landing Entry)
   if (section === 'landing') {
-    const enterWorkspace = () => {
+    const enterWorkspace = (email?: string, templateId?: string) => {
+      const cleanedEmail = (email || '').trim();
+      if (cleanedEmail && cleanedEmail !== trialEmail) {
+        setTrialEmail(cleanedEmail);
+        try {
+          localStorage.setItem('vinaoffice_trial_email', cleanedEmail);
+        } catch {
+          // ignore storage error
+        }
+        // Record 1-tap email trial lead silently in background without blocking workspace entry
+        void handleSubmitTicket(
+          `[Dùng thử 1 chạm] ${cleanedEmail}`,
+          `Email đăng ký dùng thử nhanh: ${cleanedEmail}\nMẫu khởi tạo: ${templateId || 'Không gian làm việc chính'}`,
+          'normal'
+        ).catch(() => {
+          // ignore background lead log error
+        });
+      }
       setSection('hub');
       try {
-        sessionStorage.setItem('vinaoffice_entered_app', '1');
         const url = new URL(window.location.href);
         if (url.searchParams.has('view') || url.searchParams.has('sales')) {
           url.searchParams.delete('view');
@@ -1257,25 +1608,27 @@ function VinaOfficeApp() {
           window.history.replaceState({}, '', url.toString());
         }
       } catch {
-        // ignore history/storage error
+        // ignore history error
+      }
+      if (templateId) {
+        const found =
+          WORKSPACE_TEMPLATES.find((item) => item.id === templateId) || WORKSPACE_TEMPLATES[0];
+        if (found) {
+          void handleCreateFromTemplate(found);
+        }
       }
     };
 
     return (
       <SalesLandingPage
         lang={lang}
+        onChangeLang={setLang}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
         cmsConfig={cmsConfig}
-        onEnterWorkspace={enterWorkspace}
-        onTryTemplate={(templateId) => {
-          const found =
-            WORKSPACE_TEMPLATES.find((item) => item.id === templateId) || WORKSPACE_TEMPLATES[0];
-          enterWorkspace();
-          if (found) {
-            void handleCreateFromTemplate(found);
-          }
-        }}
+        initialTrialEmail={user?.email || trialEmail}
+        isSignedIn={Boolean(user)}
+        onStartTrial={(email, templateId) => enterWorkspace(email, templateId)}
         onSubmitTicket={handleSubmitTicket}
       />
     );
@@ -1329,7 +1682,7 @@ function VinaOfficeApp() {
             className="flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-colors"
           >
             <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Word</span>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaDoc</span>
           </button>
           <button
             type="button"
@@ -1337,7 +1690,7 @@ function VinaOfficeApp() {
             className="flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Excel</span>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaSheet</span>
           </button>
           <button
             type="button"
@@ -1345,7 +1698,7 @@ function VinaOfficeApp() {
             className="flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30 transition-colors"
           >
             <Presentation className="w-4 h-4 text-orange-600 dark:text-orange-400" />
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Slides</span>
+            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaSlide</span>
           </button>
         </div>
       </div>
@@ -1579,6 +1932,18 @@ function VinaOfficeApp() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setShowCommandPalette(true)}
+              className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:border-blue-400 text-xs text-slate-500 dark:text-slate-300 transition-colors"
+              title={lang === 'vi' ? 'Mở Thanh lệnh nhanh toàn hệ thống (Ctrl + K)' : 'Open Command Palette (Ctrl + K)'}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Lệnh nhanh...' : 'Quick command...'}</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-500">
+                Ctrl+K
+              </kbd>
+            </button>
+            <button
+              type="button"
               onClick={() => setDarkMode((d) => !d)}
               className="lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               aria-label="Đổi giao diện Sáng/Tối"
@@ -1683,9 +2048,9 @@ function VinaOfficeApp() {
                 {(
                   [
                     { id: 'all', label: `Tất cả (${WORKSPACE_TEMPLATES.length})` },
-                    { id: 'word', label: 'Word' },
-                    { id: 'excel', label: 'Excel Pro' },
-                    { id: 'ppt', label: 'PowerPoint' },
+                    { id: 'word', label: 'VinaDoc' },
+                    { id: 'excel', label: 'VinaSheet' },
+                    { id: 'ppt', label: 'VinaSlide' },
                   ] as const
                 ).map((ft) => (
                   <button
@@ -1804,12 +2169,12 @@ function VinaOfficeApp() {
                     </div>
                     <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-snug">
                       {lang === 'vi'
-                        ? 'Soạn thảo chuẩn Việt Nam, Bảng tính Excel Pro & Trình chiếu đa thiết bị'
-                        : 'Vietnamese-Ready Word, Excel Pro & Slides Across Every Device'}
+                        ? 'VinaDoc chuẩn Việt Nam, Bảng tính VinaSheet & Trình chiếu VinaSlide đa thiết bị'
+                        : 'Vietnamese-Ready VinaDoc, VinaSheet & VinaSlide Across Every Device'}
                     </h1>
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-xl">
                       {lang === 'vi'
-                        ? 'Khổ giấy A5/A4/Letter chuẩn in ấn, hơn 80 biểu mẫu thực chiến cho văn phòng và sinh viên, đồng bộ đám mây tức thì.'
+                        ? 'Khổ giấy A5/A4/Letter chuẩn in ấn, hơn 80 biểu mẫu thực chiến cho văn phòng, học sinh và sinh viên, đồng bộ đám mây tức thì.'
                         : 'Print-ready A5/A4/Letter layouts, 80+ real-world templates, and instant cloud sync.'}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -1819,7 +2184,7 @@ function VinaOfficeApp() {
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors shadow-2xs"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>{lang === 'vi' ? 'Soạn Word ngay' : 'New Word Doc'}</span>
+                        <span>{lang === 'vi' ? 'Soạn VinaDoc ngay' : 'New VinaDoc'}</span>
                       </button>
                       <button
                         type="button"
@@ -1855,7 +2220,7 @@ function VinaOfficeApp() {
                 {[
                   {
                     type: 'word' as const,
-                    short: 'Word',
+                    short: 'VinaDoc',
                     title: t(lang, 'newWord'),
                     desc:
                       lang === 'vi'
@@ -1868,7 +2233,7 @@ function VinaOfficeApp() {
                   },
                   {
                     type: 'excel' as const,
-                    short: 'Excel Pro',
+                    short: 'VinaSheet',
                     title: t(lang, 'newExcel'),
                     desc:
                       lang === 'vi'
@@ -1881,7 +2246,7 @@ function VinaOfficeApp() {
                   },
                   {
                     type: 'ppt' as const,
-                    short: 'Slides',
+                    short: 'VinaSlide',
                     title: t(lang, 'newPpt'),
                     desc:
                       lang === 'vi'
@@ -1976,6 +2341,311 @@ function VinaOfficeApp() {
                       </div>
                     </div>
                   </button>
+                </section>
+              )}
+
+              {/* Pro Office Productivity Suite (6 Advanced Tools) */}
+              {section === 'hub' && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                      {lang === 'vi'
+                        ? 'Bộ Tiện ích Văn phòng Nâng cao (6 công cụ)'
+                        : 'Advanced Office Productivity Suite (6 Tools)'}
+                    </h2>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {lang === 'vi' ? 'Tích hợp trực tiếp với VinaDoc & VinaSheet' : 'Connected to VinaDoc & VinaSheet'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                    {[
+                      {
+                        id: 'mail_merge' as const,
+                        icon: Layers,
+                        iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+                        title: lang === 'vi' ? 'Trộn thư & Hợp đồng hàng loạt' : 'Smart Mail Merge',
+                        desc:
+                          lang === 'vi'
+                            ? 'Trộn bảng VinaSheet vào mẫu Hợp đồng, Phiếu lương & xuất PDF tách trang A4.'
+                            : 'Merge VinaSheet rows into contracts & payslips with clean A4 pagination.',
+                      },
+                      {
+                        id: 'approval' as const,
+                        icon: Stamp,
+                        iconStyle: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
+                        title: lang === 'vi' ? 'Ký duyệt Nội bộ & Đóng dấu QR' : 'Digital Approval & QR Seal',
+                        desc:
+                          lang === 'vi'
+                            ? 'Ký tay, tạo con dấu tròn đỏ công ty, duyệt 3 cấp & mã QR xác thực.'
+                            : 'Hand signature, red company seal, 3-level approvals & QR verification.',
+                      },
+                      {
+                        id: 'diff' as const,
+                        icon: FileDiff,
+                        iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400',
+                        title: lang === 'vi' ? 'So sánh 2 bản Hợp đồng (Redline)' : 'Contract Redline Diff',
+                        desc:
+                          lang === 'vi'
+                            ? 'Tô đỏ điều khoản xóa, tô xanh nội dung thêm & xuất báo cáo đối chiếu.'
+                            : 'Highlight every clause insertion/deletion and export a redline report.',
+                      },
+                      {
+                        id: 'id_ocr' as const,
+                        icon: IdCard,
+                        iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+                        title: lang === 'vi' ? 'Quét CCCD / GPKD (Miễn phí 0đ)' : 'CCCD & Business OCR (Free 0đ)',
+                        desc:
+                          lang === 'vi'
+                            ? 'Đọc mã QR CCCD gắn chip 100% chính xác & OCR Tiếng Việt ngay tại máy, 0đ phí API.'
+                            : '100% free on-device CCCD chip QR reader & local Vietnamese OCR.',
+                      },
+                      {
+                        id: 'email' as const,
+                        icon: Mail,
+                        iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+                        title: lang === 'vi' ? 'Trợ lý Email Công việc 1 chạm' : '1-Click Executive Email',
+                        desc:
+                          lang === 'vi'
+                            ? 'Chuyển báo cáo VinaDoc/VinaSheet thành email gửi sếp, đối tác hoặc song ngữ.'
+                            : 'Turn reports or sheets into executive, partner, or bilingual emails.',
+                      },
+                      {
+                        id: 'command_hub' as const,
+                        icon: LayoutDashboard,
+                        iconStyle: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
+                        title: lang === 'vi' ? 'Trung tâm KPI & Nhắc việc' : 'Office Command Hub',
+                        desc:
+                          lang === 'vi'
+                            ? 'Quản lý KPI phòng ban, tiến độ công việc & hạn chót quét từ tài liệu.'
+                            : 'Track team KPIs, owners, progress bars & auto-detected doc deadlines.',
+                      },
+                    ].map((tool) => (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => setProOfficeModal(tool.id)}
+                        className="text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
+                      >
+                        <div className={`w-9 h-9 rounded-xl ${tool.iconStyle} flex items-center justify-center shrink-0`}>
+                          <tool.icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">{tool.title}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            {tool.desc}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Enterprise & Student Next-Gen Productivity Suite (6 New Specialized Tools) */}
+              {section === 'hub' && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                      {lang === 'vi'
+                        ? 'Giải pháp Chuyên sâu Doanh nghiệp & Học tập (6 công cụ mới)'
+                        : 'Enterprise Compliance, Automation & Study Suite (6 New Tools)'}
+                    </h2>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {lang === 'vi' ? 'Kế toán · Pháp chế · Thuyết trình · Bảo mật · Sinh viên' : 'Tax · Legal · Slides · Security · Study'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                    {[
+                      {
+                        id: 'vat_ledger' as const,
+                        icon: Receipt,
+                        iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400',
+                        title: lang === 'vi' ? 'Quét Hóa đơn VAT XML/PDF → VinaSheet' : 'Batch VAT XML/PDF → VinaSheet',
+                        desc:
+                          lang === 'vi'
+                            ? 'Kéo thả hóa đơn điện tử bóc tách MST, thuế GTGT, cảnh báo lệch/trùng & xuất bảng kê.'
+                            : 'Parse XML/PDF VAT invoices, flag tax discrepancies & export live VinaSheet ledgers.',
+                      },
+                      {
+                        id: 'legal_audit' as const,
+                        icon: Scale,
+                        iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400',
+                        title: lang === 'vi' ? 'Trợ lý Pháp lý & Kiểm tra Hợp đồng VN' : 'Vietnam Legal Contract Auditor',
+                        desc:
+                          lang === 'vi'
+                            ? 'Rà soát rủi ro phạt vi phạm, thanh toán, bất khả kháng theo Luật VN & gợi ý sửa an toàn.'
+                            : 'Audit clauses against Vietnam Commercial/Civil Law & suggest safe rewrites.',
+                      },
+                      {
+                        id: 'doc_to_slide' as const,
+                        icon: Presentation,
+                        iconStyle: 'bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400',
+                        title: lang === 'vi' ? 'Biến VinaDoc / VinaSheet → VinaSlide' : '1-Click Doc/Sheet → VinaSlide',
+                        desc:
+                          lang === 'vi'
+                            ? 'Chuyển báo cáo hoặc bảng số liệu thành bộ slide thuyết trình kèm KPI & ghi chú diễn giả.'
+                            : 'Turn reports or spreadsheets into structured slides with KPI blocks & notes.',
+                      },
+                      {
+                        id: 'industry_bundles' as const,
+                        icon: FileStack,
+                        iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+                        title: lang === 'vi' ? 'Kho Mẫu Ngành nghề & NĐ 30 Liên kết' : 'Smart Industry Bundles (Decree 30)',
+                        desc:
+                          lang === 'vi'
+                            ? 'Nhập 1 form sinh trọn bộ Tờ trình + Quyết định + Hợp đồng + Nghiệm thu cho 6 ngành.'
+                            : 'Fill 1 form to generate 3–4 cross-referenced official docs across 6 industries.',
+                      },
+                      {
+                        id: 'approval_share' as const,
+                        icon: Shield,
+                        iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+                        title: lang === 'vi' ? 'Duyệt Nhiều cấp & Link Mật Watermark' : 'Multi-Level Approval & Protected Links',
+                        desc:
+                          lang === 'vi'
+                            ? 'Luồng duyệt tuần tự, chia sẻ đối tác có mật khẩu/hết hạn, watermark & nhật ký xem.'
+                            : 'Sequential approvals + password/expiry share links with watermark & view logs.',
+                      },
+                      {
+                        id: 'student_study' as const,
+                        icon: GraduationCap,
+                        iconStyle: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
+                        title: lang === 'vi' ? 'Học tập, Khóa luận & Flashcard (0đ)' : 'Student Thesis & Flashcards (Free)',
+                        desc:
+                          lang === 'vi'
+                            ? 'Căn lề khóa luận chuẩn + APA/IEEE, tóm tắt bài giảng PDF & tạo thẻ Flashcard ôn thi.'
+                            : 'University thesis formatter, APA/IEEE bibliography, lecture summaries & flashcards.',
+                      },
+                    ].map((tool) => (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => setProOfficeModal(tool.id)}
+                        className="text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
+                      >
+                        <div className={`w-9 h-9 rounded-xl ${tool.iconStyle} flex items-center justify-center shrink-0`}>
+                          <tool.icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">{tool.title}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            {tool.desc}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Fast-Drafting, Bilingual & 0đ Office Utilities Suite (New 8-Tool Pack) */}
+              {section === 'hub' && (
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                      {lang === 'vi'
+                        ? 'Tiện ích Soạn thảo Nhanh, Đóng gói & Tính toán Văn phòng (0đ tại máy)'
+                        : 'Fast-Drafting, Bilingual & 0đ On-Device Office Utilities'}
+                    </h2>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {lang === 'vi'
+                        ? 'Ctrl+K · Giọng nói NĐ 30 · Song ngữ 2 cột · PDF Binder · Gross/Net & OT'
+                        : 'Ctrl+K · Voice NĐ30 · Bilingual · PDF Binder · VN HR Calc'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowCommandPalette(true)}
+                      className="text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
+                    >
+                      <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                        <Command className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white">
+                          {lang === 'vi' ? 'Thanh lệnh nhanh Ctrl + K (0đ)' : 'Global Ctrl + K Palette (Free)'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                          {lang === 'vi'
+                            ? 'Bấm Ctrl+K ở mọi nơi để tìm tài liệu, tạo file hoặc mở ngay 20+ công cụ.'
+                            : 'Press Ctrl+K anywhere to jump to documents or launch any office tool.'}
+                        </div>
+                      </div>
+                    </button>
+
+                    {[
+                      {
+                        id: 'voice_form' as const,
+                        icon: Mic,
+                        iconStyle: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
+                        title:
+                          lang === 'vi'
+                            ? 'Điền Biểu mẫu bằng Giọng nói (NĐ 30)'
+                            : 'Voice-to-Form Instant Drafter',
+                        desc:
+                          lang === 'vi'
+                            ? 'Nói 1 câu → tự tách số tiền, lý do, phòng ban ra giấy tạm ứng/nghỉ phép/đề nghị.'
+                            : 'Speak 1 sentence → extract fields into formal Vietnam Decree 30 forms.',
+                      },
+                      {
+                        id: 'bilingual_contract' as const,
+                        icon: Languages,
+                        iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+                        title:
+                          lang === 'vi'
+                            ? 'Dịch & Dàn Hợp đồng Song ngữ 2 cột'
+                            : 'Bilingual 2-Column Contract Studio',
+                        desc:
+                          lang === 'vi'
+                            ? 'Đối chiếu từng điều khoản Việt ⇄ Anh/Nhật/Hàn/Trung & xuất bảng 2 cột A4 chuẩn in.'
+                            : 'Clause-by-clause VI ⇄ EN/JA/KO/ZH legal translation in print-ready 2-column A4.',
+                      },
+                      {
+                        id: 'pdf_binder' as const,
+                        icon: FolderArchive,
+                        iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+                        title:
+                          lang === 'vi'
+                            ? 'Bộ Đóng gói Hồ sơ PDF — Binder (0đ)'
+                            : '0đ PDF Dossier Binder',
+                        desc:
+                          lang === 'vi'
+                            ? 'Gộp nhiều PDF + ảnh hóa đơn + VinaDoc thành 1 tập, tự tạo bìa mục lục & đánh số trang.'
+                            : 'Merge PDFs, receipt photos & VinaDocs with auto cover TOC & page numbers.',
+                      },
+                      {
+                        id: 'vn_calculators' as const,
+                        icon: Calculator,
+                        iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400',
+                        title:
+                          lang === 'vi'
+                            ? 'Tính Lương Gross/Net, OT & Ngày công (0đ)'
+                            : 'VN Salary Gross/Net, OT & Workdays (0đ)',
+                        desc:
+                          lang === 'vi'
+                            ? 'Tính BHXH, thuế TNCN, tăng ca BLLĐ 2019, lãi chậm trả & xuất ngay sang VinaDoc/VinaSheet.'
+                            : 'Vietnam payroll, overtime, late interest & holiday workdays exported to docs.',
+                      },
+                    ].map((tool) => (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => setProOfficeModal(tool.id)}
+                        className="text-left p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
+                      >
+                        <div className={`w-9 h-9 rounded-xl ${tool.iconStyle} flex items-center justify-center shrink-0`}>
+                          <tool.icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white">{tool.title}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                            {tool.desc}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </section>
               )}
 
@@ -2363,6 +3033,135 @@ function VinaOfficeApp() {
         />
       )}
 
+      {proOfficeModal === 'mail_merge' && (
+        <SmartMailMergeModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Trộn thư & Hợp đồng')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'approval' && (
+        <DigitalApprovalStampModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Ký duyệt QR')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'diff' && (
+        <ContractDiffModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Đối chiếu Hợp đồng')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'id_ocr' && (
+        <IdCardGpkdOcrModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Hồ sơ Pháp lý')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'email' && (
+        <ExecutiveEmailComposerModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Email Công việc')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'command_hub' && (
+        <OfficeCommandHubModal
+          lang={lang}
+          docs={allDocs}
+          onOpenDoc={(docId) => setActiveDocId(docId)}
+          onClose={() => setProOfficeModal(null)}
+        />
+      )}
+
+      {proOfficeModal === 'vat_ledger' && (
+        <VatInvoiceLedgerModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onExportToVinaSheet={(sheetTitle, excelPayload) =>
+            handleCreateCustomDoc('excel', sheetTitle, excelPayload, 'Bảng kê Hóa đơn VAT')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'legal_audit' && (
+        <LegalContractAuditorModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Thẩm định Pháp lý')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'doc_to_slide' && (
+        <DocToVinaSlideModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProOfficeModal(null)}
+          onCreatePptDoc={(deckTitle, pptPayload) =>
+            handleCreateCustomDoc('ppt', deckTitle, pptPayload, 'Thuyết trình VinaSlide')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'industry_bundles' && (
+        <SmartIndustryBundlesModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDocsBatch={(items) => {
+            items.forEach((item) => {
+              handleCreateCustomDoc('word', item.title, item.payload, item.folder);
+            });
+          }}
+        />
+      )}
+
+      {proOfficeModal === 'approval_share' && (
+        <ApprovalAndProtectedShareModal
+          lang={lang}
+          docs={allDocs}
+          currentUserName={userProfile?.displayName || user?.displayName || 'Quản trị viên'}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Nhật ký Phê duyệt')
+          }
+        />
+      )}
+
+      {proOfficeModal === 'student_study' && (
+        <StudentStudyAndThesisModal
+          lang={lang}
+          onClose={() => setProOfficeModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Học tập & Luận văn')
+          }
+        />
+      )}
+
+      {sharedQuickModals}
       <OfflineIndicator lang={lang} />
     </div>
   );

@@ -67,6 +67,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { localWordAssist } from '../utils/localOfficeEngine';
+import { isBlankOrPlaceholderWordHtml } from '../data/defaultDocs';
 import {
   BarChart3,
   BookOpen,
@@ -111,6 +112,7 @@ import {
   KeyRound,
   Languages,
   GraduationCap,
+  IdCard,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -153,6 +155,24 @@ import {
   SignatureStampModal,
   VoiceDictationBar,
 } from './WordProModals';
+import {
+  ContractDiffModal,
+  DigitalApprovalStampModal,
+  ExecutiveEmailComposerModal,
+  IdCardGpkdOcrModal,
+} from './OfficeProSuiteModals';
+import { LegalContractAuditorModal } from './VinaEnterpriseSuiteModals';
+import { DocToVinaSlideModal } from './VinaSlideAndIndustryModals';
+import { ApprovalAndProtectedShareModal } from './ApprovalAndProtectedShareModal';
+import { BilingualContractModal } from './BilingualAndPdfBinderModals';
+import {
+  PreFlightCheckModal,
+  VnOfficeCalculatorsHubModal,
+} from './VnCalculatorsAndPreFlightModals';
+import {
+  QuickReviewChecklistDrawer,
+  SplitReferencePane,
+} from './VinaDocWorkspacePanels';
 import { OfficeBackstageModal, type BackstageTab } from './OfficeBackstageModal';
 import {
   buildLiveExcelTableHtml,
@@ -284,6 +304,7 @@ interface WordEditorProps {
   onSaveAs?: (newTitle: string, folder: string) => void;
   onCreatePptDoc?: (deckTitle: string, pptPayload: PptPayload) => void;
   onCreateExcelDoc?: (sheetTitle: string, excelPayload: ExcelPayload) => void;
+  onCreateWordDoc?: (docTitle: string, wordPayload: WordPayload, folder?: string) => void;
   onChange: (next: WordPayload) => void;
   onLocationChange?: (label: string) => void;
   showAiPanel: boolean;
@@ -316,6 +337,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   onSaveAs,
   onCreatePptDoc,
   onCreateExcelDoc,
+  onCreateWordDoc,
   onChange,
   onLocationChange,
   showAiPanel,
@@ -373,8 +395,25 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showPageNumMenu, setShowPageNumMenu] = useState(false);
   const [rulerGuideCm, setRulerGuideCm] = useState<number | null>(null);
   const [readSpeed, setReadSpeed] = useState<number>(1);
+  const [activeSpeechLang, setActiveSpeechLang] = useState<string>('VI');
+  const [speechLoading, setSpeechLoading] = useState<boolean>(false);
   const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [automationModalTab, setAutomationModalTab] = useState<'profile' | 'workflows' | null>(null);
+  const [showSplitRef, setShowSplitRef] = useState(false);
+  const [showQuickReview, setShowQuickReview] = useState(false);
+  const [proToolModal, setProToolModal] = useState<
+    | 'approval'
+    | 'diff'
+    | 'id_ocr'
+    | 'email'
+    | 'legal_audit'
+    | 'doc_to_slide'
+    | 'approval_share'
+    | 'bilingual'
+    | 'preflight'
+    | 'vn_calc_pro'
+    | null
+  >(null);
   const [slashMenu, setSlashMenu] = useState<{
     open: boolean;
     query: string;
@@ -383,8 +422,16 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     activeIndex: number;
   }>({ open: false, query: '', top: 180, left: 120, activeIndex: 0 });
 
+  // Ghost placeholder state: fades and disappears as soon as user types, pastes, or uses AI/tools
+  const [isEditorEmpty, setIsEditorEmpty] = useState<boolean>(() =>
+    isBlankOrPlaceholderWordHtml(payload.html)
+  );
+  const [isComposing, setIsComposing] = useState<boolean>(false);
+
   // Dedicated React Undo/Redo History Stack (replaces unreliable browser contentEditable undo)
-  const historyStackRef = useRef<string[]>([payload.html]);
+  const historyStackRef = useRef<string[]>([
+    isBlankOrPlaceholderWordHtml(payload.html) ? '' : payload.html,
+  ]);
   const historyIndexRef = useRef<number>(0);
   const historyTimerRef = useRef<number | null>(null);
   const isApplyingHistoryRef = useRef<boolean>(false);
@@ -538,6 +585,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       pushed.removeAttribute('data-auto-page-push');
       pushed.removeAttribute('data-orig-mt');
     });
+    clone.querySelectorAll('[data-auto-cell-push="1"]').forEach((node) => {
+      const cell = node as HTMLElement;
+      const origPt = cell.getAttribute('data-orig-pt');
+      if (origPt) cell.style.paddingTop = origPt;
+      else cell.style.removeProperty('padding-top');
+      cell.removeAttribute('data-auto-cell-push');
+      cell.removeAttribute('data-orig-pt');
+    });
     return clone.innerHTML;
   };
 
@@ -623,20 +678,30 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   useEffect(() => {
     const el = editorRef.current;
     if (!el) return;
-    if (payload.html !== lastHtmlRef.current && getCleanEditorHtml() !== payload.html) {
-      el.innerHTML = sanitizeDocumentHtml(payload.html);
-      lastHtmlRef.current = payload.html;
+    const incomingEmpty = isBlankOrPlaceholderWordHtml(payload.html);
+    const targetHtml = incomingEmpty ? '' : payload.html;
+    setIsEditorEmpty(incomingEmpty);
+    if (!incomingEmpty) {
+      setIsComposing(false);
+    }
+    if (targetHtml !== lastHtmlRef.current && getCleanEditorHtml() !== targetHtml) {
+      el.innerHTML = sanitizeDocumentHtml(targetHtml);
+      lastHtmlRef.current = targetHtml;
       if (!isApplyingHistoryRef.current) {
-        pushHistorySnapshot(payload.html, true);
+        pushHistorySnapshot(targetHtml, true);
       }
     }
   }, [payload.html]);
 
   useEffect(() => {
-    if (editorRef.current && !editorRef.current.innerHTML) {
-      editorRef.current.innerHTML = sanitizeDocumentHtml(payload.html);
+    const initialEmpty = isBlankOrPlaceholderWordHtml(payload.html);
+    const initialHtml = initialEmpty ? '' : payload.html;
+    if (editorRef.current) {
+      editorRef.current.innerHTML = sanitizeDocumentHtml(initialHtml);
     }
-    historyStackRef.current = [payload.html];
+    lastHtmlRef.current = initialHtml;
+    setIsEditorEmpty(initialEmpty);
+    historyStackRef.current = [initialHtml];
     historyIndexRef.current = 0;
     syncHistoryMeta();
     return () => {
@@ -756,9 +821,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const syncFromDom = (extraPatch?: Partial<WordPayload>, immediateHistory = false) => {
     if (!editorRef.current) return;
     const html = getCleanEditorHtml();
-    lastHtmlRef.current = html;
-    pushHistorySnapshot(html, immediateHistory);
-    onChange({ ...payload, ...(extraPatch || {}), html });
+    const emptyNow = isBlankOrPlaceholderWordHtml(html);
+    setIsEditorEmpty(emptyNow);
+    const cleanHtml = emptyNow ? '' : html;
+    lastHtmlRef.current = cleanHtml;
+    pushHistorySnapshot(cleanHtml, immediateHistory);
+    onChange({ ...payload, ...(extraPatch || {}), html: cleanHtml });
   };
 
   const exec = (command: string, value?: string) => {
@@ -3353,6 +3421,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     if (isSpeaking) {
       speechPlayerRef.current?.stop();
       setIsSpeaking(false);
+      setSpeechLoading(false);
       return;
     }
     const text = editorRef.current?.innerText?.trim();
@@ -3360,10 +3429,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     const detected = detectSpeechLanguage(text, lang === 'en' ? 'en-US' : 'vi-VN');
     const meta = getSpeechLangMeta(detected);
     setIsSpeaking(true);
+    setSpeechLoading(true);
+    setActiveSpeechLang(meta.shortLabel);
     notify(
       lang === 'vi'
-        ? `Đang đọc giọng Studio · Tự nhận diện: ${meta.labelVi}`
-        : `Reading in Studio voice · Auto-detected: ${meta.labelEn}`
+        ? `Đang đọc giọng Cloud tự động · Đã nhận diện: ${meta.labelVi}`
+        : `Reading in Cloud voice · Auto-detected: ${meta.labelEn}`
     );
     void speechPlayerRef.current?.start(text, {
       langMode: 'auto',
@@ -3373,6 +3444,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       rate: readSpeed,
       onStatus: (st) => {
         setIsSpeaking(st.speaking);
+        setSpeechLoading(st.loading);
+        setActiveSpeechLang(getSpeechLangMeta(st.activeLang).shortLabel);
       },
     });
   };
@@ -3594,7 +3667,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
   const applyAiResult = (mode: 'insert' | 'replace') => {
     if (!aiPreviewHtml || !editorRef.current) return;
-    if (mode === 'replace') {
+    if (mode === 'replace' || isBlankOrPlaceholderWordHtml(editorRef.current.innerHTML)) {
       editorRef.current.innerHTML = sanitizeDocumentHtml(aiPreviewHtml);
       syncFromDom();
     } else {
@@ -3675,7 +3748,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         const bottomMarginPx = Math.max(24, Math.round(parseFloat(edStyle.paddingBottom) || marginsCm.bottom * CM_TO_PX));
         const usablePageH = Math.max(260, pageHeightPx - topMarginPx - bottomMarginPx);
 
-        // Step 1: Reset previous runtime screen-only pagination spacers
+        // Step 1: Reset ALL previous runtime screen-only pagination spacers (top-level & nested)
         editor.querySelectorAll('.word-page-break, .word-section-break').forEach((node) => {
           const pb = node as HTMLElement;
           pb.style.marginTop = '';
@@ -3689,106 +3762,227 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           pushed.removeAttribute('data-auto-page-push');
           pushed.removeAttribute('data-orig-mt');
         });
+        editor.querySelectorAll('[data-auto-cell-push="1"]').forEach((node) => {
+          const cell = node as HTMLElement;
+          const origPt = cell.getAttribute('data-orig-pt');
+          if (origPt) cell.style.paddingTop = origPt;
+          else cell.style.removeProperty('padding-top');
+          cell.removeAttribute('data-auto-cell-push');
+          cell.removeAttribute('data-orig-pt');
+        });
 
         const paperTop = paper.getBoundingClientRect().top;
         const occupiedSeams: number[] = [];
-        const children = Array.from(editor.children) as HTMLElement[];
 
-        // Step 2: Walk top-level blocks in order
-        for (let i = 0; i < children.length; i++) {
-          const el = children[i];
-          const isManualBreak =
-            el.classList.contains('word-page-break') || el.classList.contains('word-section-break');
-
-          if (isManualBreak) {
-            if (!isPrintLayout) {
-              el.style.marginTop = '16px';
-              el.style.marginBottom = '16px';
-              continue;
-            }
-            const curTop = (el.getBoundingClientRect().top - paperTop) / zoomFactor;
-            const pageIdx = Math.max(0, Math.floor(Math.max(0, curTop) / sheetStride));
-            const targetSeamTop = pageIdx * sheetStride + pageHeightPx;
-            const pushDown = Math.max(8, Math.round(targetSeamTop - curTop));
-            el.style.marginTop = `${pushDown}px`;
-            el.style.marginBottom = `${topMarginPx}px`;
-            const label =
-              lang === 'vi'
-                ? `✂ Hết Trang ${pageIdx + 1} · ${pageSizeSpecLabel} ── Trang ${pageIdx + 2} · Nhấn đúp để xóa`
-                : `✂ End of Page ${pageIdx + 1} · ${pageSizeSpecLabel} ── Page ${pageIdx + 2} · Double-click to remove`;
-            el.setAttribute('data-break-label', label);
-            if (!occupiedSeams.includes(pageIdx)) occupiedSeams.push(pageIdx);
-            continue;
+        const pushElementToNextPage = (el: HTMLElement, elTop: number, nextSheetContentStart: number) => {
+          const delta = Math.round(nextSheetContentStart - elTop);
+          if (delta > 6 && delta < pageHeightPx + SHEET_GAP_PX) {
+            const origInlineMt = el.style.marginTop || '';
+            const computedMt = parseFloat(window.getComputedStyle(el).marginTop) || 0;
+            el.setAttribute('data-orig-mt', origInlineMt);
+            el.setAttribute('data-auto-page-push', '1');
+            el.style.marginTop = `${Math.round(computedMt + delta)}px`;
           }
+        };
 
-          if (!isPrintLayout) continue;
-
-          const rect = el.getBoundingClientRect();
-          const elH = rect.height / zoomFactor;
-          if (elH <= 1) continue;
-
-          const elTop = (rect.top - paperTop) / zoomFactor;
-          const pageIdx = Math.max(0, Math.floor(Math.max(0, elTop) / sheetStride));
-          const sheetStart = pageIdx * sheetStride;
-          const sheetContentStart = sheetStart + topMarginPx;
-          const sheetContentEnd = sheetStart + pageHeightPx - bottomMarginPx;
-          const nextSheetContentStart = (pageIdx + 1) * sheetStride + topMarginPx;
-
-          // Never push an element that is already near the top of its page
-          const alreadyNearTop = elTop <= sheetContentStart + 44;
-          if (alreadyNearTop) continue;
-
-          const isHeading = /^H[1-4]$/.test(el.tagName);
-          const isAtomic =
-            el.tagName === 'FIGURE' ||
-            el.tagName === 'TABLE' ||
-            el.tagName === 'BLOCKQUOTE' ||
-            el.tagName === 'PRE' ||
+        const isExpandableContainer = (el: HTMLElement): boolean => {
+          const tag = el.tagName;
+          if (!/^(DIV|SECTION|ARTICLE|MAIN|UL|OL)$/.test(tag)) return false;
+          if (
             el.classList.contains('word-visual-banner') ||
             el.classList.contains('word-chart-figure') ||
             el.classList.contains('word-diagram-block') ||
             el.classList.contains('word-kpi-grid') ||
-            el.classList.contains('word-callout') ||
-            el.classList.contains('word-exec-summary') ||
-            el.classList.contains('word-cover-page');
+            el.classList.contains('word-cover-page')
+          ) {
+            return false;
+          }
+          const cs = window.getComputedStyle(el);
+          // Horizontal flex / grid rows (e.g., signature + red stamp + QR row) must stay intact as one atomic block
+          if (
+            (cs.display === 'flex' || cs.display === 'inline-flex') &&
+            (cs.flexDirection === 'row' || cs.flexDirection === 'row-reverse')
+          ) {
+            return false;
+          }
+          if (cs.display === 'grid' || cs.display === 'inline-grid') {
+            return false;
+          }
+          const blockKids = Array.from(el.children).filter((c) =>
+            /^(DIV|P|H[1-6]|TABLE|UL|OL|LI|FIGURE|BLOCKQUOTE|PRE|SECTION|ARTICLE|HR)$/.test(c.tagName)
+          );
+          return blockKids.length >= 2 || (blockKids.length === 1 && el.children.length === 1);
+        };
 
-          let shouldPush = false;
-          if (isHeading) {
-            // Keep heading with at least 110px of following content (prevents orphan headings)
-            if (elTop + elH + 110 > sheetContentEnd) shouldPush = true;
-          } else if (isAtomic) {
-            // Keep charts, SVG diagrams, banners, KPI strips, and tables intact on one page
-            if (elH <= usablePageH && (elTop + elH > sheetContentEnd + 4 || elTop >= sheetContentEnd - 8)) {
-              shouldPush = true;
-            }
-          } else {
-            // Prevent short paragraphs / list blocks from sitting underneath the 36px page seam bar
-            if (elTop >= sheetContentEnd - 4 || (elH <= 130 && elTop + elH > sheetContentEnd + 4)) {
-              shouldPush = true;
+        const paginateTableRows = (tableEl: HTMLElement) => {
+          const rows = Array.from(tableEl.querySelectorAll(':scope > tbody > tr, :scope > tr')) as HTMLElement[];
+          for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+            const tr = rows[rIdx];
+            const rect = tr.getBoundingClientRect();
+            const rowH = rect.height / zoomFactor;
+            if (rowH <= 1 || rowH > usablePageH * 0.85) continue;
+            const rowTop = (rect.top - paperTop) / zoomFactor;
+            const pageIdx = Math.max(0, Math.floor(Math.max(0, rowTop) / sheetStride));
+            const sheetStart = pageIdx * sheetStride;
+            const sheetContentStart = sheetStart + topMarginPx;
+            const sheetContentEnd = sheetStart + pageHeightPx - bottomMarginPx;
+            const nextSheetContentStart = (pageIdx + 1) * sheetStride + topMarginPx;
+
+            if (rowTop <= sheetContentStart + 24) continue;
+            if (rowTop >= sheetContentEnd - 4 || rowTop + rowH > sheetContentEnd + 2) {
+              const delta = Math.round(nextSheetContentStart - rowTop);
+              if (delta > 6 && delta < pageHeightPx) {
+                const cells = Array.from(tr.children) as HTMLElement[];
+                cells.forEach((cell) => {
+                  const origPt = cell.style.paddingTop || '';
+                  const compPt = parseFloat(window.getComputedStyle(cell).paddingTop) || 0;
+                  cell.setAttribute('data-orig-pt', origPt);
+                  cell.setAttribute('data-auto-cell-push', '1');
+                  cell.style.paddingTop = `${Math.round(compPt + delta)}px`;
+                });
+              }
             }
           }
+        };
 
-          if (shouldPush) {
-            const delta = Math.round(nextSheetContentStart - elTop);
-            if (delta > 6 && delta < pageHeightPx) {
-              const origInlineMt = el.style.marginTop || '';
-              const computedMt = parseFloat(window.getComputedStyle(el).marginTop) || 0;
-              el.setAttribute('data-orig-mt', origInlineMt);
-              el.setAttribute('data-auto-page-push', '1');
-              el.style.marginTop = `${Math.round(computedMt + delta)}px`;
+        // Step 2: Recursive walk that respects manual breaks, atomic visual/signature blocks,
+        // nested container wrappers (like approval cards/sections), lists, and multi-page tables.
+        const walkBlocks = (parentEl: HTMLElement, depth = 0) => {
+          if (depth > 5) return;
+          const nodes = Array.from(parentEl.children) as HTMLElement[];
+          for (let i = 0; i < nodes.length; i++) {
+            const el = nodes[i];
+            const isManualBreak =
+              el.classList.contains('word-page-break') || el.classList.contains('word-section-break');
+
+            if (isManualBreak) {
+              if (!isPrintLayout) {
+                el.style.marginTop = '16px';
+                el.style.marginBottom = '16px';
+                continue;
+              }
+              const curTop = (el.getBoundingClientRect().top - paperTop) / zoomFactor;
+              const pageIdx = Math.max(0, Math.floor(Math.max(0, curTop) / sheetStride));
+              const targetSeamTop = pageIdx * sheetStride + pageHeightPx;
+              const pushDown = Math.max(8, Math.round(targetSeamTop - curTop));
+              el.style.marginTop = `${pushDown}px`;
+              el.style.marginBottom = `${topMarginPx}px`;
+              const label =
+                lang === 'vi'
+                  ? `✂ Hết Trang ${pageIdx + 1} · ${pageSizeSpecLabel} ── Trang ${pageIdx + 2} · Nhấn đúp để xóa`
+                  : `✂ End of Page ${pageIdx + 1} · ${pageSizeSpecLabel} ── Page ${pageIdx + 2} · Double-click to remove`;
+              el.setAttribute('data-break-label', label);
+              if (!occupiedSeams.includes(pageIdx)) occupiedSeams.push(pageIdx);
+              continue;
+            }
+
+            if (!isPrintLayout) continue;
+
+            const rect = el.getBoundingClientRect();
+            const elH = rect.height / zoomFactor;
+            if (elH <= 1) continue;
+
+            const elTop = (rect.top - paperTop) / zoomFactor;
+            const pageIdx = Math.max(0, Math.floor(Math.max(0, elTop) / sheetStride));
+            const sheetStart = pageIdx * sheetStride;
+            const sheetContentStart = sheetStart + topMarginPx;
+            const sheetContentEnd = sheetStart + pageHeightPx - bottomMarginPx;
+            const nextSheetContentStart = (pageIdx + 1) * sheetStride + topMarginPx;
+            const crossesSeam = elTop + elH > sheetContentEnd + 2 || elTop >= sheetContentEnd - 4;
+            const alreadyNearTop = elTop <= sheetContentStart + 44;
+
+            // If a container wrapper (e.g., approval sheet card, section wrapper, long list) spans past the seam,
+            // descend inside it so individual inner blocks (headings, tables, signature+stamp+QR rows) break cleanly!
+            if (crossesSeam && isExpandableContainer(el)) {
+              const styleAttr = (el.getAttribute('style') || '').toLowerCase();
+              const wantsKeepTogether =
+                styleAttr.includes('break-inside:avoid') ||
+                styleAttr.includes('break-inside: avoid') ||
+                styleAttr.includes('page-break-inside:avoid') ||
+                styleAttr.includes('page-break-inside: avoid');
+
+              // If the wrapper explicitly wants to stay intact AND fits on one page AND isn't already near the top, push it whole;
+              // otherwise descend inside it so nothing inside gets sliced by the page seam!
+              if (wantsKeepTogether && !alreadyNearTop && elH <= usablePageH * 0.85) {
+                pushElementToNextPage(el, elTop, nextSheetContentStart);
+                continue;
+              }
+              walkBlocks(el, depth + 1);
+              continue;
+            }
+
+            // Tall tables that start near the top of a page or exceed 1 page: paginate row-by-row
+            if (el.tagName === 'TABLE' && crossesSeam && (alreadyNearTop || elH > usablePageH * 0.9)) {
+              paginateTableRows(el);
+              continue;
+            }
+
+            // Never push an atomic leaf element that is already near the top of its page
+            if (alreadyNearTop) continue;
+
+            const isHeading = /^H[1-4]$/.test(el.tagName);
+            const hasVisualChild = Boolean(el.querySelector('svg, img, canvas'));
+            const styleAttr = (el.getAttribute('style') || '').toLowerCase();
+            const cs = window.getComputedStyle(el);
+            const isFlexOrGrid =
+              cs.display === 'flex' ||
+              cs.display === 'inline-flex' ||
+              cs.display === 'grid' ||
+              cs.display === 'inline-grid';
+
+            const isAtomic =
+              el.tagName === 'FIGURE' ||
+              el.tagName === 'TABLE' ||
+              el.tagName === 'BLOCKQUOTE' ||
+              el.tagName === 'PRE' ||
+              hasVisualChild ||
+              isFlexOrGrid ||
+              styleAttr.includes('break-inside') ||
+              el.classList.contains('word-visual-banner') ||
+              el.classList.contains('word-chart-figure') ||
+              el.classList.contains('word-diagram-block') ||
+              el.classList.contains('word-kpi-grid') ||
+              el.classList.contains('word-callout') ||
+              el.classList.contains('word-exec-summary') ||
+              el.classList.contains('word-cover-page');
+
+            let shouldPush = false;
+            if (isHeading) {
+              // Keep heading with at least 110px of following content (prevents orphan headings)
+              if (elTop + elH + 110 > sheetContentEnd) shouldPush = true;
+            } else if (isAtomic) {
+              // Keep charts, SVG diagrams, signature+stamp+QR rows, banners, KPI strips, and tables intact
+              if (elH <= usablePageH * 0.94 && crossesSeam) {
+                shouldPush = true;
+              }
+            } else {
+              // Keep paragraphs & list items up to 360px intact so page seam NEVER slices across text
+              if (elTop >= sheetContentEnd - 4 || (elH <= 360 && elTop + elH > sheetContentEnd + 2)) {
+                shouldPush = true;
+              }
+            }
+
+            if (shouldPush) {
+              pushElementToNextPage(el, elTop, nextSheetContentStart);
             }
           }
-        }
+        };
 
-        // Step 3: Measure exact bottom of final visible block to compute accurate page count
+        walkBlocks(editor, 0);
+
+        // Step 3: Measure exact bottom across all visible blocks so totalPages never clips pushed content
         let maxContentBottom = pageHeightPx;
-        for (let i = children.length - 1; i >= 0; i--) {
-          const c = children[i];
-          const r = c.getBoundingClientRect();
-          if (r.height <= 0 && !c.classList.contains('word-page-break')) continue;
-          const bottomRel = (r.bottom - paperTop) / zoomFactor + bottomMarginPx;
-          if (bottomRel > maxContentBottom) maxContentBottom = bottomRel;
-          break;
+        const allCandidates = Array.from(editor.querySelectorAll('*')) as HTMLElement[];
+        if (allCandidates.length === 0) {
+          maxContentBottom = pageHeightPx;
+        } else {
+          for (let i = allCandidates.length - 1; i >= 0; i--) {
+            const c = allCandidates[i];
+            const r = c.getBoundingClientRect();
+            if (r.height <= 0 && !c.classList.contains('word-page-break')) continue;
+            const bottomRel = (r.bottom - paperTop) / zoomFactor + bottomMarginPx;
+            if (bottomRel > maxContentBottom) maxContentBottom = bottomRel;
+          }
         }
 
         const finalH = Math.max(pageHeightPx, Math.round(maxContentBottom));
@@ -6033,7 +6227,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 }`}
               >
                 {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                <span>{isSpeaking ? (lang === 'vi' ? 'Dừng đọc' : 'Stop') : (lang === 'vi' ? 'Đọc văn bản' : 'Read')}</span>
+                <span>
+                  {speechLoading
+                    ? (lang === 'vi' ? 'Đang tải giọng...' : 'Loading voice...')
+                    : isSpeaking
+                    ? `${lang === 'vi' ? 'Dừng' : 'Stop'} · ${activeSpeechLang}`
+                    : (lang === 'vi' ? 'Đọc văn bản' : 'Read')}
+                </span>
               </button>
               <select
                 value={readSpeed}
@@ -6084,6 +6284,136 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             >
               <Building2 className="w-3.5 h-3.5 text-indigo-600" />
               <span>{lang === 'vi' ? 'Hồ sơ & Macro' : 'Profile & Flows'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('approval')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Ký duyệt nội bộ, đóng dấu tròn đỏ công ty & mã QR xác thực"
+            >
+              <Stamp className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Ký duyệt QR' : 'QR Sign'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('id_ocr')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Quét ảnh CCCD / Giấy phép ĐKDN tự điền vào văn bản"
+            >
+              <IdCard className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Quét CCCD/GPKD' : 'ID/Biz OCR'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('diff')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="So sánh 2 phiên bản hợp đồng (Redline)"
+            >
+              <FileDiff className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'So sánh HĐ' : 'Redline'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('email')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Chuyển nhanh văn bản đang mở thành email gửi Ban Giám đốc / đối tác"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Email 1 chạm' : '1-Tap Email'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('legal_audit')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Trợ lý Pháp lý kiểm tra rủi ro hợp đồng theo Luật Việt Nam"
+            >
+              <Scale className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Pháp lý HĐ' : 'Legal Audit'}</span>
+            </button>
+
+            {onCreatePptDoc && (
+              <button
+                type="button"
+                onClick={() => setProToolModal('doc_to_slide')}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-orange-200 dark:border-orange-800 bg-white dark:bg-slate-800 text-orange-700 dark:text-orange-300 hover:bg-orange-50 text-xs font-semibold whitespace-nowrap shrink-0"
+                title="Chuyển tài liệu VinaDoc đang mở thành bộ slide VinaSlide 1 chạm"
+              >
+                <Presentation className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'Tạo VinaSlide' : 'To VinaSlide'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('approval_share')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Trình duyệt nhiều cấp & Chia sẻ link mật khẩu / watermark chống chụp màn hình"
+            >
+              <Lock className="w-3.5 h-3.5 text-indigo-600" />
+              <span>{lang === 'vi' ? 'Duyệt & Link Mật' : 'Approval & Link'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSplitRef((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                showSplitRef
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100'
+              }`}
+              title="Chế độ 2 màn hình song song: mở VinaSheet/VinaDoc/PDF bên trái để vừa xem số liệu vừa soạn bên phải (0đ)"
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? '2 Màn hình' : 'Split Ref'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowQuickReview((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                showQuickReview
+                  ? 'border-amber-500 bg-amber-500 text-white'
+                  : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
+              }`}
+              title="Đọc soát & Ghi chú Hành động theo đoạn bôi đen (0đ)"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Đọc soát' : 'Review List'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('preflight')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Kiểm tra lỗi chỗ trống, font, số điện thoại/MST & tự làm sạch trước khi In/Gửi (0đ)"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Kiểm tra In' : 'Pre-Flight'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('bilingual')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Dịch & Dàn Hợp đồng Song ngữ 2 cột đối chiếu (Việt ⇄ Anh/Nhật/Hàn/Trung)"
+            >
+              <Languages className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Song ngữ 2 cột' : 'Bilingual 2-Col'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setProToolModal('vn_calc_pro')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Tính nhanh Lương Gross/Net, OT BLLĐ 2019, Lãi chậm trả & Ngày công chuẩn VN (0đ)"
+            >
+              <Calculator className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Tính Gross/OT' : 'VN Calc'}</span>
             </button>
 
             <button
@@ -6899,6 +7229,20 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           />
         )}
 
+        {/* Left Split-Screen Reference Pane (0đ Side-by-Side VinaSheet / VinaDoc / PDF) */}
+        {showSplitRef && (
+          <SplitReferencePane
+            lang={lang}
+            docs={allDocs}
+            currentDocTitle={title}
+            onInsertHtml={(html) => {
+              insertHtmlAtCursor(html);
+              notify(lang === 'vi' ? 'Đã chèn nhanh từ màn hình đối chiếu!' : 'Inserted from Split Reference!');
+            }}
+            onClose={() => setShowSplitRef(false)}
+          />
+        )}
+
         {/* Center Document Area (Supports Microsoft Word Vertical Split View) */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
           {splitView && (
@@ -7177,65 +7521,122 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 </div>
               )}
 
-              {/* Interactive Rich Text Canvas with True Centimeter Margins, Indent, Hyphenation & Resizable Tables */}
-              <div
-                ref={editorRef}
-                contentEditable={!isDocLocked}
-                suppressContentEditableWarning
-                onInput={() => {
-                  syncFromDom();
-                  detectSlashCommandAtCaret();
-                }}
-                onClick={handleCanvasClick}
-                onDoubleClick={handleCanvasDoubleClick}
-                onMouseMove={handleCanvasMouseMove}
-                onMouseDown={handleCanvasMouseDown}
-                onMouseLeave={() => {
-                  if (!isResizingTableRef.current) setTableHoverEdge(null);
-                }}
-                onContextMenu={handleCanvasContextMenu}
-                onKeyDown={handleCanvasKeyDown}
-                onMouseUp={() => {
-                  saveSelection();
-                  handleCanvasMouseUp();
-                }}
-                onBlur={saveSelection}
-                onKeyUp={() => {
-                  saveSelection();
-                  const sel = window.getSelection();
-                  const anchorEl =
-                    sel?.anchorNode?.nodeType === Node.ELEMENT_NODE
-                      ? (sel.anchorNode as HTMLElement)
-                      : sel?.anchorNode?.parentElement;
-                  const td = (anchorEl?.closest('td, th') as HTMLTableCellElement | null) || null;
-                  if (td !== selectedTableCellRef.current) {
-                    highlightActiveTableCell(td);
-                  } else if (td) {
-                    refreshActiveTableMetrics(td);
-                  }
-                  onLocationChange?.(lang === 'vi' ? 'Đang soạn thảo Word' : 'Editing Word');
-                }}
-                style={{
-                  lineHeight: payload.lineSpacing || 1.65,
-                  columnCount: payload.columns || 1,
-                  columnGap: '2rem',
-                  minHeight: `${Math.max(700, pageHeightPx - 90)}px`,
-                  paddingTop: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.top * CM_TO_PX)}px`,
-                  paddingBottom: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
-                  paddingLeft: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
-                  paddingRight: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
-                  textIndent: payload.hangingIndentCm
-                    ? `-${Math.round(payload.hangingIndentCm * CM_TO_PX)}px`
-                    : payload.firstLineIndentCm
-                    ? `${Math.round(payload.firstLineIndentCm * CM_TO_PX)}px`
-                    : undefined,
-                }}
-                className={`word-editor-canvas word-theme-${payload.documentTheme || 'default'} ${
-                  payload.showFormattingMarks ? 'show-formatting-marks' : ''
-                } ${payload.hyphenation ? 'word-hyphenation' : ''} ${
-                  tableHoverEdge === 'col' ? 'table-hover-col' : tableHoverEdge === 'row' ? 'table-hover-row' : ''
-                } ${tableResizeGuide ? 'table-resizing' : ''} relative z-10 text-[15px]`}
-              />
+              {/* Interactive Rich Text Canvas with Faded Ghost Placeholder & True Centimeter Margins */}
+              <div className="relative z-10">
+                {isEditorEmpty && !isComposing && objects.length === 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="word-editor-placeholder no-print pointer-events-none select-none absolute inset-0 z-0 transition-opacity duration-150 text-slate-400/70 dark:text-slate-500/65"
+                    style={{
+                      lineHeight: payload.lineSpacing || 1.65,
+                      paddingTop: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.top * CM_TO_PX)}px`,
+                      paddingBottom: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
+                      paddingLeft: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
+                      paddingRight: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
+                    }}
+                  >
+                    <div className="text-[1.875rem] font-bold leading-[1.25] mb-3 tracking-tight">
+                      {lang === 'vi' ? 'Tiêu đề tài liệu mới' : 'Untitled document'}
+                    </div>
+                    <p className="text-[15px] leading-relaxed font-normal">
+                      {lang === 'vi' ? (
+                        <>
+                          Bắt đầu nhập nội dung tại đây hoặc sử dụng{' '}
+                          <span className="font-semibold text-slate-400/90 dark:text-slate-400/80">Trợ lý AI</span> ở thanh bên phải để soạn thảo nhanh bằng tiếng Việt và tiếng Anh.
+                        </>
+                      ) : (
+                        <>
+                          Start typing here or use the{' '}
+                          <span className="font-semibold text-slate-400/90 dark:text-slate-400/80">AI Assistant</span> on the right panel to draft quickly in Vietnamese and English.
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
+                <div
+                  ref={editorRef}
+                  contentEditable={!isDocLocked}
+                  suppressContentEditableWarning
+                  onCompositionStart={() => setIsComposing(true)}
+                  onCompositionEnd={() => {
+                    setIsComposing(false);
+                    if (editorRef.current) {
+                      setIsEditorEmpty(isBlankOrPlaceholderWordHtml(editorRef.current.innerHTML));
+                    }
+                  }}
+                  onPaste={() => setIsEditorEmpty(false)}
+                  onInput={() => {
+                    syncFromDom();
+                    detectSlashCommandAtCaret();
+                  }}
+                  onClick={handleCanvasClick}
+                  onDoubleClick={handleCanvasDoubleClick}
+                  onMouseMove={handleCanvasMouseMove}
+                  onMouseDown={handleCanvasMouseDown}
+                  onMouseLeave={() => {
+                    if (!isResizingTableRef.current) setTableHoverEdge(null);
+                  }}
+                  onContextMenu={handleCanvasContextMenu}
+                  onKeyDown={(e) => {
+                    if (
+                      isEditorEmpty &&
+                      !e.ctrlKey &&
+                      !e.metaKey &&
+                      !e.altKey &&
+                      (e.key.length === 1 || e.key === 'Enter' || e.key === 'Tab')
+                    ) {
+                      setIsEditorEmpty(false);
+                    }
+                    handleCanvasKeyDown(e);
+                  }}
+                  onMouseUp={() => {
+                    saveSelection();
+                    handleCanvasMouseUp();
+                  }}
+                  onBlur={() => {
+                    setIsComposing(false);
+                    saveSelection();
+                    if (editorRef.current) {
+                      setIsEditorEmpty(isBlankOrPlaceholderWordHtml(editorRef.current.innerHTML));
+                    }
+                  }}
+                  onKeyUp={() => {
+                    saveSelection();
+                    const sel = window.getSelection();
+                    const anchorEl =
+                      sel?.anchorNode?.nodeType === Node.ELEMENT_NODE
+                        ? (sel.anchorNode as HTMLElement)
+                        : sel?.anchorNode?.parentElement;
+                    const td = (anchorEl?.closest('td, th') as HTMLTableCellElement | null) || null;
+                    if (td !== selectedTableCellRef.current) {
+                      highlightActiveTableCell(td);
+                    } else if (td) {
+                      refreshActiveTableMetrics(td);
+                    }
+                    onLocationChange?.(lang === 'vi' ? 'Đang soạn thảo VinaDoc' : 'Editing VinaDoc');
+                  }}
+                  style={{
+                    lineHeight: payload.lineSpacing || 1.65,
+                    columnCount: payload.columns || 1,
+                    columnGap: '2rem',
+                    minHeight: `${Math.max(700, pageHeightPx - 90)}px`,
+                    paddingTop: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.top * CM_TO_PX)}px`,
+                    paddingBottom: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
+                    paddingLeft: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
+                    paddingRight: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
+                    textIndent: payload.hangingIndentCm
+                      ? `-${Math.round(payload.hangingIndentCm * CM_TO_PX)}px`
+                      : payload.firstLineIndentCm
+                      ? `${Math.round(payload.firstLineIndentCm * CM_TO_PX)}px`
+                      : undefined,
+                  }}
+                  className={`word-editor-canvas word-theme-${payload.documentTheme || 'default'} ${
+                    payload.showFormattingMarks ? 'show-formatting-marks' : ''
+                  } ${payload.hyphenation ? 'word-hyphenation' : ''} ${
+                    tableHoverEdge === 'col' ? 'table-hover-col' : tableHoverEdge === 'row' ? 'table-hover-row' : ''
+                  } ${tableResizeGuide ? 'table-resizing' : ''} relative z-10 text-[15px]`}
+                />
+              </div>
 
               {/* Floating Table Column/Row Quick Handles, Corner Width Grip & Live Resize Guide */}
               <WordTableOverlay
@@ -7329,6 +7730,60 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             notes={payload.stickyNotes || []}
             onChangeNotes={(nextNotes) => onChange({ ...payload, stickyNotes: nextNotes })}
             onClose={() => setShowStickyNotes(false)}
+          />
+        )}
+
+        {/* Quick Review Highlight & Action Checklist Drawer (0đ) */}
+        {showQuickReview && (
+          <QuickReviewChecklistDrawer
+            lang={lang}
+            docKey={title || 'vinadoc_default'}
+            getSelectedText={() => window.getSelection()?.toString().trim() || ''}
+            onHighlightSelection={(markId, bgHex) => {
+              const sel = window.getSelection();
+              const root = editorRef.current;
+              if (!sel || sel.rangeCount === 0 || !root) return;
+              const range = sel.getRangeAt(0);
+              if (range.collapsed || !root.contains(range.commonAncestorContainer)) return;
+              try {
+                const mark = document.createElement('mark');
+                mark.setAttribute('data-vina-review-id', markId);
+                mark.style.backgroundColor = bgHex;
+                mark.style.padding = '1px 3px';
+                mark.style.borderRadius = '3px';
+                const extracted = range.extractContents();
+                mark.appendChild(extracted);
+                range.insertNode(mark);
+                sel.removeAllRanges();
+                syncFromDom(undefined, true);
+              } catch {
+                // fallback if range spans partial nodes
+              }
+            }}
+            onJumpToMark={(markId) => {
+              const el = editorRef.current?.querySelector(
+                `mark[data-vina-review-id="${markId}"]`
+              ) as HTMLElement | null;
+              if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                el.style.outline = '2px solid #2563eb';
+                setTimeout(() => {
+                  el.style.outline = '';
+                }, 1600);
+              }
+            }}
+            onClearAllMarks={() => {
+              const root = editorRef.current;
+              if (!root) return;
+              root.querySelectorAll('mark[data-vina-review-id]').forEach((mark) => {
+                const parent = mark.parentNode;
+                while (mark.firstChild) parent?.insertBefore(mark.firstChild, mark);
+                mark.remove();
+              });
+              syncFromDom(undefined, true);
+              notify(lang === 'vi' ? 'Đã gỡ toàn bộ màu highlight rà soát, sẵn sàng in!' : 'Cleared all review highlights!');
+            }}
+            onClose={() => setShowQuickReview(false)}
           />
         )}
 
@@ -8876,6 +9331,145 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             notify('Đã chèn khối thông tin & chữ ký công ty!');
           }}
           onRunWorkflow={handleRunWorkflowPreset}
+        />
+      )}
+
+      {proToolModal === 'approval' && (
+        <DigitalApprovalStampModal
+          lang={lang}
+          docTitle={title}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify(lang === 'vi' ? 'Đã chèn khối Ký duyệt & Mã QR xác thực vào VinaDoc!' : 'Inserted QR Approval Block!');
+          }}
+        />
+      )}
+
+      {proToolModal === 'id_ocr' && (
+        <IdCardGpkdOcrModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify(lang === 'vi' ? 'Đã chèn thông tin CCCD / GPKD vào VinaDoc!' : 'Inserted extracted ID/Business info!');
+          }}
+        />
+      )}
+
+      {proToolModal === 'diff' && (
+        <ContractDiffModal
+          lang={lang}
+          docs={allDocs}
+          initialOriginalText={(editorRef.current?.innerText || '').trim()}
+          onClose={() => setProToolModal(null)}
+        />
+      )}
+
+      {proToolModal === 'email' && (
+        <ExecutiveEmailComposerModal
+          lang={lang}
+          docs={allDocs}
+          initialTitle={title}
+          initialContent={(editorRef.current?.innerText || '').trim()}
+          onClose={() => setProToolModal(null)}
+        />
+      )}
+
+      {proToolModal === 'legal_audit' && (
+        <LegalContractAuditorModal
+          lang={lang}
+          docs={allDocs}
+          initialTitle={title}
+          initialContent={(editorRef.current?.innerText || '').trim()}
+          onClose={() => setProToolModal(null)}
+          onInsertClauseHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify(lang === 'vi' ? 'Đã chèn điều khoản đã hiệu chỉnh pháp lý vào VinaDoc!' : 'Inserted safe legal clause!');
+          }}
+        />
+      )}
+
+      {proToolModal === 'doc_to_slide' && onCreatePptDoc && (
+        <DocToVinaSlideModal
+          lang={lang}
+          docs={allDocs}
+          onClose={() => setProToolModal(null)}
+          onCreatePptDoc={(deckTitle, pptPayload) => {
+            onCreatePptDoc(deckTitle, pptPayload);
+            notify(lang === 'vi' ? `Đã tạo bộ slide "${deckTitle}" trong VinaSlide!` : `Created VinaSlide "${deckTitle}"!`);
+          }}
+        />
+      )}
+
+      {proToolModal === 'approval_share' && (
+        <ApprovalAndProtectedShareModal
+          lang={lang}
+          docs={allDocs}
+          initialTab="share"
+          onClose={() => setProToolModal(null)}
+        />
+      )}
+
+      {proToolModal === 'preflight' && (
+        <PreFlightCheckModal
+          lang={lang}
+          docTitle={title}
+          html={editorRef.current ? getCleanEditorHtml() : payload.html}
+          onApplyCleanedHtml={(nextHtml) => {
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+            }
+            onChange({ ...payload, html: nextHtml });
+            notify(lang === 'vi' ? 'Đã tự động làm sạch tài liệu trước khi in/gửi!' : 'Document cleaned for print/send!');
+          }}
+          onClose={() => setProToolModal(null)}
+        />
+      )}
+
+      {proToolModal === 'bilingual' && (
+        <BilingualContractModal
+          lang={lang}
+          docs={allDocs}
+          initialTitle={title}
+          initialContent={(editorRef.current?.innerText || '').trim()}
+          onClose={() => setProToolModal(null)}
+          onCreateWordDoc={(docTitle, wordPayload, folder) => {
+            if (onCreateWordDoc) {
+              onCreateWordDoc(docTitle, wordPayload, folder || 'Hợp đồng Song ngữ');
+              notify(lang === 'vi' ? `Đã tạo văn bản song ngữ "${docTitle}"!` : `Created bilingual doc "${docTitle}"!`);
+            } else {
+              insertHtmlAtCursor(wordPayload.html);
+              notify(lang === 'vi' ? 'Đã chèn bảng Hợp đồng Song ngữ 2 cột vào VinaDoc!' : 'Inserted 2-column bilingual contract!');
+            }
+          }}
+        />
+      )}
+
+      {proToolModal === 'vn_calc_pro' && (
+        <VnOfficeCalculatorsHubModal
+          lang={lang}
+          onClose={() => setProToolModal(null)}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify(lang === 'vi' ? 'Đã chèn bảng tính vào VinaDoc!' : 'Inserted calculation table!');
+          }}
+          onCreateWordDoc={
+            onCreateWordDoc
+              ? (docTitle, wordPayload, folder) => {
+                  onCreateWordDoc(docTitle, wordPayload, folder || 'Tính toán Văn phòng');
+                  notify(lang === 'vi' ? `Đã tạo VinaDoc "${docTitle}"!` : `Created VinaDoc "${docTitle}"!`);
+                }
+              : undefined
+          }
+          onCreateExcelDoc={
+            onCreateExcelDoc
+              ? (sheetTitle, excelPayload) => {
+                  onCreateExcelDoc(sheetTitle, excelPayload);
+                  notify(lang === 'vi' ? `Đã tạo VinaSheet "${sheetTitle}"!` : `Created VinaSheet "${sheetTitle}"!`);
+                }
+              : undefined
+          }
         />
       )}
     </div>

@@ -352,9 +352,8 @@ export const ImmersiveReaderOverlay: React.FC<{
     if (!textToRead || downloadingMp3) return;
     setDownloadingMp3(true);
     try {
-      const targetLang = speechLangMode === 'auto' ? detectedDocLang : speechLangMode;
       const slug = title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 36) || 'vinaoffice';
-      await downloadSpeechAudioMp3(textToRead, targetLang, studioVoice, `${slug}.mp3`);
+      await downloadSpeechAudioMp3(textToRead, speechLangMode, studioVoice, `${slug}.mp3`);
     } finally {
       setDownloadingMp3(false);
     }

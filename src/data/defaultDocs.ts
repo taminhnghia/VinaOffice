@@ -3,9 +3,30 @@ import type { ExcelPayload, OfficeDocument, PptPayload, WordPayload } from '../t
 export const SKYLINE_IMAGE = '/src/assets/images/slide_vietnam_skyline_1796829448419.jpg';
 export const STRATEGY_IMAGE = '/src/assets/images/slide_team_strategy_1796829449977.jpg';
 
+export const LEGACY_BLANK_WORD_HTML =
+  '<h1>Tiêu đề tài liệu mới</h1><p>Bắt đầu nhập nội dung tại đây hoặc sử dụng <strong>Trợ lý AI</strong> ở thanh bên phải để soạn thảo nhanh bằng tiếng Việt và tiếng Anh.</p>';
+
+export function isBlankOrPlaceholderWordHtml(html?: string | null): boolean {
+  if (!html) return true;
+  const trimmed = html.trim();
+  if (!trimmed) return true;
+  if (trimmed.replace(/\s+/g, ' ') === LEGACY_BLANK_WORD_HTML) return true;
+  if (/<(img|table|svg|hr|iframe|canvas|video|audio)\b/i.test(trimmed)) return false;
+  const textOnly = trimmed
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\u200B/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!textOnly) return true;
+  const legacyPlain =
+    'Tiêu đề tài liệu mới Bắt đầu nhập nội dung tại đây hoặc sử dụng Trợ lý AI ở thanh bên phải để soạn thảo nhanh bằng tiếng Việt và tiếng Anh.';
+  return textOnly === legacyPlain;
+}
+
 export function createBlankWordPayload(): WordPayload {
   return {
-    html: '<h1>Tiêu đề tài liệu mới</h1><p>Bắt đầu nhập nội dung tại đây hoặc sử dụng <strong>Trợ lý AI</strong> ở thanh bên phải để soạn thảo nhanh bằng tiếng Việt và tiếng Anh.</p>',
+    html: '',
     fontFamily: 'sans',
     pageSize: 'A4',
     margins: 'normal',

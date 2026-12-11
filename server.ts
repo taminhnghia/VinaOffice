@@ -478,7 +478,7 @@ async function startServer() {
         model: MODEL,
         contents: `${safeHistory ? `Lịch sử hội thoại:\n${safeHistory}\n\n` : ''}Câu hỏi mới: ${String(message || '').slice(0, 2000)}`,
         config: {
-          systemInstruction: `Bạn là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice AI tại Việt Nam. Trả lời bằng ${language === 'en' ? 'English' : 'tiếng Việt'} ngắn gọn, chính xác, hữu ích về cách dùng Word, công thức Excel (SUM, AVERAGE, IF, VLOOKUP, SUMIF...), thiết kế PowerPoint, chế độ ngoại tuyến (PWA), chia sẻ làm việc nhóm thời gian thực, bảo mật doanh nghiệp (tuân thủ Nghị định 13/2023/NĐ-CP, phân quyền RBAC) và các gói cước Việt Nam (Cá nhân 0đ, Doanh nghiệp SME 79.000đ/tháng, Tập đoàn 169.000đ/tháng).`,
+          systemInstruction: `Bạn là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice AI tại Việt Nam. Trả lời bằng ${language === 'en' ? 'English' : 'tiếng Việt'} ngắn gọn, chính xác, hữu ích về cách dùng Word, công thức Excel (SUM, AVERAGE, IF, VLOOKUP, SUMIF...), thiết kế PowerPoint, chế độ ngoại tuyến (PWA), chia sẻ làm việc nhóm thời gian thực, bảo mật doanh nghiệp (tuân thủ Nghị định 13/2023/NĐ-CP, phân quyền RBAC) và các gói cước Việt Nam (Học sinh & Sinh viên 0đ, Cơ bản 19.000đ/tháng, Chuyên nghiệp Pro 49.000đ/tháng, Doanh nghiệp 129.000đ/tháng).`,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         },
       });
@@ -999,25 +999,82 @@ async function startServer() {
     }
   });
 
-  // 12. Multi-Language Natural Text-to-Speech (Gemini Studio TTS + Instant Native Cloud MP3 Fallback)
+  // 12. Multi-Language Natural Text-to-Speech (Gemini Studio TTS + Dual Guaranteed Cloud MP3 Fallback)
   let geminiTtsCooldownUntil = 0;
 
-  const mapLangToCloudTts = (langCode: string): string => {
-    const lc = String(langCode || 'vi-VN').toLowerCase().replace('_', '-');
-    if (lc.startsWith('vi')) return 'vi';
-    if (lc.startsWith('en')) return 'en';
-    if (lc.startsWith('ja')) return 'ja';
-    if (lc.startsWith('ko')) return 'ko';
-    if (lc.startsWith('zh')) return 'zh-CN';
-    if (lc.startsWith('fr')) return 'fr';
-    if (lc.startsWith('de')) return 'de';
-    if (lc.startsWith('es')) return 'es';
-    if (lc.startsWith('th')) return 'th';
-    if (lc.startsWith('ru')) return 'ru';
-    return 'vi';
+  const detectServerSpeechLang = (rawText: string): string => {
+    const text = String(rawText || '').trim();
+    if (!text) return 'vi-VN';
+    if ((text.match(/[\u3040-\u309F\u30A0-\u30FF]/g) || []).length >= 2) return 'ja-JP';
+    if ((text.match(/[\uAC00-\uD7AF\u1100-\u11FF]/g) || []).length >= 2) return 'ko-KR';
+    if ((text.match(/[\u0E00-\u0E7F]/g) || []).length >= 2) return 'th-TH';
+    if ((text.match(/[\u0400-\u04FF]/g) || []).length >= 3) return 'ru-RU';
+    if ((text.match(/[\u4E00-\u9FFF]/g) || []).length >= 2) return 'zh-CN';
+
+    const viExclusive = (
+      text.match(
+        /[ăâđêôơưĂÂĐÊÔƠƯạảãằắẳẵặầấẩẫậẹẻẽềếểễệỉĩịọỏõồốổỗộờớởỡợụủũừứửữựỳỷỹỵẠẢÃẰẮẲẴẶẦẤẨẪẬẸẺẼỀẾỂỄỆỈĨỊỌỎÕỒỐỔỖỘỜỚỞỠỢỤỦŨỪỨỬỮỰỲỶỸỴ]/g
+      ) || []
+    ).length;
+    const viAnyAccent = (text.match(/[àáảãạèéẻẽẹìíỉĩịòóỏõọùúủũụỳýỷỹỵÀÁẢÃẠÈÉẺẼẸÌÍỈĨỊÒÓỎÕỌÙÚỦŨỤỲÝỶỸỴ]/g) || []).length;
+    const words = text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s'-]/gu, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2);
+
+    const enCommon = new Set([
+      'the', 'and', 'for', 'that', 'with', 'this', 'from', 'have', 'will', 'your', 'you', 'are', 'was',
+      'were', 'been', 'being', 'about', 'into', 'which', 'their', 'there', 'they', 'them', 'what', 'when',
+      'where', 'while', 'would', 'could', 'should', 'please', 'hello', 'welcome', 'thank', 'thanks', 'report',
+      'document', 'summary', 'project', 'company', 'business', 'market', 'data', 'revenue', 'growth', 'team',
+      'office', 'system', 'cloud', 'smart', 'auto', 'voice', 'audio', 'english', 'vietnamese', 'language',
+      'meeting', 'contract', 'invoice', 'excel', 'word', 'slides', 'email', 'plan', 'price', 'free', 'pro',
+      'how', 'can', 'our', 'not', 'but', 'all', 'more', 'also', 'than', 'then', 'only', 'over', 'such', 'each',
+    ]);
+    const viCommon = new Set([
+      'không', 'của', 'trong', 'được', 'với', 'những', 'người', 'này', 'việc', 'cho', 'các', 'một', 'tại',
+      'theo', 'khi', 'như', 'về', 'để', 'có', 'là', 'và', 'đã', 'sẽ', 'đang', 'nếu', 'nhưng', 'hoặc',
+      'báo', 'cáo', 'tài', 'liệu', 'hợp', 'đồng', 'kính', 'gửi', 'cộng', 'hòa', 'việt', 'nam', 'công', 'ty',
+      'doanh', 'nghiệp', 'học', 'sinh', 'viên', 'chào', 'bạn', 'anh', 'chị', 'xin', 'cảm', 'ơn', 'phần', 'mềm',
+    ]);
+
+    let viScore = viExclusive * 3.2 + viAnyAccent * 0.8;
+    let enScore = 0;
+    for (const w of words) {
+      if (viCommon.has(w)) viScore += 2.6;
+      if (enCommon.has(w)) enScore += 2.6;
+      if (/^[a-z]+(tion|ment|ing|ness|ity|ive|ous|able|ible|ful|less|ship|ware|ed|ly)$/i.test(w) && w.length >= 5) {
+        enScore += 1.6;
+      }
+    }
+
+    if (viExclusive === 0 && viAnyAccent === 0) {
+      if (enScore >= 1.5 || words.length >= 2) return 'en-US';
+    }
+    if (enScore > viScore * 1.15 && enScore >= 3) return 'en-US';
+    if (viScore > enScore) return 'vi-VN';
+    return viExclusive > 0 ? 'vi-VN' : 'en-US';
   };
 
-  const splitForCloudTts = (input: string, maxLen = 175): string[] => {
+  const mapLangToCloudTts = (langCode: string, textForAuto?: string): { tl: string; bcp47: string } => {
+    const raw = String(langCode || 'auto').trim();
+    const resolved = !raw || raw.toLowerCase() === 'auto' ? detectServerSpeechLang(textForAuto || '') : raw;
+    const lc = resolved.toLowerCase().replace('_', '-');
+    if (lc.startsWith('vi')) return { tl: 'vi', bcp47: 'vi-VN' };
+    if (lc.startsWith('en')) return { tl: 'en', bcp47: 'en-US' };
+    if (lc.startsWith('ja')) return { tl: 'ja', bcp47: 'ja-JP' };
+    if (lc.startsWith('ko')) return { tl: 'ko', bcp47: 'ko-KR' };
+    if (lc.startsWith('zh')) return { tl: 'zh-CN', bcp47: 'zh-CN' };
+    if (lc.startsWith('fr')) return { tl: 'fr', bcp47: 'fr-FR' };
+    if (lc.startsWith('de')) return { tl: 'de', bcp47: 'de-DE' };
+    if (lc.startsWith('es')) return { tl: 'es', bcp47: 'es-ES' };
+    if (lc.startsWith('th')) return { tl: 'th', bcp47: 'th-TH' };
+    if (lc.startsWith('ru')) return { tl: 'ru', bcp47: 'ru-RU' };
+    return { tl: 'vi', bcp47: 'vi-VN' };
+  };
+
+  const splitForCloudTts = (input: string, maxLen = 170): string[] => {
     const clean = input.replace(/\s+/g, ' ').trim();
     if (!clean) return [];
     if (clean.length <= maxLen) return [clean];
@@ -1025,6 +1082,8 @@ async function startServer() {
     let remaining = clean;
     while (remaining.length > maxLen) {
       let cut = remaining.lastIndexOf('. ', maxLen);
+      if (cut < 40) cut = remaining.lastIndexOf('? ', maxLen);
+      if (cut < 40) cut = remaining.lastIndexOf('! ', maxLen);
       if (cut < 40) cut = remaining.lastIndexOf(', ', maxLen);
       if (cut < 40) cut = remaining.lastIndexOf(' ', maxLen);
       if (cut < 20) cut = maxLen;
@@ -1035,29 +1094,45 @@ async function startServer() {
     return parts;
   };
 
-  const fetchNativeCloudTtsMp3Buffer = async (text: string, langCode: string): Promise<Buffer | null> => {
-    try {
-      const tl = mapLangToCloudTts(langCode);
-      const segments = splitForCloudTts(text, 175);
-      const buffers: Buffer[] = [];
-      for (const seg of segments) {
-        const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(
-          tl
-        )}&q=${encodeURIComponent(seg)}`;
+  const fetchSingleCloudTtsSegment = async (seg: string, tl: string): Promise<Buffer | null> => {
+    const endpoints = [
+      `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(seg)}`,
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(seg)}`,
+    ];
+    for (const url of endpoints) {
+      try {
         const resp = await fetch(url, {
           headers: {
             'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
             Referer: 'https://translate.google.com/',
+            Accept: 'audio/mpeg, audio/*;q=0.9, */*;q=0.5',
           },
         });
-        if (!resp.ok) {
-          return null;
+        if (!resp.ok) continue;
+        const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+        if (ctype && !ctype.includes('audio') && !ctype.includes('octet-stream')) {
+          continue;
         }
         const arrBuf = await resp.arrayBuffer();
-        if (arrBuf.byteLength > 0) {
-          buffers.push(Buffer.from(arrBuf));
+        if (arrBuf.byteLength > 200) {
+          return Buffer.from(arrBuf);
         }
+      } catch {
+        // try next mirror
+      }
+    }
+    return null;
+  };
+
+  const fetchNativeCloudTtsMp3Buffer = async (text: string, tl: string): Promise<Buffer | null> => {
+    try {
+      const segments = splitForCloudTts(text, 170);
+      const buffers: Buffer[] = [];
+      for (const seg of segments) {
+        const buf = await fetchSingleCloudTtsSegment(seg, tl);
+        if (!buf) return null;
+        buffers.push(buf);
       }
       if (buffers.length === 0) return null;
       return Buffer.concat(buffers);
@@ -1071,8 +1146,10 @@ async function startServer() {
     langCode: string,
     voiceName: string,
     styleHint: string
-  ): Promise<{ buffer: Buffer; mimeType: string; engine: 'gemini_studio' | 'cloud_native' } | null> => {
-    // Attempt 1: Gemini 3.8 Studio Neural TTS (skip if recently returned 403/503/400/429 to avoid latency & stderr noise)
+  ): Promise<{ buffer: Buffer; mimeType: string; engine: 'gemini_studio' | 'cloud_native'; resolvedLang: string } | null> => {
+    const { tl, bcp47 } = mapLangToCloudTts(langCode, cleanedText);
+
+    // Attempt 1: Gemini 3.8 Studio Neural TTS (skip during cooldown after 403/503/400/429)
     if (Date.now() > geminiTtsCooldownUntil) {
       try {
         const ttsAi = getTtsGeminiClient();
@@ -1080,9 +1157,9 @@ async function startServer() {
         const safeVoice = allowedVoices.has(voiceName) ? voiceName : 'Kore';
         const style =
           styleHint.trim() ||
-          (langCode.toLowerCase().startsWith('vi')
+          (bcp47.startsWith('vi')
             ? 'Read smoothly and naturally in native Vietnamese with accurate tones.'
-            : `Read clearly and naturally in native ${langCode} pronunciation.`);
+            : `Read clearly and naturally in native ${bcp47} pronunciation.`);
 
         const response = await ttsAi.models.generateContent({
           model: 'gemini-3.8-flash-lite-tts',
@@ -1115,33 +1192,33 @@ async function startServer() {
             buffer: Buffer.from(base64Audio, 'base64'),
             mimeType: 'audio/wav',
             engine: 'gemini_studio',
+            resolvedLang: bcp47,
           };
         }
       } catch (studioErr) {
         const status = getHttpStatus(studioErr);
-        // Back off cleanly when Gemini Studio TTS requires paid tier or is unavailable;
-        // fallback to native Cloud TTS below handles playback seamlessly without raising runtime errors.
         geminiTtsCooldownUntil = Date.now() + (status === 403 || status === 503 ? 30 * 60_000 : 5 * 60_000);
       }
     }
 
     // Attempt 2: Guaranteed Native Cloud MP3 TTS (exact Vietnamese, English, Japanese, Korean, etc.)
-    const fallbackBuf = await fetchNativeCloudTtsMp3Buffer(cleanedText, langCode);
+    const fallbackBuf = await fetchNativeCloudTtsMp3Buffer(cleanedText, tl);
     if (fallbackBuf) {
       return {
         buffer: fallbackBuf,
         mimeType: 'audio/mpeg',
         engine: 'cloud_native',
+        resolvedLang: bcp47,
       };
     }
     return null;
   };
 
-  // Direct binary audio stream endpoint — ideal for synchronous HTMLAudioElement.play() on iOS Safari & mobile WebView!
+  // Direct binary audio stream endpoint with verified audio/mpeg headers & detected language metadata
   app.get('/api/ai/tts-stream', async (req, res) => {
     try {
       const cleanedText = String(req.query.text || '').trim().slice(0, 600);
-      const langCode = String(req.query.lang || 'vi-VN').trim();
+      const langCode = String(req.query.lang || 'auto').trim();
       const voiceName = String(req.query.voice || 'Kore').trim();
       const styleHint = String(req.query.style || '').trim();
       if (!cleanedText) {
@@ -1156,6 +1233,7 @@ async function startServer() {
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', 'public, max-age=600');
       res.setHeader('X-TTS-Engine', result.engine);
+      res.setHeader('X-TTS-Lang', result.resolvedLang);
       return res.status(200).send(result.buffer);
     } catch (error) {
       console.error('AI TTS Stream Error:', error);
@@ -1165,7 +1243,7 @@ async function startServer() {
 
   app.post('/api/ai/tts', async (req, res) => {
     try {
-      const { text = '', langCode = 'vi-VN', styleHint = '', voiceName = 'Kore' } = req.body ?? {};
+      const { text = '', langCode = 'auto', styleHint = '', voiceName = 'Kore' } = req.body ?? {};
       const cleanedText = String(text).trim().slice(0, 1000);
       if (!cleanedText) {
         return res.status(400).json({ error: 'Nội dung cần đọc đang trống.' });
@@ -1183,6 +1261,7 @@ async function startServer() {
         audioBase64: result.buffer.toString('base64'),
         mimeType: result.mimeType,
         engine: result.engine,
+        lang: result.resolvedLang,
       });
     } catch (error) {
       sendAiError(res, 'AI TTS Error', error, 'Text-to-speech generation failed');
@@ -1399,6 +1478,719 @@ async function startServer() {
     } catch (error) {
       sendAiError(res, 'AI Excel-to-Doc Error', error, 'Không thể phân tích dữ liệu bảng tính lúc này.');
     }
+  });
+
+  // 16. AI CCCD / Business Registration Certificate (GPKD) OCR Auto-Fill Extractor
+  app.post('/api/ai/id-extract', async (req, res) => {
+    try {
+      const { imageBase64, mimeType = 'image/jpeg', docKind = 'auto', language = 'vi' } = req.body ?? {};
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
+        return res.status(400).json({ error: 'Vui lòng tải lên ảnh CCCD hoặc Giấy phép kinh doanh.' });
+      }
+      const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
+      const ai = getGeminiClient();
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: String(mimeType || 'image/jpeg'),
+                data: cleanBase64,
+              },
+            },
+            {
+              text: `Trích xuất chính xác thông tin từ ảnh giấy tờ Việt Nam này (loại yêu cầu: ${docKind}; ngôn ngữ tóm tắt: ${language}).
+Nếu là CCCD/CMND: điền docKind="cccd", fullName (Họ tên chữ hoa/chuẩn), idNumber (Số CCCD 12 số), dateOfBirthOrIssue (Ngày sinh dd/mm/yyyy), issuePlace (Quê quán / Nơi cấp), address (Nơi thường trú).
+Nếu là Giấy chứng nhận đăng ký doanh nghiệp (GPKD): điền docKind="gpkd", companyName (Tên công ty tiếng Việt đầy đủ), taxId (Mã số doanh nghiệp / MST), dateOfBirthOrIssue (Ngày cấp lần đầu hoặc thay đổi), address (Địa chỉ trụ sở chính), representative (Họ tên người đại diện theo pháp luật), position (Chức danh: Giám đốc / Tổng Giám đốc), charterCapital (Vốn điều lệ), businessLines (Ngành nghề chính ngắn gọn).
+Không bịa dữ liệu không thấy trong ảnh; trường nào không có trả về chuỗi rỗng "".`,
+            },
+          ],
+        },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              docKind: { type: Type.STRING },
+              fullName: { type: Type.STRING },
+              idNumber: { type: Type.STRING },
+              dateOfBirthOrIssue: { type: Type.STRING },
+              issuePlace: { type: Type.STRING },
+              address: { type: Type.STRING },
+              companyName: { type: Type.STRING },
+              taxId: { type: Type.STRING },
+              representative: { type: Type.STRING },
+              position: { type: Type.STRING },
+              charterCapital: { type: Type.STRING },
+              businessLines: { type: Type.STRING },
+              summary: { type: Type.STRING },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        extracted: {
+          docKind: parsed.docKind === 'gpkd' ? 'gpkd' : 'cccd',
+          fullName: String(parsed.fullName || ''),
+          idNumber: String(parsed.idNumber || ''),
+          dateOfBirthOrIssue: String(parsed.dateOfBirthOrIssue || ''),
+          issuePlace: String(parsed.issuePlace || ''),
+          address: String(parsed.address || ''),
+          companyName: String(parsed.companyName || ''),
+          taxId: String(parsed.taxId || ''),
+          representative: String(parsed.representative || ''),
+          position: String(parsed.position || ''),
+          charterCapital: String(parsed.charterCapital || ''),
+          businessLines: String(parsed.businessLines || ''),
+          summary: String(parsed.summary || ''),
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI ID/GPKD Extract Error', error, 'Không thể trích xuất thông tin từ ảnh giấy tờ.');
+    }
+  });
+
+  // 17. AI 1-Click Executive Email & Work Reply Composer
+  app.post('/api/ai/email-draft', async (req, res) => {
+    try {
+      const {
+        title = '',
+        content = '',
+        tone = 'executive',
+        recipient = '',
+        extraInstruction = '',
+        language = 'vi',
+      } = req.body ?? {};
+      const trimmedContent = String(content || '').trim();
+      if (!trimmedContent && !String(title || '').trim()) {
+        return res.status(400).json({ error: 'Vui lòng chọn tài liệu hoặc nhập nội dung cần viết email.' });
+      }
+      const ai = getGeminiClient();
+
+      const toneGuide: Record<string, string> = {
+        executive: 'Trang trọng, súc tích, rõ số liệu và đề xuất phê duyệt khi gửi Ban Giám đốc / Lãnh đạo.',
+        partner: 'Chuyên nghiệp, lịch thiệp, ngắn gọn, tập trung vào lợi ích và bước tiếp theo khi gửi khách hàng / đối tác.',
+        bilingual: 'Song ngữ Việt - Anh chuyên nghiệp (phần tiếng Việt trước, ngăn cách rõ ràng, phần tiếng Anh chuẩn thương mại bên dưới).',
+        followup: 'Lịch sự, rõ ràng mốc thời gian và hành động cần phản hồi để nhắc việc nội bộ hoặc đối tác.',
+      };
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là trợ lý thư ký điều hành cấp cao tại Việt Nam. Hãy soạn một email công việc hoàn chỉnh dựa trên tài liệu/ghi chú dưới đây.
+Ngôn ngữ ưu tiên: ${tone === 'bilingual' ? 'Song ngữ Việt - Anh' : language === 'en' ? 'English' : 'Tiếng Việt'}.
+Văn phong: ${toneGuide[String(tone)] || toneGuide.executive}
+Người nhận: ${String(recipient || 'Quý Anh/Chị / Ban Giám đốc')}
+Yêu cầu bổ sung: ${String(extraInstruction || 'Không có')}
+Tiêu đề tài liệu nguồn: ${String(title || 'Tài liệu công việc')}
+Nội dung nguồn:
+${trimmedContent.slice(0, 7500)}
+
+Trả về JSON đúng schema gồm:
+- subject: Tiêu đề email rõ ràng, chuyên nghiệp.
+- body: Nội dung email hoàn chỉnh (có lời chào, tóm tắt ý chính, đề xuất/hành động, lời cảm ơn và chữ ký mẫu).
+- keyPoints: Mảng 3-5 gạch đầu dòng điểm mấu chốt cần lưu ý.
+- suggestedDeadline: Mốc thời gian phản hồi gợi ý (nếu có trong nội dung hoặc đề xuất hợp lý).`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              subject: { type: Type.STRING },
+              body: { type: Type.STRING },
+              keyPoints: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              suggestedDeadline: { type: Type.STRING },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        draft: {
+          subject: String(parsed.subject || `[VinaOffice] ${title || 'Cập nhật công việc'}`),
+          body: String(parsed.body || ''),
+          keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints.map(String) : [],
+          suggestedDeadline: String(parsed.suggestedDeadline || ''),
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Email Draft Error', error, 'Không thể soạn email tự động lúc này.');
+    }
+  });
+
+  // 18. AI VAT Invoice PDF/Image Scanner for VinaSheet Tax Ledger
+  app.post('/api/ai/vat-invoice-scan', async (req, res) => {
+    try {
+      const { fileBase64, mimeType = 'application/pdf', fileName = 'invoice.pdf', language = 'vi' } = req.body ?? {};
+      if (!fileBase64 || typeof fileBase64 !== 'string') {
+        return res.status(400).json({ error: 'Vui lòng tải lên file hóa đơn PDF hoặc ảnh chụp hóa đơn GTGT.' });
+      }
+      const cleanBase64 = fileBase64.includes(',') ? fileBase64.split(',')[1] : fileBase64;
+      const ai = getGeminiClient();
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: String(mimeType || 'application/pdf'),
+                data: cleanBase64,
+              },
+            },
+            {
+              text: `Bạn là kế toán thuế chuyên nghiệp tại Việt Nam. Hãy trích xuất chính xác thông tin từ Hóa đơn Giá trị gia tăng (GTGT / VAT) này (tên file: ${fileName}, ngôn ngữ ghi chú: ${language}).
+Trả về JSON đúng schema:
+- invoiceSymbol: Ký hiệu hóa đơn (VD: 1C26TAA, 1K25TYY)
+- invoiceNumber: Số hóa đơn (VD: 00001234)
+- issueDate: Ngày lập hóa đơn định dạng DD/MM/YYYY
+- sellerName: Tên đơn vị bán hàng đầy đủ
+- sellerTaxCode: Mã số thuế bên bán (chỉ chữ số và dấu gạch ngang nếu có)
+- buyerName: Tên đơn vị mua hàng
+- buyerTaxCode: Mã số thuế bên mua
+- description: Tóm tắt ngắn gọn hàng hóa / dịch vụ chính trên hóa đơn
+- subtotal: Cộng tiền hàng chưa thuế (số nguyên VNĐ, không dấu phẩy)
+- vatRate: Thuế suất GTGT dạng số (VD: 8, 10, 5, 0)
+- vatAmount: Tiền thuế GTGT (số nguyên VNĐ)
+- totalAmount: Tổng cộng tiền thanh toán (số nguyên VNĐ)
+- notes: Ghi chú bất thường nếu có (VD: mờ số, không chịu thuế, chiết khấu thương mại).
+Không bịa số liệu; trường số không có trả về 0, trường chữ không có trả về "".`,
+            },
+          ],
+        },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              invoiceSymbol: { type: Type.STRING },
+              invoiceNumber: { type: Type.STRING },
+              issueDate: { type: Type.STRING },
+              sellerName: { type: Type.STRING },
+              sellerTaxCode: { type: Type.STRING },
+              buyerName: { type: Type.STRING },
+              buyerTaxCode: { type: Type.STRING },
+              description: { type: Type.STRING },
+              subtotal: { type: Type.NUMBER },
+              vatRate: { type: Type.NUMBER },
+              vatAmount: { type: Type.NUMBER },
+              totalAmount: { type: Type.NUMBER },
+              notes: { type: Type.STRING },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        invoice: {
+          fileName: String(fileName || 'invoice'),
+          invoiceSymbol: String(parsed.invoiceSymbol || ''),
+          invoiceNumber: String(parsed.invoiceNumber || ''),
+          issueDate: String(parsed.issueDate || ''),
+          sellerName: String(parsed.sellerName || ''),
+          sellerTaxCode: String(parsed.sellerTaxCode || ''),
+          buyerName: String(parsed.buyerName || ''),
+          buyerTaxCode: String(parsed.buyerTaxCode || ''),
+          description: String(parsed.description || ''),
+          subtotal: Number(parsed.subtotal) || 0,
+          vatRate: Number(parsed.vatRate) || 0,
+          vatAmount: Number(parsed.vatAmount) || 0,
+          totalAmount: Number(parsed.totalAmount) || 0,
+          notes: String(parsed.notes || ''),
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI VAT Invoice Scan Error', error, 'Không thể trích xuất dữ liệu từ hóa đơn GTGT.');
+    }
+  });
+
+  // 19. AI Vietnamese Legal Contract Risk Auditor
+  app.post('/api/ai/legal-contract-audit', async (req, res) => {
+    try {
+      const {
+        title = '',
+        content = '',
+        contractType = 'service',
+        partyRole = 'buyer',
+        language = 'vi',
+      } = req.body ?? {};
+      const trimmed = String(content || '').trim();
+      if (!trimmed) {
+        return res.status(400).json({ error: 'Vui lòng chọn tài liệu hoặc dán nội dung hợp đồng cần thẩm định.' });
+      }
+      const ai = getGeminiClient();
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là Luật sư tư vấn hợp đồng doanh nghiệp cấp cao tại Việt Nam, am hiểu sâu Bộ luật Dân sự 2015, Luật Thương mại 2005, Bộ luật Lao động 2019 và Luật Doanh nghiệp 2020.
+Hãy rà soát rủi ro pháp lý cho hợp đồng dưới đây:
+- Tiêu đề: ${String(title || 'Hợp đồng')}
+- Loại hợp đồng: ${String(contractType)}
+- Vai trò bên cần bảo vệ quyền lợi: ${String(partyRole)}
+- Ngôn ngữ phản hồi: ${language === 'en' ? 'English (with Vietnamese legal citations)' : 'Tiếng Việt'}
+
+Nội dung hợp đồng:
+${trimmed.slice(0, 12000)}
+
+Hãy phân tích kỹ các rủi ro thực tế như: mức phạt vi phạm vượt trần 8% theo Điều 301 Luật Thương mại 2005, thiếu điều khoản bất khả kháng, bất cân xứng nghĩa vụ thanh toán/nghiệm thu, thẩm quyền người ký/đại diện pháp luật, thiếu giới hạn bồi thường thiệt hại, thiếu điều khoản bảo mật/sở hữu trí tuệ, đơn phương chấm dứt hợp đồng không rõ thời hạn báo trước.
+Trả về JSON đúng schema gồm:
+- overallRiskLevel: "high" | "medium" | "low"
+- executiveSummary: Tóm tắt đánh giá tổng quan 2-4 câu sắc bén.
+- missingClauses: Danh sách 3-6 điều khoản quan trọng đang bị thiếu.
+- findings: Mảng 3-8 điểm rủi ro cụ thể, mỗi điểm có: clauseTitle, severity ("high"|"medium"|"low"), legalBasis (căn cứ điều luật VN cụ thể), excerpt (trích nguyên văn đoạn rủi ro trong hợp đồng hoặc mô tả vị trí), issue (phân tích rủi ro thực tế), safeRewrite (câu chữ đề xuất sửa đổi đầy đủ, có thể chèn thẳng vào hợp đồng).`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              overallRiskLevel: { type: Type.STRING },
+              executiveSummary: { type: Type.STRING },
+              missingClauses: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              findings: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    clauseTitle: { type: Type.STRING },
+                    severity: { type: Type.STRING },
+                    legalBasis: { type: Type.STRING },
+                    excerpt: { type: Type.STRING },
+                    issue: { type: Type.STRING },
+                    safeRewrite: { type: Type.STRING },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        audit: {
+          overallRiskLevel:
+            parsed.overallRiskLevel === 'high' || parsed.overallRiskLevel === 'low'
+              ? parsed.overallRiskLevel
+              : 'medium',
+          executiveSummary: String(parsed.executiveSummary || ''),
+          missingClauses: Array.isArray(parsed.missingClauses) ? parsed.missingClauses.map(String) : [],
+          findings: Array.isArray(parsed.findings)
+            ? parsed.findings.map((f: Record<string, unknown>) => ({
+                clauseTitle: String(f.clauseTitle || ''),
+                severity: f.severity === 'high' || f.severity === 'low' ? f.severity : 'medium',
+                legalBasis: String(f.legalBasis || ''),
+                excerpt: String(f.excerpt || ''),
+                issue: String(f.issue || ''),
+                safeRewrite: String(f.safeRewrite || ''),
+              }))
+            : [],
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Legal Contract Audit Error', error, 'Không thể thẩm định rủi ro hợp đồng lúc này.');
+    }
+  });
+
+  // 20. AI VinaDoc / VinaSheet to VinaSlide Deck Converter
+  app.post('/api/ai/doc-to-slides', async (req, res) => {
+    try {
+      const {
+        title = '',
+        content = '',
+        sourceType = 'word',
+        slideCount = 6,
+        audience = 'Ban Giám đốc',
+        language = 'vi',
+      } = req.body ?? {};
+      const trimmed = String(content || '').trim();
+      if (!trimmed && !String(title || '').trim()) {
+        return res.status(400).json({ error: 'Vui lòng chọn tài liệu VinaDoc/VinaSheet hoặc nhập nội dung nguồn.' });
+      }
+      const targetCount = Math.min(10, Math.max(4, Number(slideCount) || 6));
+      const ai = getGeminiClient();
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là chuyên gia thiết kế bài thuyết trình doanh nghiệp cấp cao (phong cách McKinsey / BCG gọn gàng, giàu số liệu).
+Hãy chuyển đổi tài liệu nguồn (${sourceType}) dưới đây thành đúng ${targetCount} slide thuyết trình chuyên nghiệp cho đối tượng: ${String(audience)}.
+Ngôn ngữ: ${language === 'en' ? 'English' : 'Tiếng Việt'}.
+Tiêu đề nguồn: ${String(title || 'Báo cáo tổng hợp')}
+Nội dung nguồn:
+${trimmed.slice(0, 10000)}
+
+Quy tắc thiết kế:
+- Slide 1 luôn có layout="title" (tiêu đề chính + subtitle gọn súc tích).
+- Phải có ít nhất 1 slide layout="kpi" trích 3 chỉ số định lượng nổi bật từ tài liệu (mỗi KPI có label, value, delta).
+- Phải có ít nhất 1 slide layout="two-column" so sánh hoặc phân nhóm (leftHeading, leftBullets, rightHeading, rightBullets).
+- Các slide khác dùng layout="bullets" (3-5 ý ngắn dưới 18 từ/ý) hoặc layout="quote" (thông điệp kết luận hành động).
+- Mỗi slide bắt buộc có speakerNotes (2-3 câu lời dẫn tự nhiên cho người thuyết trình).
+Trả về JSON đúng schema.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              deckTitle: { type: Type.STRING },
+              slides: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    subtitle: { type: Type.STRING },
+                    layout: { type: Type.STRING },
+                    bullets: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    kpis: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          label: { type: Type.STRING },
+                          value: { type: Type.STRING },
+                          delta: { type: Type.STRING },
+                        },
+                      },
+                    },
+                    leftHeading: { type: Type.STRING },
+                    leftBullets: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    rightHeading: { type: Type.STRING },
+                    rightBullets: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    speakerNotes: { type: Type.STRING },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        deckTitle: String(parsed.deckTitle || title || 'Bài thuyết trình VinaSlide'),
+        slides: Array.isArray(parsed.slides) ? parsed.slides : [],
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Doc-to-Slides Error', error, 'Không thể tạo bộ slide thuyết trình lúc này.');
+    }
+  });
+
+  // 21. AI Student Study Assistant: Lecture PDF/Text Summarizer + Flashcards + Quiz
+  app.post('/api/ai/study-assistant', async (req, res) => {
+    try {
+      const {
+        title = '',
+        content = '',
+        fileBase64 = '',
+        mimeType = 'application/pdf',
+        cardCount = 8,
+        language = 'vi',
+      } = req.body ?? {};
+      const trimmed = String(content || '').trim();
+      if (!trimmed && !fileBase64) {
+        return res.status(400).json({ error: 'Vui lòng tải lên bài giảng PDF/ảnh hoặc dán nội dung môn học.' });
+      }
+      const ai = getGeminiClient();
+      const targetCards = Math.min(14, Math.max(4, Number(cardCount) || 8));
+
+      const parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
+      if (fileBase64 && typeof fileBase64 === 'string') {
+        const cleanBase64 = fileBase64.includes(',') ? fileBase64.split(',')[1] : fileBase64;
+        parts.push({
+          inlineData: {
+            mimeType: String(mimeType || 'application/pdf'),
+            data: cleanBase64,
+          },
+        });
+      }
+      parts.push({
+        text: `Bạn là trợ giảng đại học xuất sắc giúp học sinh & sinh viên ôn thi hiệu quả.
+Hãy đọc kỹ tài liệu/bài giảng dưới đây (${String(title || 'Bài giảng')}) và tạo bộ tài liệu ôn tập bằng ${language === 'en' ? 'English' : 'Tiếng Việt'}:
+${trimmed ? `Nội dung đính kèm:\n${trimmed.slice(0, 11000)}` : 'Phân tích trực tiếp nội dung từ tệp bài giảng đính kèm.'}
+
+Trả về JSON đúng schema gồm:
+- topicTitle: Tên chủ đề môn học ngắn gọn
+- executiveSummary: Đoạn tóm tắt tổng quan 3-4 câu dễ hiểu
+- keyTakeaways: Mảng 5-7 ý cốt lõi cần nhớ khi đi thi
+- flashcards: Đúng ${targetCards} thẻ ôn tập (front: câu hỏi / khái niệm ngắn gọn; back: giải thích súc tích, dễ thuộc kèm ví dụ nếu có; tag: tên mục kiến thức)
+- quiz: 4 câu hỏi trắc nghiệm ôn thi (question, options: mảng đúng 4 đáp án A/B/C/D, correctIndex: số 0..3, explanation: giải thích vì sao đúng).`,
+      });
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: { parts },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              topicTitle: { type: Type.STRING },
+              executiveSummary: { type: Type.STRING },
+              keyTakeaways: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              flashcards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    front: { type: Type.STRING },
+                    back: { type: Type.STRING },
+                    tag: { type: Type.STRING },
+                  },
+                },
+              },
+              quiz: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    options: {
+                      type: Type.ARRAY,
+                      items: { type: Type.STRING },
+                    },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        studyPack: {
+          topicTitle: String(parsed.topicTitle || title || 'Bộ ôn tập AI'),
+          executiveSummary: String(parsed.executiveSummary || ''),
+          keyTakeaways: Array.isArray(parsed.keyTakeaways) ? parsed.keyTakeaways.map(String) : [],
+          flashcards: Array.isArray(parsed.flashcards)
+            ? parsed.flashcards.map((c: Record<string, unknown>, idx: number) => ({
+                id: `fc_${Date.now()}_${idx}`,
+                front: String(c.front || ''),
+                back: String(c.back || ''),
+                tag: String(c.tag || 'Kiến thức'),
+              }))
+            : [],
+          quiz: Array.isArray(parsed.quiz)
+            ? parsed.quiz.map((q: Record<string, unknown>, idx: number) => ({
+                id: `qz_${Date.now()}_${idx}`,
+                question: String(q.question || ''),
+                options: Array.isArray(q.options) ? q.options.map(String).slice(0, 4) : [],
+                correctIndex: Math.min(3, Math.max(0, Number(q.correctIndex) || 0)),
+                explanation: String(q.explanation || ''),
+              }))
+            : [],
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Study Assistant Error', error, 'Không thể tóm tắt bài giảng và tạo flashcard lúc này.');
+    }
+  });
+
+  // 22. AI Voice-to-Form: Turn 1 spoken/typed natural sentence into a structured VN office document
+  app.post('/api/ai/voice-to-form', async (req, res) => {
+    try {
+      const { transcript = '', formType = 'auto', language = 'vi' } = req.body ?? {};
+      const cleaned = String(transcript || '').trim();
+      if (!cleaned) {
+        return res.status(400).json({ error: 'Vui lòng nói hoặc nhập yêu cầu cần tạo biểu mẫu.' });
+      }
+      const ai = getGeminiClient();
+
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là thư ký hành chính chuyên nghiệp tại Việt Nam. Hãy phân tích câu yêu cầu tự nhiên sau thành dữ liệu biểu mẫu chuẩn để sinh văn bản Nghị định 30/2020/NĐ-CP:
+Loại mẫu ưu tiên: ${String(formType)} ("auto" | "advance" | "payment" | "leave" | "proposal" | "dispatch")
+Ngôn ngữ: ${language === 'en' ? 'English' : 'Tiếng Việt'}
+Câu yêu cầu gốc:
+"${cleaned.slice(0, 3000)}"
+
+Trả về JSON đúng schema:
+- formType: chọn 1 trong: "advance" (Giấy đề nghị tạm ứng), "payment" (Giấy đề nghị thanh toán), "leave" (Đơn xin nghỉ phép), "proposal" (Tờ trình đề xuất), "dispatch" (Công văn thông báo).
+- docTitle: Tên văn bản súc tích (VD: "Giấy đề nghị tạm ứng công tác Đà Nẵng").
+- requesterName: Họ tên người đề nghị (nếu không nói rõ trả về "").
+- department: Phòng ban / bộ phận (VD: "Phòng Kinh doanh").
+- recipient: Kính gửi ai (VD: "Ban Giám đốc & Phòng Kế toán").
+- amountVnd: Số tiền VNĐ dạng số nguyên (VD: "15 triệu" -> 15000000, "4 triệu 8" -> 4800000; nếu không có tiền trả về 0).
+- dateRangeOrDeadline: Thời gian / hạn hoàn ứng / ngày nghỉ (VD: "Hoàn ứng trước 30/05/2026" hoặc "Từ 18/05 đến 20/05/2026").
+- purpose: Nội dung / lý do chi tiết đã viết lại mạch lạc, chuẩn hành chính.
+- items: Mảng các hạng mục chi tiết (nếu có, mỗi mục có description và amount dạng số).`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              formType: { type: Type.STRING },
+              docTitle: { type: Type.STRING },
+              requesterName: { type: Type.STRING },
+              department: { type: Type.STRING },
+              recipient: { type: Type.STRING },
+              amountVnd: { type: Type.NUMBER },
+              dateRangeOrDeadline: { type: Type.STRING },
+              purpose: { type: Type.STRING },
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    description: { type: Type.STRING },
+                    amount: { type: Type.NUMBER },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        form: {
+          formType: String(parsed.formType || 'proposal'),
+          docTitle: String(parsed.docTitle || 'Văn bản Hành chính Mới'),
+          requesterName: String(parsed.requesterName || ''),
+          department: String(parsed.department || 'Phòng Hành chính - Tổng hợp'),
+          recipient: String(parsed.recipient || 'Ban Giám đốc'),
+          amountVnd: Number(parsed.amountVnd) || 0,
+          dateRangeOrDeadline: String(parsed.dateRangeOrDeadline || ''),
+          purpose: String(parsed.purpose || cleaned),
+          items: Array.isArray(parsed.items)
+            ? parsed.items.map((it: Record<string, unknown>) => ({
+                description: String(it.description || ''),
+                amount: Number(it.amount) || 0,
+              }))
+            : [],
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Voice-to-Form Error', error, 'Không thể bóc tách dữ liệu biểu mẫu lúc này.');
+    }
+  });
+
+  // 23. AI Bilingual 2-Column Legal Contract / Document Translator
+  app.post('/api/ai/bilingual-contract', async (req, res) => {
+    try {
+      const {
+        title = '',
+        content = '',
+        sourceLang = 'vi',
+        targetLang = 'en',
+      } = req.body ?? {};
+      const cleaned = String(content || '').trim();
+      if (!cleaned) {
+        return res.status(400).json({ error: 'Vui lòng chọn tài liệu hoặc dán nội dung hợp đồng cần dịch song ngữ.' });
+      }
+
+      const langLabels: Record<string, string> = {
+        vi: 'Vietnamese (Tiếng Việt pháp lý chuẩn)',
+        en: 'English (Commercial & Legal English)',
+        ja: 'Japanese (ビジネス・契約書日本語)',
+        ko: 'Korean (비즈니스·계약서 한국어)',
+        zh: 'Simplified Chinese (商务合同中文)',
+      };
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là biên dịch viên pháp lý hợp đồng quốc tế cấp cao.
+Hãy tách văn bản/hợp đồng dưới đây thành từng điều khoản/đoạn mạch lạc và dịch song song chính xác từ ${langLabels[String(sourceLang)] || 'Vietnamese'} sang ${langLabels[String(targetLang)] || 'English'}.
+Giữ nguyên tuyệt đối số điều khoản, số tiền, mã số thuế, ngày tháng và thuật ngữ pháp lý chuẩn thương mại quốc tế.
+
+Tiêu đề gốc: ${String(title || 'Hợp đồng')}
+Nội dung gốc:
+${cleaned.slice(0, 11000)}
+
+Trả về JSON đúng schema gồm:
+- leftTitle: Tiêu đề chuẩn bằng ngôn ngữ nguồn
+- rightTitle: Tiêu đề chuẩn bằng ngôn ngữ đích
+- clauses: Mảng các hàng song song, mỗi hàng gồm:
+  - clauseNo: Nhãn điều mục ngắn (VD: "Phần mở đầu", "Điều 1", "Điều 2", "Chữ ký")
+  - leftText: Nội dung chính xác ngôn ngữ nguồn
+  - rightText: Bản dịch pháp lý tương ứng ngôn ngữ đích`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              leftTitle: { type: Type.STRING },
+              rightTitle: { type: Type.STRING },
+              clauses: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    clauseNo: { type: Type.STRING },
+                    leftText: { type: Type.STRING },
+                    rightText: { type: Type.STRING },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        bilingual: {
+          leftTitle: String(parsed.leftTitle || title || 'HỢP ĐỒNG'),
+          rightTitle: String(parsed.rightTitle || 'CONTRACT'),
+          clauses: Array.isArray(parsed.clauses)
+            ? parsed.clauses.map((c: Record<string, unknown>, i: number) => ({
+                clauseNo: String(c.clauseNo || `Mục ${i + 1}`),
+                leftText: String(c.leftText || ''),
+                rightText: String(c.rightText || ''),
+              }))
+            : [],
+        },
+      });
+    } catch (error) {
+      sendAiError(res, 'AI Bilingual Contract Error', error, 'Không thể dịch song ngữ 2 cột lúc này.');
+    }
+  });
+
+  // Ensure /api/* routes always return JSON (never fall through to Vite HTML <!doctype>)
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint không tồn tại hoặc máy chủ đang khởi động lại.' });
+  });
+  app.use((err: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.path.startsWith('/api')) {
+      const status = (err as { status?: number })?.status || 500;
+      const msg = err instanceof Error ? err.message : 'Lỗi xử lý yêu cầu API.';
+      return res.status(status).json({ error: msg });
+    }
+    return next(err);
   });
 
   // Vite middleware in development, static dist in production

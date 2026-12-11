@@ -28,7 +28,8 @@
 }
 
 @media screen and (max-width: 767px) {
-  .word-editor-canvas {
+  .word-editor-canvas,
+  .word-editor-placeholder {
     padding-left: 16px !important;
     padding-right: 16px !important;
     padding-top: 20px !important;

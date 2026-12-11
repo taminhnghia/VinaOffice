@@ -63,7 +63,7 @@ export function getPlanDisplayLabel(plan: SubscriptionPlanId | undefined, lang: 
   if (norm === 'basic') return lang === 'vi' ? 'Gói Cơ bản (19k)' : 'Basic Plan';
   if (norm === 'pro') return lang === 'vi' ? 'Gói Pro' : 'Pro Plan';
   if (norm === 'enterprise') return lang === 'vi' ? 'Gói Doanh nghiệp' : 'Enterprise';
-  return lang === 'vi' ? 'Miễn phí Sinh viên' : 'Student Free';
+  return lang === 'vi' ? 'Miễn phí HS - SV' : 'Pupil & Student Free';
 }
 
 function toMillis(ts: unknown): number {

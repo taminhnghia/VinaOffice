@@ -208,7 +208,7 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
       role: 'assistant',
       text:
         lang === 'vi'
-          ? 'Xin chào! Tôi là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice. Bạn cần tư vấn Gói Miễn phí Sinh viên, Gói Cơ bản 19.000đ/tháng, gói Pro / Enterprise hay hướng dẫn tính năng Word/Excel?'
+          ? 'Xin chào! Tôi là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice AI. Bạn cần tư vấn Gói Miễn phí Học sinh & Sinh viên 0đ, Gói Cơ bản 19.000đ/tháng, gói Pro / Doanh nghiệp hay hướng dẫn tính năng VinaDoc / VinaSheet?'
           : 'Hello! I am the VinaOffice 24/7 Technical Specialist. How can I assist you with Student Free, Basic 19k/mo, Pro/Enterprise plans, or Word/Excel features?',
     },
   ]);
@@ -288,22 +288,22 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
   const plans = [
     {
       id: 'student_free' as const,
-      name: lang === 'vi' ? 'Miễn phí Sinh viên' : 'Student Free',
+      name: lang === 'vi' ? 'Học sinh & Sinh viên' : 'Pupils & Students',
       badge: lang === 'vi' ? 'Trọn đời 0đ' : 'Free Forever',
-      audience: lang === 'vi' ? 'Học sinh, sinh viên & cá nhân học tập' : 'Students & personal learning',
+      audience: lang === 'vi' ? 'Dành riêng cho học sinh & sinh viên học tập' : 'Exclusively for pupils & university students',
       price: formatPrice(studentMo),
       cadence: lang === 'vi' ? '/ tháng' : '/ month',
       storage: '10 GB Cloud',
       features:
         lang === 'vi'
           ? [
-              'Word, Excel & Slides đầy đủ chuẩn A4/16:9',
+              'VinaDoc, VinaSheet & VinaSlide chuẩn A4/16:9',
               'Chỉnh kích thước ô/hàng/cột linh hoạt',
               '100% tiện ích văn phòng chạy Offline không cần API',
               'Cộng tác tối đa 3 người / tài liệu',
             ]
           : [
-              'Full Word, Excel & Slides editors',
+              'Full VinaDoc, VinaSheet & VinaSlide editors',
               'Flexible cell/row/column resizing',
               '100% offline utilities, zero API key required',
               'Up to 3 collaborators per document',
@@ -314,14 +314,14 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
       id: 'basic' as const,
       name: lang === 'vi' ? 'Gói Cơ bản' : 'Basic',
       badge: lang === 'vi' ? 'Chỉ từ 19k/tháng' : 'From 19k/mo',
-      audience: lang === 'vi' ? 'Văn phòng, freelancer & kinh doanh nhỏ' : 'Office workers & freelancers',
+      audience: lang === 'vi' ? 'Văn phòng, cá nhân đi làm & kinh doanh nhỏ' : 'Office workers & small teams',
       price: formatPrice(basicMo),
       cadence: lang === 'vi' ? '/ tháng' : '/ month',
       storage: '100 GB Cloud',
       features:
         lang === 'vi'
           ? [
-              'Toàn bộ tính năng Gói Sinh viên + không giới hạn file',
+              'Toàn bộ tính năng Gói HS - SV + không giới hạn tệp',
               'Full mẫu hành chính NĐ 30, Báo giá, Hợp đồng & VietQR',
               'Xuất DOCX, XLSX, PDF, chuyển đổi TCVN3/VNI ↔ Unicode',
               'Lịch sử phiên bản 30 ngày & cộng tác 10 người',
@@ -406,7 +406,7 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
             </span>
           </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            {lang === 'vi' ? 'Bảng giá linh hoạt từ Sinh viên 0đ & Cơ bản 19k/tháng' : t(lang, 'plansTitle')}
+            {lang === 'vi' ? 'Bảng giá linh hoạt từ Học sinh & Sinh viên 0đ, Cơ bản 19k/tháng' : t(lang, 'plansTitle')}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
             {lang === 'vi'
