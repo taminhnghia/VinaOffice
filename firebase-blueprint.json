@@ -343,6 +343,53 @@
         }
       },
       "required": ["userId", "userName", "subject", "message", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "TrialLead": {
+      "title": "TrialLead",
+      "description": "1-tap free trial email lead captured from the landing page for Admin CMS upsell outreach (write-only dropbox for visitors, admin-only read/manage).",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["landing_hero", "landing_modal", "landing_template", "workspace_prompt"]
+        },
+        "templateId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lang": {
+          "type": "string",
+          "enum": ["vi", "en"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "contacted", "converted", "unsubscribed"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "utmSource": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "source", "templateId", "lang", "status", "note", "utmSource", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -373,6 +420,10 @@
     "/supportTickets/{ticketId}": {
       "schema": { "$ref": "#/entities/SupportTicket" },
       "description": "24/7 support tickets submitted by users and triaged by admins."
+    },
+    "/trialLeads/{leadId}": {
+      "schema": { "$ref": "#/entities/TrialLead" },
+      "description": "1-tap free trial email leads captured for upsell CRM; write-only dropbox on create, strictly admin-only read, list, update, and delete."
     }
   }
 }

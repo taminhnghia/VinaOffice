@@ -24,6 +24,9 @@ import type {
   OfficeDocument,
   SubscriptionPlanId,
   SupportTicketItem,
+  TrialLeadItem,
+  TrialLeadSource,
+  TrialLeadStatus,
   UserAccountProfile,
   UserRole,
 } from '../types';
@@ -748,5 +751,108 @@ export async function loadCloudSupportTickets(user: User): Promise<SupportTicket
     return list.sort((a, b) => b.createdAt - a.createdAt);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+// ============================================================================
+// Trial Leads & Upsell CRM (/trialLeads/{leadId})
+// ============================================================================
+
+const EMAIL_LEAD_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function recordTrialLead(input: {
+  email: string;
+  source?: TrialLeadSource;
+  templateId?: string;
+  lang?: AppLanguage;
+}): Promise<boolean> {
+  const email = (input.email || '').trim().toLowerCase().slice(0, 160);
+  if (email.length < 5 || !EMAIL_LEAD_REGEX.test(email)) return false;
+
+  const source: TrialLeadSource = input.source || 'landing_hero';
+  const templateId = (input.templateId || 'hub').trim().slice(0, 80);
+  const lang: AppLanguage = input.lang === 'en' ? 'en' : 'vi';
+  let utmSource = 'direct';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const utm = params.get('utm_source') || params.get('ref') || document.referrer || '';
+    if (utm.trim()) {
+      utmSource = utm.trim().slice(0, 120);
+    }
+  } catch {
+    utmSource = 'direct';
+  }
+
+  const leadId = sanitizeId(`lead_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  const path = `trialLeads/${leadId}`;
+  try {
+    await setDoc(doc(db, 'trialLeads', leadId), {
+      email,
+      source,
+      templateId,
+      lang,
+      status: 'new',
+      note: '',
+      utmSource,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch (error) {
+    console.warn(`recordTrialLead(${path}) skipped:`, error);
+    return false;
+  }
+}
+
+export async function adminLoadAllTrialLeads(): Promise<TrialLeadItem[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'trialLeads'), limit(200)));
+    const list: TrialLeadItem[] = [];
+    snap.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      list.push({
+        id: d.id,
+        email: String(data.email || ''),
+        source: (data.source as TrialLeadSource) || 'landing_hero',
+        templateId: String(data.templateId || 'hub'),
+        lang: data.lang === 'en' ? 'en' : 'vi',
+        status: (data.status as TrialLeadStatus) || 'new',
+        note: String(data.note || ''),
+        utmSource: String(data.utmSource || 'direct'),
+        createdAt: toMillis(data.createdAt),
+        updatedAt: toMillis(data.updatedAt),
+      });
+    });
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'trialLeads');
+  }
+}
+
+export async function adminUpdateTrialLead(
+  leadId: string,
+  patch: { status?: TrialLeadStatus; note?: string }
+): Promise<void> {
+  const safeId = sanitizeId(leadId);
+  const path = `trialLeads/${safeId}`;
+  try {
+    const updatePayload: Record<string, unknown> = {
+      updatedAt: serverTimestamp(),
+    };
+    if (patch.status !== undefined) updatePayload.status = patch.status;
+    if (patch.note !== undefined) updatePayload.note = patch.note.trim().slice(0, 500);
+    await updateDoc(doc(db, 'trialLeads', safeId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteTrialLead(leadId: string): Promise<void> {
+  const safeId = sanitizeId(leadId);
+  const path = `trialLeads/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'trialLeads', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

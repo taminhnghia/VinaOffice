@@ -502,3 +502,20 @@ export interface CmsConfigData {
   updatedAt: number;
 }
 
+export type TrialLeadSource = 'landing_hero' | 'landing_modal' | 'landing_template' | 'workspace_prompt';
+export type TrialLeadStatus = 'new' | 'contacted' | 'converted' | 'unsubscribed';
+
+export interface TrialLeadItem {
+  id: string;
+  email: string;
+  source: TrialLeadSource;
+  templateId: string;
+  lang: AppLanguage;
+  status: TrialLeadStatus;
+  note: string;
+  utmSource: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+

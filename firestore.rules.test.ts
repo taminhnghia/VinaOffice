@@ -129,4 +129,19 @@ export const DIRTY_DOZEN_TESTS: DirtyDozenCase[] = [
     path: '/documents/doc_team_12',
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 16,
+    name: 'Non-Admin Trial Leads PII List/Read Scraping',
+    operation: 'list',
+    path: '/trialLeads',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 17,
+    name: 'Trial Lead Status/Note Spoofing or Invalid Email on Create',
+    operation: 'create',
+    path: '/trialLeads/lead_spoof_17',
+    expected: 'PERMISSION_DENIED',
+    payload: { email: 'not-an-email', status: 'converted', note: 'fake admin note' },
+  },
 ];

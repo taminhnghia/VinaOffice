@@ -10,6 +10,7 @@
 7. **Temporal Integrity**: All `createdAt` and `updatedAt` timestamps must equal `request.time`.
 8. **Terminal State Lock**: `/supportTickets/{ticketId}` cannot be mutated by non-admins once `status == 'resolved'`. Admins can triage/resolve/reopen tickets across all members.
 9. **Bounded Payloads & Path Hardening**: Every single-doc path variable uses `isValidId()`, every string enforces `.size()`, numeric prices are bounded (`0..10000000`), and `collaboratorEmails` is bounded to `<= 20`.
+10. **Trial Leads PII Dropbox Isolation**: `/trialLeads/{leadId}` accepts strictly validated `create` submissions (valid email regex, `status == 'new'`, `note == ''`, server timestamp `request.time`) from landing page visitors, while `get`, `list`, `update`, and `delete` are strictly restricted to verified admins (`isAdmin()`).
 
 ## 2. Adversarial Attack Payloads (All Must Return PERMISSION_DENIED)
 1. **Shadow Field Injection on Document Create**: Adding `{ isVerified: true }` alongside valid fields.
@@ -27,3 +28,5 @@
 13. **Orphaned Comment Injection**: Creating `/documents/nonexistent_doc/comments/c1` where parent doc does not exist.
 14. **Terminal Support Ticket Re-open**: Non-admin updating `/supportTickets/t1` when existing `status == "resolved"`.
 15. **Unverified Email Spoofing**: User with `email_verified: false` attempting to access a document via `collaboratorEmails` or admin email match.
+16. **Trial Leads PII Scraping**: Unauthenticated or non-admin user attempting `get` or `list` on `/trialLeads`.
+17. **Trial Lead Status/Note Spoofing**: Visitor creating `/trialLeads/lead_1` with `status: "converted"` or non-empty `note` or malformed email.

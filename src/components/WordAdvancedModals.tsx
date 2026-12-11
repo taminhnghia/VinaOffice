@@ -320,7 +320,7 @@ export const WordInteractiveRuler: React.FC<WordInteractiveRulerProps> = ({
   return (
     <div
       style={{ maxWidth: `${widthPx}px` }}
-      className="no-print mx-auto w-full mb-2 flex items-center gap-1 select-none relative"
+      className="no-print mx-auto w-full mb-2 flex items-center gap-1 select-none relative z-10"
       onMouseDown={(e) => {
         if ((e.target as HTMLElement).tagName !== 'INPUT' && (e.target as HTMLElement).tagName !== 'SELECT') {
           e.preventDefault();

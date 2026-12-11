@@ -4,9 +4,12 @@ import {
   AlertTriangle,
   BadgeCheck,
   CheckCircle2,
+  Copy,
   Crown,
+  Download,
   FileStack,
   Loader2,
+  Mail,
   Megaphone,
   RefreshCw,
   Save,
@@ -15,8 +18,10 @@ import {
   ShieldAlert,
   ShieldCheck,
   Ticket,
+  Trash2,
   UserCheck,
   UserCog,
+  UserPlus,
   Users,
   UserX,
 } from 'lucide-react';
@@ -26,15 +31,20 @@ import type {
   CmsConfigData,
   SubscriptionPlanId,
   SupportTicketItem,
+  TrialLeadItem,
+  TrialLeadStatus,
   UserAccountProfile,
   UserRole,
 } from '../types';
 import {
   adminCountCloudDocuments,
+  adminDeleteTrialLead,
   adminLoadAdminMembers,
   adminLoadAllTickets,
+  adminLoadAllTrialLeads,
   adminLoadAllUsers,
   adminUpdateTicketStatus,
+  adminUpdateTrialLead,
   adminUpdateUserAccount,
   getPlanDisplayLabel,
   isSuperAdminEmail,
@@ -49,13 +59,20 @@ interface AdminCmsViewProps {
   onCmsConfigSaved: (next: CmsConfigData) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'pricing_cms' | 'tickets';
+type AdminTab = 'overview' | 'leads' | 'users' | 'pricing_cms' | 'tickets';
 
 const PLAN_OPTIONS: { id: 'student_free' | 'basic' | 'pro' | 'enterprise'; vi: string; en: string }[] = [
   { id: 'student_free', vi: 'Miễn phí Sinh viên (0đ)', en: 'Student Free (0đ)' },
   { id: 'basic', vi: 'Cơ bản (19k/tháng)', en: 'Basic (19k/mo)' },
   { id: 'pro', vi: 'Chuyên nghiệp Pro (49k)', en: 'Pro (49k/mo)' },
   { id: 'enterprise', vi: 'Doanh nghiệp (129k)', en: 'Enterprise (129k/mo)' },
+];
+
+const LEAD_STATUS_OPTIONS: { id: TrialLeadStatus; vi: string; en: string; cls: string }[] = [
+  { id: 'new', vi: 'Mới (Chưa liên hệ)', en: 'New', cls: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/50 dark:text-blue-300 dark:border-blue-800' },
+  { id: 'contacted', vi: 'Đã gửi Upsell', en: 'Contacted', cls: 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800' },
+  { id: 'converted', vi: 'Đã nâng gói', en: 'Converted', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800' },
+  { id: 'unsubscribed', vi: 'Không nhu cầu', en: 'Unsubscribed', cls: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700' },
 ];
 
 export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
@@ -69,9 +86,12 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const [users, setUsers] = useState<UserAccountProfile[]>([]);
   const [admins, setAdmins] = useState<AdminMemberRecord[]>([]);
   const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
+  const [leads, setLeads] = useState<TrialLeadItem[]>([]);
   const [cloudDocsCount, setCloudDocsCount] = useState(0);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [busyTicketId, setBusyTicketId] = useState<string | null>(null);
+  const [busyLeadId, setBusyLeadId] = useState<string | null>(null);
+  const [leadNoteDrafts, setLeadNoteDrafts] = useState<Record<string, string>>({});
   const [toast, setToast] = useState('');
 
   // Filters
@@ -79,6 +99,8 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const [roleFilter, setRoleFilter] = useState<'all' | 'admin' | 'member'>('all');
   const [planFilter, setPlanFilter] = useState<'all' | 'student_free' | 'basic' | 'pro' | 'enterprise'>('all');
   const [ticketFilter, setTicketFilter] = useState<'all' | 'open' | 'resolved'>('all');
+  const [leadSearch, setLeadSearch] = useState('');
+  const [leadStatusFilter, setLeadStatusFilter] = useState<'all' | TrialLeadStatus>('all');
 
   // CMS Config Draft
   const [draftConfig, setDraftConfig] = useState<CmsConfigData>(cmsConfig);
@@ -96,10 +118,11 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const refreshAll = async () => {
     setLoading(true);
     try {
-      const [uList, aList, tList, docCount] = await Promise.all([
+      const [uList, aList, tList, lList, docCount] = await Promise.all([
         adminLoadAllUsers(),
         adminLoadAdminMembers(),
         adminLoadAllTickets(),
+        adminLoadAllTrialLeads().catch(() => [] as TrialLeadItem[]),
         adminCountCloudDocuments(),
       ]);
       const adminUidSet = new Set(aList.map((a) => a.uid));
@@ -112,6 +135,12 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       setUsers(mergedUsers);
       setAdmins(aList);
       setTickets(tList);
+      setLeads(lList);
+      const nextDrafts: Record<string, string> = {};
+      lList.forEach((l) => {
+        nextDrafts[l.id] = l.note;
+      });
+      setLeadNoteDrafts(nextDrafts);
       setCloudDocsCount(docCount);
     } catch (err) {
       console.error(err);
@@ -141,8 +170,10 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       planCounts.enterprise * cmsConfig.enterprisePriceMonthly;
     const paidUsers = planCounts.basic + planCounts.pro + planCounts.enterprise;
     const openTickets = tickets.filter((t) => t.status === 'open').length;
-    return { planCounts, adminCount, suspendedCount, mrr, paidUsers, openTickets };
-  }, [users, tickets, cmsConfig]);
+    const newLeads = leads.filter((l) => l.status === 'new').length;
+    const convertedLeads = leads.filter((l) => l.status === 'converted').length;
+    return { planCounts, adminCount, suspendedCount, mrr, paidUsers, openTickets, newLeads, convertedLeads };
+  }, [users, tickets, leads, cmsConfig]);
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {
@@ -163,6 +194,94 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const filteredTickets = useMemo(() => {
     return tickets.filter((tk) => (ticketFilter === 'all' ? true : tk.status === ticketFilter));
   }, [tickets, ticketFilter]);
+
+  const filteredLeads = useMemo(() => {
+    return leads.filter((l) => {
+      if (leadStatusFilter !== 'all' && l.status !== leadStatusFilter) return false;
+      if (leadSearch.trim()) {
+        const q = leadSearch.toLowerCase();
+        return (
+          l.email.toLowerCase().includes(q) ||
+          l.templateId.toLowerCase().includes(q) ||
+          l.utmSource.toLowerCase().includes(q) ||
+          l.note.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [leads, leadStatusFilter, leadSearch]);
+
+  const handleUpdateLead = async (lead: TrialLeadItem, patch: { status?: TrialLeadStatus; note?: string }) => {
+    setBusyLeadId(lead.id);
+    try {
+      await adminUpdateTrialLead(lead.id, patch);
+      setLeads((prev) =>
+        prev.map((item) =>
+          item.id === lead.id
+            ? {
+                ...item,
+                ...(patch.status !== undefined ? { status: patch.status } : {}),
+                ...(patch.note !== undefined ? { note: patch.note } : {}),
+                updatedAt: Date.now(),
+              }
+            : item
+        )
+      );
+      showToast(lang === 'vi' ? `Đã cập nhật lead ${lead.email}` : `Updated lead ${lead.email}`);
+    } catch (err) {
+      console.error(err);
+      showToast(lang === 'vi' ? 'Không thể cập nhật lead.' : 'Failed to update lead.');
+    } finally {
+      setBusyLeadId(null);
+    }
+  };
+
+  const handleDeleteLead = async (lead: TrialLeadItem) => {
+    setBusyLeadId(lead.id);
+    try {
+      await adminDeleteTrialLead(lead.id);
+      setLeads((prev) => prev.filter((item) => item.id !== lead.id));
+      showToast(lang === 'vi' ? `Đã xóa ${lead.email}` : `Deleted ${lead.email}`);
+    } catch (err) {
+      console.error(err);
+      showToast(lang === 'vi' ? 'Không thể xóa lead.' : 'Failed to delete lead.');
+    } finally {
+      setBusyLeadId(null);
+    }
+  };
+
+  const handleExportLeadsCsv = () => {
+    const header = ['Email', 'Trạng thái', 'Nguồn', 'Mẫu khởi tạo', 'UTM / Referrer', 'Ghi chú Upsell', 'Thời gian đăng ký'];
+    const rows = filteredLeads.map((l) => [
+      l.email,
+      LEAD_STATUS_OPTIONS.find((s) => s.id === l.status)?.vi || l.status,
+      l.source,
+      l.templateId,
+      l.utmSource,
+      l.note,
+      new Date(l.createdAt).toLocaleString('vi-VN'),
+    ]);
+    const csv =
+      '\uFEFF' +
+      [header, ...rows]
+        .map((cols) => cols.map((c) => `"${String(c || '').replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `VinaOffice_Email_DungThu_Upsell_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(lang === 'vi' ? `Đã xuất ${filteredLeads.length} email ra file CSV!` : `Exported ${filteredLeads.length} leads to CSV!`);
+  };
+
+  const handleCopyAllLeadEmails = () => {
+    const unique = Array.from(new Set(filteredLeads.map((l) => l.email)));
+    if (unique.length === 0) return;
+    navigator.clipboard?.writeText(unique.join(', ')).catch(() => {});
+    showToast(lang === 'vi' ? `Đã sao chép ${unique.length} email để gửi Upsell!` : `Copied ${unique.length} emails!`);
+  };
 
   const handleUpdateUser = async (
     target: UserAccountProfile,
@@ -291,6 +410,11 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
           [
             { id: 'overview', icon: ShieldCheck, label: lang === 'vi' ? 'Tổng quan' : 'Overview' },
             {
+              id: 'leads',
+              icon: UserPlus,
+              label: `${lang === 'vi' ? 'Email Dùng thử & Upsell' : 'Trial Leads'} (${leads.length})`,
+            },
+            {
               id: 'users',
               icon: Users,
               label: `${lang === 'vi' ? 'Thành viên & Phân quyền' : 'Members & RBAC'} (${users.length})`,
@@ -375,14 +499,24 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
 
                 <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                   <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>{lang === 'vi' ? 'Phiếu hỗ trợ đang mở' : 'Open Support Tickets'}</span>
-                    <Ticket className="w-4 h-4 text-amber-600" />
+                    <span>{lang === 'vi' ? 'Email Dùng thử (Upsell)' : 'Trial Leads'}</span>
+                    <UserPlus className="w-4 h-4 text-blue-600" />
                   </div>
-                  <div className="text-3xl font-bold text-slate-900 dark:text-white mt-2 tabular-nums">
-                    {metrics.openTickets}
+                  <div className="text-3xl font-bold text-blue-700 dark:text-blue-400 mt-2 tabular-nums">
+                    {leads.length}
                   </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    {tickets.length} {lang === 'vi' ? 'tổng phiếu trong hệ thống' : 'total tickets'}
+                  <div className="text-xs text-slate-500 mt-1 flex items-center justify-between gap-2">
+                    <span>
+                      {metrics.newLeads} {lang === 'vi' ? 'mới' : 'new'} · {metrics.convertedLeads}{' '}
+                      {lang === 'vi' ? 'đã nâng gói' : 'converted'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setTab('leads')}
+                      className="text-blue-600 dark:text-blue-400 font-semibold hover:underline"
+                    >
+                      {lang === 'vi' ? 'Mở CRM →' : 'Open →'}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -480,6 +614,203 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                       : `Roles are strictly enforced at the Firestore Security Rules layer.`}
                   </div>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 1.5: TRIAL LEADS & UPSELL CRM */}
+          {tab === 'leads' && (
+            <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                      <UserPlus className="w-4 h-4 text-blue-600" />
+                      <span>
+                        {lang === 'vi'
+                          ? 'Kho Email Dùng thử 1 chạm (Firestore /trialLeads)'
+                          : '1-Tap Trial Email Leads (Firestore /trialLeads)'}
+                      </span>
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {lang === 'vi'
+                        ? 'Mọi email khách nhập ở trang giới thiệu để dùng thử 1 chạm đều tự động lưu bảo mật tại đây để chăm sóc & Upsell gói Cơ bản / Pro / Doanh nghiệp.'
+                        : 'Every email submitted for 1-tap free trial is saved here automatically for upsell outreach.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyAllLeadEmails}
+                      disabled={filteredLeads.length === 0}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200 disabled:opacity-40"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{lang === 'vi' ? 'Chép danh sách Email' : 'Copy Emails'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportLeadsCsv}
+                      disabled={filteredLeads.length === 0}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-40"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Xuất Excel (.CSV)' : 'Export CSV'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      value={leadSearch}
+                      onChange={(e) => setLeadSearch(e.target.value)}
+                      placeholder={lang === 'vi' ? 'Tìm email, mẫu văn bản, nguồn UTM, ghi chú...' : 'Search email, template, note...'}
+                      className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
+                  </div>
+                  <select
+                    value={leadStatusFilter}
+                    onChange={(e) => setLeadStatusFilter(e.target.value as typeof leadStatusFilter)}
+                    className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  >
+                    <option value="all">{lang === 'vi' ? `Tất cả trạng thái (${leads.length})` : `All (${leads.length})`}</option>
+                    {LEAD_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {lang === 'vi' ? opt.vi : opt.en}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 text-left">
+                    <tr>
+                      <th className="px-4 py-3 font-medium">Email khách dùng thử</th>
+                      <th className="px-4 py-3 font-medium">Nguồn &amp; Thời gian</th>
+                      <th className="px-4 py-3 font-medium">Trạng thái Upsell</th>
+                      <th className="px-4 py-3 font-medium">Ghi chú CSKH</th>
+                      <th className="px-4 py-3 font-medium text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {filteredLeads.map((lead) => {
+                      const isBusy = busyLeadId === lead.id;
+                      const stMeta = LEAD_STATUS_OPTIONS.find((s) => s.id === lead.status) || LEAD_STATUS_OPTIONS[0];
+                      const mailSubject = encodeURIComponent('Ưu đãi nâng cấp VinaOffice AI — Tặng ưu đãi gói Cơ bản 19k & Pro');
+                      const mailBody = encodeURIComponent(
+                        `Chào bạn,\n\nCảm ơn bạn đã trải nghiệm dùng thử VinaOffice AI (VinaDoc · VinaSheet · VinaSlide).\nHiện hệ thống đang có ưu đãi đặc biệt khi nâng cấp lên Gói Cơ bản (${cmsConfig.basicPriceMonthly.toLocaleString('vi-VN')}đ/tháng) hoặc Gói Pro (${cmsConfig.proPriceMonthly.toLocaleString('vi-VN')}đ/tháng) — mở khóa lưu trữ Cloud, đồng bộ đa thiết bị và toàn bộ trợ lý AI văn phòng.\n\nBạn cần hỗ trợ kích hoạt hoặc xuất hóa đơn VAT, hãy phản hồi ngay email này nhé!\n\nTrân trọng,\nĐội ngũ VinaOffice AI`
+                      );
+                      return (
+                        <tr key={lead.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-slate-900 dark:text-white">{lead.email}</div>
+                            <div className="text-[11px] text-slate-500">
+                              Mẫu: <span className="font-mono">{lead.templateId || 'hub'}</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-[11px] text-slate-600 dark:text-slate-300">
+                            <div className="font-medium">
+                              {lead.source === 'landing_template'
+                                ? 'Bấm dùng thử Mẫu'
+                                : lead.source === 'landing_modal'
+                                ? 'Popup Dùng thử'
+                                : 'Ô Email 1 chạm'}
+                            </div>
+                            <div className="text-slate-400">
+                              {new Date(lead.createdAt).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US')} · {lead.utmSource}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <select
+                              disabled={isBusy}
+                              value={lead.status}
+                              onChange={(e) => handleUpdateLead(lead, { status: e.target.value as TrialLeadStatus })}
+                              className={`px-2 py-1 rounded border text-xs font-semibold ${stMeta.cls}`}
+                            >
+                              {LEAD_STATUS_OPTIONS.map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {lang === 'vi' ? opt.vi : opt.en}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-4 py-3 min-w-[180px]">
+                            <input
+                              value={leadNoteDrafts[lead.id] ?? lead.note}
+                              onChange={(e) =>
+                                setLeadNoteDrafts((prev) => ({ ...prev, [lead.id]: e.target.value }))
+                              }
+                              onBlur={() => {
+                                const draft = (leadNoteDrafts[lead.id] ?? lead.note).trim();
+                                if (draft !== lead.note) {
+                                  void handleUpdateLead(lead, { note: draft });
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  (e.target as HTMLInputElement).blur();
+                                }
+                              }}
+                              maxLength={500}
+                              placeholder="Nhập ghi chú tư vấn (Enter lưu)..."
+                              className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <a
+                                href={`mailto:${lead.email}?subject=${mailSubject}&body=${mailBody}`}
+                                onClick={() => {
+                                  if (lead.status === 'new') {
+                                    void handleUpdateLead(lead, { status: 'contacted' });
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold"
+                                title="Mở trình gửi Email với mẫu Upsell soạn sẵn"
+                              >
+                                <Mail className="w-3 h-3" />
+                                <span>Upsell</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(lead.email).catch(() => {});
+                                  showToast(`Đã chép ${lead.email}`);
+                                }}
+                                className="p-1.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                                title="Sao chép email"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleDeleteLead(lead)}
+                                className="p-1.5 rounded border border-red-200 dark:border-red-900 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-600"
+                                title="Xóa lead"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredLeads.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
+                          {lang === 'vi'
+                            ? 'Chưa có email dùng thử nào được ghi nhận. Khi khách nhập email dùng thử 1 chạm ở trang chủ, hệ thống sẽ tự động lưu tại đây.'
+                            : 'No trial email leads yet.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}

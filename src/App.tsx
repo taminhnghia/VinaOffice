@@ -12,7 +12,9 @@ import {
   Cloud,
   CloudOff,
   Command,
+  Copy,
   Crown,
+  ExternalLink,
   Eraser,
   FileDiff,
   FileSpreadsheet,
@@ -59,7 +61,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth, formatFriendlyCloudError, googleProvider } from './firebase';
+import { auth, FIREBASE_AUTH_SETTINGS_URL, formatFriendlyCloudError, googleProvider } from './firebase';
 import { t } from './i18n';
 import type {
   AppLanguage,
@@ -97,6 +99,7 @@ import {
   loadCloudSupportTickets,
   loadCloudVersions,
   loadCmsConfig,
+  recordTrialLead,
   saveCloudVersion,
   subscribeDocComments,
   subscribeUserDocuments,
@@ -228,6 +231,8 @@ function VinaOfficeApp() {
   const [cmsConfig, setCmsConfig] = useState<CmsConfigData>(DEFAULT_CMS_CONFIG);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authDomainBlocked, setAuthDomainBlocked] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
   // Navigation & UI State (Default to Sales Landing Page on entry unless opening a shared doc or ?view=app)
   const [trialEmail, setTrialEmail] = useState<string>(() => {
@@ -932,9 +937,14 @@ function VinaOfficeApp() {
 
   const handleGoogleSignIn = async () => {
     setAuthError('');
+    setAuthDomainBlocked(false);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      if (raw.toLowerCase().includes('unauthorized-domain')) {
+        setAuthDomainBlocked(true);
+      }
       setAuthError(formatFriendlyCloudError(err, lang));
     }
   };
@@ -2014,20 +2024,21 @@ function VinaOfficeApp() {
   if (section === 'landing') {
     const enterWorkspace = (email?: string, templateId?: string) => {
       const cleanedEmail = (email || '').trim();
-      if (cleanedEmail && cleanedEmail !== trialEmail) {
-        setTrialEmail(cleanedEmail);
-        try {
-          localStorage.setItem('vinaoffice_trial_email', cleanedEmail);
-        } catch {
-          // ignore storage error
+      if (cleanedEmail) {
+        if (cleanedEmail !== trialEmail) {
+          setTrialEmail(cleanedEmail);
+          try {
+            localStorage.setItem('vinaoffice_trial_email', cleanedEmail);
+          } catch {
+            // ignore storage error
+          }
         }
-        // Record 1-tap email trial lead silently in background without blocking workspace entry
-        void handleSubmitTicket(
-          `[Dùng thử 1 chạm] ${cleanedEmail}`,
-          `Email đăng ký dùng thử nhanh: ${cleanedEmail}\nMẫu khởi tạo: ${templateId || 'Không gian làm việc chính'}`,
-          'normal'
-        ).catch(() => {
-          // ignore background lead log error
+        // Always persist 1-tap email trial lead directly to Firestore /trialLeads for Admin CMS Upsell CRM
+        void recordTrialLead({
+          email: cleanedEmail,
+          source: templateId ? 'landing_template' : 'landing_hero',
+          templateId: templateId || 'hub',
+          lang,
         });
       }
       setSection('hub');
@@ -2263,7 +2274,48 @@ function VinaOfficeApp() {
               <LogIn className="w-3.5 h-3.5" />
               <span>{t(lang, 'signInGoogle')}</span>
             </button>
-            {authError && <p className="text-[11px] text-red-600 px-1">{authError}</p>}
+            {authError && (
+              <div className="p-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 space-y-1.5">
+                <p className="text-[11px] text-red-700 dark:text-red-300 leading-snug">{authError}</p>
+                {authDomainBlocked && typeof window !== 'undefined' && (
+                  <div className="space-y-1.5 pt-1 border-t border-red-200/70 dark:border-red-900">
+                    <div className="text-[10px] text-slate-600 dark:text-slate-300">
+                      {lang === 'vi'
+                        ? 'Thêm tên miền này vào Firebase Auth → Settings → Authorized domains:'
+                        : 'Add this domain to Firebase Auth → Settings → Authorized domains:'}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <code className="flex-1 px-1.5 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-800 dark:text-slate-200 truncate">
+                        {window.location.hostname}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(window.location.hostname).catch(() => {});
+                          setCopiedDomain(true);
+                          setTimeout(() => setCopiedDomain(false), 2000);
+                        }}
+                        className="px-1.5 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Copy className="w-2.5 h-2.5" />
+                        <span>{copiedDomain ? 'Đã chép' : 'Chép'}</span>
+                      </button>
+                    </div>
+                    <a
+                      href={FIREBASE_AUTH_SETTINGS_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 dark:text-blue-400 hover:underline"
+                    >
+                      <ExternalLink className="w-2.5 h-2.5" />
+                      <span>
+                        {lang === 'vi' ? 'Mở Firebase Auth Authorized Domains' : 'Open Firebase Auth Settings'}
+                      </span>
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

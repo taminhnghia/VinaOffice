@@ -4297,7 +4297,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       )}
 
       {/* Authentic Microsoft Word Blue Ribbon Tab Bar — Single-Row Clean & Scrollable on Mobile */}
-      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center justify-between gap-1.5 px-2 sm:px-3 pt-1.5 bg-[#2B579A] text-white shrink-0 relative z-30`}>
+      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center justify-between gap-1.5 px-2 sm:px-3 pt-1.5 bg-[#2B579A] text-white shrink-0 relative z-[45]`}>
         <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
           {/* Quick Access Toolbar (Undo / Redo / Page Break — always accessible on every Ribbon tab!) */}
           <div
@@ -4501,7 +4501,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         }}
         className={`word-ribbon-tray no-print ${
           deepFocusMode ? 'hidden' : mobileToolsOpen ? 'flex' : 'hidden md:flex'
-        } flex-nowrap md:flex-wrap items-stretch gap-x-2.5 gap-y-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-20 overflow-x-auto md:overflow-visible no-scrollbar`}
+        } flex-nowrap md:flex-wrap items-stretch gap-x-2.5 gap-y-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-40 overflow-x-auto md:overflow-visible no-scrollbar`}
       >
         {ribbonTab === 'home' && (
           <>

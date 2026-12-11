@@ -160,6 +160,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTrialLead(data) {
+      return data.keys().hasAll(['email', 'source', 'templateId', 'lang', 'status', 'note', 'utmSource', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'source', 'templateId', 'lang', 'status', 'note', 'utmSource', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.source in ['landing_hero', 'landing_modal', 'landing_template', 'workspace_prompt']
+        && data.templateId is string && data.templateId.size() <= 80
+        && data.lang in ['vi', 'en']
+        && data.status in ['new', 'contacted', 'converted', 'unsubscribed']
+        && data.note is string && data.note.size() <= 500
+        && data.utmSource is string && data.utmSource.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
@@ -363,6 +378,27 @@ service cloud.firestore {
           )
         );
       allow delete: if isAdmin() && isValidId(ticketId);
+    }
+
+    // --- Collection: /trialLeads/{leadId} (Write-only public lead dropbox, Admin-only read/manage) ---
+    match /trialLeads/{leadId} {
+      allow get: if isAdmin() && isValidId(leadId);
+      allow list: if isAdmin();
+      allow create: if isValidId(leadId)
+        && isValidTrialLead(incoming())
+        && incoming().status == 'new'
+        && incoming().note == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(leadId)
+        && isValidTrialLead(incoming())
+        && incoming().email == existing().email
+        && incoming().source == existing().source
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(leadId);
     }
 
     // --- Connection validation sentinel (read-only) ---

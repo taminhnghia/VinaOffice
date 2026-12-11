@@ -134,9 +134,10 @@ export function formatFriendlyCloudError(error: unknown, lang: 'vi' | 'en' = 'vi
       : 'Unable to reach Firestore server. Check your network and retry.';
   }
   if (lower.includes('unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
     return lang === 'vi'
-      ? 'Tên miền hiện tại chưa được cấp phép đăng nhập Google trong Firebase Auth.'
-      : 'Current domain is not authorized in Firebase Auth.';
+      ? `Tên miền "${host || 'hiện tại'}" chưa được cấp phép đăng nhập Google trong Firebase Auth.`
+      : `Domain "${host || 'current'}" is not authorized in Firebase Auth.`;
   }
   if (lower.includes('popup-blocked')) {
     return lang === 'vi'
@@ -145,6 +146,9 @@ export function formatFriendlyCloudError(error: unknown, lang: 'vi' | 'en' = 'vi
   }
   return lang === 'vi' ? `Lỗi đồng bộ đám mây: ${raw.slice(0, 160)}` : `Cloud sync error: ${raw.slice(0, 160)}`;
 }
+
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
 
 async function testConnection() {
   try {
