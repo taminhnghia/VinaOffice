@@ -249,7 +249,7 @@ function VinaOfficeApp() {
   const [authDomainBlocked, setAuthDomainBlocked] = useState(false);
   const [copiedDomain, setCopiedDomain] = useState(false);
 
-  // Navigation & UI State (Default to Sales Landing Page on entry unless opening a shared doc or ?view=app)
+  // Navigation & UI State (Activated members bypass Sales Landing Page and enter Workspace directly)
   const [trialEmail, setTrialEmail] = useState<string>(() => {
     try {
       return localStorage.getItem('vinaoffice_trial_email') || '';
@@ -257,14 +257,29 @@ function VinaOfficeApp() {
       return '';
     }
   });
+  const userManuallyOpenedLandingRef = useRef<boolean>(false);
   const [section, setSection] = useState<MainSection>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('view') === 'sales' || params.get('sales') === '1') {
+        userManuallyOpenedLandingRef.current = true;
+        return 'landing';
+      }
       if (params.get('view') === 'app' || params.get('doc')) {
         return 'hub';
       }
+      const isMemberActivated =
+        localStorage.getItem('vinaoffice_member_activated') === '1' ||
+        Boolean((localStorage.getItem('vinaoffice_trial_email') || '').trim());
+      const isStandalonePwa =
+        typeof window !== 'undefined' &&
+        (window.matchMedia('(display-mode: standalone)').matches ||
+          (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+      if (isMemberActivated || isStandalonePwa) {
+        return 'hub';
+      }
     } catch {
-      // ignore URL parsing errors
+      // ignore URL/storage parsing errors
     }
     return 'landing';
   });
@@ -441,6 +456,19 @@ function VinaOfficeApp() {
         } else if (profileRes.status === 'rejected') {
           setSyncError(formatFriendlyCloudError(profileRes.reason, lang));
         }
+        const isActiveMember = resolvedProfile ? resolvedProfile.accountStatus !== 'suspended' : true;
+        try {
+          if (isActiveMember) {
+            localStorage.setItem('vinaoffice_member_activated', '1');
+          } else {
+            localStorage.removeItem('vinaoffice_member_activated');
+          }
+        } catch {
+          // ignore storage error
+        }
+        if (isActiveMember && !userManuallyOpenedLandingRef.current) {
+          setSection((curr) => (curr === 'landing' ? 'hub' : curr));
+        }
         if (adminRes.status === 'fulfilled') {
           setIsAdmin(adminRes.value.isAdmin || resolvedProfile?.role === 'admin');
           setIsSuperAdmin(adminRes.value.isSuperAdmin);
@@ -458,6 +486,11 @@ function VinaOfficeApp() {
         setIsAdmin(false);
         setIsSuperAdmin(false);
         setAdminPermissions([]);
+        try {
+          localStorage.removeItem('vinaoffice_member_activated');
+        } catch {
+          // ignore
+        }
         setSection((curr) => (curr === 'admin' ? 'hub' : curr));
       }
     });
@@ -998,6 +1031,11 @@ function VinaOfficeApp() {
 
   const handleSignOut = async () => {
     await signOut(auth);
+    try {
+      localStorage.removeItem('vinaoffice_member_activated');
+    } catch {
+      // ignore
+    }
     setActiveDocId(null);
     setSharedLinkDoc(null);
   };
@@ -2310,6 +2348,7 @@ function VinaOfficeApp() {
           lang,
         });
       }
+      userManuallyOpenedLandingRef.current = false;
       setSection('hub');
       try {
         const url = new URL(window.location.href);
@@ -2439,6 +2478,7 @@ function VinaOfficeApp() {
                 key={item.id}
                 type="button"
                 onClick={() => {
+                  userManuallyOpenedLandingRef.current = item.id === 'landing';
                   setSection(item.id);
                   setMobileMenuOpen(false);
                 }}
@@ -3055,7 +3095,10 @@ function VinaOfficeApp() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setSection('landing')}
+                        onClick={() => {
+                          userManuallyOpenedLandingRef.current = true;
+                          setSection('landing');
+                        }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11.5px] font-semibold transition-colors"
                       >
                         <Megaphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
