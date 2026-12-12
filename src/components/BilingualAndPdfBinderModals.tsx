@@ -86,6 +86,92 @@ export const BilingualContractModal: React.FC<{
   const [rightTitle, setRightTitle] = useState('SERVICE SUPPLY AGREEMENT');
   const [clauses, setClauses] = useState<BilingualClauseRow[]>([]);
 
+  const [translateInfo, setTranslateInfo] = useState<string>('');
+
+  const parseContractLines = (raw: string) => {
+    const paragraphs = raw
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 1);
+    let secCount = 0;
+    return paragraphs.map((p, i) => {
+      const m = p.match(/^(Điều\s+\d+|Article\s+\d+|Section\s+\d+|Mục\s+\d+|Chương\s+[IVX\d]+|\d+\.\d*\.?)/i);
+      const clauseNo =
+        i === 0 && !m && p.length < 140
+          ? 'Tiêu đề / Title'
+          : m
+          ? m[1].replace(/\.$/, '')
+          : `Điều ${++secCount} / Art. ${secCount}`;
+      return { clauseNo, leftText: p };
+    });
+  };
+
+  const translateBrowserBatch = async (texts: string[], sl: string, tl: string): Promise<string[]> => {
+    if (texts.length === 0) return [];
+    if (sl === tl) return texts;
+    const mapCode = (c: string) => (c === 'zh' ? 'zh-CN' : c);
+    const singleGtx = async (s: string): Promise<string> => {
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+        mapCode(sl)
+      )}&tl=${encodeURIComponent(mapCode(tl))}&dt=t&q=${encodeURIComponent(s)}`;
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const payload = (await resp.json()) as unknown[];
+      if (!Array.isArray(payload) || !Array.isArray(payload[0])) return s;
+      return (payload[0] as unknown[])
+        .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+        .join('')
+        .trim();
+    };
+
+    const SEP = '\n[[[SEG]]]\n';
+    const batches: { indices: number[]; joined: string }[] = [];
+    let curIdx: number[] = [];
+    let curParts: string[] = [];
+    let curLen = 0;
+    for (let i = 0; i < texts.length; i += 1) {
+      const t = texts[i].slice(0, 2600);
+      if (curParts.length > 0 && curLen + t.length + SEP.length > 3000) {
+        batches.push({ indices: curIdx, joined: curParts.join(SEP) });
+        curIdx = [];
+        curParts = [];
+        curLen = 0;
+      }
+      curIdx.push(i);
+      curParts.push(t);
+      curLen += t.length + SEP.length;
+    }
+    if (curParts.length > 0) batches.push({ indices: curIdx, joined: curParts.join(SEP) });
+
+    const out = new Array<string>(texts.length).fill('');
+    await Promise.all(
+      batches.map(async (b) => {
+        try {
+          const translated = await singleGtx(b.joined);
+          const parts = translated.split(/\s*\[\[\[\s*SEG\s*\]\]\]\s*/i);
+          if (parts.length === b.indices.length) {
+            b.indices.forEach((origI, j) => {
+              out[origI] = (parts[j] || '').trim() || texts[origI];
+            });
+            return;
+          }
+        } catch {
+          // fallback parallel per item
+        }
+        await Promise.all(
+          b.indices.map(async (origI) => {
+            try {
+              out[origI] = await singleGtx(texts[origI].slice(0, 2600));
+            } catch {
+              out[origI] = texts[origI];
+            }
+          })
+        );
+      })
+    );
+    return out;
+  };
+
   const handleSelectDoc = (id: string) => {
     setSelectedDocId(id);
     const found = wordDocs.find((d) => d.id === id);
@@ -95,31 +181,115 @@ export const BilingualContractModal: React.FC<{
     }
   };
 
-  const handleTranslateAi = async () => {
+  const handleTranslateAi = async (fastMode = false) => {
     if (!content.trim()) return;
+    const t0 = performance.now();
     setLoading(true);
     setError(null);
+    setTranslateInfo('');
     try {
-      const res = await fetch('/api/ai/bilingual-contract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, content, sourceLang, targetLang }),
-      });
-      const raw = await res.text();
-      let data: { error?: string; bilingual?: { leftTitle: string; rightTitle: string; clauses: BilingualClauseRow[] } } = {};
-      try {
-        data = JSON.parse(raw);
-      } catch {
-        throw new Error('Máy chủ đang bận — bạn có thể dùng nút "Chia khung 2 cột 0đ" để tự điền bản dịch.');
+      // Fast mode: try direct browser batch first (~0.5-1s), fallback to API
+      if (fastMode) {
+        const parsed = parseContractLines(content);
+        const allInputs = [title || 'Hợp đồng', ...parsed.map((p) => p.leftText)];
+        const translatedAll = await translateBrowserBatch(allInputs, sourceLang, targetLang);
+        const sec = ((performance.now() - t0) / 1000).toFixed(1);
+        setLeftTitle((title || 'HỢP ĐỒNG').toUpperCase());
+        setRightTitle((translatedAll[0] || `${title} (${targetLang.toUpperCase()})`).toUpperCase());
+        setClauses(
+          parsed.map((item, idx) => ({
+            clauseNo: item.clauseNo,
+            leftText: item.leftText,
+            rightText: translatedAll[idx + 1] || item.leftText,
+          }))
+        );
+        setTranslateInfo(
+          isVi
+            ? `Dịch nhanh xong ${parsed.length} điều khoản trong ${sec} giây.`
+            : `Fast-translated ${parsed.length} clauses in ${sec}s.`
+        );
+        return;
       }
-      if (!res.ok) throw new Error(data.error || 'Lỗi dịch hợp đồng song ngữ');
-      if (data.bilingual) {
+
+      const controller = new AbortController();
+      const abortTimer = window.setTimeout(() => controller.abort(), 8500);
+      let res: Response | null = null;
+      let data: {
+        error?: string;
+        engine?: string;
+        bilingual?: { leftTitle: string; rightTitle: string; clauses: BilingualClauseRow[] };
+      } = {};
+      try {
+        res = await fetch('/api/ai/bilingual-contract', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, content, sourceLang, targetLang }),
+          signal: controller.signal,
+        });
+        const raw = await res.text();
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          data = {};
+        }
+      } catch {
+        res = null;
+      } finally {
+        window.clearTimeout(abortTimer);
+      }
+
+      if (res && res.ok && data.bilingual && Array.isArray(data.bilingual.clauses) && data.bilingual.clauses.length > 0) {
+        const sec = ((performance.now() - t0) / 1000).toFixed(1);
         setLeftTitle(data.bilingual.leftTitle);
         setRightTitle(data.bilingual.rightTitle);
         setClauses(data.bilingual.clauses);
+        setTranslateInfo(
+          data.engine === 'cloud_translate_fast' || data.engine === 'cloud_translate_free'
+            ? isVi
+              ? `Đã dịch song ngữ nhanh ${data.bilingual.clauses.length} điều khoản trong ${sec} giây.`
+              : `Translated ${data.bilingual.clauses.length} clauses in ${sec}s.`
+            : isVi
+            ? `Đã dịch pháp lý AI ${data.bilingual.clauses.length} điều khoản trong ${sec} giây.`
+            : `Legal AI translated ${data.bilingual.clauses.length} clauses in ${sec}s.`
+        );
+        return;
       }
+
+      // Batched parallel fallback (~0.5-1s total) if API timed out or unavailable
+      const parsed = parseContractLines(content);
+      const allInputs = [title || 'Hợp đồng', ...parsed.map((p) => p.leftText)];
+      const translatedAll = await translateBrowserBatch(allInputs, sourceLang, targetLang);
+      const sec = ((performance.now() - t0) / 1000).toFixed(1);
+      setLeftTitle((title || 'HỢP ĐỒNG').toUpperCase());
+      setRightTitle((translatedAll[0] || `${title} (${targetLang.toUpperCase()})`).toUpperCase());
+      setClauses(
+        parsed.map((item, idx) => ({
+          clauseNo: item.clauseNo,
+          leftText: item.leftText,
+          rightText: translatedAll[idx + 1] || item.leftText,
+        }))
+      );
+      setTranslateInfo(
+        isVi
+          ? `Đã dịch song ngữ nhanh ${parsed.length} điều khoản trong ${sec} giây.`
+          : `Translated ${parsed.length} clauses in ${sec}s.`
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể dịch song ngữ lúc này.');
+      const parsed = parseContractLines(content);
+      setLeftTitle((title || 'HỢP ĐỒNG').toUpperCase());
+      setRightTitle(`${(title || 'CONTRACT').toUpperCase()} (${targetLang.toUpperCase()})`);
+      setClauses(
+        parsed.map((item, i) => ({
+          clauseNo: item.clauseNo,
+          leftText: item.leftText,
+          rightText: `[Nhập bản dịch ${targetLang.toUpperCase()} cho mục ${i + 1}]`,
+        }))
+      );
+      setError(
+        err instanceof Error
+          ? `${err.message} — Đã tự chia khung 2 cột để bạn chỉnh trực tiếp.`
+          : 'Không thể dịch trực tuyến — đã tự chia khung 2 cột.'
+      );
     } finally {
       setLoading(false);
     }
@@ -127,16 +297,14 @@ export const BilingualContractModal: React.FC<{
 
   const handleBuildLocal2Col = () => {
     setError(null);
-    const paragraphs = content
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 2);
-    setLeftTitle(title.toUpperCase());
-    setRightTitle(`${title.toUpperCase()} (${targetLang.toUpperCase()})`);
+    setTranslateInfo(isVi ? 'Đã chia khung 2 cột 0đ tại máy.' : 'Split into 2 local columns.');
+    const parsed = parseContractLines(content);
+    setLeftTitle((title || 'HỢP ĐỒNG').toUpperCase());
+    setRightTitle(`${(title || 'CONTRACT').toUpperCase()} (${targetLang.toUpperCase()})`);
     setClauses(
-      paragraphs.map((p, i) => ({
-        clauseNo: i === 0 ? 'Tiêu đề / Header' : `Điều ${i} / Art. ${i}`,
-        leftText: p,
+      parsed.map((item, i) => ({
+        clauseNo: item.clauseNo,
+        leftText: item.leftText,
         rightText: `[Nhập bản dịch ${targetLang.toUpperCase()} cho mục ${i + 1}]`,
       }))
     );
@@ -267,25 +435,43 @@ export const BilingualContractModal: React.FC<{
               className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-xs leading-relaxed resize-none"
             />
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={loading || !content.trim()}
-                onClick={handleTranslateAi}
-                className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
-              >
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                {isVi ? 'Dịch 2 cột AI' : 'AI Translate'}
-              </button>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={loading || !content.trim()}
+                  onClick={() => handleTranslateAi(false)}
+                  className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  {loading ? (isVi ? 'Đang dịch...' : 'Translating...') : isVi ? 'Dịch pháp lý AI' : 'Legal AI'}
+                </button>
+                <button
+                  type="button"
+                  disabled={loading || !content.trim()}
+                  onClick={() => handleTranslateAi(true)}
+                  className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Languages className="w-4 h-4" />
+                  {isVi ? 'Dịch siêu tốc (~1s)' : 'Fast (~1s)'}
+                </button>
+              </div>
               <button
                 type="button"
                 disabled={!content.trim()}
                 onClick={handleBuildLocal2Col}
-                className="py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
+                className="w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold"
               >
-                {isVi ? 'Chia khung 2 cột 0đ' : 'Split 2-Col (0đ)'}
+                {isVi ? 'Chia khung 2 cột 0đ (Tự điền bản dịch)' : 'Split 2-Col (0đ Manual)'}
               </button>
             </div>
+
+            {translateInfo && !error && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{translateInfo}</span>
+              </div>
+            )}
 
             {error && (
               <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-1.5">
@@ -363,6 +549,23 @@ export const BilingualContractModal: React.FC<{
                       </div>
                     </div>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setClauses((prev) => [
+                        ...prev,
+                        {
+                          clauseNo: `Điều ${prev.length + 1} / Art. ${prev.length + 1}`,
+                          leftText: '',
+                          rightText: '',
+                        },
+                      ])
+                    }
+                    className="w-full py-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-blue-500 hover:text-blue-600 flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{isVi ? 'Thêm hàng điều khoản song ngữ' : 'Add bilingual clause row'}</span>
+                  </button>
                 </div>
               </>
             )}

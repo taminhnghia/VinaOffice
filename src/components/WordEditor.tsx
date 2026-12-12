@@ -478,6 +478,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [pageJumpVal, setPageJumpVal] = useState('1');
   const [showPageNumMenu, setShowPageNumMenu] = useState(false);
   const [rulerGuideCm, setRulerGuideCm] = useState<number | null>(null);
+  const hRulerRailRef = useRef<HTMLDivElement | null>(null);
+  const vRulerRailRef = useRef<HTMLDivElement | null>(null);
+  const [rulerMetrics, setRulerMetrics] = useState<{
+    leftPx: number | null;
+    widthPx: number;
+    topPx: number;
+  }>({ leftPx: null, widthPx: 794, topPx: 24 });
   const [readSpeed, setReadSpeed] = useState<number>(1);
   const [activeSpeechLang, setActiveSpeechLang] = useState<string>('VI');
   const [speechLoading, setSpeechLoading] = useState<boolean>(false);
@@ -4505,19 +4512,70 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     return cleaned.length > 0 ? cleaned : ['<p>&nbsp;</p>'];
   }, [payload.html]);
 
-  // Track active page while scrolling
+  // Track active page & keep Top Horizontal + Left Vertical Rulers pixel-aligned across ALL pages & zoom levels
   useEffect(() => {
     const scroller = paperScrollRef.current;
     if (!scroller) return;
-    const onScroll = () => {
+    let rafId = 0;
+
+    const measureRulers = () => {
       const zoomFactor = (payload.zoom || 100) / 100;
       const scaledPageH = Math.max(200, sheetStridePx * zoomFactor);
       const next = Math.min(totalPages, Math.max(1, Math.floor((scroller.scrollTop + scaledPageH * 0.35) / scaledPageH) + 1));
       setCurrentPage((prev) => (prev === next ? prev : next));
+
+      const paperEl = pagePaperRef.current;
+      const hRailEl = hRulerRailRef.current;
+      const vRailEl = vRulerRailRef.current;
+      if (!paperEl) return;
+      const paperRect = paperEl.getBoundingClientRect();
+      if (paperRect.width <= 0) return;
+
+      const nextLeft = hRailEl ? Math.round((paperRect.left - (hRailEl.getBoundingClientRect().left + 28)) * 10) / 10 : null;
+      const nextWidth = Math.round(paperRect.width * 10) / 10;
+      const nextTop = vRailEl ? Math.round((paperRect.top - vRailEl.getBoundingClientRect().top) * 10) / 10 : 24;
+
+      setRulerMetrics((prev) =>
+        prev.leftPx === nextLeft && prev.widthPx === nextWidth && prev.topPx === nextTop
+          ? prev
+          : { leftPx: nextLeft, widthPx: nextWidth, topPx: nextTop }
+      );
     };
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    return () => scroller.removeEventListener('scroll', onScroll);
-  }, [sheetStridePx, payload.zoom, totalPages]);
+
+    const scheduleMeasure = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(measureRulers);
+    };
+
+    scheduleMeasure();
+    scroller.addEventListener('scroll', scheduleMeasure, { passive: true });
+    window.addEventListener('resize', scheduleMeasure);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null;
+    if (ro) {
+      ro.observe(scroller);
+      if (pagePaperRef.current) ro.observe(pagePaperRef.current);
+    }
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      scroller.removeEventListener('scroll', scheduleMeasure);
+      window.removeEventListener('resize', scheduleMeasure);
+      ro?.disconnect();
+    };
+  }, [
+    sheetStridePx,
+    payload.zoom,
+    payload.pageSize,
+    payload.orientation,
+    payload.viewMode,
+    payload.showRuler,
+    totalPages,
+    showOutline,
+    showDocTabsSidebar,
+    showSplitRef,
+    showAiPanel,
+    splitView,
+  ]);
 
   const scrollToPage = (targetPage: number) => {
     const clamped = Math.max(1, Math.min(totalPages, targetPage));
@@ -8426,12 +8484,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </div>
           )}
 
-          {/* FIXED / STICKY MS Office Word Pro Horizontal Ruler across ALL pages */}
+          {/* 1. FIXED TOP HORIZONTAL RULER — Pinned permanently above multi-page scroller */}
           {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
-            <div className="no-print hidden md:flex justify-center shrink-0 z-20 px-2 sm:px-8 py-1.5 bg-slate-100/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shadow-2xs">
+            <div ref={hRulerRailRef} className="no-print hidden sm:block shrink-0 z-30">
               <MsOfficeProHorizontalRuler
                 lang={lang}
                 pageWidthPx={pageWidthPx}
+                scaledPageWidthPx={rulerMetrics.widthPx || pageWidthPx * ((payload.zoom || 100) / 100)}
+                offsetLeftPx={rulerMetrics.leftPx}
                 pageWidthCm={pageWidthCm}
                 marginsCm={marginsCm}
                 firstLineIndentCm={payload.firstLineIndentCm || 0}
@@ -8462,12 +8522,30 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </div>
           )}
 
-          {/* Paginated Word Paper */}
-          <div
-            ref={paperScrollRef}
-            className="flex-1 overflow-y-auto overflow-x-hidden md:overflow-x-auto px-2 sm:px-8 py-2.5 sm:py-6"
-            onMouseDown={() => setSelectedObjId(null)}
-          >
+          {/* 2. FIXED LEFT VERTICAL RULER + PAGINATED MULTI-PAGE PAPER SCROLLER */}
+          <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative">
+            {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
+              <div ref={vRulerRailRef} className="no-print hidden sm:block w-7 shrink-0 h-full z-20">
+                <MsOfficeProVerticalRuler
+                  lang={lang}
+                  pageHeightPx={pageHeightPx}
+                  pageHeightCm={pageHeightCm}
+                  marginsCm={marginsCm}
+                  totalPages={totalPages}
+                  pageGapPx={SHEET_GAP_PX}
+                  zoomFactor={(payload.zoom || 100) / 100}
+                  paperTopOffsetPx={rulerMetrics.topPx}
+                  onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
+                />
+              </div>
+            )}
+
+            {/* Paginated Word Paper */}
+            <div
+              ref={paperScrollRef}
+              className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden sm:overflow-x-auto px-2 sm:px-8 py-2.5 sm:py-6"
+              onMouseDown={() => setSelectedObjId(null)}
+            >
             {/* Dynamic @page Print Spec matching selected A5 / A4 / Letter & Portrait / Landscape */}
             <style>{`@media print { @page { size: ${payload.pageSize} ${payload.orientation || 'portrait'}; margin: ${marginsCm.top}cm ${marginsCm.right}cm ${marginsCm.bottom}cm ${marginsCm.left}cm; } }`}</style>
 
@@ -8561,17 +8639,6 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             )}
 
             <div className="flex items-start justify-center">
-              {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
-                <div className="no-print hidden md:block sticky top-3 self-start shrink-0 z-10">
-                  <MsOfficeProVerticalRuler
-                    lang={lang}
-                    pageHeightPx={pageHeightPx}
-                    pageHeightCm={pageHeightCm}
-                    marginsCm={marginsCm}
-                    onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
-                  />
-                </div>
-              )}
 
               <div
                 ref={pagePaperRef}
@@ -8952,6 +9019,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 );
               })()}
               </div>
+            </div>
             </div>
           </div>
         </div>

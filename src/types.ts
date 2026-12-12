@@ -276,7 +276,18 @@ export interface WordPayload {
   approvalWorkflow?: WordApprovalWorkflow;
 }
 
-export type CellFormatType = 'general' | 'vnd' | 'usd' | 'percent' | 'number' | 'accounting';
+export type CellFormatType =
+  | 'general'
+  | 'vnd'
+  | 'usd'
+  | 'eur'
+  | 'percent'
+  | 'number'
+  | 'accounting'
+  | 'date'
+  | 'datetime'
+  | 'scientific'
+  | 'text';
 
 export interface CellStyle {
   bold?: boolean;
@@ -286,6 +297,8 @@ export interface CellStyle {
   align?: 'left' | 'center' | 'right';
   vAlign?: 'top' | 'middle' | 'bottom';
   indent?: number;
+  textRotation?: 0 | 45 | -45 | 90;
+  hyperlink?: string;
   bg?: string;
   color?: string;
   fontFamily?: string;
@@ -370,6 +383,7 @@ export interface ExcelFilterView {
 export interface ExcelSheet {
   id: string;
   name: string;
+  tabColor?: string;
   cells: Record<string, string>; // key e.g. "A1", value e.g. "=SUM(B2:B6)" or "125000000"
   styles: Record<string, CellStyle>;
   colWidths?: Record<string, number>;
@@ -396,6 +410,7 @@ export interface ExcelSheet {
   slicerCols?: string[];
   editHistory?: ExcelCellEditEntry[];
   protected?: boolean;
+  protectPassword?: string;
   unlockedCells?: string[];
   freezeRow1?: boolean;
   freezeColA?: boolean;
@@ -404,13 +419,19 @@ export interface ExcelSheet {
   showFormulas?: boolean;
   showDataBars?: boolean;
   highlightNegatives?: boolean;
+  showHeadings?: boolean;
+  printArea?: string;
+  printHeader?: string;
+  printFooter?: string;
+  printMargins?: 'normal' | 'narrow' | 'wide';
+  repeatRow1OnPrint?: boolean;
 }
 
 export interface ExcelPayload {
   sheets: ExcelSheet[];
   activeSheetId: string;
   chartConfig?: {
-    type: 'bar' | 'line' | 'area' | 'pie' | 'combo';
+    type: 'bar' | 'stacked_bar' | 'line' | 'area' | 'pie' | 'donut' | 'combo' | 'scatter';
     labelCol: string;
     valueCol: string;
     secondaryCol?: string;

@@ -67,6 +67,21 @@ import {
   FileText,
   Presentation,
   Receipt,
+  Scissors,
+  Copy,
+  Clipboard,
+  ClipboardPaste,
+  Eraser,
+  Link2,
+  IndentIncrease,
+  IndentDecrease,
+  RotateCw,
+  Maximize2,
+  Minimize2,
+  Check,
+  ExternalLink,
+  CopyPlus,
+  Sliders,
 } from 'lucide-react';
 import {
   Area,
@@ -82,6 +97,8 @@ import {
   Pie,
   PieChart,
   ResponsiveContainer,
+  Scatter,
+  ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
@@ -166,6 +183,17 @@ import {
   SmartTableBuilderModal,
   STATUS_DROPDOWN_COLOR_PRESET,
 } from './GoogleSheetsWorkspaceWidgets';
+import {
+  AllNotesAndProtectModal,
+  CELL_STYLE_PRESETS,
+  CellHyperlinkModal,
+  FormulaCatalogPanel,
+  MultiSortModal,
+  PageSetupModal,
+  SheetContextMenu,
+  SheetTabContextMenu,
+  type MultiSortRule,
+} from './VinaSheetOfficeModals';
 
 interface ExcelEditorProps {
   title: string;
@@ -196,7 +224,16 @@ interface AiAnalysisResult {
   }[];
 }
 
-type ExcelTab = 'home' | 'formulas' | 'data';
+type ExcelTab =
+  | 'home'
+  | 'insert'
+  | 'page_layout'
+  | 'formulas'
+  | 'data'
+  | 'review'
+  | 'view'
+  | 'tools'
+  | 'pro';
 
 const COLS_COUNT = 26; // Max A..Z for imports/exports; visible sheet grid uses activeColsCount
 const DEFAULT_ROW_HEIGHT = 32;
@@ -242,6 +279,10 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [findQuery, setFindQuery] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [gridZoom, setGridZoom] = useState<number>(100);
+  const [showFormulaBar, setShowFormulaBar] = useState<boolean>(true);
+  const [showGridlines, setShowGridlines] = useState<boolean>(true);
+  const [printOrientation, setPrintOrientation] = useState<'landscape' | 'portrait'>('landscape');
+  const [printPaperSize, setPrintPaperSize] = useState<'a4' | 'a3'>('a4');
   const [showPivotModal, setShowPivotModal] = useState(false);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
@@ -284,7 +325,30 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showSmartTableModal, setShowSmartTableModal] = useState(false);
   const [showSmartCleanupModal, setShowSmartCleanupModal] = useState(false);
   const [showCalcGoalSeekModal, setShowCalcGoalSeekModal] = useState(false);
+  // Full Desktop Office Parity States
+  const [internalClipboard, setInternalClipboard] = useState<{
+    mode: 'copy' | 'cut';
+    cells: string[];
+    rows: { raw: string; evalVal: string; style?: CellStyle }[][];
+    minR: number;
+    minC: number;
+  } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; cellKey: string } | null>(null);
+  const [tabContextMenu, setTabContextMenu] = useState<{ x: number; y: number; sheetId: string } | null>(null);
+  const [showMultiSortModal, setShowMultiSortModal] = useState(false);
+  const [showHyperlinkModal, setShowHyperlinkModal] = useState(false);
+  const [showPageSetupModal, setShowPageSetupModal] = useState(false);
+  const [notesProtectTab, setNotesProtectTab] = useState<'notes' | 'protect' | null>(null);
+  const [isFullscreenGrid, setIsFullscreenGrid] = useState(false);
+  const [nameBoxEditing, setNameBoxEditing] = useState(false);
+  const [nameBoxDraft, setNameBoxDraft] = useState('A1');
+  const [showCellStylesMenu, setShowCellStylesMenu] = useState(false);
+  const [showClearMenu, setShowClearMenu] = useState(false);
+  const [showPasteSpecialMenu, setShowPasteSpecialMenu] = useState(false);
+  const [showFreezeMenu, setShowFreezeMenu] = useState(false);
+  const [showAutoSumMenu, setShowAutoSumMenu] = useState(false);
   const tableRef = useRef<HTMLTableElement | null>(null);
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
 
   const notify = (msg: string) => {
@@ -565,13 +629,62 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const selectedStyle = activeSheet.styles[anchorCell] || {};
   const selectedRaw = activeSheet.cells[anchorCell] ?? '';
 
+  // Map of every sheet in the workbook for live cross-sheet formulas (=Sheet2!B2, =SUM('Doanh thu'!F2:F10))
+  const allSheetsCellsMap = useMemo(() => {
+    const m: Record<string, Record<string, string>> = {};
+    for (const s of payload.sheets) {
+      m[s.name] = s.cells;
+      m[s.id] = s.cells;
+    }
+    return m;
+  }, [payload.sheets]);
+
   const evaluatedMap = useMemo(() => {
     const map: Record<string, string | number | boolean> = {};
     for (const key of Object.keys(activeSheet.cells)) {
-      map[key] = evaluateCell(key, activeSheet.cells, new Set(), activeSheet.namedRanges);
+      map[key] = evaluateCell(
+        key,
+        activeSheet.cells,
+        new Set(),
+        activeSheet.namedRanges,
+        allSheetsCellsMap,
+        activeSheet.name
+      );
     }
     return map;
-  }, [activeSheet.cells, activeSheet.namedRanges]);
+  }, [activeSheet.cells, activeSheet.namedRanges, activeSheet.name, allSheetsCellsMap]);
+
+  const printAreaSet = useMemo(() => {
+    const pa = activeSheet.printArea?.trim();
+    if (!pa) return new Set<string>();
+    const parts = pa.split(':');
+    const keys = parts.length === 2 ? expandRange(parts[0].trim(), parts[1].trim()) : [pa];
+    return new Set(keys);
+  }, [activeSheet.printArea]);
+
+  const clipboardCellSet = useMemo(
+    () => new Set(internalClipboard?.cells || []),
+    [internalClipboard]
+  );
+
+  // Sync Name Box when selection changes
+  useEffect(() => {
+    if (!nameBoxEditing) setNameBoxDraft(selectionLabel);
+  }, [selectionLabel, nameBoxEditing]);
+
+  // Close open ribbon popovers on outside click
+  useEffect(() => {
+    if (!showCellStylesMenu && !showClearMenu && !showPasteSpecialMenu && !showFreezeMenu && !showAutoSumMenu) return;
+    const closeAll = () => {
+      setShowCellStylesMenu(false);
+      setShowClearMenu(false);
+      setShowPasteSpecialMenu(false);
+      setShowFreezeMenu(false);
+      setShowAutoSumMenu(false);
+    };
+    window.addEventListener('click', closeAll);
+    return () => window.removeEventListener('click', closeAll);
+  }, [showCellStylesMenu, showClearMenu, showPasteSpecialMenu, showFreezeMenu, showAutoSumMenu]);
 
   // Max numeric value per column for Data Bars conditional formatting
   const colMaxNumeric = useMemo(() => {
@@ -1118,72 +1231,374 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     );
   };
 
-  // Global keyboard shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+C, Ctrl+V, Delete)
+  // Internal Clipboard (Cut / Copy / Paste All / Values / Formats / Transpose)
+  const copyOrCutSelection = async (mode: 'copy' | 'cut') => {
+    const { minR, maxR, minC, maxC } = selectedBounds;
+    const rows: { raw: string; evalVal: string; style?: CellStyle }[][] = [];
+    const tsvLines: string[] = [];
+    const capturedCells: string[] = [];
+
+    for (let r = minR; r <= maxR; r++) {
+      const rowItems: { raw: string; evalVal: string; style?: CellStyle }[] = [];
+      const tsvVals: string[] = [];
+      for (let c = minC; c <= maxC; c++) {
+        const k = `${colIndexToLetter(c)}${r}`;
+        capturedCells.push(k);
+        const raw = activeSheet.cells[k] ?? '';
+        const ev = evaluatedMap[k];
+        rowItems.push({
+          raw,
+          evalVal: ev !== undefined && ev !== null ? String(ev) : '',
+          style: activeSheet.styles[k] ? { ...activeSheet.styles[k] } : undefined,
+        });
+        tsvVals.push(String(raw));
+      }
+      rows.push(rowItems);
+      tsvLines.push(tsvVals.join('\t'));
+    }
+
+    setInternalClipboard({ mode, cells: capturedCells, rows, minR, minC });
+    try {
+      await navigator.clipboard.writeText(tsvLines.join('\n'));
+    } catch {
+      // ignore clipboard denial
+    }
+    notify(
+      mode === 'cut'
+        ? lang === 'vi'
+          ? `Đã cắt vùng ${selectionLabel}. Chọn ô đích rồi nhấn Ctrl+V để dán.`
+          : `Cut ${selectionLabel}`
+        : lang === 'vi'
+        ? `Đã sao chép vùng ${selectionLabel}`
+        : `Copied ${selectionLabel}`
+    );
+  };
+
+  const pasteFromInternalClipboard = (pasteMode: 'all' | 'values' | 'formats' | 'transpose') => {
+    if (!internalClipboard) {
+      notify(lang === 'vi' ? 'Chưa có dữ liệu sao chép trong bộ nhớ tạm.' : 'Clipboard is empty.');
+      return;
+    }
+    const start = parseCellRef(anchorCell);
+    if (!start) return;
+    const srcRows = internalClipboard.rows;
+    const rowLen = srcRows.length;
+    const colLen = srcRows[0]?.length || 0;
+    const dRow = start.row - internalClipboard.minR;
+    const dCol = start.col - internalClipboard.minC;
+
+    updateActiveSheet((sh) => {
+      const nextCells = { ...sh.cells };
+      const nextStyles = { ...sh.styles };
+
+      if (internalClipboard.mode === 'cut' && pasteMode !== 'formats') {
+        for (const ck of internalClipboard.cells) {
+          delete nextCells[ck];
+          if (pasteMode === 'all') delete nextStyles[ck];
+        }
+      }
+
+      if (pasteMode === 'transpose') {
+        for (let r = 0; r < rowLen; r++) {
+          for (let c = 0; c < colLen; c++) {
+            const destC = start.col + r;
+            const destR = start.row + c;
+            if (destC >= COLS_COUNT || destR > 120) continue;
+            const k = `${colIndexToLetter(destC)}${destR}`;
+            const item = srcRows[r][c];
+            if (item.evalVal !== '') nextCells[k] = item.evalVal;
+            else delete nextCells[k];
+            if (item.style) nextStyles[k] = { ...item.style };
+          }
+        }
+      } else {
+        for (let r = 0; r < rowLen; r++) {
+          for (let c = 0; c < colLen; c++) {
+            const destC = start.col + c;
+            const destR = start.row + r;
+            if (destC >= COLS_COUNT || destR > 120) continue;
+            const k = `${colIndexToLetter(destC)}${destR}`;
+            const item = srcRows[r][c];
+            if (pasteMode === 'all') {
+              const val = item.raw.startsWith('=') ? shiftFormulaRefs(item.raw, dCol, dRow) : item.raw;
+              if (val !== '') nextCells[k] = val;
+              else delete nextCells[k];
+              if (item.style) nextStyles[k] = { ...item.style };
+            } else if (pasteMode === 'values') {
+              if (item.evalVal !== '') nextCells[k] = item.evalVal;
+              else delete nextCells[k];
+            } else if (pasteMode === 'formats') {
+              if (item.style) nextStyles[k] = { ...item.style };
+            }
+          }
+        }
+      }
+      return { ...sh, cells: nextCells, styles: nextStyles };
+    });
+
+    if (internalClipboard.mode === 'cut') setInternalClipboard(null);
+    const labelMap = {
+      all: lang === 'vi' ? 'Đã dán dữ liệu & định dạng!' : 'Pasted all!',
+      values: lang === 'vi' ? 'Đã dán chỉ giá trị (Paste Values)!' : 'Pasted values only!',
+      formats: lang === 'vi' ? 'Đã dán chỉ định dạng (Paste Formats)!' : 'Pasted formats only!',
+      transpose: lang === 'vi' ? 'Đã dán chuyển vị Hàng ↔ Cột!' : 'Pasted transposed!',
+    };
+    notify(labelMap[pasteMode]);
+  };
+
+  const clearSelection = (mode: 'contents' | 'formats' | 'all') => {
+    updateActiveSheet((s) => {
+      const nextCells = { ...s.cells };
+      const nextStyles = { ...s.styles };
+      const nextNotes = { ...(s.notes || {}) };
+      for (const k of selectedRangeCells) {
+        if (mode === 'contents' || mode === 'all') delete nextCells[k];
+        if (mode === 'formats' || mode === 'all') delete nextStyles[k];
+        if (mode === 'all') delete nextNotes[k];
+      }
+      return { ...s, cells: nextCells, styles: nextStyles, notes: nextNotes };
+    });
+    notify(
+      mode === 'contents'
+        ? lang === 'vi' ? `Đã xóa nội dung vùng ${selectionLabel}` : 'Cleared contents'
+        : mode === 'formats'
+        ? lang === 'vi' ? `Đã xóa định dạng vùng ${selectionLabel}` : 'Cleared formatting'
+        : lang === 'vi' ? `Đã xóa toàn bộ nội dung, định dạng & ghi chú vùng ${selectionLabel}` : 'Cleared all'
+    );
+  };
+
+  // Multi-Level Sort (up to 4 columns)
+  const handleMultiSort = (rules: MultiSortRule[], hasHeader: boolean) => {
+    if (rules.length === 0) return;
+    const startRow = hasHeader ? 2 : 1;
+    const dataRows: number[] = [];
+    for (let r = startRow; r <= rowCount; r++) {
+      const hasAny = Array.from({ length: COLS_COUNT }, (_, ci) => activeSheet.cells[`${colIndexToLetter(ci)}${r}`]).some(Boolean);
+      if (hasAny) dataRows.push(r);
+    }
+    if (dataRows.length < 2) {
+      notify(lang === 'vi' ? 'Cần ít nhất 2 dòng dữ liệu để sắp xếp.' : 'Need at least 2 rows to sort.');
+      return;
+    }
+
+    const extracted = dataRows.map((r) => {
+      const rowData: Record<number, { val?: string; style?: CellStyle }> = {};
+      for (let ci = 0; ci < COLS_COUNT; ci++) {
+        const k = `${colIndexToLetter(ci)}${r}`;
+        rowData[ci] = { val: activeSheet.cells[k], style: activeSheet.styles[k] };
+      }
+      const sortKeys = rules.map((rule) =>
+        evaluateCell(`${rule.col}${r}`, activeSheet.cells, new Set(), activeSheet.namedRanges, allSheetsCellsMap, activeSheet.name)
+      );
+      return { r, sortKeys, rowData };
+    });
+
+    extracted.sort((a, b) => {
+      for (let i = 0; i < rules.length; i++) {
+        const dir = rules[i].dir;
+        const av = a.sortKeys[i];
+        const bv = b.sortKeys[i];
+        const an = typeof av === 'number' ? av : Number(String(av).replace(/,/g, ''));
+        const bn = typeof bv === 'number' ? bv : Number(String(bv).replace(/,/g, ''));
+        let cmp = 0;
+        if (String(av) !== '' && String(bv) !== '' && !Number.isNaN(an) && !Number.isNaN(bn)) {
+          cmp = an - bn;
+        } else {
+          cmp = String(av).localeCompare(String(bv), 'vi');
+        }
+        if (cmp !== 0) return dir === 'asc' ? cmp : -cmp;
+      }
+      return 0;
+    });
+
+    updateActiveSheet((s) => {
+      const nextCells = { ...s.cells };
+      const nextStyles = { ...s.styles };
+      dataRows.forEach((targetRow, idx) => {
+        const source = extracted[idx];
+        for (let ci = 0; ci < COLS_COUNT; ci++) {
+          const k = `${colIndexToLetter(ci)}${targetRow}`;
+          if (source.rowData[ci].val !== undefined) nextCells[k] = source.rowData[ci].val!;
+          else delete nextCells[k];
+          if (source.rowData[ci].style) nextStyles[k] = source.rowData[ci].style!;
+          else delete nextStyles[k];
+        }
+      });
+      return { ...s, cells: nextCells, styles: nextStyles };
+    });
+    notify(lang === 'vi' ? `Đã sắp xếp theo ${rules.length} tiêu chí cột!` : `Sorted by ${rules.length} levels!`);
+  };
+
+  // Name Box jump handler (supports A1, A1:D10, or Named Range)
+  const handleNameBoxCommit = (rawInput: string) => {
+    const clean = rawInput.trim();
+    if (!clean) return;
+    const namedTarget = activeSheet.namedRanges?.[clean] ||
+      Object.entries(activeSheet.namedRanges || {}).find(([k]) => k.toLowerCase() === clean.toLowerCase())?.[1];
+    const target = (namedTarget || clean).toUpperCase();
+    if (target.includes(':')) {
+      const [s, e] = target.split(':');
+      if (parseCellRef(s) && parseCellRef(e)) {
+        setAnchorCell(s);
+        setFocusCell(e);
+        notify(lang === 'vi' ? `Đã chọn vùng ${target}` : `Selected ${target}`);
+      }
+    } else if (parseCellRef(target)) {
+      const p = parseCellRef(target)!;
+      if (p.row > rowCount) setRowCount(Math.min(120, p.row + 5));
+      selectSingleCell(target);
+    }
+  };
+
+  // Point-and-click cell reference helper while typing a formula
+  const tryAppendFormulaRefOnClick = (clickedKey: string): boolean => {
+    const activeTarget = editingCell || (formulaBarFocused ? anchorCell : null);
+    if (!activeTarget || activeTarget === clickedKey) return false;
+    const curr = activeSheet.cells[activeTarget] ?? '';
+    if (!curr.startsWith('=')) return false;
+    if (/[=+\-*/(,;:&<>^]\s*$/.test(curr)) {
+      setCellRaw(activeTarget, `${curr}${clickedKey}`);
+      return true;
+    }
+    return false;
+  };
+
+  // Global keyboard shortcuts (Desktop Office Parity: direct typing, F2, Shift+Arrows, Tab, Ctrl+X/C/V/Shift+V/B/I/U/A/D/R/;)
   const handleGridKeyDown = async (e: React.KeyboardEvent) => {
     if (editingCell) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    const mod = e.ctrlKey || e.metaKey;
+
+    if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       handleUndo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+    if (mod && e.key.toLowerCase() === 'y') {
       e.preventDefault();
       handleRedo();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
-      const s = parseCellRef(anchorCell);
-      const end = parseCellRef(focusCell);
-      if (!s || !end) return;
-      const lines: string[] = [];
-      for (let r = Math.min(s.row, end.row); r <= Math.max(s.row, end.row); r++) {
-        const vals: string[] = [];
-        for (let c = Math.min(s.col, end.col); c <= Math.max(s.col, end.col); c++) {
-          const k = `${colIndexToLetter(c)}${r}`;
-          vals.push(String(activeSheet.cells[k] ?? ''));
-        }
-        lines.push(vals.join('\t'));
-      }
-      try {
-        await navigator.clipboard.writeText(lines.join('\n'));
-      } catch {
-        // ignore clipboard denial
-      }
+    if (mod && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      setAnchorCell('A1');
+      setFocusCell(`${colIndexToLetter(activeColsCount - 1)}${rowCount}`);
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      updateRangeStyle({ bold: !selectedStyle.bold });
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'i') {
+      e.preventDefault();
+      updateRangeStyle({ italic: !selectedStyle.italic });
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'u') {
+      e.preventDefault();
+      updateRangeStyle({ underline: !selectedStyle.underline });
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      handleFill('down');
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'r') {
+      e.preventDefault();
+      handleFill('right');
+      return;
+    }
+    if (mod && e.key === ';') {
+      e.preventDefault();
+      const now = new Date();
+      setCellRaw(
+        anchorCell,
+        e.shiftKey
+          ? now.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+          : now.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+      );
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      await copyOrCutSelection('copy');
+      return;
+    }
+    if (mod && e.key.toLowerCase() === 'x') {
+      e.preventDefault();
+      await copyOrCutSelection('cut');
+      return;
+    }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
+      e.preventDefault();
+      pasteFromInternalClipboard('values');
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      updateActiveSheet((s) => {
-        const nextCells = { ...s.cells };
-        selectedRangeCells.forEach((k) => delete nextCells[k]);
-        return { ...s, cells: nextCells };
-      });
+      clearSelection('contents');
       return;
     }
-    const pos = parseCellRef(anchorCell);
+    if (e.key === 'F2') {
+      e.preventDefault();
+      setEditingCell(anchorCell);
+      return;
+    }
+
+    const pos = parseCellRef(e.shiftKey ? focusCell : anchorCell);
     if (!pos) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      selectSingleCell(`${colIndexToLetter(pos.col)}${Math.min(rowCount, pos.row + 1)}`);
-    } else if (e.key === 'ArrowUp') {
+      const next = `${colIndexToLetter(pos.col)}${Math.min(rowCount, pos.row + 1)}`;
+      if (e.shiftKey) setFocusCell(next);
+      else selectSingleCell(next);
+      return;
+    }
+    if (e.key === 'ArrowUp') {
       e.preventDefault();
-      selectSingleCell(`${colIndexToLetter(pos.col)}${Math.max(1, pos.row - 1)}`);
-    } else if (e.key === 'ArrowRight') {
+      const next = `${colIndexToLetter(pos.col)}${Math.max(1, pos.row - 1)}`;
+      if (e.shiftKey) setFocusCell(next);
+      else selectSingleCell(next);
+      return;
+    }
+    if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
       e.preventDefault();
-      selectSingleCell(`${colIndexToLetter(Math.min(COLS_COUNT - 1, pos.col + 1))}${pos.row}`);
-    } else if (e.key === 'ArrowLeft') {
+      const next = `${colIndexToLetter(Math.min(activeColsCount - 1, pos.col + 1))}${pos.row}`;
+      if (e.shiftKey && e.key === 'ArrowRight') setFocusCell(next);
+      else selectSingleCell(next);
+      return;
+    }
+    if (e.key === 'ArrowLeft' || (e.key === 'Tab' && e.shiftKey)) {
       e.preventDefault();
-      selectSingleCell(`${colIndexToLetter(Math.max(0, pos.col - 1))}${pos.row}`);
-    } else if (e.key === 'Enter') {
+      const next = `${colIndexToLetter(Math.max(0, pos.col - 1))}${pos.row}`;
+      if (e.shiftKey && e.key === 'ArrowLeft') setFocusCell(next);
+      else selectSingleCell(next);
+      return;
+    }
+    if (e.key === 'Enter') {
       e.preventDefault();
+      setEditingCell(anchorCell);
+      return;
+    }
+
+    // Direct typing into selected cell (just like desktop spreadsheets!)
+    if (!mod && !e.altKey && e.key.length === 1) {
+      e.preventDefault();
+      setCellRaw(anchorCell, e.key);
       setEditingCell(anchorCell);
     }
   };
 
-  // Multi-cell TSV paste support (paste directly from real Excel or Google Sheets!)
+  // Multi-cell TSV paste support (prefers internal clipboard when formulas/styles exist, else pastes TSV from OS!)
   const handleGridPaste = (e: React.ClipboardEvent) => {
     if (editingCell) return;
     const text = e.clipboardData.getData('text/plain');
+    if (internalClipboard && (!text || text === internalClipboard.rows.map((r) => r.map((c) => c.raw).join('\t')).join('\n'))) {
+      e.preventDefault();
+      pasteFromInternalClipboard('all');
+      return;
+    }
     if (!text) return;
     const start = parseCellRef(anchorCell);
     if (!start) return;
@@ -1193,7 +1608,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       const nextCells = { ...s.cells };
       rows.forEach((line, rOff) => {
         line.split('\t').forEach((val, cOff) => {
-          if (start.col + cOff < COLS_COUNT && start.row + rOff <= 80) {
+          if (start.col + cOff < COLS_COUNT && start.row + rOff <= 120) {
             const k = `${colIndexToLetter(start.col + cOff)}${start.row + rOff}`;
             nextCells[k] = val;
           }
@@ -1325,14 +1740,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     });
   };
 
-  const handleAutoSum = () => {
+  const handleQuickAggregate = (fnName: 'SUM' | 'AVERAGE' | 'COUNT' | 'MAX' | 'MIN') => {
     const match = anchorCell.match(/^([A-Z]+)(\d+)$/);
     if (!match) return;
     const col = match[1];
     const row = parseInt(match[2], 10);
     if (row <= 2) return;
-    setCellRaw(anchorCell, `=SUM(${col}2:${col}${row - 1})`);
+    setCellRaw(anchorCell, `=${fnName}(${col}2:${col}${row - 1})`);
   };
+
+  const handleAutoSum = () => handleQuickAggregate('SUM');
 
   const handleSortColumn = (dir: 'asc' | 'desc', colOverride?: string) => {
     if (recordingMacro) {
@@ -1354,7 +1771,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         const k = `${colIndexToLetter(ci)}${r}`;
         rowData[ci] = { val: activeSheet.cells[k], style: activeSheet.styles[k] };
       }
-      const sortVal = evaluateCell(`${colLetter}${r}`, activeSheet.cells, new Set(), activeSheet.namedRanges);
+      const sortVal = evaluateCell(`${colLetter}${r}`, activeSheet.cells, new Set(), activeSheet.namedRanges, allSheetsCellsMap, activeSheet.name);
       return { r, sortVal, rowData };
     });
 
@@ -1365,8 +1782,8 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         return dir === 'asc' ? an - bn : bn - an;
       }
       return dir === 'asc'
-        ? String(a.sortVal).localeCompare(String(b.sortVal))
-        : String(b.sortVal).localeCompare(String(a.sortVal));
+        ? String(a.sortVal).localeCompare(String(b.sortVal), 'vi')
+        : String(b.sortVal).localeCompare(String(a.sortVal), 'vi');
     });
 
     updateActiveSheet((s) => {
@@ -1398,6 +1815,39 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       ...payload,
       sheets: [...payload.sheets, newSheet],
       activeSheetId: id,
+    });
+  };
+
+  const duplicateSheet = (id: string) => {
+    const src = payload.sheets.find((s) => s.id === id);
+    if (!src) return;
+    const newId = `sheet_dup_${Date.now()}`;
+    const copy: ExcelSheet = {
+      ...JSON.parse(JSON.stringify(src)),
+      id: newId,
+      name: `${src.name} (Bản sao)`.slice(0, 28),
+    };
+    const idx = payload.sheets.findIndex((s) => s.id === id);
+    const nextSheets = [...payload.sheets];
+    nextSheets.splice(idx + 1, 0, copy);
+    commitChange({ ...payload, sheets: nextSheets, activeSheetId: newId });
+    notify(lang === 'vi' ? `Đã nhân bản "${src.name}"!` : `Duplicated "${src.name}"!`);
+  };
+
+  const moveSheet = (id: string, delta: -1 | 1) => {
+    const idx = payload.sheets.findIndex((s) => s.id === id);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= payload.sheets.length) return;
+    const nextSheets = [...payload.sheets];
+    const [item] = nextSheets.splice(idx, 1);
+    nextSheets.splice(target, 0, item);
+    commitChange({ ...payload, sheets: nextSheets });
+  };
+
+  const setSheetTabColor = (id: string, color: string) => {
+    commitChange({
+      ...payload,
+      sheets: payload.sheets.map((s) => (s.id === id ? { ...s, tabColor: color || undefined } : s)),
     });
   };
 
@@ -1434,22 +1884,63 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     notify(lang === 'vi' ? 'Đã xuất tệp Bảng tính (.xlsx) chuẩn gốc kèm công thức!' : 'Exported native .xlsx workbook!');
   };
 
+  const handleExportChartPng = async () => {
+    if (!chartContainerRef.current) return;
+    try {
+      const canvas = await html2canvas(chartContainerRef.current, { scale: 2, backgroundColor: '#ffffff' });
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${sanitizeFilename(chartCfg.title || title, 'VinaSheet_Chart')}.png`;
+      a.click();
+      notify(lang === 'vi' ? 'Đã tải xuống ảnh biểu đồ (.PNG) sắc nét!' : 'Exported chart PNG!');
+    } catch {
+      notify(lang === 'vi' ? 'Không thể xuất ảnh biểu đồ.' : 'Chart export failed.');
+    }
+  };
+
   const buildSheetPrintHtml = () => {
+    let minR = 1;
+    let maxR = rowCount;
+    let minC = 0;
+    let maxC = activeColsCount - 1;
+    if (activeSheet.printArea) {
+      const parts = activeSheet.printArea.split(':');
+      const s = parseCellRef(parts[0]?.trim() || '');
+      const e = parseCellRef(parts[1]?.trim() || parts[0]?.trim() || '');
+      if (s && e) {
+        minR = Math.min(s.row, e.row);
+        maxR = Math.max(s.row, e.row);
+        minC = Math.min(s.col, e.col);
+        maxC = Math.max(s.col, e.col);
+      }
+    }
+    let headerRow = '';
     let tableRows = '';
-    for (let r = 1; r <= rowCount; r++) {
+    for (let r = minR; r <= maxR; r++) {
       let tds = '';
       let nonEmpty = false;
-      for (let c = 0; c < COLS_COUNT; c++) {
+      for (let c = minC; c <= maxC; c++) {
         const k = `${colIndexToLetter(c)}${r}`;
         const val = evaluatedMap[k] ?? '';
         if (val !== '') nonEmpty = true;
         const st = activeSheet.styles[k] || {};
         const formatted = formatCellValue(val, st.format, st.decimals);
-        tds += `<td style="border:1px solid #cbd5e1;padding:5px 7px;font-size:11px;font-weight:${st.bold ? 700 : 400};text-align:${st.align || (typeof val === 'number' ? 'right' : 'left')};background:${st.bg || '#fff'};color:${st.color || '#0f172a'};">${String(formatted).replace(/</g, '&lt;')}</td>`;
+        const borderCss = showGridlines ? '1px solid #cbd5e1' : 'none';
+        tds += `<td style="border:${borderCss};padding:5px 7px;font-size:11px;font-weight:${st.bold ? 700 : 400};text-align:${st.align || (typeof val === 'number' ? 'right' : 'left')};background:${st.bg || '#fff'};color:${st.color || '#0f172a'};">${String(formatted).replace(/</g, '&lt;')}</td>`;
       }
-      if (nonEmpty) tableRows += `<tr>${tds}</tr>`;
+      if (nonEmpty) {
+        if (r === minR && activeSheet.repeatRow1OnPrint !== false) headerRow = `<thead><tr>${tds}</tr></thead>`;
+        else tableRows += `<tr>${tds}</tr>`;
+      }
     }
-    return `<h2 style="font-size:16px;font-weight:700;margin-bottom:10px;">${title.replace(/</g, '&lt;')} — ${activeSheet.name.replace(/</g, '&lt;')}</h2><table style="width:100%;border-collapse:collapse;">${tableRows}</table>`;
+    const hdr = activeSheet.printHeader
+      ? `<div style="font-size:11px;color:#64748b;margin-bottom:4px;text-align:right;">${activeSheet.printHeader.replace(/</g, '&lt;')}</div>`
+      : '';
+    const ftr = activeSheet.printFooter
+      ? `<div style="font-size:10px;color:#64748b;margin-top:10px;border-top:1px solid #e2e8f0;padding-top:4px;">${activeSheet.printFooter.replace(/</g, '&lt;')}</div>`
+      : '';
+    return `${hdr}<h2 style="font-size:16px;font-weight:700;margin-bottom:10px;">${title.replace(/</g, '&lt;')} — ${activeSheet.name.replace(/</g, '&lt;')}</h2><table style="width:100%;border-collapse:collapse;">${headerRow}<tbody>${tableRows}</tbody></table>${ftr}`;
   };
 
   const applyVnTemplate = (templateId: string) => {
@@ -1648,12 +2139,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   };
 
   const chartData = useMemo(() => {
-    const rows: { name: string; value: number; secondary?: number; trend?: number }[] = [];
+    const rows: { name: string; xIndex: number; value: number; secondary?: number; trend?: number }[] = [];
     for (let r = chartCfg.startRow; r <= chartCfg.endRow; r++) {
       const label = String(
-        evaluateCell(`${chartCfg.labelCol}${r}`, activeSheet.cells, new Set(), activeSheet.namedRanges) || `Hàng ${r}`
+        evaluateCell(`${chartCfg.labelCol}${r}`, activeSheet.cells, new Set(), activeSheet.namedRanges, allSheetsCellsMap, activeSheet.name) || `Hàng ${r}`
       );
-      const rawVal = evaluateCell(`${chartCfg.valueCol}${r}`, activeSheet.cells, new Set(), activeSheet.namedRanges);
+      const rawVal = evaluateCell(`${chartCfg.valueCol}${r}`, activeSheet.cells, new Set(), activeSheet.namedRanges, allSheetsCellsMap, activeSheet.name);
       const num = typeof rawVal === 'number' ? rawVal : Number(String(rawVal).replace(/,/g, ''));
       if (!Number.isNaN(num)) {
         let secondary: number | undefined;
@@ -1662,12 +2153,14 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             `${chartCfg.secondaryCol}${r}`,
             activeSheet.cells,
             new Set(),
-            activeSheet.namedRanges
+            activeSheet.namedRanges,
+            allSheetsCellsMap,
+            activeSheet.name
           );
           const secNum = typeof rawSec === 'number' ? rawSec : Number(String(rawSec).replace(/,/g, ''));
           if (!Number.isNaN(secNum)) secondary = secNum;
         }
-        rows.push({ name: label.slice(0, 22), value: num, secondary });
+        rows.push({ name: label.slice(0, 22), xIndex: rows.length + 1, value: num, secondary });
       }
     }
     // B5. Linear Regression Trendline
@@ -1685,7 +2178,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       });
     }
     return rows;
-  }, [activeSheet.cells, activeSheet.namedRanges, chartCfg]);
+  }, [activeSheet.cells, activeSheet.namedRanges, activeSheet.name, allSheetsCellsMap, chartCfg]);
 
   // Helper: Unique values in a column (for B3 AutoFilter & B4 Slicers)
   const getUniqueColValues = (colLetter: string) => {
@@ -1939,198 +2432,95 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
 
   return (
     <div
-      className="flex flex-col flex-1 min-h-0 w-full max-w-full overflow-x-hidden bg-white dark:bg-slate-950"
+      className={
+        isFullscreenGrid
+          ? 'fixed inset-0 z-50 flex flex-col w-full h-full overflow-x-hidden bg-white dark:bg-slate-950'
+          : 'flex flex-col flex-1 min-h-0 w-full max-w-full overflow-x-hidden bg-white dark:bg-slate-950'
+      }
       onMouseUp={() => setIsDraggingRange(false)}
     >
-      {/* Excel Ribbon Tabs (Single-row horizontal swipe on mobile + collapsible toolbar) */}
-      <div className="flex items-center justify-between gap-2 px-2.5 sm:px-3 pt-1.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-1 shrink-0">
+      {/* Full 9-Tab VinaSheet Ribbon Header (Clean emerald active indicator matching desktop office UX) */}
+      <div className="flex items-center justify-between gap-2 px-2.5 sm:px-3.5 pt-1 bg-[#f5f2f3] dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setBackstageTab('new')}
-            className="px-3 sm:px-3.5 py-1.5 mr-1 mb-1 rounded-md bg-[#1D6F42] hover:bg-[#165734] text-white text-xs font-bold whitespace-nowrap shadow-xs"
+            className="px-3 py-1.5 mr-1.5 mb-1 rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white text-xs font-bold whitespace-nowrap shadow-2xs transition-colors"
           >
             {lang === 'vi' ? 'Tệp' : 'File'}
           </button>
           {(
             [
               { id: 'home', vi: 'Trang chủ', en: 'Home' },
+              { id: 'insert', vi: 'Chèn', en: 'Insert' },
+              { id: 'page_layout', vi: 'Bố cục trang', en: 'Page Layout' },
               { id: 'formulas', vi: 'Công thức', en: 'Formulas' },
               { id: 'data', vi: 'Dữ liệu', en: 'Data' },
+              { id: 'review', vi: 'Xem lại', en: 'Review' },
+              { id: 'view', vi: 'Hiển thị', en: 'View' },
+              { id: 'tools', vi: 'Công cụ', en: 'Tools' },
+              { id: 'pro', vi: 'Nâng cao', en: 'Pro' },
             ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                if (excelTab === tab.id) setMobileToolsOpen((v) => !v);
-                else {
-                  setExcelTab(tab.id);
-                  setMobileToolsOpen(true);
-                }
-              }}
-              className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
-                excelTab === tab.id
-                  ? 'border-emerald-600 text-emerald-700 dark:text-emerald-400'
-                  : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              {lang === 'vi' ? tab.vi : tab.en}
-            </button>
-          ))}
+          ).map((tab) => {
+            const active = excelTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  if (excelTab === tab.id) setMobileToolsOpen((v) => !v);
+                  else {
+                    setExcelTab(tab.id);
+                    setMobileToolsOpen(true);
+                  }
+                }}
+                className={`px-2.5 sm:px-3.5 py-2 text-[12.5px] border-b-2 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#0f764a] text-[#0f764a] dark:border-emerald-400 dark:text-emerald-400 font-bold'
+                    : 'border-transparent text-slate-700 dark:text-slate-300 font-medium hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                {lang === 'vi' ? tab.vi : tab.en}
+              </button>
+            );
+          })}
         </div>
 
+        {/* Right Quick Action Strip (Always accessible, never crowds the 9 tabs) */}
         <div className="flex items-center gap-1.5 pb-1 shrink-0">
           <button
             type="button"
             onClick={() => setMobileToolsOpen((v) => !v)}
             className={`md:hidden flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
               mobileToolsOpen
-                ? 'bg-emerald-600 text-white border-emerald-600'
-                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                ? 'bg-[#0f764a] text-white border-[#0f764a]'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <span>{mobileToolsOpen ? 'Ẩn thanh' : 'Công cụ'}</span>
+            <span>{mobileToolsOpen ? (lang === 'vi' ? 'Ẩn thanh' : 'Hide') : (lang === 'vi' ? 'Thanh công cụ' : 'Toolbar')}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              const keys = Array.from(selectedSet);
-              if (keys.length === 0) return;
-              updateActiveSheet((s) => {
-                const cbSet = new Set<string>(s.checkboxCells || []);
-                const nextCells = { ...s.cells };
-                const allAlready = keys.every((k) => cbSet.has(k));
-                keys.forEach((k) => {
-                  if (allAlready) {
-                    cbSet.delete(k);
-                  } else {
-                    cbSet.add(k);
-                    if (!nextCells[k]) nextCells[k] = 'FALSE';
-                  }
-                });
-                return { ...s, checkboxCells: Array.from(cbSet), cells: nextCells };
-              });
-              notify(lang === 'vi' ? `Đã bật/tắt Checkbox cho ${selectedSet.size} ô!` : `Toggled Checkboxes for ${selectedSet.size} cells!`);
-            }}
-            className="hidden lg:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
-            title={lang === 'vi' ? 'Chèn ô Checkbox tương tác (TRUE/FALSE)' : 'Insert Interactive Checkbox'}
-          >
-            <ListChecks className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Checkbox</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              const keys = Array.from(selectedSet);
-              if (keys.length === 0) return;
-              const opts = lang === 'vi'
-                ? ['Chưa làm', 'Đang xử lý', 'Chờ duyệt', 'Hoàn thành', 'Trễ hạn']
-                : ['Pending', 'In Progress', 'Done', 'Overdue'];
-              updateActiveSheet((s) => {
-                const nextVal = { ...(s.validations || {}) };
-                const nextColors = { ...(s.dropdownColors || {}) };
-                const nextCells = { ...s.cells };
-                keys.forEach((k) => {
-                  nextVal[k] = opts;
-                  nextColors[k] = { ...STATUS_DROPDOWN_COLOR_PRESET };
-                  if (!nextCells[k]) nextCells[k] = opts[0];
-                });
-                return { ...s, validations: nextVal, dropdownColors: nextColors, cells: nextCells };
-              });
-              notify(lang === 'vi' ? `Đã gắn Dropdown Chip màu cho ${selectedSet.size} ô!` : `Applied Colored Dropdown Chips!`);
-            }}
-            className="hidden lg:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/40 whitespace-nowrap"
-            title={lang === 'vi' ? 'Gắn Dropdown Chip Trạng thái có màu thông minh' : 'Colored Dropdown Status Chips'}
-          >
-            <CircleDot className="w-3.5 h-3.5 text-blue-600" />
-            <span>{lang === 'vi' ? 'Chips màu' : 'Chips'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSmartTableModal(true)}
-            className="hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
-            title={lang === 'vi' ? 'Chuyển thành Bảng Thông minh (Smart Table + Footer SUM)' : 'Smart Table'}
-          >
-            <Table2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{lang === 'vi' ? 'Bảng TM' : 'Smart Table'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowFilterViewsModal(true)}
-            className={`hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
-              activeSheet.activeFilterViewId
-                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-            title={lang === 'vi' ? 'Chế độ Lọc cá nhân (Filter Views)' : 'Filter Views'}
-          >
-            <Filter className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Filter Views' : 'Filter Views'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowColumnStats((v) => !v)}
-            className={`hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
-              showColumnStats
-                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-            title={lang === 'vi' ? 'Thống kê phân bố cột tức thì (Column Stats)' : 'Column Stats'}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Thống kê cột' : 'Col Stats'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSmartCleanupModal(true)}
-            className="hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 whitespace-nowrap"
-            title={lang === 'vi' ? 'Dọn sạch khoảng trắng & trùng lặp (Smart Cleanup)' : 'Smart Cleanup'}
-          >
-            <Wand2 className="w-3.5 h-3.5 text-amber-600" />
-            <span>{lang === 'vi' ? 'Dọn sạch' : 'Cleanup'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowOcrModal(true)}
-            className="hidden sm:flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 whitespace-nowrap"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Quét hóa đơn AI' : 'AI Scan'}</span>
-          </button>
-          <label className="hidden sm:flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap">
-            <Upload className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Nhập .XLSX' : 'Import'}</span>
+
+          <label className="hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-300/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap">
+            <Upload className="w-3.5 h-3.5 text-slate-500" />
+            <span>{lang === 'vi' ? 'Nhập' : 'Import'}</span>
             <input type="file" accept=".xlsx,.xls,.csv,text/csv" onChange={handleImportWorkbook} className="hidden" />
           </label>
+
           <button
             type="button"
             onClick={() => setBackstageTab('print')}
-            className="hidden sm:flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 whitespace-nowrap"
-            title={lang === 'vi' ? 'Xem trước khi in & Cài đặt lề (Ctrl+P)' : 'Print Preview & Setup (Ctrl+P)'}
+            className="hidden lg:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-300/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 whitespace-nowrap"
+            title={lang === 'vi' ? 'Xem trước & In (Ctrl+P)' : 'Print Preview (Ctrl+P)'}
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">{lang === 'vi' ? 'Xem trước & In' : 'Print Preview'}</span>
+            <Printer className="w-3.5 h-3.5 text-[#0f764a] dark:text-emerald-400" />
+            <span>{lang === 'vi' ? 'In' : 'Print'}</span>
           </button>
-          <button
-            type="button"
-            onClick={handleExportPdf}
-            className="hidden md:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>PDF</span>
-          </button>
-          <button
-            type="button"
-            onClick={exportCsv}
-            className="hidden md:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-          >
-            <span>CSV</span>
-          </button>
+
           <button
             type="button"
             onClick={exportXlsx}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-600 text-white hover:bg-emerald-700 whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white whitespace-nowrap transition-colors"
+            title={lang === 'vi' ? 'Tải xuống tệp bảng tính chuẩn .XLSX' : 'Export .XLSX'}
           >
             <Download className="w-3.5 h-3.5" />
             <span>.XLSX</span>
@@ -2138,95 +2528,64 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         </div>
       </div>
 
-      {/* Contextual Ribbon Controls (Single-row horizontal swipe on Mobile, full wrap on Desktop) */}
-      <div className={`${mobileToolsOpen ? 'flex' : 'hidden md:flex'} flex-nowrap md:flex-wrap items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50/80 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto md:overflow-visible no-scrollbar`}>
+      {/* Contextual Ribbon Controls (Cleanly organized by each of the 9 Menu Tabs) */}
+      <div className={`${mobileToolsOpen ? 'flex' : 'hidden md:flex'} flex-nowrap md:flex-wrap items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto md:overflow-visible no-scrollbar`}>
+        {/* 1. HOME / TRANG CHỦ */}
         {excelTab === 'home' && (
           <>
-            <button type="button" onClick={handleUndo} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0" title="Undo (Ctrl+Z)">
+            <button type="button" onClick={handleUndo} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0" title={lang === 'vi' ? 'Hoàn tác (Ctrl+Z)' : 'Undo (Ctrl+Z)'}>
               <Undo2 className="w-4 h-4" />
             </button>
-            <button type="button" onClick={handleRedo} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0" title="Redo (Ctrl+Y)">
+            <button type="button" onClick={handleRedo} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0" title={lang === 'vi' ? 'Làm lại (Ctrl+Y)' : 'Redo (Ctrl+Y)'}>
               <Redo2 className="w-4 h-4" />
             </button>
 
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
-            {/* Cell Font Family Picker */}
-            <select
-              aria-label="Cell Font Family"
-              value={selectedStyle.fontFamily || 'Plus Jakarta Sans'}
-              onChange={(e) => updateRangeStyle({ fontFamily: e.target.value })}
-              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 max-w-[155px] shrink-0"
-            >
-              {OFFICE_FONTS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-
-            {/* Cell Font Size */}
-            <select
-              aria-label="Cell Font Size"
-              value={selectedStyle.fontSize || 12}
-              onChange={(e) => updateRangeStyle({ fontSize: Number(e.target.value) })}
-              className="h-8 px-1.5 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 w-14 shrink-0"
-            >
-              {[10, 11, 12, 13, 14, 16, 18, 20].map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ bold: !selectedStyle.bold })}
-              className={`p-1.5 rounded shrink-0 ${
-                selectedStyle.bold
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-              }`}
-              title="Bold"
-            >
-              <Bold className="w-4 h-4" />
+            {/* Clipboard: Cut, Copy, Paste Special Dropdown */}
+            <button type="button" onClick={() => void copyOrCutSelection('cut')} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0" title={lang === 'vi' ? 'Cắt (Ctrl+X)' : 'Cut (Ctrl+X)'}>
+              <Scissors className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ italic: !selectedStyle.italic })}
-              className={`p-1.5 rounded shrink-0 ${
-                selectedStyle.italic
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-              }`}
-              title="Italic"
-            >
-              <Italic className="w-4 h-4" />
+            <button type="button" onClick={() => void copyOrCutSelection('copy')} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0" title={lang === 'vi' ? 'Sao chép (Ctrl+C)' : 'Copy (Ctrl+C)'}>
+              <Copy className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ underline: !selectedStyle.underline })}
-              className={`p-1.5 rounded shrink-0 ${
-                selectedStyle.underline
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-              }`}
-              title="Underline"
-            >
-              <Underline className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ strike: !selectedStyle.strike })}
-              className={`p-1.5 rounded shrink-0 ${
-                selectedStyle.strike
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
-              }`}
-              title={lang === 'vi' ? 'Gạch ngang chữ (Strikethrough)' : 'Strikethrough'}
-            >
-              <Strikethrough className="w-4 h-4" />
-            </button>
+            <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => pasteFromInternalClipboard('all')}
+                  className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-l whitespace-nowrap"
+                  title={lang === 'vi' ? 'Dán (Ctrl+V)' : 'Paste (Ctrl+V)'}
+                >
+                  <Clipboard className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="hidden xl:inline">{lang === 'vi' ? 'Dán' : 'Paste'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPasteSpecialMenu((v) => !v)}
+                  className="px-1 py-1 border-l border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-r"
+                  title={lang === 'vi' ? 'Dán đặc biệt (Paste Special)' : 'Paste Special'}
+                >
+                  <ChevronDown className="w-3 h-3" />
+                </button>
+              </div>
+              {showPasteSpecialMenu && (
+                <div className="absolute left-0 top-full mt-1 z-50 w-52 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1 text-xs text-slate-700 dark:text-slate-200">
+                  <button type="button" onClick={() => { pasteFromInternalClipboard('all'); setShowPasteSpecialMenu(false); }} className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2">
+                    <Clipboard className="w-3.5 h-3.5 text-emerald-600" /> {lang === 'vi' ? 'Dán tất cả (Ctrl+V)' : 'Paste All'}
+                  </button>
+                  <button type="button" onClick={() => { pasteFromInternalClipboard('values'); setShowPasteSpecialMenu(false); }} className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2">
+                    <ClipboardPaste className="w-3.5 h-3.5 text-blue-600" /> {lang === 'vi' ? 'Chỉ dán giá trị (Ctrl+⇧+V)' : 'Paste Values Only'}
+                  </button>
+                  <button type="button" onClick={() => { pasteFromInternalClipboard('formats'); setShowPasteSpecialMenu(false); }} className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2">
+                    <Paintbrush className="w-3.5 h-3.5 text-amber-600" /> {lang === 'vi' ? 'Chỉ dán định dạng' : 'Paste Formats Only'}
+                  </button>
+                  <button type="button" onClick={() => { pasteFromInternalClipboard('transpose'); setShowPasteSpecialMenu(false); }} className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center gap-2">
+                    <Columns className="w-3.5 h-3.5 text-violet-600" /> {lang === 'vi' ? 'Dán chuyển vị (Hàng ↔ Cột)' : 'Paste Transpose'}
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -2248,158 +2607,224 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               className={`p-1.5 rounded shrink-0 ${
                 formatPainterStyle
                   ? 'bg-amber-100 text-amber-800 ring-1 ring-amber-400 dark:bg-amber-950/60 dark:text-amber-300'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
               title={lang === 'vi' ? 'Chổi định dạng (Click 1 lần · Double-click để khóa)' : 'Format Painter'}
             >
               <Paintbrush className="w-4 h-4" />
             </button>
 
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
-            <button type="button" onClick={() => updateRangeStyle({ align: 'left' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Align Left">
+            <select
+              aria-label="Cell Font Family"
+              value={selectedStyle.fontFamily || 'Plus Jakarta Sans'}
+              onChange={(e) => updateRangeStyle({ fontFamily: e.target.value })}
+              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 max-w-[145px] shrink-0"
+            >
+              {OFFICE_FONTS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Cell Font Size"
+              value={selectedStyle.fontSize || 12}
+              onChange={(e) => updateRangeStyle({ fontSize: Number(e.target.value) })}
+              className="h-8 px-1.5 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 w-14 shrink-0"
+            >
+              {[10, 11, 12, 13, 14, 16, 18, 20].map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ bold: !selectedStyle.bold })}
+              className={`p-1.5 rounded shrink-0 ${
+                selectedStyle.bold
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'In đậm (Ctrl+B)' : 'Bold'}
+            >
+              <Bold className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ italic: !selectedStyle.italic })}
+              className={`p-1.5 rounded shrink-0 ${
+                selectedStyle.italic
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'In nghiêng (Ctrl+I)' : 'Italic'}
+            >
+              <Italic className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ underline: !selectedStyle.underline })}
+              className={`p-1.5 rounded shrink-0 ${
+                selectedStyle.underline
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Gạch chân (Ctrl+U)' : 'Underline'}
+            >
+              <Underline className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ strike: !selectedStyle.strike })}
+              className={`p-1.5 rounded shrink-0 ${
+                selectedStyle.strike
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Gạch ngang chữ' : 'Strikethrough'}
+            >
+              <Strikethrough className="w-4 h-4" />
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <button type="button" onClick={() => updateRangeStyle({ align: 'left' })} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title={lang === 'vi' ? 'Căn trái' : 'Align Left'}>
               <AlignLeft className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => updateRangeStyle({ align: 'center' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Align Center">
+            <button type="button" onClick={() => updateRangeStyle({ align: 'center' })} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title={lang === 'vi' ? 'Căn giữa' : 'Align Center'}>
               <AlignCenter className="w-4 h-4" />
             </button>
-            <button type="button" onClick={() => updateRangeStyle({ align: 'right' })} className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title="Align Right">
+            <button type="button" onClick={() => updateRangeStyle({ align: 'right' })} className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0" title={lang === 'vi' ? 'Căn phải' : 'Align Right'}>
               <AlignRight className="w-4 h-4" />
             </button>
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ vAlign: 'top' })}
-              className={`p-1.5 rounded shrink-0 ${selectedStyle.vAlign === 'top' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}`}
-              title={lang === 'vi' ? 'Căn lề trên (Top Align)' : 'Top Align'}
-            >
+            <button type="button" onClick={() => updateRangeStyle({ vAlign: 'top' })} className={`p-1.5 rounded shrink-0 ${selectedStyle.vAlign === 'top' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`} title={lang === 'vi' ? 'Căn trên' : 'Top Align'}>
               <AlignVerticalJustifyStart className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ vAlign: 'middle' })}
-              className={`p-1.5 rounded shrink-0 ${!selectedStyle.vAlign || selectedStyle.vAlign === 'middle' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}`}
-              title={lang === 'vi' ? 'Căn giữa dọc (Middle Align)' : 'Middle Align'}
-            >
+            <button type="button" onClick={() => updateRangeStyle({ vAlign: 'middle' })} className={`p-1.5 rounded shrink-0 ${!selectedStyle.vAlign || selectedStyle.vAlign === 'middle' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`} title={lang === 'vi' ? 'Căn giữa dọc' : 'Middle Align'}>
               <AlignVerticalJustifyCenter className="w-3.5 h-3.5" />
             </button>
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ vAlign: 'bottom' })}
-              className={`p-1.5 rounded shrink-0 ${selectedStyle.vAlign === 'bottom' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}`}
-              title={lang === 'vi' ? 'Căn lề dưới (Bottom Align)' : 'Bottom Align'}
-            >
+            <button type="button" onClick={() => updateRangeStyle({ vAlign: 'bottom' })} className={`p-1.5 rounded shrink-0 ${selectedStyle.vAlign === 'bottom' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`} title={lang === 'vi' ? 'Căn dưới' : 'Bottom Align'}>
               <AlignVerticalJustifyEnd className="w-3.5 h-3.5" />
             </button>
+
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ indent: Math.max(0, (selectedStyle.indent || 0) - 1) })}
+              className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
+              title={lang === 'vi' ? 'Giảm thụt lề chữ' : 'Decrease Indent'}
+            >
+              <IndentDecrease className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ indent: Math.min(5, (selectedStyle.indent || 0) + 1) })}
+              className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
+              title={lang === 'vi' ? 'Tăng thụt lề chữ' : 'Increase Indent'}
+            >
+              <IndentIncrease className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const cycle: Array<0 | 45 | -45 | 90> = [0, 45, -45, 90];
+                const idx = cycle.indexOf(selectedStyle.textRotation || 0);
+                const next = cycle[(idx + 1) % cycle.length];
+                updateRangeStyle({ textRotation: next });
+                notify(lang === 'vi' ? `Góc xoay chữ: ${next}°` : `Text rotation: ${next}°`);
+              }}
+              className={`p-1.5 rounded shrink-0 ${
+                selectedStyle.textRotation
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Xoay hướng chữ (0° / 45° / -45° / 90°)' : 'Rotate Text'}
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+
             <button
               type="button"
               onClick={() => updateRangeStyle({ wrap: !selectedStyle.wrap })}
-              className={`p-1.5 rounded shrink-0 ${
+              className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium shrink-0 ${
                 selectedStyle.wrap
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
-              title={lang === 'vi' ? 'Xuống dòng tự động (Wrap Text)' : 'Wrap Text'}
+              title={lang === 'vi' ? 'Tự xuống dòng trong ô' : 'Wrap Text'}
             >
-              <WrapText className="w-4 h-4" />
+              <WrapText className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">{lang === 'vi' ? 'Xuống dòng' : 'Wrap'}</span>
             </button>
 
             <button
               type="button"
               onClick={toggleMergeSelection}
-              className="flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-              title={lang === 'vi' ? 'Gộp ô & Căn giữa (hoặc Bỏ gộp)' : 'Merge & Center / Unmerge'}
+              className="flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+              title={lang === 'vi' ? 'Gộp ô & Căn giữa (hoặc Bỏ gộp)' : 'Merge & Center'}
             >
               <Combine className="w-3.5 h-3.5 text-emerald-600" />
               <span>{lang === 'vi' ? 'Gộp ô' : 'Merge'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowCellSizeModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0"
-              title={lang === 'vi' ? 'Tùy biến Chiều cao hàng, Độ rộng cột, AutoFit & Ẩn/Hiện' : 'Cell Size, AutoFit & Hide/Unhide'}
-            >
-              <Ruler className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Kích thước Ô' : 'Cell Size'}</span>
-            </button>
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
-            <button
-              type="button"
-              onClick={() => setShowFindReplace((v) => !v)}
-              className={`flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium whitespace-nowrap shrink-0 ${
-                showFindReplace
-                  ? 'border-blue-400 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
-              }`}
-              title="Ctrl+H"
-            >
-              <Search className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === 'vi' ? 'Tìm & Thay' : 'Find/Replace'}</span>
-            </button>
-
-            {/* Borders */}
             <select
               aria-label="Borders"
               value={selectedStyle.border || 'none'}
               onChange={(e) => updateRangeStyle({ border: e.target.value as CellStyle['border'] })}
-              className="h-8 px-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
-              title={lang === 'vi' ? 'Kẻ khung viền' : 'Borders'}
+              className="h-8 px-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
             >
               <option value="none">{lang === 'vi' ? 'Viền mặc định' : 'Default Border'}</option>
-              <option value="all">{lang === 'vi' ? 'Viền đậm toàn ô' : 'Solid Borders'}</option>
-              <option value="bottom">{lang === 'vi' ? 'Viền kẻ dưới (Tổng)' : 'Bottom Border'}</option>
-              <option value="thick">{lang === 'vi' ? 'Khung nhấn đậm' : 'Thick Outline'}</option>
+              <option value="all">{lang === 'vi' ? 'Viền đậm toàn ô' : 'All Borders'}</option>
+              <option value="bottom">{lang === 'vi' ? 'Viền kẻ dưới' : 'Bottom Border'}</option>
+              <option value="thick">{lang === 'vi' ? 'Khung nhấn đậm' : 'Thick Box'}</option>
             </select>
 
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
-
-            {/* Number Format + Decimal Steppers */}
             <select
               aria-label="Number Format"
               value={selectedStyle.format || 'general'}
               onChange={(e) => updateRangeStyle({ format: e.target.value as CellFormatType })}
-              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 shrink-0"
+              className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 shrink-0"
             >
               <option value="general">{lang === 'vi' ? 'Chung' : 'General'}</option>
               <option value="vnd">VND (₫)</option>
               <option value="accounting">{lang === 'vi' ? 'Kế toán (₫)' : 'Accounting'}</option>
               <option value="usd">USD ($)</option>
+              <option value="eur">EUR (€)</option>
               <option value="percent">{lang === 'vi' ? 'Phần trăm (%)' : 'Percent'}</option>
               <option value="number">{lang === 'vi' ? 'Số (1.000,00)' : 'Number'}</option>
+              <option value="date">{lang === 'vi' ? 'Ngày (dd/mm/yyyy)' : 'Date'}</option>
+              <option value="datetime">{lang === 'vi' ? 'Ngày & Giờ' : 'Date & Time'}</option>
+              <option value="scientific">{lang === 'vi' ? 'Khoa học (1.2E+3)' : 'Scientific'}</option>
+              <option value="text">{lang === 'vi' ? 'Văn bản thuần' : 'Plain Text'}</option>
             </select>
 
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ decimals: Math.max(0, (selectedStyle.decimals ?? 1) - 1) })}
-              className="px-1.5 py-1 rounded text-[11px] font-mono border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 shrink-0"
-              title={lang === 'vi' ? 'Giảm số thập phân' : 'Decrease decimals'}
-            >
+            <button type="button" onClick={() => updateRangeStyle({ decimals: Math.max(0, (selectedStyle.decimals ?? 1) - 1) })} className="px-1.5 py-1 rounded text-[11px] font-mono border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 shrink-0" title={lang === 'vi' ? 'Giảm số thập phân' : 'Decrease decimals'}>
               .0←
             </button>
-            <button
-              type="button"
-              onClick={() => updateRangeStyle({ decimals: Math.min(4, (selectedStyle.decimals ?? 0) + 1) })}
-              className="px-1.5 py-1 rounded text-[11px] font-mono border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 shrink-0"
-              title={lang === 'vi' ? 'Tăng số thập phân' : 'Increase decimals'}
-            >
+            <button type="button" onClick={() => updateRangeStyle({ decimals: Math.min(4, (selectedStyle.decimals ?? 0) + 1) })} className="px-1.5 py-1 rounded text-[11px] font-mono border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 shrink-0" title={lang === 'vi' ? 'Tăng số thập phân' : 'Increase decimals'}>
               .00→
             </button>
 
-            {/* Fill & Text Colors */}
-            <div className="flex items-center gap-1 ml-1 shrink-0">
+            <div className="flex items-center gap-1 ml-0.5 shrink-0" title={lang === 'vi' ? 'Màu nền ô' : 'Fill color'}>
               {FILL_PALETTE.map((bg, i) => (
                 <button
                   key={i}
                   type="button"
                   onClick={() => updateRangeStyle({ bg: bg || undefined })}
-                  className="w-4 h-4 rounded-sm border border-slate-300 dark:border-slate-600"
+                  className="w-4 h-4 rounded-xs border border-slate-300 dark:border-slate-600"
                   style={{ backgroundColor: bg || '#ffffff' }}
-                  title={bg ? `Fill ${bg}` : 'Clear fill'}
+                  title={bg ? `Nền ${bg}` : 'Xóa màu nền'}
                 />
               ))}
             </div>
 
-            <div className="flex items-center gap-1 ml-1 pl-1 border-l border-slate-300 dark:border-slate-700 shrink-0">
+            <div className="flex items-center gap-1 pl-1.5 border-l border-slate-200 dark:border-slate-700 shrink-0" title={lang === 'vi' ? 'Màu chữ' : 'Text color'}>
               {TEXT_PALETTE.map((c, i) => (
                 <button
                   key={i}
@@ -2407,23 +2832,77 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                   onClick={() => updateRangeStyle({ color: c })}
                   className="w-4 h-4 rounded-full border border-slate-300"
                   style={{ backgroundColor: c }}
-                  title={`Text ${c}`}
+                  title={`Chữ ${c}`}
                 />
               ))}
             </div>
 
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
-            {/* B1. Conditional Formatting, B6. Cell Note, B9. In-Cell Image / VietQR */}
+            {/* Cell Styles Preset Gallery Dropdown */}
+            <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setShowCellStylesMenu((v) => !v)}
+                className="flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+              >
+                <span>{lang === 'vi' ? 'Kiểu ô' : 'Cell Styles'}</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {showCellStylesMenu && (
+                <div className="absolute right-0 top-full mt-1 z-50 w-56 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-2 space-y-1">
+                  {CELL_STYLE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        updateRangeStyle(preset.style);
+                        setShowCellStylesMenu(false);
+                      }}
+                      style={{ backgroundColor: preset.previewBg, color: preset.previewColor }}
+                      className="w-full px-2.5 py-1.5 rounded text-left text-xs font-semibold border border-black/5 hover:opacity-90"
+                    >
+                      {lang === 'vi' ? preset.labelVi : preset.labelEn}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Clear Dropdown (Contents / Formats / All) */}
+            <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setShowClearMenu((v) => !v)}
+                className="flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+              >
+                <Eraser className="w-3.5 h-3.5 text-slate-500" />
+                <span>{lang === 'vi' ? 'Xóa' : 'Clear'}</span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {showClearMenu && (
+                <div className="absolute right-0 top-full mt-1 z-50 w-44 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1 text-xs text-slate-700 dark:text-slate-200">
+                  <button type="button" onClick={() => { clearSelection('contents'); setShowClearMenu(false); }} className="w-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-left">
+                    {lang === 'vi' ? 'Xóa nội dung (Del)' : 'Clear Contents'}
+                  </button>
+                  <button type="button" onClick={() => { clearSelection('formats'); setShowClearMenu(false); }} className="w-full px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-left">
+                    {lang === 'vi' ? 'Xóa định dạng ô' : 'Clear Formats'}
+                  </button>
+                  <button type="button" onClick={() => { clearSelection('all'); setShowClearMenu(false); }} className="w-full px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 text-left">
+                    {lang === 'vi' ? 'Xóa tất cả' : 'Clear All'}
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setShowCondFormatModal(true)}
               className={`flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium whitespace-nowrap shrink-0 ${
                 (activeSheet.conditionalRules || []).length > 0
                   ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
               }`}
-              title={lang === 'vi' ? 'Thang màu nhiệt, Icon KPI, Trùng lặp, Top 10%' : 'Conditional Formatting'}
             >
               <Palette className="w-3.5 h-3.5 text-emerald-600" />
               <span>
@@ -2434,86 +2913,391 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowNoteModal(true)}
-              className={`flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium whitespace-nowrap shrink-0 ${
-                activeSheet.notes?.[anchorCell]
-                  ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
-              }`}
-              title={lang === 'vi' ? 'Ghi chú ô (Tam giác đỏ góc ô)' : 'Cell Note'}
+              onClick={() => setShowCellSizeModal(true)}
+              className="flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
-              <StickyNote className="w-3.5 h-3.5 text-amber-500" />
-              <span>{lang === 'vi' ? 'Ghi chú ô' : 'Note'}</span>
+              <Ruler className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Kích thước Ô' : 'Cell Size'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFindReplace((v) => !v)}
+              className={`flex items-center gap-1 px-2 py-1 rounded border text-xs font-medium whitespace-nowrap shrink-0 ${
+                showFindReplace
+                  ? 'border-blue-400 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+              title="Ctrl+H"
+            >
+              <Search className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Tìm & Thay' : 'Find'}</span>
+            </button>
+          </>
+        )}
+
+        {/* 2. INSERT / CHÈN */}
+        {excelTab === 'insert' && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowPivotModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Bảng xoay Pivot' : 'Pivot Table'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSmartTableModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Bảng thông minh' : 'Smart Table'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowChartPanel((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 ${
+                showChartPanel
+                  ? 'bg-emerald-600 text-white'
+                  : 'border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Biểu đồ trực quan' : 'Charts'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSparklineModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Sparkline & Nhóm hàng' : 'Sparklines'}</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              onClick={() => {
+                const keys = Array.from(selectedSet);
+                if (keys.length === 0) return;
+                updateActiveSheet((s) => {
+                  const cbSet = new Set<string>(s.checkboxCells || []);
+                  const nextCells = { ...s.cells };
+                  const allAlready = keys.every((k) => cbSet.has(k));
+                  keys.forEach((k) => {
+                    if (allAlready) cbSet.delete(k);
+                    else {
+                      cbSet.add(k);
+                      if (!nextCells[k]) nextCells[k] = 'FALSE';
+                    }
+                  });
+                  return { ...s, checkboxCells: Array.from(cbSet), cells: nextCells };
+                });
+                notify(lang === 'vi' ? `Đã chèn/bỏ Checkbox cho ${selectedSet.size} ô!` : `Toggled Checkboxes!`);
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-emerald-50 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <ListChecks className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Ô Checkbox' : 'Checkbox'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const keys = Array.from(selectedSet);
+                if (keys.length === 0) return;
+                const opts = lang === 'vi'
+                  ? ['Chưa làm', 'Đang xử lý', 'Chờ duyệt', 'Hoàn thành', 'Trễ hạn']
+                  : ['Pending', 'In Progress', 'Done', 'Overdue'];
+                updateActiveSheet((s) => {
+                  const nextVal = { ...(s.validations || {}) };
+                  const nextColors = { ...(s.dropdownColors || {}) };
+                  const nextCells = { ...s.cells };
+                  keys.forEach((k) => {
+                    nextVal[k] = opts;
+                    nextColors[k] = { ...STATUS_DROPDOWN_COLOR_PRESET };
+                    if (!nextCells[k]) nextCells[k] = opts[0];
+                  });
+                  return { ...s, validations: nextVal, dropdownColors: nextColors, cells: nextCells };
+                });
+                notify(lang === 'vi' ? `Đã gắn Nhãn trạng thái màu cho ${selectedSet.size} ô!` : `Applied Status Chips!`);
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <CircleDot className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Nhãn trạng thái màu' : 'Status Chips'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowCellImageModal(true)}
-              className="flex items-center gap-1 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-              title={lang === 'vi' ? 'Chèn ảnh sản phẩm hoặc Mã VietQR vào ô' : 'Insert Image / QR in Cell'}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
               <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === 'vi' ? 'Ảnh / QR ô' : 'Cell Image'}</span>
+              <span>{lang === 'vi' ? 'Ảnh / Mã VietQR vào ô' : 'Image / QR'}</span>
             </button>
-
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
 
             <button
               type="button"
-              onClick={() => setShowBatchInvoiceModal(true)}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Quét 1–12 ảnh hóa đơn cùng lúc → Tự lập Bảng kê Kế toán có VAT & =SUM()"
+              onClick={() => setShowHyperlinkModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
-              <Receipt className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Quét nhiều HĐ' : 'Batch OCR'}</span>
+              <Link2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Liên kết (Link)' : 'Hyperlink'}</span>
             </button>
 
-            {onCreateWordDoc && (
-              <button
-                type="button"
-                disabled={exportingCrossApp !== null}
-                onClick={handleExportExcelToWord}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
-                title="Chuyển bảng tính này thành Báo cáo Word kèm Biểu đồ SVG & nhận định"
-              >
-                {exportingCrossApp === 'word' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
-                <span>{lang === 'vi' ? 'Xuất Word' : 'To Word'}</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setShowNoteModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-amber-50 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <StickyNote className="w-3.5 h-3.5 text-amber-500" />
+              <span>{lang === 'vi' ? 'Ghi chú ô' : 'Cell Note'}</span>
+            </button>
 
-            {onCreatePptDoc && (
-              <button
-                type="button"
-                disabled={exportingCrossApp !== null}
-                onClick={handleExportExcelToPpt}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 hover:bg-orange-100 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
-                title="Tự động tạo 3 Slide PowerPoint báo cáo KPI từ bảng tính hiện tại"
-              >
-                {exportingCrossApp === 'ppt' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Presentation className="w-3.5 h-3.5" />}
-                <span>{lang === 'vi' ? 'Tạo Slide' : 'To Slides'}</span>
-              </button>
-            )}
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <button type="button" onClick={() => mutateRowStructure('insert')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              <Rows3 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>+ {lang === 'vi' ? 'Chèn hàng' : 'Row'}</span>
+            </button>
+            <button type="button" onClick={() => mutateRowStructure('delete')} className="px-2 py-1.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-medium text-red-600 whitespace-nowrap shrink-0">
+              − {lang === 'vi' ? 'Xóa hàng' : 'Del Row'}
+            </button>
+            <button type="button" onClick={() => mutateColStructure('insert')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              <Columns className="w-3.5 h-3.5 text-emerald-600" />
+              <span>+ {lang === 'vi' ? 'Chèn cột' : 'Col'}</span>
+            </button>
+            <button type="button" onClick={() => mutateColStructure('delete')} className="px-2 py-1.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-medium text-red-600 whitespace-nowrap shrink-0">
+              − {lang === 'vi' ? 'Xóa cột' : 'Del Col'}
+            </button>
+            <button type="button" onClick={addSheet} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
+              <Plus className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Trang tính mới' : 'New Sheet'}</span>
+            </button>
           </>
         )}
 
-        {excelTab === 'formulas' && (
+        {/* 3. PAGE LAYOUT / BỐ CỤC TRANG */}
+        {excelTab === 'page_layout' && (
           <>
             <button
               type="button"
-              onClick={() => setShowCopilotModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs"
+              onClick={() => setBackstageTab('print')}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'AI Formula Copilot' : 'AI Formula Copilot'}</span>
+              <Printer className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Xem trước & In ấn (Ctrl+P)' : 'Print Preview & Setup'}</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-1">
+                {lang === 'vi' ? 'Hướng giấy:' : 'Orientation:'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPrintOrientation('landscape')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap ${
+                  printOrientation === 'landscape'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {lang === 'vi' ? 'Ngang (Landscape)' : 'Landscape'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrintOrientation('portrait')}
+                className={`px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap ${
+                  printOrientation === 'portrait'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                {lang === 'vi' ? 'Dọc (Portrait)' : 'Portrait'}
+              </button>
+            </div>
+
+            <select
+              aria-label="Paper Size"
+              value={printPaperSize}
+              onChange={(e) => setPrintPaperSize(e.target.value as 'a4' | 'a3')}
+              className="h-8 px-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
+            >
+              <option value="a4">{lang === 'vi' ? 'Khổ giấy A4' : 'A4 Paper'}</option>
+              <option value="a3">{lang === 'vi' ? 'Khổ giấy A3' : 'A3 Paper'}</option>
+            </select>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              onClick={() =>
+                void handleExportFitPdf({
+                  orientation: printOrientation,
+                  fitMode: 'fit_cols',
+                  showGridlines,
+                  paperSize: printPaperSize,
+                })
+              }
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Xuất PDF vừa khít cột' : 'Fit All Columns PDF'}</span>
             </button>
 
             <button
               type="button"
-              onClick={handleAutoSum}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              onClick={() =>
+                void handleExportFitPdf({
+                  orientation: printOrientation,
+                  fitMode: 'fit_sheet',
+                  showGridlines,
+                  paperSize: printPaperSize,
+                })
+              }
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
-              <Sigma className="w-3.5 h-3.5" />
-              <span>{t(lang, 'excelAutoSum')}</span>
+              <Download className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Xuất PDF vừa 1 trang' : 'Fit Sheet on 1 Page PDF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPageSetupModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 text-emerald-800 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Thiết lập Trang in' : 'Page Setup'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (activeSheet.printArea) {
+                  updateActiveSheet((s) => ({ ...s, printArea: undefined }));
+                  notify(lang === 'vi' ? 'Đã xóa vùng in cố định.' : 'Cleared Print Area.');
+                } else {
+                  updateActiveSheet((s) => ({ ...s, printArea: selectionLabel }));
+                  notify(lang === 'vi' ? `Đã đặt Vùng in cố định: ${selectionLabel}` : `Set Print Area: ${selectionLabel}`);
+                }
+              }}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                activeSheet.printArea
+                  ? 'border-blue-400 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <span>
+                {activeSheet.printArea
+                  ? `${lang === 'vi' ? 'Vùng in' : 'Print Area'}: ${activeSheet.printArea} (✕)`
+                  : lang === 'vi'
+                  ? `Đặt Vùng in (${selectionLabel})`
+                  : `Set Print Area (${selectionLabel})`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowGridlines((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                showGridlines
+                  ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Grid2x2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Đường lưới in' : 'Print Gridlines'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => updateActiveSheet((s) => ({ ...s, showHeadings: s.showHeadings === false }))}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                activeSheet.showHeadings !== false
+                  ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <span>{lang === 'vi' ? 'Tiêu đề A,B,C' : 'Headings'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCellSizeModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <Ruler className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Căn rộng cột / AutoFit' : 'Column Width / AutoFit'}</span>
+            </button>
+          </>
+        )}
+
+        {/* 4. FORMULAS / CÔNG THỨC */}
+        {excelTab === 'formulas' && (
+          <>
+            {/* AutoSum Split Button (SUM / AVERAGE / COUNT / MAX / MIN) */}
+            <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center rounded-md bg-[#0f764a] text-white">
+                <button
+                  type="button"
+                  onClick={handleAutoSum}
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-[#0b5c39] rounded-l-md text-xs font-semibold whitespace-nowrap"
+                >
+                  <Sigma className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'excelAutoSum')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAutoSumMenu((v) => !v)}
+                  className="px-1.5 py-1.5 border-l border-emerald-500/40 hover:bg-[#0b5c39] rounded-r-md"
+                  title={lang === 'vi' ? 'Hàm thống kê nhanh' : 'Quick Aggregate'}
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {showAutoSumMenu && (
+                <div className="absolute left-0 top-full mt-1 z-50 w-44 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1 text-xs text-slate-700 dark:text-slate-200">
+                  {(
+                    [
+                      { fn: 'SUM', vi: 'Tổng (SUM)', en: 'Sum (SUM)' },
+                      { fn: 'AVERAGE', vi: 'Trung bình (AVERAGE)', en: 'Average' },
+                      { fn: 'COUNT', vi: 'Đếm số (COUNT)', en: 'Count Numbers' },
+                      { fn: 'MAX', vi: 'Lớn nhất (MAX)', en: 'Max' },
+                      { fn: 'MIN', vi: 'Nhỏ nhất (MIN)', en: 'Min' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.fn}
+                      type="button"
+                      onClick={() => {
+                        handleQuickAggregate(item.fn);
+                        setShowAutoSumMenu(false);
+                      }}
+                      className="w-full px-3 py-1.5 text-left hover:bg-emerald-50 dark:hover:bg-slate-800 font-medium"
+                    >
+                      {lang === 'vi' ? item.vi : item.en}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowCopilotModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-2xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Trợ lý Công thức AI' : 'AI Formula Copilot'}</span>
             </button>
 
             <button
@@ -2522,39 +3306,59 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
                 showFunctionLib
                   ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
               }`}
             >
               <BookOpen className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? '50+ Hàm Excel & VN' : '50+ Functions'}</span>
+              <span>{lang === 'vi' ? 'Thư viện 100+ Hàm' : '100+ Functions'}</span>
             </button>
 
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
-            {/* B2. Formula Auditing */}
+            {[
+              { label: 'AVERAGE', fn: '=AVERAGE(B2:B10)' },
+              { label: 'DOCSO', fn: '=DOCSO(F7)' },
+              { label: 'THUETNCN', fn: '=THUETNCN(F2)' },
+              { label: 'VND2USD', fn: '=VND2USD(F2)' },
+              { label: 'XLOOKUP', fn: '=XLOOKUP(A2,A2:A10,F2:F10,"Không thấy")' },
+            ].map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                onClick={() => {
+                  setCellRaw(anchorCell, q.fn);
+                  setEditingCell(anchorCell);
+                }}
+                className="px-2 py-1 rounded-md text-xs font-mono font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 whitespace-nowrap shrink-0"
+              >
+                {q.label}
+              </button>
+            ))}
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
             <button
               type="button"
               onClick={() => toggleShowFormulasRef.current()}
               className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
                 activeSheet.showFormulas
                   ? 'bg-blue-600 text-white border-blue-600'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
               }`}
               title="Ctrl+`"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Hiện công thức (Ctrl+`)' : 'Show Formulas'}</span>
+              <span>{lang === 'vi' ? 'Hiện công thức' : 'Show Formulas'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setTraceMode((m) => (m === 'precedents' ? 'none' : 'precedents'))}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
                 traceMode === 'precedents'
                   ? 'bg-blue-100 border-blue-500 text-blue-800 dark:bg-blue-950/60 dark:text-blue-200'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
               }`}
-              title={lang === 'vi' ? 'Tô xanh các ô dữ liệu nguồn của công thức hiện tại' : 'Trace Precedents'}
             >
               <GitBranch className="w-3.5 h-3.5 text-blue-600" />
               <span>{lang === 'vi' ? 'Truy vết nguồn' : 'Precedents'}</span>
@@ -2563,22 +3367,20 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             <button
               type="button"
               onClick={() => setTraceMode((m) => (m === 'dependents' ? 'none' : 'dependents'))}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 px-2 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
                 traceMode === 'dependents'
                   ? 'bg-violet-100 border-violet-500 text-violet-800 dark:bg-violet-950/60 dark:text-violet-200'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
               }`}
-              title={lang === 'vi' ? 'Tô tím các ô công thức phụ thuộc vào ô đang chọn' : 'Trace Dependents'}
             >
               <GitBranch className="w-3.5 h-3.5 text-violet-600 rotate-180" />
               <span>{lang === 'vi' ? 'Ô phụ thuộc' : 'Dependents'}</span>
             </button>
 
-            {/* B10. Name Manager */}
             <button
               type="button"
               onClick={() => setNameHistoryTab('names')}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+              className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
               <Bookmark className="w-3.5 h-3.5 text-emerald-600" />
               <span>
@@ -2589,115 +3391,35 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               </span>
             </button>
 
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
-
-            <button
-              type="button"
-              onClick={() => handleFill('down')}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
+            <button type="button" onClick={() => handleFill('down')} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
               <ArrowDown className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{lang === 'vi' ? 'Fill Xuống' : 'Fill Down'}</span>
+              <span>{lang === 'vi' ? 'Điền xuống' : 'Fill Down'}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => handleFill('right')}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
+            <button type="button" onClick={() => handleFill('right')} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
               <ArrowRight className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{lang === 'vi' ? 'Fill Phải' : 'Fill Right'}</span>
+              <span>{lang === 'vi' ? 'Điền phải' : 'Fill Right'}</span>
             </button>
-
-            {[
-              { label: 'DOCSO', fn: '=DOCSO(F7)' },
-              { label: 'THUETNCN', fn: '=THUETNCN(F2)' },
-              { label: 'VND2USD', fn: '=VND2USD(F2)' },
-              { label: 'CONVERT', fn: '=CONVERT(10,"km","m")' },
-              { label: 'XLOOKUP', fn: '=XLOOKUP(A2,A2:A10,F2:F10,"Không thấy")' },
-            ].map((q) => (
-              <button
-                key={q.label}
-                type="button"
-                onClick={() => {
-                  setCellRaw(anchorCell, q.fn);
-                  setEditingCell(anchorCell);
-                }}
-                className="px-2 py-1 rounded-md text-xs font-mono text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
-              >
-                {q.label}
-              </button>
-            ))}
-
-            {/* B7. VN Finance Toolkit (Loan Schedule & Bank Recon) */}
-            <button
-              type="button"
-              onClick={() => setShowFinanceToolkit(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Lịch Vay & Đối chiếu 2 Sheet' : 'Loan & Recon'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setWhatIfTab('goalseek')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Goal Seek tìm mục tiêu, So sánh 3 Kịch bản What-If, Quét lỗi công thức & Dropdown phụ thuộc"
-            >
-              <GitBranch className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Goal Seek · Kịch bản · Quét lỗi' : 'Goal Seek · What-If · Audit'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowCalcGoalSeekModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap shrink-0"
-              title={lang === 'vi' ? 'Bộ giải Goal Seek & 3 Phương án What-If' : 'Goal Seek & 3-Scenario What-If Manager'}
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Solver What-If' : 'What-If Solver'}</span>
-            </button>
-
-            <select
-              aria-label="VN Financial Templates"
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) applyVnTemplate(e.target.value);
-                e.target.value = '';
-              }}
-              className="h-8 px-2 text-xs font-semibold rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 shrink-0"
-            >
-              <option value="">{lang === 'vi' ? '+ Kho 8 Mẫu Excel Pro...' : '+ 8 Excel Pro Templates...'}</option>
-              <option value="vn_payroll">Bảng lương BHXH & Thuế TNCN 7 bậc</option>
-              <option value="vn_cashflow">Báo cáo Dòng tiền & P&L 4 Quý</option>
-              <option value="vn_inventory">Quản lý Xuất–Nhập–Tồn & Cảnh báo Kho</option>
-              <option value="vn_kpi_sales">Bảng KPI Doanh số & Hoa hồng Sales</option>
-              <option value="vn_depreciation">Lịch Khấu hao TSCĐ (TT 45/BTC)</option>
-              <option value="vn_invoice">Hóa đơn VAT & Hàm =DOCSO()</option>
-              <option value="vn_student_budget">Quản lý Chi tiêu Sinh viên 50/30/20</option>
-              <option value="vn_student_gpa">Bảng tính Điểm GPA Đại học (Hệ 4)</option>
-            </select>
           </>
         )}
 
+        {/* 5. DATA / DỮ LIỆU */}
         {excelTab === 'data' && (
           <>
-            <button
-              type="button"
-              onClick={() => handleSortColumn('asc')}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <ArrowDownAZ className="w-3.5 h-3.5" />
+            <button type="button" onClick={() => handleSortColumn('asc')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              <ArrowDownAZ className="w-3.5 h-3.5 text-emerald-600" />
               <span>A → Z</span>
+            </button>
+            <button type="button" onClick={() => handleSortColumn('desc')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              <ArrowUpZA className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Z → A</span>
             </button>
             <button
               type="button"
-              onClick={() => handleSortColumn('desc')}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+              onClick={() => setShowMultiSortModal(true)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0"
             >
-              <ArrowUpZA className="w-3.5 h-3.5" />
-              <span>Z → A</span>
+              <Sliders className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Sắp xếp nhiều cột' : 'Multi-Sort'}</span>
             </button>
 
             <div className="relative flex items-center shrink-0">
@@ -2706,7 +3428,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
                 placeholder={lang === 'vi' ? 'Lọc nhanh dòng...' : 'Filter rows...'}
-                className="h-8 pl-8 pr-2.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 w-36"
+                className="h-8 pl-8 pr-2.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 w-36 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -2716,11 +3438,23 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                 onClick={() => updateActiveSheet((s) => ({ ...s, columnFilters: {} }))}
                 className="px-2 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold whitespace-nowrap shrink-0"
               >
-                ✕ Xóa {activeColFilterCount} bộ lọc cột
+                ✕ {lang === 'vi' ? `Xóa ${activeColFilterCount} bộ lọc` : `Clear ${activeColFilterCount} filters`}
               </button>
             )}
 
-            {/* B4. Add Visual Slicer for Active Column */}
+            <button
+              type="button"
+              onClick={() => setShowFilterViewsModal(true)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                activeSheet.activeFilterViewId
+                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <Filter className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Chế độ lọc riêng' : 'Filter Views'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -2734,271 +3468,453 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
                 (activeSheet.slicerCols || []).includes(anchorCell.replace(/\d+$/, ''))
                   ? 'bg-emerald-100 border-emerald-500 text-emerald-800'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
               }`}
-              title={lang === 'vi' ? 'Thêm thanh nút bấm lọc trực quan (Slicer) cho cột đang chọn' : 'Toggle Slicer for active column'}
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Slicer cột {anchorCell.replace(/\d+$/, '')}</span>
+              <span>Slicer {anchorCell.replace(/\d+$/, '')}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowProToolkitModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Paste Special, Tách cột Text to Columns, Table Styles, Auto-Subtotal & In vừa 1 trang PDF"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Excel Pro Toolkit' : 'Excel Pro Toolkit'}</span>
-            </button>
-
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
-
-            <button
-              type="button"
-              onClick={() => mutateRowStructure('insert')}
-              className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <Rows3 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>+ {lang === 'vi' ? 'Hàng' : 'Row'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => mutateRowStructure('delete')}
-              className="px-2 py-1.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-xs text-red-600 whitespace-nowrap shrink-0"
-            >
-              − {lang === 'vi' ? 'Hàng' : 'Row'}
-            </button>
-            <button
-              type="button"
-              onClick={() => mutateColStructure('insert')}
-              className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <Columns className="w-3.5 h-3.5 text-emerald-600" />
-              <span>+ {lang === 'vi' ? 'Cột' : 'Col'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => mutateColStructure('delete')}
-              className="px-2 py-1.5 rounded hover:bg-red-50 dark:hover:bg-red-950/40 text-xs text-red-600 whitespace-nowrap shrink-0"
-            >
-              − {lang === 'vi' ? 'Cột' : 'Col'}
-            </button>
-
-            <div className="h-5 w-px bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
-
-            {/* B9. Custom Multi-Row & Multi-Col Freeze Panes */}
-            <button
-              type="button"
-              onClick={() => {
-                const pos = parseCellRef(anchorCell);
-                if (!pos) return;
-                const alreadyCustom = freezeRowsCount === pos.row && freezeColsCount === pos.col;
-                if (alreadyCustom || (freezeRowsCount > 1 || freezeColsCount > 0)) {
-                  updateActiveSheet((s) => ({ ...s, freezeRow1: true, freezeRows: 1, freezeCols: 0 }));
-                  notify(lang === 'vi' ? 'Đã đặt lại cố định mặc định Hàng 1' : 'Reset Freeze Panes to Row 1');
-                } else {
-                  updateActiveSheet((s) => ({ ...s, freezeRow1: pos.row > 0, freezeRows: pos.row, freezeCols: pos.col }));
-                  notify(
-                    lang === 'vi'
-                      ? `Đã cố định ${pos.row} hàng đầu & ${pos.col} cột đầu (tại ${anchorCell})!`
-                      : `Frozen top ${pos.row} row(s) & ${pos.col} col(s)!`
-                  );
-                }
-              }}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${
-                freezeRowsCount > 0 || freezeColsCount > 0
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70'
-              }`}
-              title={lang === 'vi' ? 'Cố định đa hàng & đa cột tại ô đang chọn (bấm lại để về mặc định)' : 'Custom Freeze Panes at active cell'}
-            >
-              <Pin className="w-3.5 h-3.5" />
-              <span>
-                {freezeColsCount > 0 || freezeRowsCount > 1
-                  ? `Đang cố định (${freezeRowsCount}H, ${freezeColsCount}C)`
-                  : `Cố định tại ${anchorCell}`}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => updateActiveSheet((s) => ({ ...s, showDataBars: !s.showDataBars }))}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${
-                activeSheet.showDataBars
-                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-200/70'
-              }`}
-            >
-              <Grid2x2 className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Data Bars' : 'Data Bars'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowChartPanel((v) => !v)}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 ${
-                showChartPanel
-                  ? 'bg-emerald-600 text-white'
-                  : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>{t(lang, 'excelCharts')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowPivotModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              <Table2 className="w-3.5 h-3.5" />
-              <span>Pivot Table</span>
-            </button>
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
             <button
               type="button"
               onClick={() => setShowValidationModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
             >
               <ListChecks className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{lang === 'vi' ? 'Dropdown ô' : 'Dropdown'}</span>
+              <span>{lang === 'vi' ? 'Ràng buộc / Dropdown' : 'Validation'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setShowGoalSeek(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/50 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0"
+              onClick={() => setShowSmartCleanupModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-300 dark:border-amber-700 bg-amber-50/70 dark:bg-amber-950/40 hover:bg-amber-100 text-xs font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0"
             >
-              <Target className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Goal Seek' : 'Goal Seek'}</span>
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Dọn trùng & khoảng trắng' : 'Smart Cleanup'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowDataTools(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <Columns className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Tách cột / Flash Fill' : 'Text to Columns'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowPowerCleanModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Tách Họ & Tên, Chuẩn hóa SĐT, Xóa trùng, So sánh 2 Sheet (Diff), CSV/JSON"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Power Clean &amp; Diff</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowVnCalcModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0"
-              title="Tính Lương Gross-Net, Lãi vay, Khấu hao → Tạo Sheet Excel tự động"
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>Tính Lương/Vay</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowVietQrModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0"
-              title="Tạo Mã QR Chuyển khoản VietQR & Mã vạch Barcode"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>VietQR/Barcode</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowPdfStudioModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-xs font-semibold text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0"
-              title="PDF Studio: Gộp, Tách, Xoay, Watermark PDF"
-            >
-              <FileStack className="w-3.5 h-3.5" />
-              <span>PDF Studio</span>
+              <span>{lang === 'vi' ? 'Power Clean & So sánh Sheet' : 'Power Clean & Diff'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowConsolidateModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold whitespace-nowrap shrink-0"
-              title="Gom nhiều File/Sheet Excel thành 1 bảng tổng hợp & Chèn Sparklines hàng loạt"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/40 hover:bg-teal-100 text-teal-800 dark:text-teal-300 text-xs font-semibold whitespace-nowrap shrink-0"
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>Gom File &amp; Sparklines</span>
+              <span>{lang === 'vi' ? 'Gom nhiều tệp / Sheet' : 'Consolidate'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setShowVnEncodingModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0"
-              title="Chuyển bảng mã TCVN3 / VNI ↔ Unicode cho toàn bộ Sheet Excel"
+              onClick={() => setShowColumnStats((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                showColumnStats
+                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
             >
-              <Languages className="w-3.5 h-3.5" />
-              <span>Chuyển mã VN</span>
+              <BarChart3 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Thống kê cột' : 'Column Stats'}</span>
+            </button>
+          </>
+        )}
+
+        {/* 6. REVIEW / XEM LẠI */}
+        {excelTab === 'review' && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowNoteModal(true)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 ${
+                activeSheet.notes?.[anchorCell]
+                  ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <StickyNote className="w-3.5 h-3.5 text-amber-500" />
+              <span>{lang === 'vi' ? 'Ghi chú / Nhận xét ô' : 'Cell Note'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setNotesProtectTab('notes')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <StickyNote className="w-3.5 h-3.5 text-emerald-600" />
+              <span>
+                {lang === 'vi' ? 'Tất cả ghi chú' : 'All Notes'}
+                {Object.keys(activeSheet.notes || {}).length > 0 ? ` (${Object.keys(activeSheet.notes || {}).length})` : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setNameHistoryTab('history')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <History className="w-3.5 h-3.5 text-blue-600" />
+              <span>
+                {lang === 'vi' ? 'Lịch sử chỉnh sửa ô' : 'Edit History'}
+                {(activeSheet.editHistory || []).length > 0 ? ` (${activeSheet.editHistory?.length})` : ''}
+              </span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              onClick={() => setNotesProtectTab('protect')}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 ${
+                activeSheet.protected
+                  ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {activeSheet.protected ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+              <span>{activeSheet.protected ? (lang === 'vi' ? 'Đang khóa trang tính' : 'Protected') : lang === 'vi' ? 'Bảo vệ Trang tính (Mật khẩu)' : 'Protect Sheet'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowAesVaultModal(true)}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 dark:text-emerald-300 whitespace-nowrap shrink-0"
-              title="Mã hóa / Mở khóa Workbook Excel bằng mật khẩu AES-256-GCM"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>Khóa AES-256</span>
+              <span>{lang === 'vi' ? 'Mã hóa tệp AES-256' : 'AES-256 Vault Lock'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowDataTools(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <Wand2 className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === 'vi' ? 'Flash Fill / Tách cột' : 'Smart Tools'}</span>
-            </button>
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
-            <button
-              type="button"
-              onClick={() => setShowSparklineModal(true)}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
-              <span>{lang === 'vi' ? 'Sparkline & Nhóm' : 'Sparklines'}</span>
-            </button>
+            {onCreateWordDoc && (
+              <button
+                type="button"
+                disabled={exportingCrossApp !== null}
+                onClick={handleExportExcelToWord}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                {exportingCrossApp === 'word' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                <span>{lang === 'vi' ? 'Xuất báo cáo VinaDoc' : 'Export to VinaDoc'}</span>
+              </button>
+            )}
 
-            {/* B10. Cell Edit History */}
-            <button
-              type="button"
-              onClick={() => setNameHistoryTab('history')}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
-            >
-              <History className="w-3.5 h-3.5 text-blue-600" />
-              <span>
-                {lang === 'vi' ? 'Lịch sử ô' : 'History'}
-                {(activeSheet.editHistory || []).length > 0 ? ` (${activeSheet.editHistory?.length})` : ''}
-              </span>
-            </button>
+            {onCreatePptDoc && (
+              <button
+                type="button"
+                disabled={exportingCrossApp !== null}
+                onClick={handleExportExcelToPpt}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-300 hover:bg-orange-100 text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                {exportingCrossApp === 'ppt' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Presentation className="w-3.5 h-3.5" />}
+                <span>{lang === 'vi' ? 'Chuyển sang VinaSlide' : 'Export to VinaSlide'}</span>
+              </button>
+            )}
+          </>
+        )}
 
+        {/* 7. VIEW / HIỂN THỊ */}
+        {excelTab === 'view' && (
+          <>
             <button
               type="button"
-              onClick={() => {
-                const nextProtected = !activeSheet.protected;
-                updateActiveSheet((s) => ({ ...s, protected: nextProtected }));
-                notify(
-                  nextProtected
-                    ? lang === 'vi'
-                      ? 'Đã khóa bảo vệ toàn bộ ô công thức trên Sheet này!'
-                      : 'Protected formula cells on this sheet!'
-                    : lang === 'vi'
-                    ? 'Đã mở khóa chỉnh sửa Sheet!'
-                    : 'Sheet unlocked!'
-                );
-              }}
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 ${
-                activeSheet.protected
-                  ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+              onClick={() => setShowFormulaBar((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                showFormulaBar
+                  ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
               }`}
             >
-              {activeSheet.protected ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-              <span>{activeSheet.protected ? (lang === 'vi' ? 'Đang khóa' : 'Protected') : lang === 'vi' ? 'Khóa công thức' : 'Protect'}</span>
+              <Eye className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Thanh công thức' : 'Formula Bar'}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setShowGridlines((v) => !v)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                showGridlines
+                  ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Grid2x2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Đường lưới ô' : 'Gridlines'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => updateActiveSheet((s) => ({ ...s, showDataBars: !s.showDataBars }))}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                activeSheet.showDataBars
+                  ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Thanh dữ liệu (Data Bars)' : 'Data Bars'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => updateActiveSheet((s) => ({ ...s, showHeadings: s.showHeadings === false }))}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+                activeSheet.showHeadings !== false
+                  ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <span>{lang === 'vi' ? 'Tiêu đề A,B,C' : 'Headings'}</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            {/* Freeze Panes Dropdown */}
+            <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+              <button
+                type="button"
+                onClick={() => setShowFreezeMenu((v) => !v)}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap ${
+                  freezeRowsCount > 0 || freezeColsCount > 0
+                    ? 'border-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <Pin className="w-3.5 h-3.5" />
+                <span>
+                  {freezeRowsCount > 0 || freezeColsCount > 0
+                    ? `${lang === 'vi' ? 'Đóng băng' : 'Frozen'} (${freezeRowsCount}H, ${freezeColsCount}C)`
+                    : lang === 'vi' ? 'Đóng băng khung' : 'Freeze Panes'}
+                </span>
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              {showFreezeMenu && (
+                <div className="absolute left-0 top-full mt-1 z-50 w-56 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1 text-xs text-slate-700 dark:text-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pos = parseCellRef(anchorCell);
+                      if (pos) {
+                        updateActiveSheet((s) => ({ ...s, freezeRow1: pos.row > 0, freezeRows: pos.row, freezeCols: pos.col }));
+                        notify(lang === 'vi' ? `Đã đóng băng tại ô ${anchorCell}!` : `Frozen at ${anchorCell}!`);
+                      }
+                      setShowFreezeMenu(false);
+                    }}
+                    className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 text-left font-medium"
+                  >
+                    {lang === 'vi' ? `Đóng băng tại ô ${anchorCell}` : `Freeze at ${anchorCell}`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateActiveSheet((s) => ({ ...s, freezeRow1: true, freezeRows: 1, freezeCols: 0 }));
+                      notify(lang === 'vi' ? 'Đã đóng băng Hàng tiêu đề 1!' : 'Frozen top row!');
+                      setShowFreezeMenu(false);
+                    }}
+                    className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 text-left"
+                  >
+                    {lang === 'vi' ? 'Đóng băng Hàng 1 (Top Row)' : 'Freeze Top Row'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateActiveSheet((s) => ({ ...s, freezeRow1: false, freezeRows: 0, freezeCols: 1 }));
+                      notify(lang === 'vi' ? 'Đã đóng băng Cột A!' : 'Frozen Column A!');
+                      setShowFreezeMenu(false);
+                    }}
+                    className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 text-left"
+                  >
+                    {lang === 'vi' ? 'Đóng băng Cột A (First Col)' : 'Freeze First Column'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateActiveSheet((s) => ({ ...s, freezeRow1: false, freezeRows: 0, freezeCols: 0 }));
+                      notify(lang === 'vi' ? 'Đã bỏ đóng băng khung!' : 'Unfrozen panes!');
+                      setShowFreezeMenu(false);
+                    }}
+                    className="w-full px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 text-left border-t border-slate-100 dark:border-slate-800 mt-1"
+                  >
+                    {lang === 'vi' ? 'Bỏ đóng băng tất cả' : 'Unfreeze Panes'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-1">
+                {lang === 'vi' ? 'Thu phóng:' : 'Zoom:'}
+              </span>
+              {[80, 90, 100, 115, 125].map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => setGridZoom(z)}
+                  className={`px-2 py-1 rounded text-xs font-mono tabular-nums transition-colors ${
+                    gridZoom === z
+                      ? 'bg-[#0f764a] text-white font-bold'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {z}%
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsFullscreenGrid((v) => !v)}
+              className={`ml-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 ${
+                isFullscreenGrid
+                  ? 'border-emerald-500 bg-emerald-600 text-white'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {isFullscreenGrid ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{isFullscreenGrid ? (lang === 'vi' ? 'Thu gọn' : 'Exit Full') : lang === 'vi' ? 'Toàn màn hình' : 'Fullscreen'}</span>
+            </button>
+          </>
+        )}
+
+        {/* 8. TOOLS / CÔNG CỤ */}
+        {excelTab === 'tools' && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowOcrModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Quét 1 hóa đơn AI' : 'AI Receipt OCR'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowBatchInvoiceModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Quét nhiều hóa đơn (1–12 ảnh)' : 'Batch Invoice OCR'}</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <button
+              type="button"
+              onClick={() => setShowVnCalcModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Tính Lương Gross–Net & Lãi vay' : 'Salary & Loan Calc'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFinanceToolkit(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0"
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Lịch vay & Đối chiếu 2 Sheet' : 'Loan & Recon'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowVietQrModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-xs font-semibold text-blue-700 dark:text-blue-300 whitespace-nowrap shrink-0"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>VietQR &amp; Barcode</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPdfStudioModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-xs font-semibold text-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0"
+            >
+              <FileStack className="w-3.5 h-3.5" />
+              <span>VinaPDF Studio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowVnEncodingModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <Languages className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Chuyển mã TCVN3/VNI' : 'VN Encoding'}</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <button type="button" onClick={handleExportPdf} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              <Download className="w-3.5 h-3.5" />
+              <span>PDF</span>
+            </button>
+            <button type="button" onClick={exportCsv} className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+              <span>CSV</span>
+            </button>
+          </>
+        )}
+
+        {/* 9. PRO / NÂNG CAO */}
+        {excelTab === 'pro' && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowProToolkitModal(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+              title="Paste Special, Tách cột, Table Styles, Auto-Subtotal & In vừa 1 trang"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'VinaSheet Pro Toolkit' : 'VinaSheet Pro Toolkit'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWhatIfTab('goalseek')}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <GitBranch className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Goal Seek · 3 Kịch bản · Quét lỗi' : 'Goal Seek · What-If · Audit'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowGoalSeek(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0"
+            >
+              <Target className="w-3.5 h-3.5" />
+              <span>Goal Seek nhanh</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowCalcGoalSeekModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0"
+            >
+              <Calculator className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{lang === 'vi' ? 'Solver What-If' : 'What-If Solver'}</span>
+            </button>
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
 
             <button
               type="button"
@@ -3013,17 +3929,17 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                 } else {
                   setMacroSteps([]);
                   setRecordingMacro(true);
-                  notify(lang === 'vi' ? 'Đang ghi Macro Excel...' : 'Recording Excel Macro...');
+                  notify(lang === 'vi' ? 'Đang ghi Macro tự động hóa...' : 'Recording Macro...');
                 }
               }}
-              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-medium whitespace-nowrap shrink-0 ${
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 ${
                 recordingMacro
-                  ? 'border-rose-500 bg-rose-50 text-rose-700 animate-pulse'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                  ? 'border-rose-500 bg-rose-50 text-rose-700'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
               }`}
             >
               <CircleDot className="w-3.5 h-3.5 text-rose-600" />
-              <span>{recordingMacro ? (lang === 'vi' ? 'Dừng ghi' : 'Stop') : 'Macro'}</span>
+              <span>{recordingMacro ? (lang === 'vi' ? 'Dừng ghi Macro' : 'Stop Macro') : (lang === 'vi' ? 'Ghi Macro' : 'Record Macro')}</span>
             </button>
 
             {macroSteps.length > 0 && !recordingMacro && (
@@ -3034,71 +3950,124 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               >
                 <Play className="w-3 h-3 fill-current" />
                 <span>
-                  {lang === 'vi' ? `Phát (${macroSteps.length})` : `Run (${macroSteps.length})`}
+                  {lang === 'vi' ? `Phát Macro (${macroSteps.length})` : `Run Macro (${macroSteps.length})`}
                 </span>
               </button>
             )}
+
+            <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 shrink-0" />
+
+            <select
+              aria-label="VN Financial Templates"
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) applyVnTemplate(e.target.value);
+                e.target.value = '';
+              }}
+              className="h-8 px-2.5 text-xs font-semibold rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 shrink-0"
+            >
+              <option value="">{lang === 'vi' ? '+ Nạp nhanh 8 Mẫu Bảng tính Pro...' : '+ 8 Pro Sheet Templates...'}</option>
+              <option value="vn_payroll">Bảng lương BHXH &amp; Thuế TNCN 7 bậc</option>
+              <option value="vn_cashflow">Báo cáo Dòng tiền &amp; P&amp;L 4 Quý</option>
+              <option value="vn_inventory">Quản lý Xuất–Nhập–Tồn &amp; Cảnh báo Kho</option>
+              <option value="vn_kpi_sales">Bảng KPI Doanh số &amp; Hoa hồng Sales</option>
+              <option value="vn_depreciation">Lịch Khấu hao TSCĐ (TT 45/BTC)</option>
+              <option value="vn_invoice">Hóa đơn VAT &amp; Hàm =DOCSO()</option>
+              <option value="vn_student_budget">Quản lý Chi tiêu Sinh viên 50/30/20</option>
+              <option value="vn_student_gpa">Bảng tính Điểm GPA Đại học (Hệ 4)</option>
+            </select>
           </>
         )}
       </div>
 
-      {/* Function Library Popover Strip */}
+      {/* Categorized 100+ Functions Library & Cross-Sheet Formula Builder */}
       {showFunctionLib && (
-        <div className="px-4 py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              {lang === 'vi' ? 'Bấm vào hàm để chèn ngay vào ô ' : 'Click a function to insert into '}
-              <span className="font-mono text-emerald-600">{anchorCell}</span>
-            </span>
-            <button type="button" onClick={() => setShowFunctionLib(false)} className="text-slate-400 hover:text-slate-700">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 max-h-44 overflow-y-auto">
-            {EXCEL_FUNCTION_CATALOG.map((fn) => (
-              <button
-                key={fn.name}
-                type="button"
-                onClick={() => {
-                  setCellRaw(anchorCell, fn.syntax);
-                  setShowFunctionLib(false);
-                }}
-                className="text-left p-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/40 dark:hover:bg-emerald-950/30 transition-colors"
-              >
-                <div className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                  {fn.name}
-                </div>
-                <div className="text-[11px] font-mono text-slate-500 truncate">{fn.syntax}</div>
-                <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">{fn.descVi}</div>
-              </button>
-            ))}
-          </div>
-        </div>
+        <FormulaCatalogPanel
+          lang={lang}
+          anchorCell={anchorCell}
+          sheets={payload.sheets}
+          activeSheetId={activeSheet.id}
+          onInsertFormula={(formula) => {
+            setCellRaw(anchorCell, formula);
+            setEditingCell(anchorCell);
+            setShowFunctionLib(false);
+          }}
+          onClose={() => setShowFunctionLib(false)}
+        />
       )}
 
-      {/* Formula Bar with Live Formula Auto-Complete & Syntax Tooltip */}
+      {/* Formula Bar with Interactive Name Box, Confirm/Cancel & Live Formula Auto-Complete */}
+      {showFormulaBar && (
       <div className="relative flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 w-full max-w-full">
-        <div className="min-w-12 sm:min-w-20 px-1.5 sm:px-2 py-1 text-xs font-mono font-semibold text-center rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 tabular-nums shrink-0">
-          {selectionLabel}
+        <input
+          type="text"
+          aria-label="Name Box"
+          value={nameBoxDraft}
+          onFocus={() => setNameBoxEditing(true)}
+          onBlur={() => {
+            setNameBoxEditing(false);
+            setNameBoxDraft(selectionLabel);
+          }}
+          onChange={(e) => setNameBoxDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              handleNameBoxCommit(nameBoxDraft);
+              setNameBoxEditing(false);
+              (e.target as HTMLInputElement).blur();
+            } else if (e.key === 'Escape') {
+              setNameBoxDraft(selectionLabel);
+              setNameBoxEditing(false);
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
+          title={lang === 'vi' ? 'Hộp Tên — nhập tọa độ ô (VD: G12, A1:D10) hoặc Tên vùng rồi nhấn Enter' : 'Name Box — type cell/range and press Enter'}
+          className="w-16 sm:w-24 px-1.5 sm:px-2 py-1 text-xs font-mono font-semibold text-center rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 tabular-nums shrink-0 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+        />
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setCellRaw(anchorCell, '');
+              setEditingCell(null);
+            }}
+            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded"
+            title={lang === 'vi' ? 'Xóa ô hiện tại' : 'Clear Cell'}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingCell(null)}
+            className="p-1 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded"
+            title={lang === 'vi' ? 'Xác nhận công thức (Enter)' : 'Confirm (Enter)'}
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowFunctionLib((v) => !v)}
+            className="px-1.5 py-0.5 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded"
+            title={lang === 'vi' ? 'Chèn hàm từ thư viện 100+ hàm' : 'Insert Function'}
+          >
+            fx
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowFunctionLib((v) => !v)}
-          className="px-1.5 py-0.5 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 rounded shrink-0"
-          title="Insert Function"
-        >
-          fx
-        </button>
         <input
           type="text"
           value={selectedRaw}
           onFocus={() => setFormulaBarFocused(true)}
           onBlur={() => setTimeout(() => setFormulaBarFocused(false), 180)}
           onChange={(e) => setCellRaw(anchorCell, e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              setFormulaBarFocused(false);
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
           placeholder={
             lang === 'vi'
-              ? 'Nhập giá trị hoặc công thức (=SUM, =DOCTIEN, =XLOOKUP...)'
-              : 'Enter value or formula (=SUM, =DOCTIEN, =XLOOKUP...)'
+              ? 'Nhập giá trị hoặc công thức (=SUM, =DOCSO, =XLOOKUP, =Sheet2!B2...)'
+              : 'Enter value or formula (=SUM, =DOCSO, =XLOOKUP, =Sheet2!B2...)'
           }
           className="flex-1 min-w-0 px-2 sm:px-2.5 py-1 text-xs font-mono rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
         />
@@ -3134,6 +4103,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           );
         })()}
       </div>
+      )}
 
       {/* Main Content Split: Grid + Chart / AI Panel */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -3143,29 +4113,43 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 p-4 shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-semibold text-slate-800 dark:text-slate-100">{t(lang, 'excelCharts')}</span>
+                  <input
+                    value={chartCfg.title || ''}
+                    onChange={(e) =>
+                      commitChange({
+                        ...payload,
+                        chartConfig: { ...chartCfg, title: e.target.value },
+                      })
+                    }
+                    placeholder={lang === 'vi' ? 'Tiêu đề biểu đồ...' : 'Chart title...'}
+                    className="w-40 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-semibold text-slate-800 dark:text-slate-100"
+                  />
                   <select
                     value={chartCfg.type}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextType = e.target.value as NonNullable<ExcelPayload['chartConfig']>['type'];
                       commitChange({
                         ...payload,
                         chartConfig: {
                           ...chartCfg,
-                          type: e.target.value as 'bar' | 'line' | 'area' | 'pie' | 'combo',
+                          type: nextType,
                           secondaryCol:
-                            e.target.value === 'combo' && !chartCfg.secondaryCol
+                            (nextType === 'combo' || nextType === 'stacked_bar') && !chartCfg.secondaryCol
                               ? colIndexToLetter(Math.min(COLS_COUNT - 1, (parseCellRef(`${chartCfg.valueCol}1`)?.col ?? 1) + 1))
                               : chartCfg.secondaryCol,
                         },
-                      })
-                    }
+                      });
+                    }}
                     className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
                   >
                     <option value="bar">{lang === 'vi' ? 'Biểu đồ Cột (Bar)' : 'Bar Chart'}</option>
+                    <option value="stacked_bar">{lang === 'vi' ? 'Cột chồng (Stacked Bar)' : 'Stacked Bar'}</option>
                     <option value="line">{lang === 'vi' ? 'Biểu đồ Đường (Line)' : 'Line Chart'}</option>
                     <option value="combo">{lang === 'vi' ? 'Kết hợp (Cột + Đường 2 trục)' : 'Combo (Dual Y-Axis)'}</option>
                     <option value="area">{lang === 'vi' ? 'Biểu đồ Miền (Area)' : 'Area Chart'}</option>
                     <option value="pie">{lang === 'vi' ? 'Biểu đồ Tròn (Pie)' : 'Pie Chart'}</option>
+                    <option value="donut">{lang === 'vi' ? 'Biểu đồ Vành khuyên (Donut)' : 'Donut Chart'}</option>
+                    <option value="scatter">{lang === 'vi' ? 'Biểu đồ Phân tán (Scatter XY)' : 'Scatter XY'}</option>
                   </select>
                   <span className="text-slate-500">{lang === 'vi' ? 'Cột nhãn:' : 'Label:'}</span>
                   <input
@@ -3189,9 +4173,9 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                     }
                     className="w-10 px-1.5 py-1 text-center font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
                   />
-                  {chartCfg.type === 'combo' && (
+                  {(chartCfg.type === 'combo' || chartCfg.type === 'stacked_bar') && (
                     <>
-                      <span className="text-slate-500">{lang === 'vi' ? 'Cột trục phải:' : 'Axis 2:'}</span>
+                      <span className="text-slate-500">{lang === 'vi' ? 'Cột số 2:' : 'Val 2:'}</span>
                       <input
                         value={chartCfg.secondaryCol || 'C'}
                         onChange={(e) =>
@@ -3232,7 +4216,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                     }
                     className="w-12 px-1.5 py-1 text-center font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
                   />
-                  {chartCfg.type !== 'pie' && (
+                  {chartCfg.type !== 'pie' && chartCfg.type !== 'donut' && chartCfg.type !== 'scatter' && (
                     <label className="flex items-center gap-1 cursor-pointer select-none px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
                       <input
                         type="checkbox"
@@ -3255,17 +4239,31 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                   >
                     {lang === 'vi' ? 'Dùng vùng đang chọn' : 'Use Selection'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportChartPng()}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 font-medium"
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{lang === 'vi' ? 'Tải PNG' : 'PNG'}</span>
+                  </button>
                 </div>
                 <button type="button" onClick={() => setShowChartPanel(false)} className="text-slate-400 hover:text-slate-700">
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="h-56 w-full bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+              <div ref={chartContainerRef} className="h-60 w-full bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-3 flex flex-col">
+                {chartCfg.title && (
+                  <div className="text-xs font-bold text-center text-slate-800 dark:text-slate-100 mb-1 shrink-0">
+                    {chartCfg.title}
+                  </div>
+                )}
                 {chartData.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                  <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
                     {lang === 'vi' ? 'Chưa có dữ liệu số trong vùng cột đã chọn.' : 'No numeric data in selected range.'}
                   </div>
                 ) : (
+                  <div className="flex-1 min-h-0">
                   <ResponsiveContainer width="100%" height="100%">
                     {chartCfg.type === 'combo' ? (
                       <ComposedChart data={chartData}>
@@ -3281,6 +4279,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                           <Line yAxisId="left" type="linear" dataKey="trend" name="Xu hướng" stroke="#dc2626" strokeWidth={2} strokeDasharray="5 5" dot={false} />
                         )}
                       </ComposedChart>
+                    ) : chartCfg.type === 'stacked_bar' ? (
+                      <BarChart data={chartData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 11 }} />
+                        <Tooltip formatter={(v) => Number(v).toLocaleString('vi-VN')} />
+                        <Legend wrapperStyle={{ fontSize: 11 }} />
+                        <Bar dataKey="value" stackId="a" name={`Cột ${chartCfg.valueCol}`} fill="#059669" />
+                        <Bar dataKey="secondary" stackId="a" name={`Cột ${chartCfg.secondaryCol || 'C'}`} fill="#2563eb" radius={[4, 4, 0, 0]} />
+                      </BarChart>
                     ) : chartCfg.type === 'bar' ? (
                       chartCfg.showTrendline ? (
                         <ComposedChart data={chartData}>
@@ -3320,10 +4328,25 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                         <Tooltip formatter={(v) => Number(v).toLocaleString('vi-VN')} />
                         <Area type="monotone" dataKey="value" stroke="#059669" fill="#a7f3d0" fillOpacity={0.5} />
                       </AreaChart>
+                    ) : chartCfg.type === 'scatter' ? (
+                      <ScatterChart>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis type="number" dataKey="xIndex" name="STT" tick={{ fontSize: 11 }} />
+                        <YAxis type="number" dataKey="value" name={`Cột ${chartCfg.valueCol}`} tick={{ fontSize: 11 }} />
+                        <Tooltip cursor={{ strokeDasharray: '3 3' }} formatter={(v) => Number(v).toLocaleString('vi-VN')} />
+                        <Scatter name={`Cột ${chartCfg.valueCol}`} data={chartData} fill="#059669" />
+                      </ScatterChart>
                     ) : (
                       <PieChart>
                         <Tooltip formatter={(v) => Number(v).toLocaleString('vi-VN')} />
-                        <Pie data={chartData} dataKey="value" nameKey="name" outerRadius={80} label>
+                        <Pie
+                          data={chartData}
+                          dataKey="value"
+                          nameKey="name"
+                          innerRadius={chartCfg.type === 'donut' ? 42 : 0}
+                          outerRadius={76}
+                          label
+                        >
                           {chartData.map((_, idx) => (
                             <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                           ))}
@@ -3331,6 +4354,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                       </PieChart>
                     )}
                   </ResponsiveContainer>
+                  </div>
                 )}
               </div>
             </div>
@@ -3545,6 +4569,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               style={gridZoom !== 100 ? { zoom: `${gridZoom}%` } : undefined}
               className="border-collapse table-fixed text-xs"
             >
+              {activeSheet.showHeadings !== false && (
               <thead className="sticky top-0 z-30">
                 <tr>
                   <th
@@ -3570,6 +4595,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                           if ((e.target as HTMLElement).closest('button')) return;
                           setAnchorCell(`${colLetter}1`);
                           setFocusCell(`${colLetter}${rowCount}`);
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setAnchorCell(`${colLetter}1`);
+                          setFocusCell(`${colLetter}${rowCount}`);
+                          setContextMenu({ x: e.clientX, y: e.clientY, cellKey: `${colLetter}1` });
                         }}
                         style={{
                           width: `${width}px`,
@@ -3622,10 +4653,11 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                   })}
                 </tr>
               </thead>
+              )}
               <tbody>
                 {visibleRows.map((rowNum) => {
                   const isFrozenRow = rowNum <= freezeRowsCount;
-                  const stickyTopPx = rowTopOffsets[rowNum] ?? 32 + (rowNum - 1) * DEFAULT_ROW_HEIGHT;
+                  const stickyTopPx = (activeSheet.showHeadings !== false ? rowTopOffsets[rowNum] : (rowTopOffsets[rowNum] ?? 32) - 32) ?? (rowNum - 1) * DEFAULT_ROW_HEIGHT;
                   const rowH = getRowHeight(rowNum);
                   const activeRow = selectedBounds.rows.includes(rowNum);
                   return (
@@ -3637,10 +4669,17 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                       }}
                       className={isFrozenRow ? 'sticky z-20 shadow-xs' : ''}
                     >
+                      {activeSheet.showHeadings !== false && (
                       <td
                         onClick={() => {
                           setAnchorCell(`A${rowNum}`);
                           setFocusCell(`${colIndexToLetter(activeColsCount - 1)}${rowNum}`);
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setAnchorCell(`A${rowNum}`);
+                          setFocusCell(`${colIndexToLetter(activeColsCount - 1)}${rowNum}`);
+                          setContextMenu({ x: e.clientX, y: e.clientY, cellKey: `A${rowNum}` });
                         }}
                         style={{ height: `${rowH}px` }}
                         className={`text-center font-mono tabular-nums border border-slate-200 dark:border-slate-800 select-none sticky left-0 cursor-pointer relative ${
@@ -3666,6 +4705,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                           className="absolute left-0 right-0 bottom-0 h-1.5 cursor-row-resize hover:bg-emerald-500/70 transition-colors"
                         />
                       </td>
+                      )}
                       {visibleColIndices.map((ci) => {
                         const colLetter = colIndexToLetter(ci);
                         const key = `${colLetter}${rowNum}`;
@@ -3713,10 +4753,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                           : st.border === 'all'
                             ? 'border-slate-700 dark:border-slate-300'
                             : st.border === 'bottom'
-                            ? 'border-slate-200 dark:border-slate-800 border-b-2 border-b-slate-800 dark:border-b-slate-200'
+                            ? `${showGridlines ? 'border-slate-200 dark:border-slate-800' : 'border-transparent'} border-b-2 border-b-slate-800 dark:border-b-slate-200`
                             : st.border === 'thick'
                             ? 'border-2 border-slate-800 dark:border-slate-200'
-                            : 'border-slate-200 dark:border-slate-800';
+                            : showGridlines
+                            ? 'border-slate-200 dark:border-slate-800'
+                            : 'border-transparent';
 
                         const liveFormulaRefs = selectedRaw.startsWith('=')
                           ? extractFormulaReferences(selectedRaw, activeSheet.namedRanges)
@@ -3751,14 +4793,36 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                         const vAlignCss =
                           st.vAlign === 'top' ? 'top' : st.vAlign === 'bottom' ? 'bottom' : 'middle';
 
+                        const isClipboardCell = clipboardCellSet.has(key);
+                        const isPrintAreaCell = printAreaSet.has(key);
+
                         return (
                           <td
                             key={key}
                             colSpan={span?.colSpan}
                             rowSpan={span?.rowSpan}
-                            title={cellNote ? `Ghi chú (${key}): ${cellNote}` : undefined}
+                            title={
+                              cellNote
+                                ? `Ghi chú (${key}): ${cellNote}`
+                                : st.hyperlink
+                                ? `Liên kết: ${st.hyperlink}`
+                                : undefined
+                            }
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              if (!selectedSet.has(key)) {
+                                setAnchorCell(key);
+                                setFocusCell(key);
+                              }
+                              setContextMenu({ x: e.clientX, y: e.clientY, cellKey: key });
+                            }}
                             onMouseDown={(e) => {
-                              if ((e.target as HTMLElement).tagName === 'SELECT') return;
+                              if (e.button === 2) return;
+                              if ((e.target as HTMLElement).tagName === 'SELECT' || (e.target as HTMLElement).closest('a')) return;
+                              if (tryAppendFormulaRefOnClick(key)) {
+                                e.preventDefault();
+                                return;
+                              }
                               if (editingCell && editingCell !== key) setEditingCell(null);
                               if (formatPainterStyle) {
                                 updateActiveSheet((sh) => ({
@@ -3792,8 +4856,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                             style={{
                               height: `${rowH}px`,
                               verticalAlign: vAlignCss,
+                              paddingLeft: st.indent ? `${8 + st.indent * 12}px` : undefined,
                               backgroundColor:
-                                condSt?.bg || st.bg || (isFrozenRow || isFrozenCol ? '#f8fafc' : undefined),
+                                condSt?.bg ||
+                                st.bg ||
+                                (isPrintAreaCell ? '#eff6ff44' : undefined) ||
+                                (isFrozenRow || isFrozenCol ? '#f8fafc' : undefined),
                               color: condSt?.color || st.color || (isNegative ? '#dc2626' : undefined),
                               fontFamily: activeSheet.showFormulas
                                 ? 'monospace'
@@ -3801,13 +4869,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                                 ? resolveFontCss(st.fontFamily)
                                 : undefined,
                               fontSize: st.fontSize ? `${st.fontSize}px` : undefined,
-                              left: isFrozenCol ? `${colLeftOffsets[ci]}px` : undefined,
+                              left: isFrozenCol ? `${activeSheet.showHeadings !== false ? colLeftOffsets[ci] : colLeftOffsets[ci] - 44}px` : undefined,
                               outline: inFillPreview
                                 ? '2px dashed #059669'
+                                : isClipboardCell
+                                ? `2px dashed ${internalClipboard?.mode === 'cut' ? '#d97706' : '#059669'}`
                                 : !isAnchor && liveRefColor
                                 ? `2px dashed ${liveRefColor}`
                                 : undefined,
-                              outlineOffset: inFillPreview || (!isAnchor && liveRefColor) ? '-2px' : undefined,
+                              outlineOffset:
+                                inFillPreview || isClipboardCell || (!isAnchor && liveRefColor) ? '-2px' : undefined,
                             }}
                             className={`px-2 py-0.5 border ${formatPainterStyle ? 'cursor-crosshair' : 'cursor-cell'} ${borderClass} ${
                               isFrozenCol ? (isFrozenRow ? 'sticky z-30' : 'sticky z-10') : 'relative'
@@ -3835,7 +4906,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                               !condSt?.color && !st.color && !isNegative ? 'text-slate-900 dark:text-slate-100' : ''
                             }`}
                           >
-                            {/* B6. Classic Excel Red Corner Note Indicator */}
+                            {/* B6. Classic Red Corner Note Indicator */}
                             {cellNote && (
                               <span
                                 aria-label="Cell Note"
@@ -3928,8 +4999,29 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                                 />
                                 <span className="truncate text-[11px]">{formatted || cellImg.label}</span>
                               </div>
+                            ) : st.hyperlink ? (
+                              <a
+                                href={st.hyperlink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="relative z-10 inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 underline hover:text-blue-800"
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{formatted || st.hyperlink}</span>
+                              </a>
                             ) : (
-                              <span className="relative z-10 inline-flex items-center gap-1">
+                              <span
+                                style={
+                                  st.textRotation
+                                    ? {
+                                        display: 'inline-block',
+                                        transform: `rotate(${st.textRotation}deg)`,
+                                        transformOrigin: 'center',
+                                      }
+                                    : undefined
+                                }
+                                className="relative z-10 inline-flex items-center gap-1"
+                              >
                                 {condSt?.icon && <span className="text-[11px]">{condSt.icon}</span>}
                                 <span>{formatted}</span>
                               </span>
@@ -4012,6 +5104,11 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                 return (
                   <div
                     key={s.id}
+                    style={
+                      s.tabColor
+                        ? { borderBottomColor: s.tabColor, borderBottomWidth: '3px' }
+                        : undefined
+                    }
                     className={`group flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium cursor-pointer shrink-0 ${
                       active
                         ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 border border-slate-200 dark:border-slate-700 shadow-xs'
@@ -4019,7 +5116,13 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                     }`}
                     onClick={() => commitChange({ ...payload, activeSheetId: s.id })}
                     onDoubleClick={() => setRenamingSheetId(s.id)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setTabContextMenu({ x: e.clientX, y: e.clientY, sheetId: s.id });
+                    }}
+                    title={lang === 'vi' ? 'Nhấp chuột phải để tô màu thẻ, nhân bản, di chuyển hoặc bảo vệ' : 'Right-click for sheet options'}
                   >
+                    {s.protected && <Lock className="w-3 h-3 text-amber-600 shrink-0" />}
                     {renamingSheetId === s.id ? (
                       <input
                         autoFocus
@@ -4040,6 +5143,17 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                     ) : (
                       <span>{s.name}</span>
                     )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        duplicateSheet(s.id);
+                      }}
+                      title={lang === 'vi' ? 'Nhân bản trang tính' : 'Duplicate sheet'}
+                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-emerald-600"
+                    >
+                      <CopyPlus className="w-3 h-3" />
+                    </button>
                     {payload.sheets.length > 1 && (
                       <button
                         type="button"
@@ -4047,6 +5161,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                           e.stopPropagation();
                           deleteSheet(s.id);
                         }}
+                        title={lang === 'vi' ? 'Xóa trang tính' : 'Delete sheet'}
                         className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -4909,6 +6024,164 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             notify(summary);
           }}
           onClose={() => setShowSmartCleanupModal(false)}
+        />
+      )}
+
+      {/* Right-Click Cell / Row / Column Context Menu */}
+      {contextMenu && (
+        <SheetContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          lang={lang}
+          targetCell={contextMenu.cellKey}
+          selectionLabel={selectionLabel}
+          hasInternalClipboard={Boolean(internalClipboard)}
+          isUnlocked={(activeSheet.unlockedCells || []).includes(contextMenu.cellKey)}
+          onClose={() => setContextMenu(null)}
+          onCut={() => void copyOrCutSelection('cut')}
+          onCopy={() => void copyOrCutSelection('copy')}
+          onPaste={(mode) => pasteFromInternalClipboard(mode)}
+          onInsertRow={() => mutateRowStructure('insert')}
+          onDeleteRow={() => mutateRowStructure('delete')}
+          onInsertCol={() => mutateColStructure('insert')}
+          onDeleteCol={() => mutateColStructure('delete')}
+          onClear={(mode) => clearSelection(mode)}
+          onToggleMerge={toggleMergeSelection}
+          onOpenNote={() => setShowNoteModal(true)}
+          onOpenHyperlink={() => setShowHyperlinkModal(true)}
+          onSort={(dir) => handleSortColumn(dir, contextMenu.cellKey.replace(/\d+$/, ''))}
+          onAutoFitCol={() => autoFitColumns([contextMenu.cellKey.replace(/\d+$/, '')])}
+          onOpenCellSize={() => setShowCellSizeModal(true)}
+          onToggleUnlock={() => {
+            updateActiveSheet((s) => {
+              const cur = new Set(s.unlockedCells || []);
+              const already = cur.has(contextMenu.cellKey);
+              for (const k of selectedRangeCells) {
+                if (already) cur.delete(k);
+                else cur.add(k);
+              }
+              return { ...s, unlockedCells: Array.from(cur) };
+            });
+            notify(lang === 'vi' ? `Đã cập nhật quyền sửa khi bảo vệ cho vùng ${selectionLabel}` : 'Updated cell lock status');
+          }}
+        />
+      )}
+
+      {/* Right-Click Sheet Tab Context Menu */}
+      {tabContextMenu && (() => {
+        const idx = payload.sheets.findIndex((sh) => sh.id === tabContextMenu.sheetId);
+        const targetSheet = payload.sheets[idx];
+        if (!targetSheet) return null;
+        return (
+          <SheetTabContextMenu
+            x={tabContextMenu.x}
+            y={tabContextMenu.y}
+            lang={lang}
+            sheet={targetSheet}
+            canMoveLeft={idx > 0}
+            canMoveRight={idx < payload.sheets.length - 1}
+            canDelete={payload.sheets.length > 1}
+            onClose={() => setTabContextMenu(null)}
+            onRename={() => setRenamingSheetId(targetSheet.id)}
+            onDuplicate={() => duplicateSheet(targetSheet.id)}
+            onMove={(dir) => moveSheet(targetSheet.id, dir)}
+            onSetTabColor={(color) => setSheetTabColor(targetSheet.id, color)}
+            onToggleProtect={() => {
+              commitChange({ ...payload, activeSheetId: targetSheet.id });
+              setNotesProtectTab('protect');
+            }}
+            onDelete={() => deleteSheet(targetSheet.id)}
+          />
+        );
+      })()}
+
+      {/* Multi-Level Sort Modal */}
+      {showMultiSortModal && (
+        <MultiSortModal
+          lang={lang}
+          colsCount={activeColsCount}
+          sheet={activeSheet}
+          onApply={handleMultiSort}
+          onClose={() => setShowMultiSortModal(false)}
+        />
+      )}
+
+      {/* Cell Hyperlink Modal */}
+      {showHyperlinkModal && (
+        <CellHyperlinkModal
+          lang={lang}
+          cellKey={anchorCell}
+          initialUrl={selectedStyle.hyperlink || ''}
+          initialText={activeSheet.cells[anchorCell] || ''}
+          onSave={(url, displayText) => {
+            setCellRaw(anchorCell, displayText);
+            updateRangeStyle({ hyperlink: url });
+            notify(lang === 'vi' ? `Đã gắn liên kết vào ô ${anchorCell}!` : `Saved hyperlink in ${anchorCell}!`);
+          }}
+          onRemove={() => {
+            updateRangeStyle({ hyperlink: undefined });
+            notify(lang === 'vi' ? 'Đã xóa liên kết khỏi ô.' : 'Removed hyperlink.');
+          }}
+          onClose={() => setShowHyperlinkModal(false)}
+        />
+      )}
+
+      {/* Page Setup Modal (Print Area, Margins, Header/Footer, Repeat Row 1) */}
+      {showPageSetupModal && (
+        <PageSetupModal
+          lang={lang}
+          sheet={activeSheet}
+          selectionLabel={selectionLabel}
+          orientation={printOrientation}
+          paperSize={printPaperSize}
+          showGridlines={showGridlines}
+          onChangeOrientation={setPrintOrientation}
+          onChangePaperSize={setPrintPaperSize}
+          onToggleGridlines={() => setShowGridlines((v) => !v)}
+          onSavePageConfig={(patch) => {
+            updateActiveSheet((s) => ({ ...s, ...patch }));
+            notify(lang === 'vi' ? 'Đã lưu thiết lập trang in!' : 'Saved Page Setup!');
+          }}
+          onOpenPrintPreview={() => setBackstageTab('print')}
+          onClose={() => setShowPageSetupModal(false)}
+        />
+      )}
+
+      {/* All Notes Navigator & Password-Protected Sheet Protection Modal */}
+      {notesProtectTab && (
+        <AllNotesAndProtectModal
+          lang={lang}
+          initialTab={notesProtectTab}
+          sheet={activeSheet}
+          selectionLabel={selectionLabel}
+          selectedCells={selectedRangeCells}
+          onJumpToCell={(k) => selectSingleCell(k)}
+          onDeleteNote={(k) => {
+            updateActiveSheet((s) => {
+              const nextNotes = { ...(s.notes || {}) };
+              delete nextNotes[k];
+              return { ...s, notes: nextNotes };
+            });
+            notify(lang === 'vi' ? `Đã xóa ghi chú tại ô ${k}` : `Deleted note at ${k}`);
+          }}
+          onUpdateProtection={(nextProtected, password, unlockedCells) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              protected: nextProtected,
+              protectPassword: password,
+              unlockedCells,
+            }));
+            notify(
+              nextProtected
+                ? lang === 'vi'
+                  ? 'Đã bật khóa bảo vệ trang tính!'
+                  : 'Sheet protection enabled!'
+                : lang === 'vi'
+                ? 'Đã mở khóa trang tính!'
+                : 'Sheet unprotected!'
+            );
+          }}
+          onClose={() => setNotesProtectTab(null)}
         />
       )}
     </div>

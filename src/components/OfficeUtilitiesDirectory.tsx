@@ -30,8 +30,10 @@ import {
   MessageSquareText,
   Mic,
   Network,
+  PenTool,
   Plane,
   Presentation,
+  QrCode,
   Receipt,
   ReceiptText,
   Scale,
@@ -42,6 +44,7 @@ import {
   Stamp,
   Tag,
   X,
+  Globe,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 
@@ -91,7 +94,13 @@ export type UnifiedOfficeToolId =
   | 'backup_vault'
   | 'fillable_form'
   | 'master_doc'
-  | 'live_vars_ssot';
+  | 'live_vars_ssot'
+  | 'vina_invoice'
+  | 'batch_stamp_seal'
+  | 'client_esign_portal'
+  | 'contract_crosscheck'
+  | 'batch_file_lab'
+  | 'mini_wiki_publish';
 
 export type UtilityCategoryKey =
   | 'featured'
@@ -117,6 +126,84 @@ interface UtilityCardDef {
 }
 
 export const ALL_UTILITIES: UtilityCardDef[] = [
+  {
+    id: 'vina_invoice',
+    category: 'finance',
+    featured: true,
+    pricing: '0đ',
+    icon: QrCode,
+    iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+    titleVi: 'VinaInvoice Studio · Hóa đơn & Báo giá VietQR',
+    titleEn: 'VinaInvoice Studio · VietQR Quotes & Invoices',
+    descVi: 'Lập hóa đơn & báo giá 1-chạm có VAT 0/8/10%, tự đọc tiền chữ và gắn mã VietQR tự điền số tiền, xuất ra VinaDoc/VinaSheet.',
+    descEn: '1-click invoices & quotes with VAT 0/8/10%, amount-in-words & pre-filled VietQR payment code.',
+    keywords: 'hoa don bao gia vietqr qr thanh toan vat 8 10 doc tien bang chu invoice',
+  },
+  {
+    id: 'batch_stamp_seal',
+    category: 'legal',
+    featured: true,
+    pricing: '0đ',
+    icon: Stamp,
+    iconStyle: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
+    titleVi: 'Đóng dấu Mộc đỏ & Giáp lai PDF Hàng loạt',
+    titleEn: 'Batch Red Stamp & Cross-Page PDF Seal',
+    descVi: 'Tải PDF nhiều trang, khắc mộc tròn chuẩn 3.6cm, ký tay trực tiếp và tự động cắt lát đóng dấu giáp lai dọc mép phải xuyên mọi trang.',
+    descEn: 'Load multi-page PDFs, engrave a 3.6cm circular seal, sign & auto-slice cross-page seals along every page.',
+    keywords: 'dong dau moc do giap lai pdf hang loat ky tay dau tron 3.6cm',
+  },
+  {
+    id: 'client_esign_portal',
+    category: 'legal',
+    featured: true,
+    pricing: '0đ',
+    icon: PenTool,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'Cổng Ký Hợp đồng Bảo mật Mã PIN (eSign)',
+    titleEn: 'PIN-Protected Client eSign Portal',
+    descVi: 'Tạo phiên ký hợp đồng có mã PIN cho đối tác rà soát, ký tay trực tiếp và gắn chứng thư mã băm SHA-256 kèm dấu thời gian.',
+    descEn: 'PIN-gated client review & handwritten signing portal with immutable SHA-256 timestamp certificate.',
+    keywords: 'cong ky hop dong esign ma pin chu ky tay sha256 chung thu xac thuc',
+  },
+  {
+    id: 'contract_crosscheck',
+    category: 'legal',
+    featured: true,
+    pricing: '0đ',
+    icon: Scale,
+    iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400',
+    titleVi: 'Kiểm tra Chéo Hợp đồng & Pháp lý Việt Nam',
+    titleEn: 'Vietnamese Contract Cross-Check Audit',
+    descVi: 'Tự động đối chiếu tiền số với tiền bằng chữ, kiểm tra trình tự ngày hiệu lực, độ dài MST/CCCD, đủ điều khoản pháp lý & xuất biên bản.',
+    descEn: 'Auto-verify numeric vs written amounts, date chronology, Tax ID/Citizen ID lengths & mandatory clauses.',
+    keywords: 'kiem tra cheo hop dong phap ly tien so tien chu mst cccd rui ro bien ban',
+  },
+  {
+    id: 'batch_file_lab',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ',
+    icon: FileStack,
+    iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400',
+    titleVi: 'Xử lý Tệp Hàng loạt 0đ (Ghép · Tách · Watermark)',
+    titleEn: 'Local Batch File Lab (Merge · Split · Watermark)',
+    descVi: 'Ghép nhiều tệp PDF & ảnh PNG/JPG thành 1 hồ sơ, tách trang theo phạm vi và đóng Watermark bảo mật hoàn toàn tại trình duyệt.',
+    descEn: 'Merge multiple PDFs & PNG/JPG images, extract page ranges & apply security watermarks locally.',
+    keywords: 'ghep pdf tach trang pdf dong watermark anh sang pdf xu ly tep hang loat 0d',
+  },
+  {
+    id: 'mini_wiki_publish',
+    category: 'drafting',
+    featured: true,
+    pricing: '0đ',
+    icon: Globe,
+    iconStyle: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-400',
+    titleVi: 'Xuất bản Tài liệu thành Trang Web & Mini Wiki',
+    titleEn: 'Publish Document to Standalone Mini Wiki',
+    descVi: 'Biến tài liệu VinaDoc nhiều Sub-Tab thành tệp trang Web .HTML độc lập có mục lục bên trái, ô tìm kiếm nhanh & tùy chọn khóa mật khẩu.',
+    descEn: 'Turn multi-tab VinaDoc files into searchable standalone .HTML mini-wiki sites with optional password lock.',
+    keywords: 'xuat ban trang web mini wiki html sop so tay chia se mat khau muc luc',
+  },
   {
     id: 'reminder_notes',
     category: 'team',
@@ -742,33 +829,33 @@ export const OfficeUtilitiesDirectory: React.FC<{
   }, [activeCat, query, availableUtilities]);
 
   const hasSearch = query.trim().length > 0;
-  const shouldClamp = !hasSearch && !expanded && filteredTools.length > 8;
-  const visibleTools = shouldClamp ? filteredTools.slice(0, 8) : filteredTools;
+  const shouldClamp = !hasSearch && !expanded && filteredTools.length > 9;
+  const visibleTools = shouldClamp ? filteredTools.slice(0, 9) : filteredTools;
   const hiddenCount = filteredTools.length - visibleTools.length;
 
   return (
-    <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-3.5 space-y-2.5 shadow-2xs">
-      {/* Compact Header + Search + Ctrl+K */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-baseline gap-2 min-w-0">
-          <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+    <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 sm:p-4 space-y-3 shadow-2xs">
+      {/* Header + Search + Ctrl+K */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
             {isVi
               ? `Trung tâm Tiện ích Văn phòng (${availableUtilities.length})`
               : `Office Utilities Hub (${availableUtilities.length})`}
           </h2>
-          <span className="hidden lg:inline text-[11px] text-slate-500 dark:text-slate-400 truncate">
-            {isVi ? '— Đa số chạy 0đ trực tiếp tại máy' : '— Most run free on-device'}
+          <span className="text-xs text-slate-500 dark:text-slate-400">
+            {isVi ? 'Chú thích đầy đủ · Đa số chạy 0đ trực tiếp tại máy' : 'Full descriptions · Mostly 0đ on-device'}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="relative flex-1 sm:w-56">
+          <div className="relative flex-1 sm:w-64">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isVi ? 'Tìm: báo giá, VietQR, PDF...' : 'Search: quote, PDF, RACI...'}
-              className="w-full pl-8 pr-6 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+              placeholder={isVi ? 'Tìm: VietQR, giáp lai, ký số, wiki...' : 'Search: VietQR, seal, eSign, wiki...'}
+              className="w-full pl-8 pr-6 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
             />
             {query && (
               <button
@@ -783,19 +870,19 @@ export const OfficeUtilitiesDirectory: React.FC<{
           <button
             type="button"
             onClick={() => onLaunchTool('command_palette')}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-blue-500 text-[11px] font-semibold text-slate-700 dark:text-slate-200 shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-blue-500 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0"
             title={isVi ? 'Mở Thanh lệnh nhanh toàn cục (Ctrl + K)' : 'Open Global Command Palette (Ctrl + K)'}
           >
-            <Command className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+            <Command className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
             <span className="hidden md:inline">Ctrl+K</span>
           </button>
         </div>
       </div>
 
-      {/* Category Filter Tabs + Compact Expand Toggle */}
+      {/* Category Filter Tabs + Expand Toggle */}
       {!hasSearch && (
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 -mx-0.5 px-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-0.5 px-0.5">
             {CATEGORIES.map((cat) => {
               const active = activeCat === cat.key;
               return (
@@ -806,7 +893,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
                     setActiveCat(cat.key);
                     setExpanded(false);
                   }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
                     active
                       ? 'bg-blue-600 text-white'
                       : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'
@@ -814,7 +901,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
                 >
                   <span>{isVi ? cat.labelVi : cat.labelEn}</span>
                   <span
-                    className={`text-[10px] font-medium ${
+                    className={`text-[10.5px] font-mono tabular-nums ${
                       active ? 'text-blue-100' : 'text-slate-400 dark:text-slate-500'
                     }`}
                   >
@@ -825,11 +912,11 @@ export const OfficeUtilitiesDirectory: React.FC<{
             })}
           </div>
 
-          {filteredTools.length > 8 && (
+          {filteredTools.length > 9 && (
             <button
               type="button"
               onClick={() => setExpanded((v) => !v)}
-              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
             >
               {expanded ? (
                 <>
@@ -838,7 +925,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
                 </>
               ) : (
                 <>
-                  <span>{isVi ? `Xem thêm (+${hiddenCount})` : `More (+${hiddenCount})`}</span>
+                  <span>{isVi ? `Xem tất cả (+${hiddenCount})` : `View all (+${hiddenCount})`}</span>
                   <ChevronDown className="w-3.5 h-3.5" />
                 </>
               )}
@@ -847,9 +934,9 @@ export const OfficeUtilitiesDirectory: React.FC<{
         </div>
       )}
 
-      {/* Compact Tool Grid */}
+      {/* Clear, Readable 3-Column Tool Grid — Zero Ellipsis Truncation */}
       {filteredTools.length === 0 ? (
-        <div className="py-5 text-center text-xs text-slate-500 dark:text-slate-400">
+        <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400">
           {isVi
             ? `Không tìm thấy tiện ích phù hợp với "${query}". Thử từ khóa khác hoặc bấm Ctrl+K.`
             : `No tools matched "${query}". Try another keyword or press Ctrl+K.`}
@@ -857,8 +944,8 @@ export const OfficeUtilitiesDirectory: React.FC<{
       ) : (
         <>
           <div
-            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 ${
-              expanded || hasSearch ? 'max-h-[240px] overflow-y-auto pr-0.5' : ''
+            className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 ${
+              expanded || hasSearch ? 'max-h-[560px] overflow-y-auto pr-1' : ''
             }`}
           >
             {visibleTools.map((tool) => {
@@ -868,19 +955,18 @@ export const OfficeUtilitiesDirectory: React.FC<{
                   key={tool.id}
                   type="button"
                   onClick={() => onLaunchTool(tool.id)}
-                  title={`${isVi ? tool.titleVi : tool.titleEn} — ${isVi ? tool.descVi : tool.descEn}`}
-                  className="group text-left px-2.5 py-2 rounded-lg bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-900 transition-colors flex items-center gap-2 min-w-0"
+                  className="group text-left p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-900 transition-colors flex items-start gap-2.5 min-w-0"
                 >
-                  <div className={`w-7 h-7 rounded-md ${tool.iconStyle} flex items-center justify-center shrink-0`}>
-                    <IconComp className="w-3.5 h-3.5" />
+                  <div className={`w-8 h-8 rounded-lg ${tool.iconStyle} flex items-center justify-center shrink-0 mt-0.5`}>
+                    <IconComp className="w-4 h-4" />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                         {isVi ? tool.titleVi : tool.titleEn}
                       </span>
                       <span
-                        className={`text-[10px] font-semibold shrink-0 ${
+                        className={`text-[10.5px] font-bold font-mono shrink-0 ${
                           tool.pricing === '0đ'
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-indigo-600 dark:text-indigo-400'
@@ -889,7 +975,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
                         {tool.pricing}
                       </span>
                     </div>
-                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate leading-tight mt-0.5">
+                    <p className="text-[11.5px] text-slate-600 dark:text-slate-400 leading-relaxed">
                       {isVi ? tool.descVi : tool.descEn}
                     </p>
                   </div>
@@ -898,12 +984,12 @@ export const OfficeUtilitiesDirectory: React.FC<{
             })}
           </div>
 
-          {filteredTools.length > 8 && !hasSearch && (
-            <div className="sm:hidden flex justify-center pt-0.5">
+          {filteredTools.length > 9 && !hasSearch && (
+            <div className="sm:hidden flex justify-center pt-1">
               <button
                 type="button"
                 onClick={() => setExpanded((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400"
               >
                 {expanded ? (
                   <>
@@ -912,7 +998,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
                   </>
                 ) : (
                   <>
-                    <span>{isVi ? `Xem thêm (+${hiddenCount})` : `More (+${hiddenCount})`}</span>
+                    <span>{isVi ? `Xem tất cả (+${hiddenCount})` : `View all (+${hiddenCount})`}</span>
                     <ChevronDown className="w-3.5 h-3.5" />
                   </>
                 )}

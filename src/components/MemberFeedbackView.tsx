@@ -339,170 +339,134 @@ export const MemberFeedbackView: React.FC<MemberFeedbackViewProps> = ({
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-7 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-            {isVi ? 'Cổng Góp ý & Cải thiện Phần mềm' : 'Member Feedback & Product Roadmap'}
-          </p>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white mt-1">
-            {isVi ? 'Góp ý, Báo sự cố, Yêu cầu Nâng cấp & Lộ trình' : 'Feedback, Issues, Upgrades & Updates'}
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 space-y-3">
+      {/* Compact Single-Row Header + Inline Stats + Tabs */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+          <h1 className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            {isVi ? 'Góp ý & Cải thiện VinaOffice' : 'Feedback & Product Roadmap'}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
-            {isVi
-              ? 'Gửi yêu cầu tính năng, báo cáo lỗi, đề xuất nâng cấp gói hoặc đóng góp cải thiện. Bật theo dõi để nhận phản hồi trực tiếp từ Admin và thông tin bản cập nhật mới.'
-              : 'Submit feature ideas, issue reports, upgrade requests, and opt in to follow official product improvement updates.'}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            <span>
+              {isVi ? 'Đã gửi:' : 'Sent:'}{' '}
+              <strong className="text-slate-900 dark:text-white">{stats.mineTotal}</strong>
+            </span>
+            <span>·</span>
+            <span>
+              {isVi ? 'Phản hồi:' : 'Replied:'}{' '}
+              <strong className="text-blue-600 dark:text-blue-400">{stats.repliedCount}</strong>
+            </span>
+            <span>·</span>
+            <span>
+              {isVi ? 'Lộ trình:' : 'Planned:'}{' '}
+              <strong className="text-indigo-600 dark:text-indigo-400">{stats.inRoadmapCount}</strong>
+            </span>
+            <span>·</span>
+            <span>
+              {isVi ? 'Đã ra mắt:' : 'Shipped:'}{' '}
+              <strong className="text-emerald-600 dark:text-emerald-400">{stats.shippedCount}</strong>
+            </span>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void refreshData()}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
-        </button>
+        {/* Inline Tabs + Refresh */}
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {[
+            { id: 'submit' as const, icon: Send, label: isVi ? 'Gửi góp ý' : 'Submit' },
+            { id: 'mine' as const, icon: Bell, label: `${isVi ? 'Của tôi' : 'Mine'} (${myItems.length})` },
+            { id: 'roadmap' as const, icon: Rocket, label: `${isVi ? 'Lộ trình' : 'Roadmap'} (${publicItems.length})` },
+          ].map((tItem) => {
+            const active = activeTab === tItem.id;
+            return (
+              <button
+                key={tItem.id}
+                type="button"
+                onClick={() => setActiveTab(tItem.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <tItem.icon className="w-3.5 h-3.5" />
+                <span>{tItem.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => void refreshData()}
+            disabled={loading}
+            title={isVi ? 'Làm mới' : 'Refresh'}
+            className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </div>
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {isVi ? 'Góp ý đã gửi của bạn' : 'Your Submissions'}
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
-            {stats.mineTotal}
-          </div>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {isVi ? 'Đã có phản hồi Admin' : 'Admin Replied'}
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400 mt-1">
-            {stats.repliedCount}
-          </div>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {isVi ? 'Đang lên lộ trình / Làm' : 'Planned / In Progress'}
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 mt-1">
-            {stats.inRoadmapCount}
-          </div>
-        </div>
-        <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <div className="text-xs text-slate-500 dark:text-slate-400">
-            {isVi ? 'Cải thiện đã ra mắt' : 'Improvements Shipped'}
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-            {stats.shippedCount}
-          </div>
-        </div>
-      </div>
-
-      {/* Feedback Alerts */}
+      {/* Compact Toast / Error */}
       {toast && (
-        <div className="px-4 py-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="px-3 py-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
       {errorMsg && (
-        <div className="px-4 py-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs font-medium text-red-700 dark:text-red-300 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
+        <div className="px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs font-medium text-red-700 dark:text-red-300 flex items-center gap-2">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* Segmented Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-3">
-        {[
-          {
-            id: 'submit' as const,
-            icon: Send,
-            label: isVi ? 'Gửi góp ý / Yêu cầu mới' : 'Submit Feedback',
-          },
-          {
-            id: 'mine' as const,
-            icon: Bell,
-            label: `${isVi ? 'Góp ý của tôi & Phản hồi' : 'My Feedback & Replies'} (${myItems.length})`,
-          },
-          {
-            id: 'roadmap' as const,
-            icon: Rocket,
-            label: `${isVi ? 'Bảng Đề xuất & Lộ trình Cải thiện' : 'Public Improvement Board'} (${publicItems.length})`,
-          },
-        ].map((tItem) => {
-          const active = activeTab === tItem.id;
-          return (
-            <button
-              key={tItem.id}
-              type="button"
-              onClick={() => setActiveTab(tItem.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                active
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-              }`}
-            >
-              <tItem.icon className="w-3.5 h-3.5" />
-              <span>{tItem.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB 1: SUBMIT FEEDBACK FORM */}
+      {/* TAB 1: COMPACT 1-SCREEN SUBMIT FORM */}
       {activeTab === 'submit' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-8 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4">
             {!user ? (
-              <div className="py-10 text-center space-y-4">
-                <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
+              <div className="py-8 text-center space-y-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
                   <MessageSquarePlus className="w-5 h-5" />
                 </div>
                 <div className="space-y-1">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                     {isVi
-                      ? 'Đăng nhập thành viên để gửi góp ý & nhận phản hồi cải thiện'
+                      ? 'Đăng nhập thành viên để gửi góp ý & nhận phản hồi từ Admin'
                       : 'Sign in to submit feedback and track replies'}
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
                     {isVi
-                      ? 'Đăng nhập bằng Google giúp Admin CMS ghi nhận đúng tài khoản của bạn, phản hồi tiến độ xử lý sự cố và gửi thông báo khi tính năng bạn yêu cầu ra mắt.'
-                      : 'Sign in with Google so our team can respond to your requests and notify you when improvements ship.'}
+                      ? 'Đồng bộ trực tiếp với tài khoản của bạn để theo dõi tiến độ xử lý sự cố và nhận thông báo bản cập nhật mới.'
+                      : 'Syncs with your account to receive direct responses and release updates.'}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={onSignIn}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
                   >
-                    <LogIn className="w-4 h-4" />
+                    <LogIn className="w-3.5 h-3.5" />
                     <span>{isVi ? 'Đăng nhập Google ngay' : 'Sign in with Google'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab('roadmap')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     <Rocket className="w-3.5 h-3.5" />
-                    <span>{isVi ? 'Xem Lộ trình Cải thiện' : 'View Public Roadmap'}</span>
+                    <span>{isVi ? 'Xem Lộ trình Cải thiện' : 'View Roadmap'}</span>
                   </button>
                 </div>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-5">
-                {/* Step 1: Category Selector */}
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {isVi ? '1. Chọn loại góp ý / yêu cầu' : '1. Feedback Category'}
+              <form onSubmit={handleSubmit} className="space-y-3">
+                {/* Compact Category Grid (Single-row 2/3-col pills) */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+                    {isVi ? '1. Loại góp ý / yêu cầu' : '1. Category'}
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {FEEDBACK_CATEGORIES.map((cat) => {
                       const active = category === cat.id;
                       return (
@@ -510,37 +474,33 @@ export const MemberFeedbackView: React.FC<MemberFeedbackViewProps> = ({
                           key={cat.id}
                           type="button"
                           onClick={() => handleSelectCategory(cat.id)}
-                          className={`p-3 rounded-xl border text-left transition-colors ${
+                          title={isVi ? cat.descVi : cat.descEn}
+                          className={`px-2.5 py-2 rounded-lg border text-left transition-colors flex items-center gap-2 ${
                             active
                               ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40 dark:border-blue-500'
-                              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 hover:border-slate-300 dark:hover:border-slate-700'
                           }`}
                         >
-                          <div className="flex items-center gap-2">
-                            <cat.icon className={`w-4 h-4 shrink-0 ${cat.colorCls}`} />
-                            <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
-                              {isVi ? cat.vi : cat.en}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-snug">
-                            {isVi ? cat.descVi : cat.descEn}
-                          </p>
+                          <cat.icon className={`w-3.5 h-3.5 shrink-0 ${cat.colorCls}`} />
+                          <span className="text-[11.5px] font-bold text-slate-900 dark:text-white leading-tight truncate">
+                            {isVi ? cat.vi : cat.en}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Step 2: Module & Urgency */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Row 2: Module + Priority + Device Note */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      {isVi ? '2. Phân hệ / Tiện ích liên quan' : '2. Related Module'}
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {isVi ? '2. Phân hệ liên quan' : '2. Module'}
                     </label>
                     <select
                       value={moduleArea}
                       onChange={(e) => setModuleArea(e.target.value as FeedbackModuleArea)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                     >
                       {FEEDBACK_MODULES.map((m) => (
                         <option key={m.id} value={m.id}>
@@ -551,26 +511,39 @@ export const MemberFeedbackView: React.FC<MemberFeedbackViewProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      {isVi ? '3. Mức độ ưu tiên / ảnh hưởng' : '3. Priority / Impact'}
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {isVi ? '3. Mức độ ưu tiên' : '3. Priority'}
                     </label>
                     <select
                       value={priority}
                       onChange={(e) => setPriority(e.target.value as FeedbackPriority)}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                     >
-                      <option value="low">{isVi ? 'Thấp — Cải thiện thêm khi thuận tiện' : 'Low'}</option>
-                      <option value="normal">{isVi ? 'Bình thường — Mong muốn sớm cập nhật' : 'Normal'}</option>
-                      <option value="high">{isVi ? 'Ưu tiên cao — Ảnh hưởng trực tiếp công việc' : 'High'}</option>
-                      <option value="critical">{isVi ? 'Khẩn cấp — Sự cố nghiêm trọng / Cần nâng cấp ngay' : 'Critical'}</option>
+                      <option value="low">{isVi ? 'Thấp — Cải thiện thêm' : 'Low'}</option>
+                      <option value="normal">{isVi ? 'Bình thường — Sớm cập nhật' : 'Normal'}</option>
+                      <option value="high">{isVi ? 'Cao — Ảnh hưởng công việc' : 'High'}</option>
+                      <option value="critical">{isVi ? 'Khẩn cấp — Sự cố nghiêm trọng' : 'Critical'}</option>
                     </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      {isVi ? 'Thiết bị / Link ảnh (Tùy chọn)' : 'Device / Link (Optional)'}
+                    </label>
+                    <input
+                      maxLength={200}
+                      value={envNote}
+                      onChange={(e) => setEnvNote(e.target.value)}
+                      placeholder={isVi ? 'Chrome Win11 / URL...' : 'Chrome / URL...'}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    />
                   </div>
                 </div>
 
-                {/* Step 3: Title & Details */}
+                {/* Row 3: Title */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    {isVi ? '4. Tiêu đề ngắn gọn' : '4. Summary Title'} *
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isVi ? '4. Tiêu đề ngắn gọn *' : '4. Summary Title *'}
                   </label>
                   <input
                     required
@@ -588,150 +561,110 @@ export const MemberFeedbackView: React.FC<MemberFeedbackViewProps> = ({
                           ? 'Vd: Cần nâng cấp 20 tài khoản Gói Doanh nghiệp xuất hóa đơn VAT...'
                           : 'e.g., Need 20 Enterprise seats with VAT invoice...'
                         : isVi
-                        ? 'Vd: Thêm mẫu biên bản nghiệm thu công trình xây dựng chuẩn mới...'
+                        ? 'Vd: Thêm mẫu biên bản nghiệm thu công trình chuẩn mới...'
                         : 'e.g., Add keyboard shortcut for quick table styling...'
                     }
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                 </div>
 
+                {/* Row 4: Description (Compact 3 rows) */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    {isVi ? '5. Mô tả chi tiết yêu cầu / sự cố / ý kiến đóng góp' : '5. Detailed Description'} *
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                    {isVi ? '5. Mô tả chi tiết *' : '5. Detailed Description *'}
                   </label>
                   <textarea
                     required
                     minLength={5}
                     maxLength={4000}
-                    rows={5}
+                    rows={3}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder={
                       isVi
-                        ? 'Mô tả rõ bối cảnh sử dụng, các bước gặp lỗi (nếu là sự cố) hoặc lợi ích mong muốn sau khi phần mềm cải thiện...'
-                        : 'Describe your workflow, steps to reproduce (if a bug), or expected improvement...'
+                        ? 'Mô tả ngắn gọn bối cảnh sử dụng, bước gặp lỗi (nếu có) hoặc cải thiện bạn mong muốn...'
+                        : 'Describe your workflow, steps to reproduce, or expected improvement...'
                     }
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 leading-relaxed"
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    {isVi ? 'Ghi chú thiết bị / Link ảnh minh họa (Không bắt buộc)' : 'Device / Screenshot Link (Optional)'}
-                  </label>
-                  <input
-                    maxLength={200}
-                    value={envNote}
-                    onChange={(e) => setEnvNote(e.target.value)}
-                    placeholder={isVi ? 'Vd: Chrome trên Windows 11, hoặc link ảnh chụp màn hình...' : 'e.g., Chrome on macOS, or screenshot URL...'}
-                    className="w-full px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </div>
+                {/* Row 5: Side-by-side Checkboxes + Submit Button */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-x-4 gap-y-1.5 text-[11.5px]">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={subscribeUpdates}
+                        onChange={(e) => setSubscribeUpdates(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="font-medium">
+                        {isVi ? 'Nhận phản hồi & cập nhật' : 'Notify on reply/release'}
+                      </span>
+                    </label>
 
-                {/* Opt-in Checkboxes */}
-                <div className="space-y-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
-                  <label className="flex items-start gap-2.5 cursor-pointer text-xs">
-                    <input
-                      type="checkbox"
-                      checked={subscribeUpdates}
-                      onChange={(e) => setSubscribeUpdates(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span className="text-slate-700 dark:text-slate-300">
-                      <strong className="font-semibold text-slate-900 dark:text-white">
-                        {isVi
-                          ? 'Nhận thông tin cải thiện & cập nhật phần mềm'
-                          : 'Receive product improvement & release updates'}
-                      </strong>{' '}
-                      —{' '}
-                      {isVi
-                        ? 'Thông báo tiến độ xử lý, phản hồi chính thức từ Admin và tin ra mắt tính năng mới.'
-                        : 'Get notified when Admin replies or ships this improvement.'}
-                    </span>
-                  </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={isPublic}
+                        onChange={(e) => setIsPublic(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="font-medium">
+                        {isVi ? 'Hiện trên Bảng Đề xuất (+1)' : 'Show on public board (+1)'}
+                      </span>
+                    </label>
+                  </div>
 
-                  <label className="flex items-start gap-2.5 cursor-pointer text-xs">
-                    <input
-                      type="checkbox"
-                      checked={isPublic}
-                      onChange={(e) => setIsPublic(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span className="text-slate-700 dark:text-slate-300">
-                      <strong className="font-semibold text-slate-900 dark:text-white">
-                        {isVi
-                          ? 'Hiển thị trên Bảng Đề xuất Cải thiện chung'
-                          : 'Show on Public Improvement Board'}
-                      </strong>{' '}
-                      —{' '}
-                      {isVi
-                        ? 'Chỉ hiện tên hiển thị (ẩn hoàn toàn email) để cộng đồng thành viên bình chọn +1 ưu tiên phát triển.'
-                        : 'Email stays private; lets other members upvote your idea.'}
-                    </span>
-                  </label>
-                </div>
-
-                <div className="flex items-center justify-end gap-3 pt-1">
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                   >
                     {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                    <span>{isVi ? 'Gửi góp ý tới đội ngũ VinaOffice' : 'Submit Feedback'}</span>
+                    <span>{isVi ? 'Gửi góp ý ngay' : 'Submit Feedback'}</span>
                   </button>
                 </div>
               </form>
             )}
           </div>
 
-          {/* Right Column: Commitment & Recent Shipped Updates */}
-          <div className="space-y-4">
-            <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                {isVi ? 'Quy trình tiếp nhận & cải thiện' : 'How We Process Feedback'}
+          {/* Right Column: Compact Process + Recent Shipped Updates */}
+          <div className="lg:col-span-4 space-y-3">
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {isVi ? 'Quy trình xử lý nhanh' : 'Fast Triage Process'}
               </h2>
-              <ol className="space-y-2.5 text-xs text-slate-600 dark:text-slate-400">
-                <li className="flex gap-2.5">
+              <ol className="space-y-1.5 text-[11.5px] text-slate-600 dark:text-slate-400">
+                <li className="flex gap-2">
                   <span className="font-mono font-bold text-blue-600 dark:text-blue-400 shrink-0">01</span>
                   <span>
-                    <strong className="text-slate-900 dark:text-white">
-                      {isVi ? 'Tiếp nhận tức thì:' : 'Instant Triage:'}
-                    </strong>{' '}
-                    {isVi
-                      ? 'Mọi góp ý và báo lỗi đồng bộ trực tiếp về bảng quản trị Admin CMS.'
-                      : 'Every submission syncs directly to the Admin CMS triage queue.'}
+                    <strong className="text-slate-900 dark:text-white">{isVi ? 'Tiếp nhận tức thì:' : 'Instant:'}</strong>{' '}
+                    {isVi ? 'Đồng bộ trực tiếp về bảng Admin CMS.' : 'Syncs straight to Admin CMS.'}
                   </span>
                 </li>
-                <li className="flex gap-2.5">
+                <li className="flex gap-2">
                   <span className="font-mono font-bold text-amber-600 dark:text-amber-400 shrink-0">02</span>
                   <span>
-                    <strong className="text-slate-900 dark:text-white">
-                      {isVi ? 'Ưu tiên theo cộng đồng:' : 'Community Priority:'}
-                    </strong>{' '}
-                    {isVi
-                      ? 'Các đề xuất nhiều lượt bình chọn (+1) được đưa thẳng vào đợt cập nhật gần nhất.'
-                      : 'Top-upvoted ideas are prioritized in our next release sprint.'}
+                    <strong className="text-slate-900 dark:text-white">{isVi ? 'Ưu tiên cộng đồng:' : 'Upvotes:'}</strong>{' '}
+                    {isVi ? 'Đề xuất nhiều +1 lên đợt cập nhật gần nhất.' : 'Top +1 ideas ship first.'}
                   </span>
                 </li>
-                <li className="flex gap-2.5">
+                <li className="flex gap-2">
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 shrink-0">03</span>
                   <span>
-                    <strong className="text-slate-900 dark:text-white">
-                      {isVi ? 'Phản hồi minh bạch:' : 'Transparent Updates:'}
-                    </strong>{' '}
-                    {isVi
-                      ? 'Admin trả lời trực tiếp trên từng phiếu và cập nhật trạng thái tới khi hoàn thành.'
-                      : 'Receive direct official replies and release notices on every item.'}
+                    <strong className="text-slate-900 dark:text-white">{isVi ? 'Phản hồi minh bạch:' : 'Updates:'}</strong>{' '}
+                    {isVi ? 'Trả lời trực tiếp trên từng phiếu góp ý.' : 'Direct official replies.'}
                   </span>
                 </li>
               </ol>
             </div>
 
-            <div className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {isVi ? 'Cải thiện nổi bật gần đây' : 'Recent Product Updates'}
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {isVi ? 'Mới phát hành gần đây' : 'Recently Shipped'}
                 </h2>
                 <button
                   type="button"
@@ -741,26 +674,26 @@ export const MemberFeedbackView: React.FC<MemberFeedbackViewProps> = ({
                   {isVi ? 'Xem tất cả' : 'View all'}
                 </button>
               </div>
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-[11.5px]">
                 {publicItems.filter((i) => i.status === 'shipped').slice(0, 3).length > 0 ? (
                   publicItems
                     .filter((i) => i.status === 'shipped')
                     .slice(0, 3)
                     .map((shipped) => (
-                      <div key={shipped.id} className="py-2.5 first:pt-0 last:pb-0">
+                      <div key={shipped.id} className="py-1.5 first:pt-0 last:pb-0">
                         <div className="font-semibold text-slate-900 dark:text-white line-clamp-1">
                           {shipped.title}
                         </div>
-                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        <div className="text-[10.5px] text-emerald-700 dark:text-emerald-400">
                           {isVi ? 'Đã phát hành' : 'Shipped'} · {getModuleLabel(shipped.moduleArea)}
                         </div>
                       </div>
                     ))
                 ) : (
-                  <div className="space-y-2 text-[11px] text-slate-500 dark:text-slate-400">
-                    <div>· {isVi ? 'Nâng cấp VinaOffice Pro (VinaDoc, VinaSheet, VinaSlide) & 5 tiện ích 0đ mới' : 'VinaOffice Pro upgrades & 5 new 0đ utilities'}</div>
-                    <div>· {isVi ? 'Cổng Quản trị Tài khoản, Hoa hồng Giới thiệu & Đổi Voucher đối tác' : 'Member Account, Affiliate & Partner Vouchers'}</div>
-                    <div>· {isVi ? 'Phân quyền Admin CMS chi tiết & bật/tắt tính năng trực tiếp' : 'Granular Admin CMS RBAC & Feature Switchboard'}</div>
+                  <div className="space-y-1.5 text-[11px] text-slate-600 dark:text-slate-400">
+                    <div>· {isVi ? 'VinaInvoice VietQR & Đóng dấu Giáp lai PDF hàng loạt' : 'VinaInvoice VietQR & Batch Cross-Page PDF Seal'}</div>
+                    <div>· {isVi ? 'Cổng Ký Hợp đồng mã PIN (SHA-256) & Kiểm tra chéo pháp lý' : 'PIN Client eSign Portal & Legal Cross-Check'}</div>
+                    <div>· {isVi ? 'Xuất bản Tài liệu Mini Wiki & Xử lý tệp hàng loạt 0đ' : 'Mini Wiki Publishing & 0đ Batch File Lab'}</div>
                   </div>
                 )}
               </div>

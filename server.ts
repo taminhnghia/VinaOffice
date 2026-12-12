@@ -2122,7 +2122,7 @@ Trả về JSON đúng schema:
     }
   });
 
-  // 23. AI Bilingual 2-Column Legal Contract / Document Translator
+  // 23. AI Bilingual 2-Column Legal Contract / Document Translator (Ultra-Fast)
   app.post('/api/ai/bilingual-contract', async (req, res) => {
     try {
       const {
@@ -2130,75 +2130,174 @@ Trả về JSON đúng schema:
         content = '',
         sourceLang = 'vi',
         targetLang = 'en',
+        fastMode = false,
       } = req.body ?? {};
       const cleaned = String(content || '').trim();
       if (!cleaned) {
         return res.status(400).json({ error: 'Vui lòng chọn tài liệu hoặc dán nội dung hợp đồng cần dịch song ngữ.' });
       }
 
+      const lines = cleaned
+        .slice(0, 12000)
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+      let secCount = 0;
+      const parsedRows = lines.map((line, i) => {
+        const m = line.match(/^(Điều\s+\d+|Article\s+\d+|Section\s+\d+|Mục\s+\d+|Chương\s+[IVX\d]+|\d+\.\d*\.?)/i);
+        const clauseNo =
+          i === 0 && !m && line.length < 140
+            ? 'Tiêu đề / Title'
+            : m
+            ? m[1].replace(/\.$/, '')
+            : `Mục ${++secCount}`;
+        return { clauseNo, text: line };
+      });
+      const leftTitle = String(title || 'HỢP ĐỒNG').toUpperCase();
+
       const langLabels: Record<string, string> = {
-        vi: 'Vietnamese (Tiếng Việt pháp lý chuẩn)',
-        en: 'English (Commercial & Legal English)',
-        ja: 'Japanese (ビジネス・契約書日本語)',
-        ko: 'Korean (비즈니스·계약서 한국어)',
-        zh: 'Simplified Chinese (商务合同中文)',
+        vi: 'Vietnamese (Legal)',
+        en: 'Commercial & Legal English',
+        ja: 'Business Legal Japanese',
+        ko: 'Business Legal Korean',
+        zh: 'Business Legal Simplified Chinese',
       };
 
-      const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: MODEL,
-        contents: `Bạn là biên dịch viên pháp lý hợp đồng quốc tế cấp cao.
-Hãy tách văn bản/hợp đồng dưới đây thành từng điều khoản/đoạn mạch lạc và dịch song song chính xác từ ${langLabels[String(sourceLang)] || 'Vietnamese'} sang ${langLabels[String(targetLang)] || 'English'}.
-Giữ nguyên tuyệt đối số điều khoản, số tiền, mã số thuế, ngày tháng và thuật ngữ pháp lý chuẩn thương mại quốc tế.
+      if (!fastMode) {
+        try {
+          const ai = getGeminiClient();
+          const numberedInput = parsedRows.map((r, i) => `[${i}] ${r.text}`).join('\n');
+          const aiPromise = ai.models.generateContent({
+            model: MODEL,
+            contents: `Translate the title and EVERY numbered clause below from ${
+              langLabels[String(sourceLang)] || 'Vietnamese'
+            } to ${langLabels[String(targetLang)] || 'English'}.
+Preserve numbers, amounts, tax IDs, dates, and legal terminology accurately.
+Do NOT repeat the source text. Return ONLY JSON with:
+- rightTitle: translated title
+- translations: array of EXACTLY ${parsedRows.length} translated strings in order [0..${parsedRows.length - 1}].
 
-Tiêu đề gốc: ${String(title || 'Hợp đồng')}
-Nội dung gốc:
-${cleaned.slice(0, 11000)}
-
-Trả về JSON đúng schema gồm:
-- leftTitle: Tiêu đề chuẩn bằng ngôn ngữ nguồn
-- rightTitle: Tiêu đề chuẩn bằng ngôn ngữ đích
-- clauses: Mảng các hàng song song, mỗi hàng gồm:
-  - clauseNo: Nhãn điều mục ngắn (VD: "Phần mở đầu", "Điều 1", "Điều 2", "Chữ ký")
-  - leftText: Nội dung chính xác ngôn ngữ nguồn
-  - rightText: Bản dịch pháp lý tương ứng ngôn ngữ đích`,
-        config: {
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              leftTitle: { type: Type.STRING },
-              rightTitle: { type: Type.STRING },
-              clauses: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    clauseNo: { type: Type.STRING },
-                    leftText: { type: Type.STRING },
-                    rightText: { type: Type.STRING },
+Title: ${String(title || 'Hợp đồng')}
+Clauses:
+${numberedInput}`,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  rightTitle: { type: Type.STRING },
+                  translations: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING },
                   },
                 },
               },
             },
-          },
-        },
-      });
+          });
 
-      const parsed = JSON.parse((response.text || '{}').trim());
+          const response = await Promise.race([
+            aiPromise,
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('AI timeout')), 7500)),
+          ]);
+
+          const rawJson = (response.text || '{}').trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+          const parsed = JSON.parse(rawJson || '{}');
+          const translations: string[] = Array.isArray(parsed.translations) ? parsed.translations.map(String) : [];
+          if (translations.length > 0) {
+            return res.json({
+              engine: MODEL,
+              bilingual: {
+                leftTitle,
+                rightTitle: String(parsed.rightTitle || `${leftTitle} (${String(targetLang).toUpperCase()})`).toUpperCase(),
+                clauses: parsedRows.map((row, idx) => ({
+                  clauseNo: row.clauseNo,
+                  leftText: row.text,
+                  rightText: (translations[idx] || '').trim() || row.text,
+                })),
+              },
+            });
+          }
+        } catch (aiErr) {
+          console.warn('[Bilingual Contract] Switching to ultra-fast batched cloud translator:', aiErr);
+        }
+      }
+
+      // Ultra-fast 1-request batched parallel fallback (~0.5s total)
+      const mapCode = (code: string) => (code === 'zh' ? 'zh-CN' : code);
+      const translateSingle = async (txt: string): Promise<string> => {
+        const s = txt.trim();
+        if (!s || sourceLang === targetLang) return s;
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+          mapCode(String(sourceLang))
+        )}&tl=${encodeURIComponent(mapCode(String(targetLang)))}&dt=t&q=${encodeURIComponent(s)}`;
+        const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const d = (await r.json()) as unknown[];
+        if (!Array.isArray(d) || !Array.isArray(d[0])) return s;
+        return (d[0] as unknown[])
+          .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+          .join('')
+          .trim();
+      };
+
+      const allInputs = [String(title || 'Hợp đồng'), ...parsedRows.map((r) => r.text)];
+      const SEP = '\n[[[SEG]]]\n';
+      const batches: { indices: number[]; joined: string }[] = [];
+      let curIdx: number[] = [];
+      let curParts: string[] = [];
+      let curLen = 0;
+      for (let i = 0; i < allInputs.length; i += 1) {
+        const t = allInputs[i].slice(0, 2800);
+        if (curParts.length > 0 && curLen + t.length + SEP.length > 3200) {
+          batches.push({ indices: curIdx, joined: curParts.join(SEP) });
+          curIdx = [];
+          curParts = [];
+          curLen = 0;
+        }
+        curIdx.push(i);
+        curParts.push(t);
+        curLen += t.length + SEP.length;
+      }
+      if (curParts.length > 0) batches.push({ indices: curIdx, joined: curParts.join(SEP) });
+
+      const translatedAll = new Array<string>(allInputs.length).fill('');
+      await Promise.all(
+        batches.map(async (b) => {
+          try {
+            const out = await translateSingle(b.joined);
+            const parts = out.split(/\s*\[\[\[\s*SEG\s*\]\]\]\s*/i);
+            if (parts.length === b.indices.length) {
+              b.indices.forEach((origI, j) => {
+                translatedAll[origI] = (parts[j] || '').trim() || allInputs[origI];
+              });
+              return;
+            }
+          } catch {
+            // fallback parallel per item
+          }
+          await Promise.all(
+            b.indices.map(async (origI) => {
+              try {
+                translatedAll[origI] = await translateSingle(allInputs[origI].slice(0, 2800));
+              } catch {
+                translatedAll[origI] = allInputs[origI];
+              }
+            })
+          );
+        })
+      );
+
+      const rightTitle = (translatedAll[0] || `${leftTitle} (${String(targetLang).toUpperCase()})`).toUpperCase();
+      const clauses = parsedRows.map((row, idx) => ({
+        clauseNo: row.clauseNo,
+        leftText: row.text,
+        rightText: translatedAll[idx + 1] || row.text,
+      }));
+
       return res.json({
-        bilingual: {
-          leftTitle: String(parsed.leftTitle || title || 'HỢP ĐỒNG'),
-          rightTitle: String(parsed.rightTitle || 'CONTRACT'),
-          clauses: Array.isArray(parsed.clauses)
-            ? parsed.clauses.map((c: Record<string, unknown>, i: number) => ({
-                clauseNo: String(c.clauseNo || `Mục ${i + 1}`),
-                leftText: String(c.leftText || ''),
-                rightText: String(c.rightText || ''),
-              }))
-            : [],
-        },
+        engine: 'cloud_translate_fast',
+        bilingual: { leftTitle, rightTitle, clauses },
       });
     } catch (error) {
       sendAiError(res, 'AI Bilingual Contract Error', error, 'Không thể dịch song ngữ 2 cột lúc này.');
