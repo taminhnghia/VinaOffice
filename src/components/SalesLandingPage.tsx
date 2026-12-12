@@ -56,7 +56,7 @@ interface SalesLandingPageProps {
   ) => Promise<void>;
 }
 
-type DemoTabId = 'doc' | 'sheet' | 'slide' | 'automation';
+type DemoTabId = 'doc' | 'sheet' | 'slide' | 'pdf';
 type RoleTabId = 'hr' | 'finance' | 'legal' | 'student';
 type PlanCode = 'student_free' | 'basic' | 'pro' | 'enterprise';
 
@@ -147,8 +147,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   useEffect(() => {
     document.documentElement.lang = lang;
     document.title = isEn
-      ? 'VinaOffice AI — Modern Vietnamese Office Suite for Documents, Spreadsheets & Slides'
-      : 'VinaOffice AI — Bộ Văn Phòng Hiện Đại VinaDoc, VinaSheet & VinaSlide';
+      ? 'VinaOffice AI — Modern Vietnamese Office Suite: VinaDoc, VinaSheet, VinaSlide & VinaPDF'
+      : 'VinaOffice AI — Bộ Văn Phòng Toàn Diện: VinaDoc, VinaSheet, VinaSlide & VinaPDF';
 
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
     let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -305,106 +305,106 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       {
         id: 'doc' as const,
         icon: FileText,
-        label: isEn ? 'VinaDoc Editor' : 'VinaDoc Chuẩn Nghị định 30',
+        label: isEn ? 'VinaDoc · A4 & Decree 30' : 'VinaDoc · Chuẩn NĐ 30',
         headline: isEn
-          ? 'Decree 30 A4 pagination, multi-tab workspace, voice dictation & Mini Wiki publishing'
-          : 'Soạn thảo chuẩn A4 Nghị định 30, đa Tab tài liệu, đọc thành văn bản & xuất bản Mini Wiki',
+          ? 'Full-page A4 pagination, per-page headers & footers, Decree 30 Auto-Fix & Batch Mail Merge'
+          : 'Phân trang A4 chuẩn từng tờ, Footer đầy đủ mỗi trang, Kiểm định NĐ 30 & Trộn thư Hàng loạt',
         description: isEn
-          ? 'Fixed top ruler across pages, 1-click National Emblem header, live SSoT variables, approval locks, Hybrid PDF export, and standalone Mini Wiki web publishing.'
-          : 'Thanh thước cố định xuyên trang, căn lề Quốc hiệu – Tiêu ngữ 1-chạm, Biến sống đồng bộ toàn văn bản, khóa vùng chỉnh sửa, xuất Hybrid PDF và xuất bản tài liệu thành trang Web nội bộ.',
+          ? 'Fixed top & left rulers across every page, automatic per-page numbering, 1-click Decree 30/2020 compliance fix, contract pre-flight checks, live SSoT variables, and standalone Mini Wiki publishing.'
+          : 'Thước ngang/dọc cố định xuyên trang, Header & Footer tự động trên từng trang A4 đầy đủ, kiểm định và tự chuẩn hóa Nghị định 30/2020 chỉ 1 chạm, rà soát lỗi hợp đồng trước ký và trộn thư hàng loạt từ VinaSheet.',
         bullets: isEn
           ? [
-              'True A4 pagination with fixed ruler, Track Changes & Redline Diff',
-              'Vietnamese voice dictation directly to cursor with zero lag',
-              'Publish multi-tab handbooks as standalone password-protected HTML Wiki',
+              'True full-page A4/A5/Letter sheets with crisp per-page footers & print parity',
+              '1-click Decree 30/2020 Auto-Fix + Tax ID, CCCD & placeholder pre-flight check',
+              'Batch Mail Merge Pro (VinaSheet → multi-page A4 PDF) + Save as Personal Template',
             ]
           : [
-              'Phân trang A4 thật kèm thanh thước cố định, Theo dõi thay đổi & So sánh bản thảo',
-              'Nói viết chữ tiếng Việt trực tiếp tại con trỏ và điền biểu mẫu tự động',
-              'Xuất bản Sổ tay nhiều Sub-Tab thành tệp Web Mini Wiki có tìm kiếm & khóa mật khẩu',
+              'Mỗi trang A4/A5/Letter là một tờ đầy đủ chuẩn in kèm Footer đánh số 1/N trên từng trang',
+              '1-chạm Tự động Chuẩn hóa Nghị định 30/2020 & soát chỗ trống, MST, tiền số/bằng chữ',
+              'Trộn thư hàng loạt Pro từ VinaSheet sang PDF A4 + Lưu tài liệu làm Mẫu cá nhân',
             ],
-        templateId: 'ws_word_company_profile',
-        ctaLabel: isEn ? 'Try Company Profile Template' : 'Mở thử Hồ sơ Năng lực',
+        templateId: 'ws_word_decree30_dispatch',
+        ctaLabel: isEn ? 'Open Decree 30 Template' : 'Mở thử Tờ trình Chuẩn NĐ 30',
         image: tplProfileImg,
-        badge: isEn ? 'DOCX · Hybrid PDF · Mini Wiki' : 'DOCX · Hybrid PDF · Mini Wiki',
+        badge: isEn ? 'DOCX · FULL A4 PDF · MINI WIKI' : 'DOCX · IN A4 CHUẨN · MINI WIKI',
       },
       {
         id: 'sheet' as const,
         icon: FileSpreadsheet,
-        label: isEn ? 'VinaSheet Pro' : 'VinaSheet Kế toán & KPI',
+        label: isEn ? 'VinaSheet · Accounting & KPI' : 'VinaSheet · Kế toán & KPI',
         headline: isEn
-          ? 'Live financial engine with Vietnamese tax formulas, Pivot tables & ROI models'
-          : 'Bảng tính tài chính chuyên sâu với hàm Thuế TNCN, Đọc số thành chữ & Pivot tổng hợp',
+          ? 'Full spreadsheet engine with Vietnamese tax formulas, Pivot tables & Executive KPI Dashboards'
+          : 'Bảng tính tài chính chuyên sâu với hàm Thuế TNCN, Pivot & Executive KPI Dashboard 1-Chạm',
         description: isEn
-          ? 'Built-in =THUETNCN(), =DOCSO(), =XLOOKUP(), formula auditing, conditional formatting, data validation, and instant Excel .XLSX round-trip.'
-          : 'Tích hợp sẵn hàm =THUETNCN(), =DOCSO(), =XLOOKUP(), kiểm toán vết công thức, định dạng điều kiện, lọc dữ liệu động và xuất nhập chuẩn .XLSX không lỗi công thức.',
+          ? 'Built-in =THUETNCN(), =DOCSO(), =XLOOKUP(), formula auditing, multi-level sort, cell protection, and an instant Executive KPI Dashboard that exports straight into VinaSlide.'
+          : 'Tích hợp đầy đủ hàm =THUETNCN(), =DOCSO(), =XLOOKUP(), kiểm toán công thức, sắp xếp đa cột, khóa vùng nhập liệu có mật khẩu và bộ tạo KPI Dashboard Điều hành xuất thẳng sang VinaSlide.',
         bullets: isEn
           ? [
-              'Real-time payroll, VAT ledger, project cashflow & ROI templates',
-              'Visual Pivot summarization & instant chart generation',
-              '1-click sync from VinaInvoice Studio straight into financial ledgers',
+              'Real-time payroll, OT attendance, VAT ledger & project ROI financial sheets',
+              'Instant Executive KPI Dashboard with progress bars & Top-6 rankings',
+              '100% compatible .XLSX / .CSV round-trip + VietQR Invoice ledger sync',
             ]
           : [
               'Mẫu Bảng lương, Chấm công OT, Sổ thuế VAT & Dòng tiền ROI chạy công thức sống',
-              'Bảng tổng hợp Pivot & biểu đồ trực quan ngay trên trình duyệt',
-              'Đẩy dữ liệu từ Hóa đơn & Báo giá VietQR sang bảng tính chỉ bằng 1 chạm',
+              'Tạo Executive KPI Dashboard trực quan và đẩy thẳng thành Slide báo cáo chỉ 1 chạm',
+              'Xuất nhập chuẩn .XLSX / .CSV không lỗi công thức + đồng bộ Hóa đơn VietQR',
             ],
         templateId: 'ws_excel_project_roi',
         ctaLabel: isEn ? 'Open Project ROI Sheet' : 'Mở thử Bảng tính ROI Dự án',
         image: tplFinanceDeskImg,
-        badge: isEn ? 'XLSX · CSV · Live Formulas' : 'XLSX · CSV · Công thức sống',
+        badge: isEn ? 'XLSX · PIVOT · KPI DASHBOARD' : 'XLSX · PIVOT · KPI DASHBOARD',
       },
       {
         id: 'slide' as const,
         icon: Presentation,
-        label: isEn ? 'VinaSlide Studio' : 'VinaSlide Thuyết trình',
+        label: isEn ? 'VinaSlide · Pro Pitch Decks' : 'VinaSlide · Thuyết trình Pro',
         headline: isEn
-          ? 'Executive decks from document outlines with presenter notes & native .PPTX export'
-          : 'Thiết kế Slide báo cáo HĐQT & Chào thầu B2B sắc nét, xuất chuẩn .PPTX',
+          ? 'Executive 16:9 decks with Slide Master Brand Kit, Layer Panel, A4 Handout PDF & VinaDoc export'
+          : 'Slide 16:9 đẳng cấp với Brand Kit đồng bộ, Quản lý Layer, Xuất Handout A4 & Chuyển VinaDoc',
         description: isEn
-          ? 'Convert structured reports into clean KPI slides, customize executive themes, rehearse with speaker notes, and export standard PowerPoint files.'
-          : 'Chuyển nhanh báo cáo VinaDoc thành bộ Slide có thẻ KPI, lộ trình dự án, ghi chú thuyết trình và xuất trọn bộ định dạng .PPTX trình chiếu mọi nơi.',
+          ? 'Design investor pitch decks and board reviews with smart alignment guides, Z-order Layer inspector, live linked VinaSheet charts, A4 Handout PDF printing (2/4/6 slides per page), and native .PPTX export.'
+          : 'Thiết kế Pitch Deck gọi vốn & báo cáo HĐQT mượt mà với lưới căn chỉnh thông minh, bảng quản lý Layer (Z-Order), biểu đồ liên kết từ VinaSheet, xuất Handout PDF (2/4/6 slide/trang A4) và xuất chuẩn .PPTX.',
         bullets: isEn
           ? [
-              '16:9 executive layouts for Board Reviews, Sales Proposals & Thesis Defense',
-              'Full-screen presentation mode with timer & speaker cues',
-              'Clean visual typography calibrated for projectors and large displays',
+              'Slide Master & Brand Kit: sync logo, colors, typography & footer across every slide',
+              'Interactive Layer Panel (Z-Order) + Live Audience Q&A + Presenter Timer',
+              '1-click A4 Handout PDF (2/4/6 per page) & 1-click convert entire deck to VinaDoc',
             ]
           : [
-              'Bố cục 16:9 chuẩn Hội đồng Quản trị, Chào thầu B2B và Bảo vệ Khóa luận',
-              'Chế độ trình chiếu toàn màn hình kèm ghi chú diễn giả & bộ đếm giờ',
-              'Tỷ lệ chữ và khối KPI cân đối, rõ nét trên mọi màn chiếu văn phòng',
+              'Slide Master & Brand Kit: đồng bộ Logo, màu thương hiệu & chân trang toàn bộ Slide',
+              'Bảng Layer Z-Order + Hỏi đáp Q&A mã QR + Màn hình diễn giả kèm đồng hồ đếm giờ',
+              'Xuất Handout PDF chuẩn A4 (2/4/6 slide/trang) & 1-chạm chuyển toàn bộ Slide sang VinaDoc',
             ],
-        templateId: 'ws_ppt_board_review',
-        ctaLabel: isEn ? 'Launch Board Review Deck' : 'Mở thử Slide Báo cáo HĐQT',
+        templateId: 'ws_ppt_investor_pitch_pro',
+        ctaLabel: isEn ? 'Launch Series A Pitch Deck' : 'Mở thử Bộ Slide Gọi vốn 6 Trang',
         image: tplStrategyImg,
-        badge: isEn ? 'PPTX · 16:9 Presenter Mode' : 'PPTX · Chế độ Diễn giả',
+        badge: isEn ? 'PPTX · HANDOUT A4 · LAYER PANEL' : 'PPTX · HANDOUT A4 · LAYER PANEL',
       },
       {
-        id: 'automation' as const,
-        icon: Stamp,
-        label: isEn ? 'Invoice, Seal & eSign' : 'Hóa đơn, Giáp lai & Ký số',
+        id: 'pdf' as const,
+        icon: FileCheck2,
+        label: isEn ? 'VinaPDF · Sign, Seal & Diff' : 'VinaPDF · Ký, Dấu đỏ & So sánh',
         headline: isEn
-          ? 'Complete Vietnamese deal-closing toolkit: VietQR Invoices, PDF Cross-Page Seal & PIN eSign'
-          : 'Bộ công cụ chốt việc doanh nghiệp Việt: Hóa đơn VietQR, Đóng dấu Giáp lai & Cổng Ký PIN',
+          ? 'Dedicated browser-local PDF subsystem: Handwritten Sign, Red Stamp, Redaction, Merge/Split & Visual Diff'
+          : 'Phân hệ VinaPDF độc lập chạy 100% tại máy: Ký tay, Dấu đỏ, Che mật, Gộp/Tách & So sánh 2 bản PDF',
         description: isEn
-          ? 'Run heavy office workflows at 0đ directly in your browser: generate VietQR invoices, stamp multi-page PDFs with auto-sliced cross-page seals, audit contract numbers, and collect client signatures.'
-          : 'Vận hành toàn bộ khâu chốt hợp đồng ngay tại máy với chi phí 0đ: tạo hóa đơn kèm mã VietQR, đóng mộc tròn & giáp lai xuyên mọi trang PDF, kiểm tra chéo sai lệch tiền số/chữ và gửi cổng ký bảo mật.',
+          ? 'Stop paying for separate PDF subscriptions or uploading confidential contracts to unknown servers. Sign by hand, apply circular company stamps, blackout sensitive fields, organize pages, diff two PDF versions, and convert PDF back to editable VinaDoc.'
+          : 'Thay thế hoàn toàn phần mềm PDF trả phí rời rạc mà không bao giờ tải tệp mật lên máy chủ ngoài. Ký tay điện tử, đóng mộc tròn đỏ, che thông tin mật (Redaction), gộp/tách/xoay trang, đối chiếu từng con số giữa 2 bản PDF và chuyển ngược sang VinaDoc.',
         bullets: isEn
           ? [
-              'VinaInvoice Studio: VAT 0/8/10%, Vietnamese amount-in-words & dynamic VietQR',
-              'Batch PDF Seal: auto-slice round red stamp along right edges of every page',
-              'Client eSign Portal: PIN-protected signing link + SHA-256 certificate',
+              'Interactive PDF Canvas: handwritten signature pad, circular red stamp & black redaction boxes',
+              'Visual Multi-PDF Organizer: merge files, reorder, rotate 90°, split ranges & auto page numbering',
+              'Visual PDF Diff (flags changed money/dates) + 1-click PDF → editable VinaDoc / PNG',
             ]
           : [
-              'VinaInvoice Studio: VAT 0/8/10%, tự đọc tiền chữ & gắn mã VietQR tự điền số tiền',
-              'Đóng dấu Giáp lai PDF: tự cắt lát con dấu tròn 3.6cm dọc mép phải xuyên mọi trang',
-              'Cổng Ký Hợp đồng & Kiểm tra chéo: xác thực mã PIN, chữ ký tay & mã băm SHA-256',
+              'Biên tập PDF trực tiếp: Ký tay điện tử, đóng mộc đỏ công ty, che mật & Watermark bảo mật',
+              'Quản lý Trang PDF: Gộp nhiều tệp, sắp xếp, xoay 90°, tách trang & tự đánh số Trang X / Y',
+              'So sánh 2 bản PDF cảnh báo đổi số tiền/ngày tháng + 1-chạm chuyển PDF sang VinaDoc',
             ],
-        templateId: 'ws_word_sla_contract',
-        ctaLabel: isEn ? 'Open SLA Contract Template' : 'Mở thử Hợp đồng SLA Song ngữ',
+        templateId: 'ws_word_bilingual_commercial_contract',
+        ctaLabel: isEn ? 'Try Bilingual Contract & VinaPDF' : 'Mở thử Hợp đồng Song ngữ & VinaPDF',
         image: salesTeamImg,
-        badge: isEn ? '0đ On-Device · SHA-256 Audit' : '0đ Tại máy · Chứng thư SHA-256',
+        badge: isEn ? 'VINAPDF STUDIO · 100% LOCAL PRIVACY' : 'PHÂN HỆ VINAPDF · 100% BẢO MẬT TẠI MÁY',
       },
     ],
     [isEn]
@@ -849,28 +849,28 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             <div className="lg:col-span-6 space-y-6">
               <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
                 {isEn
-                  ? 'VINADOC · VINASHEET · VINASLIDE · 55+ ON-DEVICE TOOLS'
-                  : 'VINADOC · VINASHEET · VINASLIDE · 55+ TIỆN ÍCH 0Đ TẠI MÁY'}
+                  ? 'VINADOC · VINASHEET · VINASLIDE · VINAPDF · 60+ ON-DEVICE TOOLS'
+                  : 'VINADOC · VINASHEET · VINASLIDE · VINAPDF · 60+ TIỆN ÍCH 0Đ'}
               </div>
 
               <h1 className="text-3xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.08]">
                 {isEn ? (
                   <>
-                    One fast office suite built for{' '}
+                    4-in-1 Office Suite built for{' '}
                     <span className="text-blue-600 dark:text-blue-400">Vietnamese teams</span>.
                   </>
                 ) : (
                   <>
-                    Bộ văn phòng toàn diện,{' '}
-                    <span className="text-blue-600 dark:text-blue-400">sinh ra cho doanh nghiệp Việt</span>.
+                    Bộ Văn phòng 4-trong-1{' '}
+                    <span className="text-blue-600 dark:text-blue-400">vượt trội cho doanh nghiệp Việt</span>.
                   </>
                 )}
               </h1>
 
               <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
                 {isEn
-                  ? 'Draft Decree 30 documents, calculate live tax & ROI spreadsheets, design executive slides, issue VietQR invoices, cross-page seal PDFs, and sign contracts — all in one unified browser workspace.'
-                  : 'Soạn thảo chuẩn Nghị định 30, tính bảng lương & dòng tiền tự động, thiết kế Slide sắc nét, xuất hóa đơn VietQR, đóng dấu giáp lai PDF và ký số bảo mật — gói gọn trên một nền tảng duy nhất.'}
+                  ? 'Replace 5 separate subscriptions with one blazing-fast browser suite: Decree 30 A4 documents, live tax & KPI spreadsheets, Pro pitch decks, and a dedicated local VinaPDF Studio for signing, red stamps, redaction & visual diff.'
+                  : 'Thay thế 5 phần mềm rời rạc bằng 1 nền tảng duy nhất: Soạn thảo A4 chuẩn Nghị định 30, Bảng tính tài chính & KPI, Trình chiếu Pro và Phân hệ VinaPDF ký tay, đóng dấu đỏ, che mật, so sánh phiên bản 100% tại máy.'}
               </p>
 
               {/* 1-Tap Email Trial Bar */}
@@ -960,6 +960,68 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* 4-Module Core Architecture Strip */}
+          <div className="mt-10 pt-8 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {[
+              {
+                tab: 'doc' as const,
+                icon: FileText,
+                name: 'VinaDoc',
+                color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/50 dark:text-blue-400',
+                desc: isEn
+                  ? 'Full A4 pages, per-page footers, Decree 30 Auto-Fix & Batch Mail Merge'
+                  : 'Phân trang A4 chuẩn từng tờ, Footer mỗi trang, chuẩn hóa NĐ 30 & Trộn thư',
+              },
+              {
+                tab: 'sheet' as const,
+                icon: FileSpreadsheet,
+                name: 'VinaSheet',
+                color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 dark:text-emerald-400',
+                desc: isEn
+                  ? 'Live formulas =THUETNCN(), =DOCSO(), Pivot tables & Executive KPI Dashboard'
+                  : 'Công thức sống =THUETNCN(), =DOCSO(), Pivot & KPI Dashboard điều hành',
+              },
+              {
+                tab: 'slide' as const,
+                icon: Presentation,
+                name: 'VinaSlide',
+                color: 'text-orange-600 bg-orange-50 dark:bg-orange-950/50 dark:text-orange-400',
+                desc: isEn
+                  ? 'Slide Master Brand Kit, Layer Panel, A4 Handout PDF & 1-click to VinaDoc'
+                  : 'Slide Master Brand Kit, quản lý Layer, Handout PDF A4 & xuất VinaDoc',
+              },
+              {
+                tab: 'pdf' as const,
+                icon: FileCheck2,
+                name: 'VinaPDF',
+                color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/50 dark:text-rose-400',
+                desc: isEn
+                  ? 'Handwritten sign, red stamp, redaction, merge/split & visual PDF diff locally'
+                  : 'Ký tay, đóng dấu đỏ, che mật, gộp/tách/xoay & so sánh 2 bản PDF tại máy',
+              },
+            ].map((mod) => {
+              const Icon = mod.icon;
+              return (
+                <a
+                  key={mod.name}
+                  href="#showcase"
+                  onClick={() => setActiveTab(mod.tab)}
+                  className="group p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-all flex items-start gap-3 shadow-2xs"
+                >
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${mod.color}`}>
+                    <Icon className="w-4.5 h-4.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-950 dark:text-white group-hover:text-blue-600 transition-colors">
+                      {mod.name}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">{mod.desc}</p>
+                  </div>
+                </a>
+              );
+            })}
           </div>
         </div>
       </section>

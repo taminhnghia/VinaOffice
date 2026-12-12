@@ -22,6 +22,7 @@ import {
   FileCheck2,
   FileDiff,
   FileDown,
+  FileSpreadsheet,
   FileText,
   GitBranch,
   Image as ImageIcon,
@@ -228,6 +229,10 @@ import {
   HandoverProtocolModal,
   OrgChartAndRaciModal,
 } from './HandoverAndOrgRaciModals';
+import {
+  BatchMailMergeProModal,
+  Decree30AndPreFlightAuditModal,
+} from './VinaProAutomationModals';
 import {
   FctDiscountUnitCalcModal,
   SheetDataCleanerModal,
@@ -657,6 +662,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showFormalApprovalModal, setShowFormalApprovalModal] = useState(false);
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [showNamedVersionsModal, setShowNamedVersionsModal] = useState(false);
+  const [showDecree30AuditModal, setShowDecree30AuditModal] = useState(false);
+  const [showBatchMailMergeProModal, setShowBatchMailMergeProModal] = useState(false);
   const [inlineAtMenu, setInlineAtMenu] = useState<{ top: number; left: number; query: string } | null>(null);
   const [wpsToolboxEnabled, setWpsToolboxEnabled] = useState(true);
   const [wpsToolboxTopPx, setWpsToolboxTopPx] = useState<number | null>(null);
@@ -3999,13 +4006,42 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       })
       .join('');
 
+    const pos = payload.pageNumberPosition || 'footer_right';
+    const showNums = payload.showPageNumbers ?? true;
+    const hasHeaderBand = Boolean(payload.headerText) || (showNums && pos.startsWith('header_'));
+    const hasFooterBand = Boolean(payload.footerText) || (showNums && pos.startsWith('footer_'));
+    const headerRow = hasHeaderBand
+      ? `<thead><tr><td style="padding:0 0 10px 0;border:none;border-bottom:1px solid #e2e8f0;font-size:10.5px;color:#64748b;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <span>${payload.headerText || ''}</span>
+            <span style="opacity:0.75;">${payload.headerText ? title : ''}</span>
+          </div>
+        </td></tr></thead>`
+      : '';
+    const footerRow = hasFooterBand
+      ? `<tfoot><tr><td style="padding:10px 0 0 0;border:none;border-top:1px solid #e2e8f0;font-size:10.5px;color:#64748b;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <span>${payload.footerText || title}</span>
+            <span style="font-family:monospace;">${pageSizeSpecLabel}</span>
+          </div>
+        </td></tr></tfoot>`
+      : '';
+
     return `
-      <div class="vina-print-content" style="position:relative;font-family:${cssFont};font-size:15px;line-height:${payload.lineSpacing || 1.65};min-height:${exactMinPrintHeightMm}mm;">
-        ${payload.headerText ? `<div style="font-size:11px;color:#64748b;border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:16px;">${payload.headerText}</div>` : ''}
-        <div>${body}</div>
-        ${objHtml}
-        ${payload.footerText ? `<div style="font-size:11px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:6px;margin-top:24px;">${payload.footerText}</div>` : ''}
-      </div>
+      <table class="vina-print-table" style="width:100%;border-collapse:collapse;font-family:${cssFont};font-size:15px;line-height:${payload.lineSpacing || 1.65};">
+        ${headerRow}
+        <tbody>
+          <tr>
+            <td style="border:none;padding:${hasHeaderBand ? '12px' : '0'} 0 ${hasFooterBand ? '12px' : '0'} 0;vertical-align:top;">
+              <div class="vina-print-content" style="position:relative;min-height:${exactMinPrintHeightMm}mm;">
+                <div>${body}</div>
+                ${objHtml}
+              </div>
+            </td>
+          </tr>
+        </tbody>
+        ${footerRow}
+      </table>
     `;
   };
 
@@ -4199,9 +4235,21 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         const isPrintLayout = (payload.viewMode || 'print') === 'print';
         const zoomFactor = Math.max(0.25, (payload.zoom || 100) / 100);
         const sheetStride = pageHeightPx + SHEET_GAP_PX;
+        const pos = payload.pageNumberPosition || 'footer_right';
+        const showNums = payload.showPageNumbers ?? true;
+        const hasPrintHeader = Boolean(payload.headerText) || (showNums && pos.startsWith('header_'));
+        const hasPrintFooter = Boolean(payload.footerText) || (showNums && pos.startsWith('footer_'));
+        const minHeaderReserve = isPrintLayout && hasPrintHeader ? 58 : 24;
+        const minFooterReserve = isPrintLayout && hasPrintFooter ? 64 : 28;
         const edStyle = window.getComputedStyle(editor);
-        const topMarginPx = Math.max(20, Math.round(parseFloat(edStyle.paddingTop) || marginsCm.top * CM_TO_PX));
-        const bottomMarginPx = Math.max(24, Math.round(parseFloat(edStyle.paddingBottom) || marginsCm.bottom * CM_TO_PX));
+        const topMarginPx = Math.max(
+          minHeaderReserve,
+          Math.round(parseFloat(edStyle.paddingTop) || marginsCm.top * CM_TO_PX)
+        );
+        const bottomMarginPx = Math.max(
+          minFooterReserve,
+          Math.round(parseFloat(edStyle.paddingBottom) || marginsCm.bottom * CM_TO_PX)
+        );
         const usablePageH = Math.max(260, pageHeightPx - topMarginPx - bottomMarginPx);
 
         // Step 1: Reset ALL previous runtime screen-only pagination spacers (top-level & nested)
@@ -4489,6 +4537,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     payload.lineSpacing,
     payload.columns,
     payload.zoom,
+    payload.headerText,
+    payload.footerText,
+    payload.showPageNumbers,
+    payload.pageNumberPosition,
+    payload.differentFirstPage,
     pageHeightPx,
     marginsCm.top,
     marginsCm.bottom,
@@ -4496,13 +4549,26 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     lang,
   ]);
 
+  const isPrintLayoutView = (payload.viewMode || 'print') === 'print';
+  const pageNumPos = payload.pageNumberPosition || 'footer_right';
+  const showPageNums = payload.showPageNumbers ?? true;
+  const hasPerPageHeader = Boolean(payload.headerText) || (showPageNums && pageNumPos.startsWith('header_'));
+  const hasPerPageFooter = Boolean(payload.footerText) || (showPageNums && pageNumPos.startsWith('footer_'));
+  const effectiveTopPadPx =
+    payload.viewMode === 'draft'
+      ? 24
+      : Math.max(isPrintLayoutView && hasPerPageHeader ? 58 : 24, Math.round(marginsCm.top * CM_TO_PX));
+  const effectiveBottomPadPx =
+    payload.viewMode === 'draft'
+      ? 24
+      : Math.max(isPrintLayoutView && hasPerPageFooter ? 64 : 28, Math.round(marginsCm.bottom * CM_TO_PX));
+
   const sheetStridePx = pageHeightPx + SHEET_GAP_PX;
   const heightBasedPages = Math.max(1, Math.ceil(Math.max(1, measuredPaperHeight - 28) / sheetStridePx));
   const totalPages = Math.max(1, stats.manualBreaks + 1, heightBasedPages);
-  const snappedTotalPaperHeightPx =
-    (payload.viewMode || 'print') === 'print'
-      ? totalPages * pageHeightPx + Math.max(0, totalPages - 1) * SHEET_GAP_PX
-      : pageHeightPx;
+  const snappedTotalPaperHeightPx = isPrintLayoutView
+    ? totalPages * pageHeightPx + Math.max(0, totalPages - 1) * SHEET_GAP_PX
+    : pageHeightPx;
 
   // Split document HTML into discrete physical A5/A4/Letter pages for Two-Page Spread View
   const splitSpreadPages = useMemo(() => {
@@ -7284,6 +7350,22 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                   <button
                     type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowDecree30AuditModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-xs font-semibold text-blue-700 dark:text-blue-300 text-left"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Kiểm định NĐ 30 &amp; Soát Hợp đồng</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setReviewMenuGroup(null); setShowBatchMailMergeProModal(true); }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-semibold text-emerald-700 dark:text-emerald-300 text-left"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>Trộn thư Hàng loạt Pro (Sheet → PDF)</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => { setReviewMenuGroup(null); setProToolModal('preflight'); }}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 text-left"
                   >
@@ -8596,10 +8678,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       }}
                       className={`relative rounded-sm shadow-md overflow-hidden cursor-pointer group ${pageBgClass} ${pageBorderClass} hover:ring-2 hover:ring-blue-500 transition-all flex flex-col`}
                     >
-                      <div className="px-5 py-2 border-b border-dashed border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
-                        <span>{payload.headerText || title}</span>
-                        <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">
-                          Trang {idx + 1}/{splitSpreadPages.length} · {payload.pageSize}
+                      <div className="px-6 py-2.5 border-b border-slate-200/80 dark:border-slate-800 grid grid-cols-3 items-center text-[10px] text-slate-400">
+                        <span className="truncate">{payload.headerText || title}</span>
+                        <span className="text-center font-mono text-[9.5px] opacity-70">{payload.pageSize}</span>
+                        <span className="text-right font-mono font-semibold text-blue-600 dark:text-blue-400">
+                          {formatPageNumberDisplay(idx + 1, splitSpreadPages.length)}
                         </span>
                       </div>
                       <div
@@ -8607,10 +8690,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                         style={{ lineHeight: payload.lineSpacing || 1.55 }}
                         dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(pgHtml) }}
                       />
-                      <div className="px-5 py-2 border-t border-dashed border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
-                        <span>{pageSizeSpecLabel}</span>
-                        <span className="opacity-0 group-hover:opacity-100 text-blue-600 font-semibold transition-opacity">
-                          Bấm để chỉnh sửa trang {idx + 1} →
+                      <div className="px-6 py-2.5 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-3 items-center text-[10px] text-slate-400">
+                        <span className="truncate">{payload.footerText || pageSizeSpecLabel}</span>
+                        <span className="text-center opacity-0 group-hover:opacity-100 text-blue-600 font-semibold transition-opacity">
+                          Bấm để sửa →
+                        </span>
+                        <span className="text-right font-mono font-semibold text-slate-600 dark:text-slate-300">
+                          Trang {idx + 1} / {splitSpreadPages.length}
                         </span>
                       </div>
                     </div>
@@ -8646,12 +8732,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   payload.viewMode === 'two_page' ? 'hidden' : ''
                 } ${
                   payload.viewMode === 'web' || payload.viewMode === 'pageless' ? 'max-w-5xl w-full rounded-xl' : maxWClass
-                } ${pageBgClass} ${
-                  payload.viewMode === 'pageless'
-                    ? 'border border-slate-200/70 dark:border-slate-800 shadow-xs'
-                    : payload.viewMode === 'print' || !payload.viewMode
-                    ? pageBorderClass
-                    : 'border border-slate-200 dark:border-slate-800'
+                } ${
+                  isPrintLayoutView
+                    ? 'bg-transparent border-0 shadow-none'
+                    : `${pageBgClass} ${
+                        payload.viewMode === 'pageless'
+                          ? 'border border-slate-200/70 dark:border-slate-800 shadow-xs'
+                          : 'border border-slate-200 dark:border-slate-800'
+                      }`
                 } ${payload.showGridlines ? 'word-gridlines' : ''} transition-transform origin-top`}
                 style={{
                   width:
@@ -8659,17 +8747,136 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       ? '100%'
                       : `min(100%, ${pageWidthPx}px)`,
                   minHeight: payload.viewMode === 'pageless' ? '78vh' : `${snappedTotalPaperHeightPx}px`,
+                  height: isPrintLayoutView ? `${snappedTotalPaperHeightPx}px` : undefined,
                   transform: `scale(${(payload.zoom || 100) / 100})`,
                   fontFamily: resolveFontCss(payload.fontFamily),
-                  borderColor: payload.pageBorder && payload.pageBorder !== 'none' ? payload.pageBorderColor : undefined,
+                  borderColor: !isPrintLayoutView && payload.pageBorder && payload.pageBorder !== 'none' ? payload.pageBorderColor : undefined,
                   ['--word-margin-left' as string]: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
                   ['--word-margin-right' as string]: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
                 }}
               >
+              {/* Physical Full-Height Standard Page Sheets Layer (100% Full A4/Letter/A5 Sheet per Page in Print Layout) */}
+              {isPrintLayoutView &&
+                Array.from({ length: totalPages }, (_, pageIdx) => {
+                  const sheetTop = pageIdx * sheetStridePx;
+                  return (
+                    <div
+                      key={`physical_sheet_${pageIdx}`}
+                      aria-hidden="true"
+                      className={`pointer-events-none absolute left-0 right-0 z-0 ${pageBgClass} ${pageBorderClass} shadow-[0_3px_14px_rgba(15,23,42,0.09)] dark:shadow-[0_4px_18px_rgba(0,0,0,0.45)] ring-1 ring-slate-200/90 dark:ring-slate-700/80 overflow-hidden`}
+                      style={{
+                        top: `${sheetTop}px`,
+                        height: `${pageHeightPx}px`,
+                        borderColor:
+                          payload.pageBorder && payload.pageBorder !== 'none' ? payload.pageBorderColor : undefined,
+                      }}
+                    >
+                      {/* Per-Page Centered Watermark */}
+                      {(confidential || payload.watermarkText) && (
+                        <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden">
+                          <span
+                            className="text-5xl sm:text-6xl font-extrabold tracking-widest text-slate-400 dark:text-slate-600 -rotate-30 uppercase text-center px-6"
+                            style={{ opacity: (payload.watermarkOpacity ?? 22) / 100 }}
+                          >
+                            {payload.watermarkText || (lang === 'vi' ? 'TÀI LIỆU MẬT' : 'CONFIDENTIAL')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+              {/* Per-Page 3-Column Header & Per-Page 3-Column Footer anchored cleanly to EVERY physical sheet */}
+              {isPrintLayoutView &&
+                Array.from({ length: totalPages }, (_, pageIdx) => {
+                  const pageNumber = pageIdx + 1;
+                  const hideForFirstPage = Boolean(payload.differentFirstPage) && pageNumber === 1;
+                  if (hideForFirstPage) return null;
+                  const sheetTop = pageIdx * sheetStridePx;
+                  const isHeaderNum = showPageNums && pageNumPos.startsWith('header_');
+                  const isFooterNum = showPageNums && pageNumPos.startsWith('footer_');
+                  const numLabel = formatPageNumberDisplay(pageNumber, totalPages);
+                  const padL = Math.max(24, Math.round(marginsCm.left * CM_TO_PX));
+                  const padR = Math.max(24, Math.round(marginsCm.right * CM_TO_PX));
+                  return (
+                    <React.Fragment key={`sheet_hf_${pageIdx}`}>
+                      {hasPerPageHeader && (
+                        <div
+                          onClick={() => setRibbonTab('layout')}
+                          title={`Header Trang ${pageNumber}/${totalPages} — Bấm để chỉnh sửa ở tab Bố cục`}
+                          style={{
+                            top: `${sheetTop + 10}px`,
+                            height: '36px',
+                            paddingLeft: `${padL}px`,
+                            paddingRight: `${padR}px`,
+                          }}
+                          className="absolute left-0 right-0 z-20 grid grid-cols-3 items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800/80 cursor-pointer hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors select-none"
+                        >
+                          <div className="text-left truncate">
+                            {isHeaderNum && pageNumPos === 'header_left' ? (
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                            ) : (
+                              <span>{payload.headerText || ''}</span>
+                            )}
+                          </div>
+                          <div className="text-center truncate">
+                            {isHeaderNum && pageNumPos === 'header_center' ? (
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                            ) : null}
+                          </div>
+                          <div className="text-right truncate">
+                            {isHeaderNum && pageNumPos === 'header_right' ? (
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                            ) : isHeaderNum && pageNumPos === 'header_left' ? (
+                              <span>{payload.headerText || ''}</span>
+                            ) : payload.headerText ? (
+                              <span className="opacity-70">{title}</span>
+                            ) : null}
+                          </div>
+                        </div>
+                      )}
+
+                      {hasPerPageFooter && (
+                        <div
+                          onClick={() => setRibbonTab('layout')}
+                          title={`Footer Trang ${pageNumber}/${totalPages} — Bấm để chỉnh sửa ở tab Bố cục`}
+                          style={{
+                            top: `${sheetTop + pageHeightPx - 46}px`,
+                            height: '36px',
+                            paddingLeft: `${padL}px`,
+                            paddingRight: `${padR}px`,
+                          }}
+                          className="absolute left-0 right-0 z-20 grid grid-cols-3 items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 border-t border-slate-200/80 dark:border-slate-800/80 cursor-pointer hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors select-none"
+                        >
+                          <div className="text-left truncate">
+                            {isFooterNum && pageNumPos === 'footer_left' ? (
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                            ) : (
+                              <span>{payload.footerText || ''}</span>
+                            )}
+                          </div>
+                          <div className="text-center truncate">
+                            {isFooterNum && pageNumPos === 'footer_center' ? (
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                            ) : null}
+                          </div>
+                          <div className="text-right truncate">
+                            {isFooterNum && pageNumPos === 'footer_right' ? (
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
+                            ) : isFooterNum && pageNumPos === 'footer_left' ? (
+                              <span>{payload.footerText || ''}</span>
+                            ) : null}
+                          </div>
+                        </div>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+
               {/* Google Docs Full-Bleed Cover Image Banner */}
               {payload.coverImage && (
                 <div
-                  className="group relative w-full h-36 sm:h-44 overflow-hidden border-b border-slate-200 dark:border-slate-800"
+                  className="group relative z-10 w-full h-36 sm:h-44 overflow-hidden border-b border-slate-200 dark:border-slate-800"
                   style={
                     payload.coverImage.startsWith('linear-gradient')
                       ? { background: payload.coverImage }
@@ -8695,8 +8902,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 />
               )}
 
-              {/* Automatic Standard A5/A4/Letter Physical Page Overflow Seams (Triggers automatically when lines fill a page — including blank Enter lines!) */}
-              {(payload.viewMode === 'print' || !payload.viewMode) &&
+              {/* Desk-Gap Page Separator Indicators between Physical Full Sheets */}
+              {isPrintLayoutView &&
                 totalPages > 1 &&
                 Array.from({ length: totalPages - 1 }, (_, idx) => {
                   if (manualBreakSeams.includes(idx)) return null;
@@ -8706,25 +8913,25 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       key={`auto_pg_${idx}`}
                       aria-hidden="true"
                       className="word-auto-page-divider no-print pointer-events-none absolute left-0 right-0 z-20 flex items-center justify-between px-4"
-                      style={{ top: `${yPos}px` }}
+                      style={{ top: `${yPos}px`, height: `${SHEET_GAP_PX}px` }}
                     >
-                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
                         {lang === 'vi' ? `Hết trang ${idx + 1}` : `End of Page ${idx + 1}`}
                       </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-white/95 dark:bg-slate-800/95 border border-slate-300 dark:border-slate-700 text-[10px] font-semibold text-blue-700 dark:text-blue-300 shadow-2xs">
+                      <span className="px-2.5 py-0.5 rounded-md bg-white/95 dark:bg-slate-800/95 border border-slate-300/90 dark:border-slate-700 text-[10px] font-semibold text-blue-700 dark:text-blue-300 shadow-2xs">
                         {lang === 'vi'
                           ? `Trang ${idx + 2} / ${totalPages} · ${pageSizeSpecLabel}`
                           : `Page ${idx + 2} / ${totalPages} · ${pageSizeSpecLabel}`}
                       </span>
-                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      <span className="text-[10px] font-mono text-slate-400 dark:text-slate-500">
                         {formatPageNumberDisplay(idx + 2, totalPages)}
                       </span>
                     </div>
                   );
                 })}
 
-              {/* Watermark */}
-              {(confidential || payload.watermarkText) && (
+              {/* Non-Print Layout Watermark (Web / Pageless / Draft) */}
+              {!isPrintLayoutView && (confidential || payload.watermarkText) && (
                 <div className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
                   <span
                     className="text-5xl sm:text-6xl font-extrabold tracking-widest text-slate-400 dark:text-slate-600 -rotate-30 uppercase text-center px-6"
@@ -8735,11 +8942,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 </div>
               )}
 
-              {/* Word-Style 3-Column Header (Header Text + Positioned Page Number at Left / Center / Right) */}
-              {(() => {
-                const pos = payload.pageNumberPosition || 'footer_right';
-                const showNums = payload.showPageNumbers ?? true;
-                const isHeaderNum = showNums && pos.startsWith('header_');
+              {/* Non-Print Layout Single Header (Web / Pageless only — Print Layout uses Per-Page Headers above) */}
+              {!isPrintLayoutView && (() => {
+                const isHeaderNum = showPageNums && pageNumPos.startsWith('header_');
                 const shouldShowHeader =
                   payload.viewMode !== 'draft' &&
                   (!payload.differentFirstPage || currentPage > 1) &&
@@ -8753,21 +8958,21 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     className="px-10 pt-4 pb-2 text-[11px] text-slate-500 dark:text-slate-400 border-b border-dashed border-slate-200 dark:border-slate-800 grid grid-cols-3 items-center gap-2 cursor-pointer hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors"
                   >
                     <div className="text-left truncate">
-                      {isHeaderNum && pos === 'header_left' ? (
+                      {isHeaderNum && pageNumPos === 'header_left' ? (
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
                       ) : (
                         <span>{payload.headerText || ''}</span>
                       )}
                     </div>
                     <div className="text-center truncate">
-                      {isHeaderNum && pos === 'header_center' ? (
+                      {isHeaderNum && pageNumPos === 'header_center' ? (
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
                       ) : null}
                     </div>
                     <div className="text-right truncate">
-                      {isHeaderNum && pos === 'header_right' ? (
+                      {isHeaderNum && pageNumPos === 'header_right' ? (
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
-                      ) : isHeaderNum && pos === 'header_left' ? (
+                      ) : isHeaderNum && pageNumPos === 'header_left' ? (
                         <span>{payload.headerText || ''}</span>
                       ) : payload.headerText ? (
                         <span className="opacity-70">{title}</span>
@@ -8821,8 +9026,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     className="word-editor-placeholder no-print pointer-events-none select-none absolute inset-0 z-0 transition-opacity duration-150 text-slate-400/70 dark:text-slate-500/65"
                     style={{
                       lineHeight: payload.lineSpacing || 1.65,
-                      paddingTop: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.top * CM_TO_PX)}px`,
-                      paddingBottom: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
+                      paddingTop: `${effectiveTopPadPx}px`,
+                      paddingBottom: `${effectiveBottomPadPx}px`,
                       paddingLeft: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
                       paddingRight: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
                     }}
@@ -8932,9 +9137,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     lineHeight: payload.lineSpacing || 1.65,
                     columnCount: payload.columns || 1,
                     columnGap: '2rem',
-                    minHeight: `${Math.max(700, pageHeightPx - 90)}px`,
-                    paddingTop: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.top * CM_TO_PX)}px`,
-                    paddingBottom: payload.viewMode === 'draft' ? '24px' : `${Math.round(marginsCm.bottom * CM_TO_PX)}px`,
+                    minHeight: isPrintLayoutView ? `${snappedTotalPaperHeightPx}px` : `${Math.max(700, pageHeightPx - 90)}px`,
+                    paddingTop: `${effectiveTopPadPx}px`,
+                    paddingBottom: `${effectiveBottomPadPx}px`,
                     paddingLeft: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
                     paddingRight: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
                     textIndent: payload.hangingIndentCm
@@ -8979,11 +9184,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 onDelete={deleteFloatingObject}
               />
 
-              {/* Word-Style 3-Column Footer (Footer Text + Positioned Page Number at Left / Center / Right) */}
-              {(() => {
-                const pos = payload.pageNumberPosition || 'footer_right';
-                const showNums = payload.showPageNumbers ?? true;
-                const isFooterNum = showNums && pos.startsWith('footer_');
+              {/* Non-Print Layout Single Footer (Web / Pageless only — Print Layout uses Per-Page Footers above) */}
+              {!isPrintLayoutView && (() => {
+                const isFooterNum = showPageNums && pageNumPos.startsWith('footer_');
                 const shouldShowFooter =
                   payload.viewMode !== 'draft' &&
                   (!payload.differentFirstPage || currentPage > 1) &&
@@ -8997,21 +9200,21 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     className="px-10 pb-4 pt-2 text-[11px] text-slate-500 dark:text-slate-400 border-t border-dashed border-slate-200 dark:border-slate-800 grid grid-cols-3 items-center gap-2 cursor-pointer hover:bg-blue-50/30 dark:hover:bg-blue-950/20 transition-colors"
                   >
                     <div className="text-left truncate">
-                      {isFooterNum && pos === 'footer_left' ? (
+                      {isFooterNum && pageNumPos === 'footer_left' ? (
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
                       ) : (
                         <span>{payload.footerText || ''}</span>
                       )}
                     </div>
                     <div className="text-center truncate">
-                      {isFooterNum && pos === 'footer_center' ? (
+                      {isFooterNum && pageNumPos === 'footer_center' ? (
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
                       ) : null}
                     </div>
                     <div className="text-right truncate">
-                      {isFooterNum && pos === 'footer_right' ? (
+                      {isFooterNum && pageNumPos === 'footer_right' ? (
                         <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">{numLabel}</span>
-                      ) : isFooterNum && pos === 'footer_left' ? (
+                      ) : isFooterNum && pageNumPos === 'footer_left' ? (
                         <span>{payload.footerText || ''}</span>
                       ) : null}
                     </div>
@@ -11582,6 +11785,51 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               : undefined
           }
           onClose={() => setShowNamedVersionsModal(false)}
+        />
+      )}
+
+      {showDecree30AuditModal && (
+        <Decree30AndPreFlightAuditModal
+          lang={lang}
+          title={title}
+          payload={{
+            ...payload,
+            html: editorRef.current?.innerHTML ?? payload.html,
+          }}
+          onAutoFixDecree30={() => {
+            onChange({
+              ...payload,
+              pageSize: 'A4',
+              orientation: 'portrait',
+              margins: 'vn_official',
+              fontFamily: 'Times New Roman',
+              showPageNumbers: true,
+              pageNumberPosition: 'footer_right',
+              pageNumberFormat: 'page_of_total',
+              viewMode: 'print',
+            });
+            notify(
+              lang === 'vi'
+                ? 'Đã tự động chuẩn hóa A4, lề Nghị định 30/2020 (3/1.5/2/2cm), Times New Roman & đánh số trang!'
+                : 'Auto-formatted to Decree 30/2020 A4 standard!'
+            );
+          }}
+          onClose={() => setShowDecree30AuditModal(false)}
+        />
+      )}
+
+      {showBatchMailMergeProModal && (
+        <BatchMailMergeProModal
+          lang={lang}
+          docTitle={title}
+          templateHtml={editorRef.current?.innerHTML ?? payload.html}
+          excelDocs={excelDocs}
+          onCreateMergedDoc={
+            onCreateWordDoc
+              ? (mergedTitle, mergedPayload) => onCreateWordDoc(mergedTitle, mergedPayload, 'Trộn thư Hàng loạt')
+              : undefined
+          }
+          onClose={() => setShowBatchMailMergeProModal(false)}
         />
       )}
     </div>

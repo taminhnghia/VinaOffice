@@ -194,6 +194,7 @@ import {
   SheetTabContextMenu,
   type MultiSortRule,
 } from './VinaSheetOfficeModals';
+import { ExecutiveKpiDashboardModal } from './VinaProAutomationModals';
 
 interface ExcelEditorProps {
   title: string;
@@ -288,6 +289,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showOcrModal, setShowOcrModal] = useState(false);
   const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
   const [showGoalSeek, setShowGoalSeek] = useState(false);
+  const [showExecutiveKpiModal, setShowExecutiveKpiModal] = useState(false);
   const [showDataTools, setShowDataTools] = useState(false);
   const [showSparklineModal, setShowSparklineModal] = useState(false);
   // Excel Pro+ (B1–B10) state
@@ -3615,6 +3617,15 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={() => setShowExecutiveKpiModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'KPI Dashboard Điều hành' : 'Executive KPI Dashboard'}</span>
+            </button>
+
             {onCreatePptDoc && (
               <button
                 type="button"
@@ -6182,6 +6193,28 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             );
           }}
           onClose={() => setNotesProtectTab(null)}
+        />
+      )}
+
+      {showExecutiveKpiModal && (
+        <ExecutiveKpiDashboardModal
+          lang={lang}
+          docTitle={title}
+          sheet={activeSheet}
+          evalCellValue={(cellId) =>
+            String(
+              evaluateCell(
+                cellId,
+                activeSheet.cells,
+                new Set(),
+                activeSheet.namedRanges,
+                allSheetsCellsMap,
+                activeSheet.name
+              ) ?? ''
+            )
+          }
+          onExportPpt={onCreatePptDoc}
+          onClose={() => setShowExecutiveKpiModal(false)}
         />
       )}
     </div>

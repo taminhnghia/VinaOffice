@@ -375,28 +375,13 @@
 
 .word-auto-page-divider {
   height: 36px;
-  background: linear-gradient(
-    to bottom,
-    rgba(15, 23, 42, 0.08) 0px,
-    rgba(15, 23, 42, 0.02) 4px,
-    #e2e8f0 4px,
-    #e2e8f0 32px,
-    rgba(15, 23, 42, 0.08) 36px
-  );
-  border-top: 1px solid rgba(148, 163, 184, 0.55);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.55);
+  background: transparent;
+  border: none;
 }
 
 .dark .word-auto-page-divider {
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.45) 0px,
-    #0f172a 4px,
-    #0f172a 32px,
-    rgba(0, 0, 0, 0.45) 36px
-  );
-  border-top: 1px solid rgba(51, 65, 85, 0.8);
-  border-bottom: 1px solid rgba(51, 65, 85, 0.8);
+  background: transparent;
+  border: none;
 }
 
 .word-editor-canvas img {

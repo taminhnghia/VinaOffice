@@ -1221,4 +1221,305 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
         },
       ]),
   },
+  // =========================================================================
+  // BỘ 4 MẪU CAO CẤP HẠNG SANG — CHUẨN IN ẤN ĐA TRANG A4 & THUYẾT TRÌNH PRO
+  // =========================================================================
+  {
+    id: 'ws_word_decree30_dispatch',
+    docType: 'word',
+    category: 'legal',
+    categoryLabel: 'Hành chính · NĐ 30',
+    title: 'Tờ trình & Công văn Ban hành Chuẩn Nghị định 30/2020 (2 Trang A4)',
+    subtitle: 'Trình bày đúng thể thức Quốc hiệu, Tiêu ngữ, Số/Ký hiệu, bảng dự toán ngân sách & khu vực ký duyệt – Nơi nhận chuẩn hành chính',
+    previewImage: tplCompanyProfileImg,
+    visualHighlights: 'Chuẩn Nghị định 30 · 2 Trang A4 đầy đủ · Bảng dự toán & Nơi nhận',
+    buildPayload: () => {
+      const f = defaultFill('Về việc phê duyệt Kế hoạch Triển khai Chuyển đổi số Văn phòng Giai đoạn 2026');
+      const html = `
+        <table style="width:100%;border-collapse:collapse;margin-bottom:14px;border:none;">
+          <tr>
+            <td style="width:45%;text-align:center;vertical-align:top;border:none;padding:0;">
+              <div style="font-size:11.5pt;font-weight:700;text-transform:uppercase;color:#0f172a;">${f.company}</div>
+              <div style="width:90px;height:1.5px;background:#0f172a;margin:4px auto 8px auto;"></div>
+              <div style="font-size:11pt;">Số: <strong>${f.docNumber}/TTr-HĐQT</strong></div>
+            </td>
+            <td style="width:55%;text-align:center;vertical-align:top;border:none;padding:0;">
+              <div style="font-size:11.5pt;font-weight:700;text-transform:uppercase;color:#0f172a;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+              <div style="font-size:12pt;font-weight:700;color:#0f172a;margin-top:2px;">Độc lập - Tự do - Hạnh phúc</div>
+              <div style="width:140px;height:1.5px;background:#0f172a;margin:4px auto 8px auto;"></div>
+              <div style="font-size:11pt;font-style:italic;">${f.city}, ${f.dateStr}</div>
+            </td>
+          </tr>
+        </table>
+        <div style="text-align:center;margin:16px 0 12px 0;">
+          <h1 style="font-size:15pt;font-weight:800;letter-spacing:0.03em;color:#0f172a;margin:0;">TỜ TRÌNH</h1>
+          <div style="font-size:12pt;font-weight:700;color:#1e293b;margin-top:4px;">${f.subject}</div>
+          <div style="width:160px;height:1px;background:#64748b;margin:8px auto 0 auto;"></div>
+        </div>
+        <p style="text-indent:28px;font-size:12.5pt;margin:10px 0;"><strong>Kính gửi:</strong> Hội đồng Quản trị và Ban Tổng Giám đốc ${f.company}.</p>
+        <p style="text-indent:28px;text-align:justify;font-size:12pt;line-height:1.55;">Căn cứ Nghị định số 30/2020/NĐ-CP ngày 05 tháng 3 năm 2020 của Chính phủ về công tác văn thư; Căn cứ Điều lệ tổ chức và hoạt động cùng Kế hoạch Kinh doanh năm tài chính 2026 của Công ty, Khối Hành chính – Công nghệ kính trình Ban Lãnh đạo phê duyệt phương án chuẩn hóa toàn bộ hệ thống soạn thảo, bảng tính, ký duyệt và lưu trữ điện tử với các nội dung cụ thể như sau:</p>
+        <h2 style="font-size:12.5pt;font-weight:700;color:#0f172a;margin:14px 0 6px 0;">I. SỰ CẦN THIẾT VÀ MỤC TIÊU TRIỂN KHAI</h2>
+        <p style="text-indent:28px;text-align:justify;font-size:12pt;line-height:1.55;">1. Thống nhất 100% biểu mẫu công văn, tờ trình, hợp đồng thương mại và báo cáo tài chính theo quy chuẩn thương hiệu và thể thức văn bản hành chính hiện hành.</p>
+        <p style="text-indent:28px;text-align:justify;font-size:12pt;line-height:1.55;">2. Rút ngắn tối thiểu 65% thời gian kiểm tra chéo số liệu, đối soát hợp đồng song ngữ và quy trình trình ký đóng dấu giáp lai giữa các phòng ban.</p>
+        <h2 style="font-size:12.5pt;font-weight:700;color:#0f172a;margin:14px 0 6px 0;">II. DỰ TOÁN KINH PHÍ &amp; TIẾN ĐỘ THỰC HIỆN</h2>
+        <table style="width:100%;border-collapse:collapse;font-size:11pt;margin:10px 0;">
+          <thead>
+            <tr style="background:#0f172a;color:#ffffff;">
+              <th style="border:1px solid #0f172a;padding:7px;text-align:center;width:8%;">STT</th>
+              <th style="border:1px solid #0f172a;padding:7px;text-align:left;">Hạng mục triển khai</th>
+              <th style="border:1px solid #0f172a;padding:7px;text-align:center;width:18%;">Thời gian</th>
+              <th style="border:1px solid #0f172a;padding:7px;text-align:right;width:22%;">Dự toán (VNĐ)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td style="border:1px solid #94a3b8;padding:7px;text-align:center;">1</td><td style="border:1px solid #94a3b8;padding:7px;">Chuẩn hóa kho 80 biểu mẫu &amp; nhận diện thương hiệu Công ty</td><td style="border:1px solid #94a3b8;padding:7px;text-align:center;">Tuần 1 – 2</td><td style="border:1px solid #94a3b8;padding:7px;text-align:right;">18.500.000</td></tr>
+            <tr style="background:#f8fafc;"><td style="border:1px solid #94a3b8;padding:7px;text-align:center;">2</td><td style="border:1px solid #94a3b8;padding:7px;">Triển khai bản quyền phần mềm văn phòng cho 50 nhân sự (12 tháng)</td><td style="border:1px solid #94a3b8;padding:7px;text-align:center;">Tuần 2</td><td style="border:1px solid #94a3b8;padding:7px;text-align:right;">42.000.000</td></tr>
+            <tr><td style="border:1px solid #94a3b8;padding:7px;text-align:center;">3</td><td style="border:1px solid #94a3b8;padding:7px;">Đào tạo vận hành, kiểm định bảo mật &amp; chuyển đổi hồ sơ cũ</td><td style="border:1px solid #94a3b8;padding:7px;text-align:center;">Tuần 3 – 4</td><td style="border:1px solid #94a3b8;padding:7px;text-align:right;">11.500.000</td></tr>
+            <tr style="background:#eff6ff;font-weight:700;"><td colspan="3" style="border:1px solid #94a3b8;padding:8px;text-align:right;">TỔNG CỘNG KINH PHÍ DỰ KIẾN (ĐÃ BAO GỒM VAT)</td><td style="border:1px solid #94a3b8;padding:8px;text-align:right;color:#1d4ed8;">72.000.000</td></tr>
+          </tbody>
+        </table>
+        ${WORD_PAGE_BREAK_HTML}
+        <h2 style="font-size:12.5pt;font-weight:700;color:#0f172a;margin:8px 0 6px 0;">III. PHÂN CÔNG TỔ CHỨC THỰC HIỆN &amp; KIẾN NGHỊ</h2>
+        <p style="text-indent:28px;text-align:justify;font-size:12pt;line-height:1.55;">1. Phòng Hành chính – Pháp chế chủ trì rà soát thể thức, ban hành danh mục mẫu dùng chung toàn Công ty và theo dõi tỷ lệ áp dụng hàng tháng.</p>
+        <p style="text-indent:28px;text-align:justify;font-size:12pt;line-height:1.55;">2. Phòng Kế toán – Tài chính thực hiện giải ngân theo từng đợt nghiệm thu thực tế và đối chiếu chứng từ hóa đơn VAT hợp lệ.</p>
+        <p style="text-indent:28px;text-align:justify;font-size:12pt;line-height:1.55;">Kính trình Ban Tổng Giám đốc xem xét, phê duyệt để các bộ phận liên quan kịp thời triển khai theo đúng tiến độ đề ra. Trân trọng!</p>
+        <table style="width:100%;border-collapse:collapse;margin-top:26px;border:none;">
+          <tr>
+            <td style="width:48%;vertical-align:top;border:none;padding:0;font-size:10.5pt;color:#334155;">
+              <div style="font-weight:700;font-style:italic;margin-bottom:4px;">Nơi nhận:</div>
+              <div>- Như trên (để báo cáo);</div>
+              <div>- Phòng Kế toán – Tài chính;</div>
+              <div>- Các Trưởng bộ phận (để thực hiện);</div>
+              <div>- Lưu: VT, HC-TH.</div>
+            </td>
+            <td style="width:52%;text-align:center;vertical-align:top;border:none;padding:0;font-size:11.5pt;">
+              <div style="font-weight:700;text-transform:uppercase;">PHÊ DUYỆT CỦA ${f.signerTitle}</div>
+              <div style="font-style:italic;font-size:10.5pt;color:#475569;margin-top:2px;">(Ký, ghi rõ họ tên và đóng dấu)</div>
+              <div style="height:78px;"></div>
+              <div style="font-weight:700;color:#0f172a;">${f.signerName}</div>
+            </td>
+          </tr>
+        </table>
+      `;
+      return {
+        ...buildVisualWordPayload(html, '', 'Times New Roman'),
+        margins: 'vn_official',
+        footerText: `${f.company} · Tài liệu chuẩn NĐ 30/2020/NĐ-CP`,
+      };
+    },
+  },
+  {
+    id: 'ws_word_exec_investment_memo',
+    docType: 'word',
+    category: 'finance',
+    categoryLabel: 'Điều hành · Đầu tư',
+    title: 'Hồ sơ Đề xuất Đầu tư & Thẩm định Ban Điều hành (2 Trang A4)',
+    subtitle: 'Bố cục chuẩn tạp chí tài chính: Executive Summary, thẻ KPI 4 chỉ số, phân tích dòng tiền 3 năm & phiếu biểu quyết HĐQT',
+    previewImage: tplFinanceDeskImg,
+    visualHighlights: 'Bố cục Executive · Biểu đồ SVG · Dự phóng 3 năm · Phiếu duyệt',
+    buildPayload: () => {
+      const profile = loadCompanyProfile();
+      const company = profile.companyName || 'CÔNG TY CỔ PHẦN VINAOFFICE';
+      const kpis = buildKpiStripHtml([
+        { label: 'Tổng vốn đề xuất', value: '4,8 Tỷ', delta: 'Giải ngân 2 đợt', color: '#1e3a8a' },
+        { label: 'IRR Dự phóng', value: '34,5%', delta: 'Vượt ngưỡng 18%', color: '#047857' },
+        { label: 'Thời gian hoàn vốn', value: '17 Tháng', delta: 'Từ Q2/2026', color: '#4338ca' },
+        { label: 'NPV (r = 12%)', value: '+3,92 Tỷ', delta: 'Khả thi cao', color: '#b45309' },
+      ]);
+      const chartSvg = buildBarChartSvgHtml(
+        'Dự phóng Doanh thu & Lợi nhuận Ròng Giai đoạn 2026–2028',
+        'Tỷ VNĐ',
+        [
+          { label: 'Năm 2026', value: 6.4, color: '#2563eb' },
+          { label: 'Năm 2027', value: 11.8, color: '#0284c7' },
+          { label: 'Năm 2028', value: 18.5, color: '#047857' },
+        ]
+      );
+      const html = `
+        <div style="border-left:5px solid #1e3a8a;padding:12px 16px;background:#f8fafc;border-radius:0 8px 8px 0;margin-bottom:16px;">
+          <div style="font-size:9.5pt;font-weight:700;letter-spacing:0.12em;color:#1e3a8a;text-transform:uppercase;">EXECUTIVE INVESTMENT MEMORANDUM · MÃ DỰ ÁN: INV-2026-08</div>
+          <h1 style="font-size:19pt;font-weight:800;color:#0f172a;margin:6px 0 4px 0;">HỒ SƠ ĐỀ XUẤT ĐẦU TƯ MỞ RỘNG TRUNG TÂM VẬN HÀNH SỐ</h1>
+          <div style="font-size:10pt;color:#475569;">Đơn vị trình: <strong>${company}</strong> · Ngày lập: ${upcomingDate(0)} · Phân loại: Tài liệu Ban Điều hành</div>
+        </div>
+        ${kpis}
+        <div class="word-callout" style="margin:14px 0;">
+          <strong>Tóm tắt Điều hành (Executive Summary):</strong> Khoản đầu tư 4,8 tỷ VNĐ nhằm mở rộng hạ tầng cung ứng và tự động hóa bán hàng B2B khu vực miền Nam dự kiến mang lại doanh thu lũy kế 36,7 tỷ VNĐ trong 36 tháng, đạt điểm hòa vốn ở tháng thứ 17 và tỷ suất sinh lời nội bộ IRR 34,5%.
+        </div>
+        <h2 style="font-size:13.5pt;color:#0f172a;margin:16px 0 8px 0;border-bottom:2px solid #e2e8f0;padding-bottom:4px;">1. DỰ PHÓNG TÀI CHÍNH TRỌNG YẾU (2026 – 2028)</h2>
+        ${chartSvg}
+        ${WORD_PAGE_BREAK_HTML}
+        <h2 style="font-size:13.5pt;color:#0f172a;margin:8px 0 8px 0;border-bottom:2px solid #e2e8f0;padding-bottom:4px;">2. MA TRẬN PHÂN TÍCH RỦI RO &amp; PHƯƠNG ÁN PHÒNG NGỪA</h2>
+        <table style="width:100%;border-collapse:collapse;font-size:10.5pt;margin:10px 0;">
+          <thead>
+            <tr style="background:#0f172a;color:#ffffff;">
+              <th style="border:1px solid #0f172a;padding:8px;text-align:left;">Nhóm rủi ro</th>
+              <th style="border:1px solid #0f172a;padding:8px;text-align:center;">Mức độ</th>
+              <th style="border:1px solid #0f172a;padding:8px;text-align:left;">Giải pháp kiểm soát &amp; dự phòng</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td style="border:1px solid #cbd5e1;padding:8px;"><strong>Chậm tiến độ nghiệm thu</strong></td><td style="border:1px solid #cbd5e1;padding:8px;text-align:center;color:#b45309;font-weight:700;">Trung bình</td><td style="border:1px solid #cbd5e1;padding:8px;">Chia 4 mốc KPI kiểm định theo tháng; giữ lại 15% giá trị bảo hành nhà thầu.</td></tr>
+            <tr style="background:#f8fafc;"><td style="border:1px solid #cbd5e1;padding:8px;"><strong>Biến động chi phí vận hành</strong></td><td style="border:1px solid #cbd5e1;padding:8px;text-align:center;color:#047857;font-weight:700;">Thấp</td><td style="border:1px solid #cbd5e1;padding:8px;">Trích quỹ dự phòng 10% ngân sách CAPEX và ký hợp đồng khung cố định đơn giá.</td></tr>
+            <tr><td style="border:1px solid #cbd5e1;padding:8px;"><strong>Cạnh tranh giá trên thị trường</strong></td><td style="border:1px solid #cbd5e1;padding:8px;text-align:center;color:#b45309;font-weight:700;">Trung bình</td><td style="border:1px solid #cbd5e1;padding:8px;">Tập trung gói dịch vụ giá trị gia tăng trọn gói kèm SLA cam kết 99,9%.</td></tr>
+          </tbody>
+        </table>
+        <h2 style="font-size:13.5pt;color:#0f172a;margin:16px 0 8px 0;border-bottom:2px solid #e2e8f0;padding-bottom:4px;">3. Ý KIẾN THẨM ĐỊNH &amp; PHÊ DUYỆT</h2>
+        ${buildCompanySignatureBlockHtml(profile)}
+      `;
+      return buildVisualWordPayload(html, `Investment Memo · INV-2026-08 — ${company}`);
+    },
+  },
+  {
+    id: 'ws_word_bilingual_commercial_contract',
+    docType: 'word',
+    category: 'legal',
+    categoryLabel: 'Thương mại · Song ngữ',
+    title: 'Hợp đồng Mua bán Hàng hóa Song ngữ Việt–Anh Cao cấp (2 Trang A4)',
+    subtitle: 'Bố cục 2 cột Việt–Anh đối chiếu từng điều khoản, bảng danh mục hàng hóa VAT, điều kiện giao nhận Incoterms & bảo hành',
+    previewImage: tplCompanyProfileImg,
+    visualHighlights: '2 Cột Việt–Anh · Bảng Hàng hóa VAT · 2 Trang A4 Chuẩn Ký',
+    buildPayload: () => {
+      const f = defaultFill('HỢP ĐỒNG MUA BÁN HÀNG HÓA THƯƠNG MẠI');
+      const html = `
+        <div style="text-align:center;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:14px;">
+          <div style="font-size:10pt;font-weight:700;letter-spacing:0.06em;color:#334155;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM · SOCIALIST REPUBLIC OF VIETNAM</div>
+          <h1 style="font-size:16pt;font-weight:800;color:#0f172a;margin:8px 0 3px 0;">HỢP ĐỒNG MUA BÁN HÀNG HÓA / COMMERCIAL SALES CONTRACT</h1>
+          <div style="font-size:10.5pt;color:#475569;">Số / Contract No.: <strong>${f.docNumber}/HĐMB-EN</strong> · Ngày / Date: ${upcomingDate(0)}</div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:10pt;margin-bottom:12px;">
+          <thead>
+            <tr style="background:#1e293b;color:#ffffff;">
+              <th style="border:1px solid #1e293b;padding:7px;width:50%;text-align:left;">PHẦN TIẾNG VIỆT (VIETNAMESE)</th>
+              <th style="border:1px solid #1e293b;padding:7px;width:50%;text-align:left;">ENGLISH COUNTERPART</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="border:1px solid #cbd5e1;padding:8px;vertical-align:top;"><strong>BÊN BÁN (BÊN A):</strong> ${f.company}<br/>Đại diện: ${f.signerName} – ${f.signerTitle}<br/>Địa chỉ: ${f.city}, Việt Nam</td>
+              <td style="border:1px solid #cbd5e1;padding:8px;vertical-align:top;"><strong>THE SELLER (PARTY A):</strong> ${f.company}<br/>Represented by: ${f.signerName} – ${f.signerTitle}<br/>Address: ${f.city}, Vietnam</td>
+            </tr>
+            <tr style="background:#f8fafc;">
+              <td style="border:1px solid #cbd5e1;padding:8px;vertical-align:top;"><strong>BÊN MUA (BÊN B):</strong> CÔNG TY TNHH THƯƠNG MẠI QUỐC TẾ BETA<br/>Đại diện: ${f.counterparty} – Giám đốc Mua hàng</td>
+              <td style="border:1px solid #cbd5e1;padding:8px;vertical-align:top;"><strong>THE BUYER (PARTY B):</strong> BETA INTERNATIONAL TRADING CO., LTD<br/>Represented by: ${f.counterparty} – Procurement Director</td>
+            </tr>
+          </tbody>
+        </table>
+        <h2 style="font-size:11.5pt;font-weight:700;color:#0f172a;margin:10px 0 6px 0;">ĐIỀU 1. DANH MỤC HÀNG HÓA &amp; GIÁ TRỊ / ARTICLE 1. GOODS &amp; CONTRACT VALUE</h2>
+        <table style="width:100%;border-collapse:collapse;font-size:10pt;margin-bottom:10px;">
+          <thead>
+            <tr style="background:#0f172a;color:#ffffff;">
+              <th style="border:1px solid #0f172a;padding:6px;text-align:center;">STT</th>
+              <th style="border:1px solid #0f172a;padding:6px;text-align:left;">Mô tả hàng hóa / Description</th>
+              <th style="border:1px solid #0f172a;padding:6px;text-align:center;">SL / Qty</th>
+              <th style="border:1px solid #0f172a;padding:6px;text-align:right;">Đơn giá (VNĐ)</th>
+              <th style="border:1px solid #0f172a;padding:6px;text-align:right;">Thành tiền (VNĐ)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">1</td><td style="border:1px solid #cbd5e1;padding:6px;">Thiết bị Hội nghị Thông minh Pro / Smart Conference Kit</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">10</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">14.500.000</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">145.000.000</td></tr>
+            <tr style="background:#f8fafc;"><td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">2</td><td style="border:1px solid #cbd5e1;padding:6px;">Gói lắp đặt &amp; bảo hành mở rộng 24 tháng / 24-Month Warranty</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:center;">01</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">15.000.000</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:right;">15.000.000</td></tr>
+            <tr><td colspan="4" style="border:1px solid #cbd5e1;padding:6px;text-align:right;font-weight:700;">Thuế GTGT (VAT 8%)</td><td style="border:1px solid #cbd5e1;padding:6px;text-align:right;font-weight:700;">12.800.000</td></tr>
+            <tr style="background:#eff6ff;"><td colspan="4" style="border:1px solid #cbd5e1;padding:7px;text-align:right;font-weight:800;color:#1e3a8a;">TỔNG GIÁ TRỊ THANH TOÁN / GRAND TOTAL</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:right;font-weight:800;color:#1e3a8a;">172.800.000</td></tr>
+          </tbody>
+        </table>
+        ${WORD_PAGE_BREAK_HTML}
+        <table style="width:100%;border-collapse:collapse;font-size:10pt;margin:6px 0 18px 0;">
+          <tbody>
+            <tr>
+              <td style="border:1px solid #cbd5e1;padding:9px;width:50%;vertical-align:top;"><strong>Điều 2. Giao hàng &amp; Bảo hành:</strong><br/>Giao hàng tận nơi trong vòng 07 ngày làm việc kể từ ngày nhận đặt cọc 40%. Hàng hóa mới 100%, nguyên niêm phong và được bảo hành chính hãng 24 tháng.</td>
+              <td style="border:1px solid #cbd5e1;padding:9px;width:50%;vertical-align:top;"><strong>Article 2. Delivery &amp; Warranty:</strong><br/>Delivered onsite within 07 business days from receipt of 40% deposit. All goods are 100% brand-new, factory-sealed, covered by a 24-month official warranty.</td>
+            </tr>
+            <tr style="background:#f8fafc;">
+              <td style="border:1px solid #cbd5e1;padding:9px;vertical-align:top;"><strong>Điều 3. Bất khả kháng &amp; Luật áp dụng:</strong><br/>Hợp đồng chịu sự điều chỉnh của Pháp luật Việt Nam. Trong trường hợp có sai khác giữa hai ngôn ngữ, bản Tiếng Việt có giá trị ưu tiên áp dụng.</td>
+              <td style="border:1px solid #cbd5e1;padding:9px;vertical-align:top;"><strong>Article 3. Force Majeure &amp; Governing Law:</strong><br/>This Contract is governed by the Laws of Vietnam. In case of any discrepancy between the two versions, the Vietnamese text shall prevail.</td>
+            </tr>
+          </tbody>
+        </table>
+        <table style="width:100%;margin-top:22px;text-align:center;font-size:10.5pt;border:none;">
+          <tr>
+            <td style="width:50%;border:none;"><strong>ĐẠI DIỆN BÊN BÁN / FOR THE SELLER</strong><br/><em>(Ký, ghi rõ họ tên &amp; đóng dấu)</em><br/><br/><br/><br/><strong>${f.signerName}</strong></td>
+            <td style="width:50%;border:none;"><strong>ĐẠI DIỆN BÊN MUA / FOR THE BUYER</strong><br/><em>(Ký, ghi rõ họ tên &amp; đóng dấu)</em><br/><br/><br/><br/><strong>${f.counterparty}</strong></td>
+          </tr>
+        </table>
+      `;
+      return buildVisualWordPayload(html, `Hợp đồng Thương mại Song ngữ · ${f.docNumber}`, 'Times New Roman');
+    },
+  },
+  {
+    id: 'ws_ppt_investor_pitch_pro',
+    docType: 'ppt',
+    category: 'finance',
+    categoryLabel: 'Gọi vốn · Series A',
+    title: 'Bộ Slide Gọi vốn & Tăng trưởng Doanh nghiệp Cao cấp (6 Slide)',
+    subtitle: 'Trọn bộ 6 slide chuẩn quỹ đầu tư: Tầm nhìn, Bài toán & Giải pháp, Dung lượng Thị trường TAM/SAM/SOM, Traction & Đề nghị gọi vốn',
+    previewImage: TEMPLATE_VISUAL_ASSETS.strategyMeeting,
+    visualHighlights: '6 Slide 16:9 · Thẻ KPI Quỹ đầu tư · Speaker Notes chi tiết',
+    buildPayload: () =>
+      buildPptDeck('midnight', [
+        {
+          id: 'ip1',
+          title: 'Trang bìa Pitch Deck',
+          layout: 'title',
+          speakerNotes: 'Mở đầu ấn tượng trong 30 giây về sứ mệnh sản phẩm và đà tăng trưởng hiện tại.',
+          elements: [
+            { id: 'ip1_h', type: 'heading', x: 7, y: 24, w: 86, h: 24, content: 'HỒ SƠ GỌI VỐN TĂNG TRƯỞNG SERIES A', fontSize: 36, bold: true, align: 'left' },
+            { id: 'ip1_s', type: 'text', x: 7, y: 52, w: 68, h: 20, content: 'Xây dựng hạ tầng vận hành văn phòng số thông minh cho 800.000+ doanh nghiệp Việt Nam và khu vực Đông Nam Á.', fontSize: 18, align: 'left' },
+          ],
+        },
+        {
+          id: 'ip2',
+          title: 'Vấn đề & Khoảng trống Thị trường',
+          layout: 'bullets',
+          speakerNotes: 'Làm rõ 3 nỗi đau tốn kém nhất của SME khi dùng các bộ công cụ rời rạc.',
+          elements: [
+            { id: 'ip2_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '01 · Bài toán Thị trường Đang Bỏ Ngỏ', fontSize: 28, bold: true, align: 'left' },
+            { id: 'ip2_b', type: 'bullets', x: 6, y: 26, w: 88, h: 58, content: 'Chi phí bản quyền phân mảnh 5–7 công cụ rời rạc tiêu tốn 35–60 triệu/năm/doanh nghiệp.\nThiếu chuẩn bản địa: Thể thức Nghị định 30, đọc số tiền Việt, thuế TNCN & hóa đơn VietQR.\nQuy trình ký duyệt, đóng dấu giáp lai và bảo mật PDF rời rạc gây chậm trễ 3–5 ngày/hồ sơ.', fontSize: 18, align: 'left' },
+          ],
+        },
+        {
+          id: 'ip3',
+          title: 'Dung lượng Thị trường (TAM / SAM / SOM)',
+          layout: 'kpi',
+          speakerNotes: 'Thuyết phục nhà đầu tư về quy mô thị trường đủ lớn và phân khúc mục tiêu rõ ràng.',
+          elements: [
+            { id: 'ip3_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '02 · Dung lượng Thị trường Mục tiêu', fontSize: 28, bold: true, align: 'left' },
+            { id: 'ip3_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '$2.4B', subContent: 'TAM · Phần mềm năng suất SME Đông Nam Á', bg: '#1e1b4b', color: '#ffffff', borderRadius: 12 },
+            { id: 'ip3_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '$380M', subContent: 'SAM · Doanh nghiệp vừa & nhỏ tại Việt Nam', bg: '#3730a3', color: '#ffffff', borderRadius: 12 },
+            { id: 'ip3_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '$28M', subContent: 'SOM · Mục tiêu thị phần 36 tháng tới', bg: '#047857', color: '#ffffff', borderRadius: 12 },
+          ],
+        },
+        {
+          id: 'ip4',
+          title: 'Tăng trưởng Thực tế (Traction)',
+          layout: 'kpi',
+          speakerNotes: 'Nhấn mạnh tỷ lệ giữ chân doanh thu ròng NRR và tốc độ tăng trưởng ARR.',
+          elements: [
+            { id: 'ip4_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '03 · Đà Tăng trưởng & Chỉ số Vận hành', fontSize: 28, bold: true, align: 'left' },
+            { id: 'ip4_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '3.8x YoY', subContent: 'Tăng trưởng doanh thu định kỳ hàng năm (ARR)', bg: '#1d4ed8', color: '#ffffff', borderRadius: 12 },
+            { id: 'ip4_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '124% NRR', subContent: 'Tỷ lệ duy trì và mở rộng doanh thu trên mỗi DN', bg: '#059669', color: '#ffffff', borderRadius: 12 },
+            { id: 'ip4_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '4.2 Tháng', subContent: 'Thời gian hoàn vốn chi phí thu hút khách hàng (CAC)', bg: '#7c3aed', color: '#ffffff', borderRadius: 12 },
+          ],
+        },
+        {
+          id: 'ip5',
+          title: 'Mô hình Kinh doanh & Lợi thế Cạnh tranh',
+          layout: 'bullets',
+          speakerNotes: 'Trình bày biên lợi nhuận gộp SaaS 84% và rào cản chuyển đổi nhờ kho dữ liệu tập trung.',
+          elements: [
+            { id: 'ip5_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '04 · Mô hình Kinh doanh & Lợi thế Bền vững', fontSize: 28, bold: true, align: 'left' },
+            { id: 'ip5_b', type: 'bullets', x: 6, y: 26, w: 88, h: 58, content: '4 phân hệ hợp nhất (VinaDoc · VinaSheet · VinaSlide · VinaPDF) trên một tài khoản duy nhất.\nMô hình SaaS linh hoạt theo nhân sự & gói Doanh nghiệp trọn gói xuất hóa đơn VAT.\nBiên lợi nhuận gộp 84% với tỷ lệ chuyển đổi từ dùng thử sang trả phí đạt 21,5%.', fontSize: 18, align: 'left' },
+          ],
+        },
+        {
+          id: 'ip6',
+          title: 'Đề nghị Gọi vốn & Phân bổ Sử dụng',
+          layout: 'title',
+          speakerNotes: 'Chốt rõ quy mô vòng gọi vốn, 18 tháng runway và các mốc cột mốc đạt được trước Series B.',
+          elements: [
+            { id: 'ip6_h', type: 'heading', x: 8, y: 24, w: 84, h: 20, content: '05 · ĐỀ NGHỊ GỌI VỐN $2.5M (RUNWAY 18 THÁNG)', fontSize: 30, bold: true, align: 'center' },
+            { id: 'ip6_s', type: 'text', x: 10, y: 50, w: 80, h: 26, content: '45% Mở rộng Kinh doanh B2B & Kênh Đại lý · 35% Nghiên cứu & Phát triển Sản phẩm · 20% Hạ tầng Bảo mật & CSKH.', fontSize: 18, align: 'center' },
+          ],
+        },
+      ]),
+  },
 ];

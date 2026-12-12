@@ -111,21 +111,71 @@ export const GlobalCommandPaletteModal: React.FC<{
         },
       }));
 
+    const findDeepSnippet = (doc: OfficeDocument, needle: string): string | null => {
+      if (!needle || needle.length < 2) return null;
+      try {
+        if (doc.type === 'word') {
+          const wp = doc.payload as WordPayload;
+          const plain = (wp?.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          const idx = plain.toLowerCase().indexOf(needle);
+          if (idx >= 0) {
+            const start = Math.max(0, idx - 26);
+            const end = Math.min(plain.length, idx + needle.length + 46);
+            return `…${plain.slice(start, end)}…`;
+          }
+        } else if (doc.type === 'excel') {
+          const ep = doc.payload as { sheets?: { name: string; cells: Record<string, string> }[] };
+          for (const sh of ep?.sheets || []) {
+            for (const [cellKey, val] of Object.entries(sh.cells || {})) {
+              if (String(val || '').toLowerCase().includes(needle)) {
+                return `${sh.name} · Ô ${cellKey}: ${String(val).slice(0, 48)}`;
+              }
+            }
+          }
+        } else if (doc.type === 'ppt') {
+          const pp = doc.payload as {
+            slides?: { title: string; speakerNotes?: string; elements?: { content?: string; subContent?: string }[] }[];
+          };
+          const slides = pp?.slides || [];
+          for (let i = 0; i < slides.length; i++) {
+            const sl = slides[i];
+            const hay = `${sl.title || ''} ${sl.speakerNotes || ''} ${(sl.elements || [])
+              .map((e) => `${e.content || ''} ${e.subContent || ''}`)
+              .join(' ')}`;
+            const idx = hay.toLowerCase().indexOf(needle);
+            if (idx >= 0) {
+              const start = Math.max(0, idx - 20);
+              return `Slide ${i + 1}: …${hay.slice(start, start + 60).trim()}…`;
+            }
+          }
+        }
+      } catch {
+        // ignore malformed payload
+      }
+      return null;
+    };
+
     const matchedDocs = docs
-      .filter((d) => !q || `${d.title} ${d.folder}`.toLowerCase().includes(q))
-      .slice(0, 8)
-      .map((d) => ({
-        kind: 'doc' as const,
-        id: `doc_${d.id}`,
-        title: d.title,
-        subtitle: `${d.type === 'word' ? 'VinaDoc' : d.type === 'excel' ? 'VinaSheet' : 'VinaSlide'} · ${d.folder}`,
-        group: 'docs' as const,
-        docType: d.type,
-        run: () => {
-          onClose();
-          onOpenDoc(d.id);
-        },
-      }));
+      .map((d) => {
+        const metaHit = !q || `${d.title} ${d.folder}`.toLowerCase().includes(q);
+        const snippet = q ? findDeepSnippet(d, q) : null;
+        if (!metaHit && !snippet) return null;
+        const typeLabel = d.type === 'word' ? 'VinaDoc' : d.type === 'excel' ? 'VinaSheet' : 'VinaSlide';
+        return {
+          kind: 'doc' as const,
+          id: `doc_${d.id}`,
+          title: d.title,
+          subtitle: snippet ? `${typeLabel} · Khớp nội dung: ${snippet}` : `${typeLabel} · ${d.folder}`,
+          group: 'docs' as const,
+          docType: d.type,
+          run: () => {
+            onClose();
+            onOpenDoc(d.id);
+          },
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .slice(0, 10);
 
     return [...matchedActions.slice(0, 12), ...matchedDocs];
   }, [actions, docs, query, onClose, onOpenDoc]);

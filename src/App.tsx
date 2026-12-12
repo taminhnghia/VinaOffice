@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowUpDown,
   Banknote,
+  BookmarkPlus,
   BookOpenCheck,
   Building2,
   Calculator,
@@ -19,6 +20,7 @@ import {
   ExternalLink,
   Eraser,
   Eye,
+  FileCheck2,
   FileDiff,
   FileSpreadsheet,
   FileStack,
@@ -125,6 +127,7 @@ import { AdminCmsView } from './components/AdminCmsView';
 import { MemberAccountView, getSubscriptionExpiryStatus } from './components/MemberAccountView';
 import { MemberFeedbackView } from './components/MemberFeedbackView';
 import { AdvancedConverterHubView } from './components/AdvancedConverterHubView';
+import { VinaPdfModuleView } from './components/VinaPdfModuleView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
@@ -253,6 +256,7 @@ type MainSection =
   | 'word'
   | 'excel'
   | 'ppt'
+  | 'vinapdf'
   | 'converters'
   | 'security'
   | 'plans'
@@ -260,7 +264,17 @@ type MainSection =
   | 'feedback'
   | 'admin';
 
+interface SavedCustomTemplate {
+  id: string;
+  docType: DocType;
+  title: string;
+  subtitle: string;
+  createdAt: number;
+  payload: WordPayload | ExcelPayload | PptPayload;
+}
+
 const LOCAL_DOCS_KEY = 'vinaoffice_local_docs_v1';
+const LOCAL_CUSTOM_TEMPLATES_KEY = 'vinaoffice_custom_templates_v1';
 const LOCAL_COMMENTS_KEY = 'vinaoffice_local_comments_v1';
 const LOCAL_VERSIONS_KEY = 'vinaoffice_local_versions_v1';
 const LOCAL_AUDIT_KEY = 'vinaoffice_local_audit_v1';
@@ -290,10 +304,14 @@ function VinaOfficeApp() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [adminPermissions, setAdminPermissions] = useState<AdminPermission[]>([]);
-  const [templateTypeFilter, setTemplateTypeFilter] = useState<'all' | DocType>('all');
+  const [templateTypeFilter, setTemplateTypeFilter] = useState<'all' | 'mine' | DocType>('all');
   const [templateCategoryFilter, setTemplateCategoryFilter] = useState<'all' | WorkspaceTemplateItem['category']>('all');
   const [templateSearch, setTemplateSearch] = useState('');
   const [previewTemplate, setPreviewTemplate] = useState<WorkspaceTemplateItem | null>(null);
+  const [customTemplates, setCustomTemplates] = useState<SavedCustomTemplate[]>(() =>
+    loadJson<SavedCustomTemplate[]>(LOCAL_CUSTOM_TEMPLATES_KEY, [])
+  );
+  const [templateSavedToast, setTemplateSavedToast] = useState(false);
   const [docTypeFilter, setDocTypeFilter] = useState<'all' | DocType>('all');
   const [docFolderFilter, setDocFolderFilter] = useState<string>('all');
   const [docSortBy, setDocSortBy] = useState<'updated' | 'title'>('updated');
@@ -3180,6 +3198,44 @@ function VinaOfficeApp() {
             <button
               type="button"
               onClick={() => {
+                if (!activeDoc) return;
+                const nextTpl: SavedCustomTemplate = {
+                  id: `my_tpl_${Date.now()}`,
+                  docType: activeDoc.type,
+                  title: activeDoc.title,
+                  subtitle:
+                    lang === 'vi'
+                      ? `Mẫu cá nhân lưu từ ${activeDoc.type === 'word' ? 'VinaDoc' : activeDoc.type === 'excel' ? 'VinaSheet' : 'VinaSlide'} · ${new Date().toLocaleDateString('vi-VN')}`
+                      : `Personal template saved on ${new Date().toLocaleDateString('en-US')}`,
+                  createdAt: Date.now(),
+                  payload: JSON.parse(JSON.stringify(activeDoc.payload)),
+                };
+                setCustomTemplates((prev) => {
+                  const updated = [nextTpl, ...prev].slice(0, 40);
+                  try {
+                    localStorage.setItem(LOCAL_CUSTOM_TEMPLATES_KEY, JSON.stringify(updated));
+                  } catch {
+                    // ignore storage quota errors
+                  }
+                  return updated;
+                });
+                setTemplateSavedToast(true);
+                setTimeout(() => setTemplateSavedToast(false), 2400);
+              }}
+              className={`hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                templateSavedToast
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Lưu tài liệu này vào Kho mẫu của riêng tôi' : 'Save as personal template'}
+            >
+              <BookmarkPlus className="w-3.5 h-3.5" />
+              <span>{templateSavedToast ? (lang === 'vi' ? 'Đã lưu mẫu!' : 'Saved!') : lang === 'vi' ? 'Lưu làm mẫu' : 'Save Template'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 setCollabTab(collabTab === 'history' ? null : 'history');
                 setShowAiPanel(false);
               }}
@@ -3288,6 +3344,7 @@ function VinaOfficeApp() {
               allDocs={allDocs}
               onCreateDoc={handleCreateDoc}
               onOpenDoc={(id) => setActiveDocId(id)}
+              onCreateWordDoc={(t, p) => handleCreateCustomDoc('word', t, p, 'VinaSlide Xuất')}
               onSaveNow={() => mutateActiveDoc((d) => d, true)}
               onSaveAs={handleSaveAsDoc}
               onChange={(next) => mutateActiveDoc((d) => ({ ...d, payload: next }))}
@@ -3460,30 +3517,41 @@ function VinaOfficeApp() {
         <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
           {t(lang, 'newDoc')}
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             onClick={() => handleCreateDoc('word')}
-            className="flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-colors"
+            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-colors"
           >
-            <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
             <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaDoc</span>
           </button>
           <button
             type="button"
             onClick={() => handleCreateDoc('excel')}
-            className="flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors"
+            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors"
           >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaSheet</span>
           </button>
           <button
             type="button"
             onClick={() => handleCreateDoc('ppt')}
-            className="flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30 transition-colors"
+            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30 transition-colors"
           >
-            <Presentation className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+            <Presentation className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
             <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaSlide</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSection('vinapdf');
+              setMobileMenuOpen(false);
+            }}
+            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+          >
+            <FileCheck2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+            <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">VinaPDF</span>
           </button>
         </div>
       </div>
@@ -3498,6 +3566,7 @@ function VinaOfficeApp() {
             { id: 'word' as const, modKey: 'word', icon: FileText, label: t(lang, 'navWord') },
             { id: 'excel' as const, modKey: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel') },
             { id: 'ppt' as const, modKey: 'ppt', icon: Presentation, label: t(lang, 'navPpt') },
+            { id: 'vinapdf' as const, icon: FileCheck2, label: lang === 'vi' ? 'VinaPDF · Ký & Biên tập' : 'VinaPDF Studio' },
             { id: 'converters' as const, modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích' : 'Converters & Tools' },
             { id: 'account' as const, icon: UserCheck, label: lang === 'vi' ? 'Tài khoản & Điểm thưởng' : 'Account & Rewards' },
             { id: 'feedback' as const, modKey: 'feedback', icon: MessageSquareText, label: lang === 'vi' ? 'Góp ý & Cải thiện' : 'Feedback & Updates' },
@@ -3718,6 +3787,8 @@ function VinaOfficeApp() {
                   ? t(lang, 'navExcel')
                   : section === 'ppt'
                   ? t(lang, 'navPpt')
+                  : section === 'vinapdf'
+                  ? 'VinaPDF Studio'
                   : section === 'converters'
                   ? lang === 'vi'
                     ? 'Chuyển đổi & Tiện ích'
@@ -4018,6 +4089,7 @@ function VinaOfficeApp() {
                       { id: 'word', label: `VinaDoc (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'word').length})` },
                       { id: 'excel', label: `VinaSheet (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'excel').length})` },
                       { id: 'ppt', label: `VinaSlide (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'ppt').length})` },
+                      { id: 'mine', label: `${lang === 'vi' ? 'Mẫu của tôi' : 'My Templates'} (${customTemplates.length})` },
                     ] as const
                   ).map((ft) => (
                     <button
@@ -4035,6 +4107,7 @@ function VinaOfficeApp() {
                   ))}
                 </div>
 
+                {templateTypeFilter !== 'mine' && (
                 <div className="flex items-center gap-1 flex-wrap">
                   {(
                     [
@@ -4060,8 +4133,88 @@ function VinaOfficeApp() {
                     </button>
                   ))}
                 </div>
+                )}
               </div>
 
+              {templateTypeFilter === 'mine' ? (
+                customTemplates.length === 0 ? (
+                  <div className="rounded-2xl bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center space-y-2">
+                    <BookmarkPlus className="w-8 h-8 mx-auto text-slate-300" />
+                    <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      {lang === 'vi' ? 'Bạn chưa lưu mẫu cá nhân nào' : 'No personal templates saved yet'}
+                    </div>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      {lang === 'vi'
+                        ? 'Mở bất kỳ tài liệu VinaDoc, VinaSheet hoặc VinaSlide nào rồi bấm nút "Lưu làm mẫu" trên thanh tiêu đề để tái sử dụng nhanh cho các lần sau.'
+                        : 'Open any VinaDoc, VinaSheet, or VinaSlide file and click "Save Template" in the top bar to reuse it anytime.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
+                    {customTemplates
+                      .filter((ct) => {
+                        const q = templateSearch.trim().toLowerCase();
+                        return !q || `${ct.title} ${ct.subtitle}`.toLowerCase().includes(q);
+                      })
+                      .map((ct) => {
+                        const meta = docAccent(ct.docType);
+                        const IconComp = meta.icon;
+                        return (
+                          <div
+                            key={ct.id}
+                            className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 flex flex-col justify-between gap-3 shadow-2xs"
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className={`w-7 h-7 rounded-lg ${meta.bg} ${meta.color} flex items-center justify-center`}>
+                                  <IconComp className="w-3.5 h-3.5" />
+                                </div>
+                                <span className="text-[11px] font-semibold text-slate-500">{meta.label} · Mẫu cá nhân</span>
+                              </div>
+                              <div className="text-sm font-bold text-slate-900 dark:text-white">{ct.title}</div>
+                              <p className="text-xs text-slate-500">{ct.subtitle}</p>
+                            </div>
+                            <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCreateCustomDoc(
+                                    ct.docType,
+                                    ct.title,
+                                    JSON.parse(JSON.stringify(ct.payload)),
+                                    'Mẫu của tôi'
+                                  )
+                                }
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>{lang === 'vi' ? 'Dùng mẫu này' : 'Use Template'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCustomTemplates((prev) => {
+                                    const updated = prev.filter((item) => item.id !== ct.id);
+                                    try {
+                                      localStorage.setItem(LOCAL_CUSTOM_TEMPLATES_KEY, JSON.stringify(updated));
+                                    } catch {
+                                      // ignore
+                                    }
+                                    return updated;
+                                  });
+                                }}
+                                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600"
+                                title={lang === 'vi' ? 'Xóa mẫu' : 'Delete template'}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </div>
+                )
+              ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
                 {WORKSPACE_TEMPLATES.filter((tpl) => {
                   if (templateTypeFilter !== 'all' && tpl.docType !== templateTypeFilter) return false;
@@ -4139,7 +4292,15 @@ function VinaOfficeApp() {
                   );
                 })}
               </div>
+              )}
             </div>
+          ) : section === 'vinapdf' ? (
+            <VinaPdfModuleView
+              lang={lang}
+              allDocs={allDocs}
+              currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
+              onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaPDF Chuyển đổi')}
+            />
           ) : section === 'converters' ? (
             <AdvancedConverterHubView
               lang={lang}
@@ -4241,52 +4402,69 @@ function VinaOfficeApp() {
 
               {/* Quick-Start Office Suite Launcher (Shown on Hub) OR Dedicated Compact Pro Header (Shown on VinaDoc/VinaSheet/VinaSlide pages) */}
               {section === 'hub' ? (
-                <section className="grid grid-cols-3 gap-2 sm:gap-2.5">
+                <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
                   {[
                     {
-                      type: 'word' as const,
+                      key: 'word',
                       short: 'VinaDoc',
                       title: t(lang, 'newWord'),
                       desc:
                         lang === 'vi'
-                          ? 'Chuẩn A5/A4/Letter, Tab thước cm & 80 biểu mẫu NĐ 30.'
+                          ? 'Chuẩn A5/A4/Letter, Footer từng trang & 80 mẫu NĐ 30.'
                           : 'Paginated A5/A4/Letter editor & 80 templates.',
                       icon: FileText,
                       accent: 'text-blue-600 dark:text-blue-400',
                       iconBg: 'bg-blue-50 dark:bg-blue-950/60',
                       hover: 'hover:border-blue-400',
+                      onClick: () => handleCreateDoc('word'),
                     },
                     {
-                      type: 'excel' as const,
+                      key: 'excel',
                       short: 'VinaSheet',
                       title: t(lang, 'newExcel'),
                       desc:
                         lang === 'vi'
-                          ? 'Công thức động, bảng lương TNCN, P&L & biểu đồ.'
-                          : 'Live formulas, payroll, P&L cashflow & charts.',
+                          ? 'Công thức động, bảng lương TNCN, Pivot & KPI.'
+                          : 'Live formulas, payroll, Pivot & KPI dashboard.',
                       icon: FileSpreadsheet,
                       accent: 'text-emerald-600 dark:text-emerald-400',
                       iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
                       hover: 'hover:border-emerald-400',
+                      onClick: () => handleCreateDoc('excel'),
                     },
                     {
-                      type: 'ppt' as const,
+                      key: 'ppt',
                       short: 'VinaSlide',
                       title: t(lang, 'newPpt'),
                       desc:
                         lang === 'vi'
-                          ? 'Canvas 16:9 kéo thả, trình chiếu & mẫu Pitch Deck.'
-                          : 'Interactive 16:9 canvas & Pitch Deck templates.',
+                          ? 'Canvas 16:9, Brand Kit, Handout & Pitch Deck.'
+                          : 'Interactive 16:9 canvas, Brand Kit & Handout PDF.',
                       icon: Presentation,
                       accent: 'text-orange-600 dark:text-orange-400',
                       iconBg: 'bg-orange-50 dark:bg-orange-950/60',
                       hover: 'hover:border-orange-400',
+                      onClick: () => handleCreateDoc('ppt'),
+                    },
+                    {
+                      key: 'vinapdf',
+                      short: 'VinaPDF',
+                      title: lang === 'vi' ? 'Mở VinaPDF Studio' : 'Open VinaPDF Studio',
+                      desc:
+                        lang === 'vi'
+                          ? 'Ký tay, dấu đỏ, che mật, gộp/tách & so sánh PDF.'
+                          : 'Sign, red stamp, redact, merge/split & diff PDFs.',
+                      icon: FileCheck2,
+                      accent: 'text-rose-600 dark:text-rose-400',
+                      iconBg: 'bg-rose-50 dark:bg-rose-950/60',
+                      hover: 'hover:border-rose-400',
+                      onClick: () => setSection('vinapdf'),
                     },
                   ].map((card) => (
                     <button
-                      key={card.type}
+                      key={card.key}
                       type="button"
-                      onClick={() => handleCreateDoc(card.type)}
+                      onClick={card.onClick}
                       className={`text-left px-2.5 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 ${card.hover} transition-all shadow-2xs flex items-center gap-2.5 min-w-0`}
                     >
                       <div className={`w-8 h-8 rounded-lg ${card.iconBg} flex items-center justify-center shrink-0`}>

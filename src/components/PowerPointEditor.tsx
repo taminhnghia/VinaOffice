@@ -15,6 +15,7 @@ import {
   Grid2x2,
   Hash,
   Image as ImageIcon,
+  Layers,
   List,
   Loader2,
   Maximize2,
@@ -44,6 +45,7 @@ import type {
   SlideLinkedChartData,
   SlideThemeId,
   SlideTransition,
+  WordPayload,
 } from '../types';
 import { t } from '../i18n';
 import { downloadBlob, sanitizeFilename } from '../utils/officeIO';
@@ -59,6 +61,11 @@ import {
   SlideGridViewModal,
   type PresenterStroke,
 } from './GoogleSlidesWorkspaceWidgets';
+import {
+  convertSlidesToWordPayload,
+  SlideHandoutModal,
+  SlideLayersPanel,
+} from './VinaSlideProModals';
 
 interface PowerPointEditorProps {
   title: string;
@@ -69,6 +76,7 @@ interface PowerPointEditorProps {
   onLocationChange?: (label: string) => void;
   onCreateDoc?: (type: DocType) => void;
   onOpenDoc?: (docId: string) => void;
+  onCreateWordDoc?: (title: string, payload: WordPayload) => void;
   onSaveNow?: () => void;
   onSaveAs?: (newTitle: string, folder: string) => void;
   showAiPanel: boolean;
@@ -143,6 +151,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   onLocationChange,
   onCreateDoc,
   onOpenDoc,
+  onCreateWordDoc,
   onSaveNow,
   onSaveAs,
   showAiPanel,
@@ -158,6 +167,8 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showGridView, setShowGridView] = useState(false);
   const [showQaModal, setShowQaModal] = useState(false);
   const [showLinkedChartModal, setShowLinkedChartModal] = useState(false);
+  const [showLayersPanel, setShowLayersPanel] = useState(false);
+  const [showHandoutModal, setShowHandoutModal] = useState(false);
   const [spotlightQaId, setSpotlightQaId] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [drawColor, setDrawColor] = useState('#facc15');
@@ -1394,6 +1405,30 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           <span>{lang === 'vi' ? 'Slide Master' : 'Slide Master'}</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => setShowLayersPanel((v) => !v)}
+          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            showLayersPanel
+              ? 'border-orange-500 bg-orange-600 text-white'
+              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
+          }`}
+          title={lang === 'vi' ? 'Bảng quản lý thứ tự Layer (Z-Order)' : 'Toggle Layers Panel'}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Layers' : 'Layers'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowHandoutModal(true)}
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-orange-50 whitespace-nowrap shrink-0"
+          title={lang === 'vi' ? 'Xuất Handout A4 (2/4/6 slide/trang) hoặc chuyển thành tài liệu VinaDoc' : 'Handout PDF & VinaDoc Export'}
+        >
+          <Printer className="w-3.5 h-3.5 text-orange-600" />
+          <span>{lang === 'vi' ? 'Handout / Doc' : 'Handout'}</span>
+        </button>
+
         <div className="flex items-center gap-1.5 ml-auto shrink-0">
           <button
             type="button"
@@ -2358,6 +2393,69 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             setSelectedElId(id);
           }}
           onClose={() => setShowLinkedChartModal(false)}
+        />
+      )}
+
+      {showLayersPanel && activeSlide && (
+        <div className="fixed right-3 top-28 bottom-6 z-40 shadow-2xl rounded-2xl overflow-hidden flex">
+          <SlideLayersPanel
+            lang={lang}
+            slide={activeSlide}
+            selectedElId={selectedElId}
+            onSelect={(id) => setSelectedElId(id)}
+            onMoveOrder={(id, delta) => {
+              updateSlide(activeIdx, (s) => {
+                const idx = s.elements.findIndex((e) => e.id === id);
+                const target = idx + delta;
+                if (idx < 0 || target < 0 || target >= s.elements.length) return s;
+                const copy = [...s.elements];
+                const [moved] = copy.splice(idx, 1);
+                copy.splice(target, 0, moved);
+                return { ...s, elements: copy };
+              });
+            }}
+            onDuplicate={(el) => {
+              const dupId = `el_dup_${Date.now()}`;
+              updateSlide(activeIdx, (s) => ({
+                ...s,
+                elements: [
+                  ...s.elements,
+                  {
+                    ...el,
+                    id: dupId,
+                    x: Math.min(88, el.x + 3),
+                    y: Math.min(86, el.y + 3),
+                  },
+                ],
+              }));
+              setSelectedElId(dupId);
+            }}
+            onDelete={(id) => {
+              updateSlide(activeIdx, (s) => ({
+                ...s,
+                elements: s.elements.filter((e) => e.id !== id),
+              }));
+              if (selectedElId === id) setSelectedElId(null);
+            }}
+            onClose={() => setShowLayersPanel(false)}
+          />
+        </div>
+      )}
+
+      {showHandoutModal && (
+        <SlideHandoutModal
+          lang={lang}
+          title={title}
+          payload={payload}
+          onExportWord={
+            onCreateWordDoc
+              ? () => {
+                  const wordPayload = convertSlidesToWordPayload(title, payload);
+                  onCreateWordDoc(`${title} (Báo cáo VinaDoc)`, wordPayload);
+                }
+              : undefined
+          }
+          onClose={() => setShowHandoutModal(false)}
         />
       )}
     </div>
