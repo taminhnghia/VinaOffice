@@ -1133,7 +1133,7 @@ export const Word365NavigationPane: React.FC<{
     <aside className="hidden lg:flex w-64 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex-col shrink-0">
       <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
         <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
-          {lang === 'vi' ? 'Điều hướng Word 365' : 'Navigation Pane'}
+          {lang === 'vi' ? 'Điều hướng VinaDoc Pro' : 'Navigation Pane'}
         </span>
         <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
           <X className="w-3.5 h-3.5" />
@@ -1355,7 +1355,7 @@ export const Word365CopilotModal: React.FC<{
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-sm">
             <Sparkles className="w-4 h-4 text-blue-600" />
-            <span>{lang === 'vi' ? 'Trợ lý AI Word 365 Chuyên sâu' : 'Word 365 Specialized AI Copilot'}</span>
+            <span>{lang === 'vi' ? 'Trợ lý AI VinaDoc Chuyên sâu' : 'VinaDoc Specialized AI Assistant'}</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />

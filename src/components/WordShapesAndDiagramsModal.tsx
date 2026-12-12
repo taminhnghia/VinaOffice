@@ -271,7 +271,7 @@ export const ShapesInsertModal: React.FC<{
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900 dark:text-white">
             <Shapes className="w-4 h-4 text-blue-600" />
-            <span>{lang === 'vi' ? 'Chèn Hình khối (Insert Shapes) chuẩn Microsoft Word' : 'Insert Shapes Gallery'}</span>
+            <span>{lang === 'vi' ? 'Chèn Hình khối & Sơ đồ (Insert Shapes)' : 'Insert Shapes Gallery'}</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600">
             <X className="w-4 h-4" />

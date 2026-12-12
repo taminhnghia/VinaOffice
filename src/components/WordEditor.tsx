@@ -126,6 +126,9 @@ import {
   Landmark,
   Plane,
   ReceiptText,
+  Activity,
+  BookmarkPlus,
+  Compass,
 } from 'lucide-react';
 import {
   ClauseSnippetLibraryModal,
@@ -163,6 +166,7 @@ import {
   downloadBlob,
   exportElementToPdf,
   exportMailMergeToZip,
+  exportWordHybridPdf,
   exportWordPaginatedPdf,
   exportWordToDocx,
   exportWordToLongImage,
@@ -171,6 +175,22 @@ import {
   resolveWordMarginsCm,
   sanitizeFilename,
 } from '../utils/officeIO';
+import { StrictCollabClauseApprovalDrawer } from './StrictCollabClauseApprovalDrawer';
+import { OpenOfficeNavigatorDrawer } from './MasterDocAndNavigatorModal';
+import {
+  ChecklistToTaskAssignModal,
+  CoverImagePickerModal,
+  CustomBuildingBlocksModal,
+  DocumentActivityDashboardModal,
+  FormalApprovalESignModal,
+  handleProSmartChipInteraction,
+  htmlToCleanMarkdown,
+  InlineAtSmartMenuPopup,
+  markdownToCleanHtml,
+  NamedVersionAndCompareModal,
+  recordDocumentViewActivity,
+  tryAutoFormatMarkdownOnSpace,
+} from './GoogleDocsProSuite';
 import { WpsParagraphToolbox } from './WpsParagraphToolbox';
 import { ExportLongImageZaloModal } from './WpsBackupAndLongImageModal';
 import { WordFloatingLayer } from './WordFloatingLayer';
@@ -345,9 +365,13 @@ import {
 } from '../utils/automationEngine';
 
 interface WordEditorProps {
+  docId?: string;
   title: string;
   payload: WordPayload;
   confidential: boolean;
+  collaboratorEmails?: string[];
+  currentUserName?: string;
+  currentUserEmail?: string;
   lang: AppLanguage;
   allDocs?: OfficeDocument[];
   excelDocs?: OfficeDocument[];
@@ -379,9 +403,13 @@ const HIGHLIGHT_COLORS = [
 const SPECIAL_SYMBOLS = ['₫', '€', '£', '¥', '©', '®', '™', '±', '×', '÷', '≤', '≥', '≠', '≈', '→', '✓', '★', '§', '•', '°'];
 
 export const WordEditor: React.FC<WordEditorProps> = ({
+  docId,
   title,
   payload,
   confidential,
+  collaboratorEmails = [],
+  currentUserName = 'Thành viên VinaOffice',
+  currentUserEmail = 'member@vinaoffice.vn',
   lang,
   allDocs = [],
   excelDocs = [],
@@ -612,9 +640,76 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showDocTabsSidebar, setShowDocTabsSidebar] = useState(false);
   const [showSuggestingDrawer, setShowSuggestingDrawer] = useState(false);
   const [showLongImageModal, setShowLongImageModal] = useState(false);
+  const [showStrictClauseDrawer, setShowStrictClauseDrawer] = useState(false);
+  const [strictCollabMode, setStrictCollabMode] = useState(false);
+  const [showNavigatorDrawer, setShowNavigatorDrawer] = useState(false);
+  const [showGoogleProMenu, setShowGoogleProMenu] = useState(false);
+  const [showCustomBlocksModal, setShowCustomBlocksModal] = useState(false);
+  const [showCoverPickerModal, setShowCoverPickerModal] = useState(false);
+  const [assignTaskText, setAssignTaskText] = useState<string | null>(null);
+  const [showFormalApprovalModal, setShowFormalApprovalModal] = useState(false);
+  const [showActivityModal, setShowActivityModal] = useState(false);
+  const [showNamedVersionsModal, setShowNamedVersionsModal] = useState(false);
+  const [inlineAtMenu, setInlineAtMenu] = useState<{ top: number; left: number; query: string } | null>(null);
   const [wpsToolboxEnabled, setWpsToolboxEnabled] = useState(true);
   const [wpsToolboxTopPx, setWpsToolboxTopPx] = useState<number | null>(null);
   const activeParaBlockRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const targetId = docId || title;
+    if (targetId) {
+      recordDocumentViewActivity(targetId, currentUserName, currentUserEmail);
+    }
+  }, [docId, title, currentUserName, currentUserEmail]);
+
+  const detectInlineAtMenuAtCaret = () => {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed || !editorRef.current) {
+      setInlineAtMenu(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!editorRef.current.contains(range.startContainer) || range.startContainer.nodeType !== Node.TEXT_NODE) {
+      setInlineAtMenu(null);
+      return;
+    }
+    const txt = (range.startContainer as Text).data.slice(0, range.startOffset);
+    const match = txt.match(/(?:^|\s)@([^\s@]{0,20})$/);
+    if (!match) {
+      setInlineAtMenu(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    if (!rect || (rect.top === 0 && rect.left === 0)) {
+      setInlineAtMenu(null);
+      return;
+    }
+    setInlineAtMenu({
+      top: Math.min(window.innerHeight - 330, rect.bottom + 6),
+      left: Math.min(window.innerWidth - 340, Math.max(12, rect.left)),
+      query: match[1] || '',
+    });
+  };
+
+  const replaceAtTriggerWithHtml = (html: string) => {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && sel.anchorNode?.nodeType === Node.TEXT_NODE) {
+      const txtNode = sel.anchorNode as Text;
+      const offset = sel.anchorOffset;
+      const before = txtNode.data.slice(0, offset);
+      const match = before.match(/@([^\s@]{0,20})$/);
+      if (match) {
+        const delRange = document.createRange();
+        delRange.setStart(txtNode, offset - match[0].length);
+        delRange.setEnd(txtNode, offset);
+        sel.removeAllRanges();
+        sel.addRange(delRange);
+        delRange.deleteContents();
+      }
+    }
+    insertHtmlAtCursor(html);
+    setInlineAtMenu(null);
+  };
 
   const updateWpsParagraphAnchor = () => {
     if (!wpsToolboxEnabled || !editorRef.current || !pagePaperRef.current) return;
@@ -677,7 +772,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     notify(
       lang === 'vi'
         ? removed > 0
-          ? `Đã dọn sạch ${removed} dòng trống thừa (WPS Smart Clean)!`
+          ? `Đã dọn sạch ${removed} dòng trống thừa (Smart Clean)!`
           : 'Tài liệu đã gọn, không có dòng trống thừa.'
         : removed > 0
         ? `Cleaned ${removed} empty lines!`
@@ -728,7 +823,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     notify(`${lang === 'vi' ? 'Đã chuyển sang tab' : 'Switched to tab'}: ${target.title}`);
   };
 
-  const handleAddDocTab = () => {
+  const handleAddDocTab = (parentId?: string) => {
     const currentHtml = editorRef.current?.innerHTML ?? payload.html;
     const syncedTabs = resolvedDocTabs.map((tab) =>
       tab.id === activeDocTabId ? { ...tab, html: currentHtml, updatedAt: Date.now() } : tab
@@ -737,8 +832,16 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     const nextNum = syncedTabs.length + 1;
     const newTab: WordDocTab = {
       id: newId,
-      title: lang === 'vi' ? `Phụ lục / Tab ${nextNum}` : `Tab ${nextNum}`,
+      title: parentId
+        ? lang === 'vi'
+          ? `Mục con ${nextNum}`
+          : `Sub-tab ${nextNum}`
+        : lang === 'vi'
+        ? `Phụ lục / Tab ${nextNum}`
+        : `Tab ${nextNum}`,
       html: `<h2>${lang === 'vi' ? `Nội dung Tab ${nextNum}` : `Tab ${nextNum} Content`}</h2><p></p>`,
+      parentId,
+      icon: parentId ? '📌' : '📄',
       updatedAt: Date.now(),
     };
     if (editorRef.current) {
@@ -754,6 +857,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
   const handleRenameDocTab = (tabId: string, newTitle: string) => {
     const nextTabs = resolvedDocTabs.map((tab) => (tab.id === tabId ? { ...tab, title: newTitle } : tab));
+    onChange({ ...payload, docTabs: nextTabs, activeTabId: activeDocTabId });
+  };
+
+  const handleChangeDocTabIcon = (tabId: string, icon: string) => {
+    const nextTabs = resolvedDocTabs.map((tab) => (tab.id === tabId ? { ...tab, icon } : tab));
     onChange({ ...payload, docTabs: nextTabs, activeTabId: activeDocTabId });
   };
 
@@ -1789,6 +1897,16 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       return;
     }
     if (toggleChecklistItemElement(target)) {
+      syncFromDom();
+      return;
+    }
+    if (
+      handleProSmartChipInteraction(target, {
+        collapsibleEnabled: Boolean(payload.collapsibleHeadingsEnabled),
+        onOpenLinkedDoc: onOpenDoc,
+        onRequestAssignTask: (txt) => setAssignTaskText(txt),
+      })
+    ) {
       syncFromDom();
       return;
     }
@@ -3251,6 +3369,16 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       savedSelectionRef.current = afterRange.cloneRange();
     } else {
       editor.appendChild(frag);
+      try {
+        const afterRange = document.createRange();
+        afterRange.setStartAfter(lastInserted);
+        afterRange.collapse(true);
+        sel?.removeAllRanges();
+        sel?.addRange(afterRange);
+        savedSelectionRef.current = afterRange.cloneRange();
+      } catch {
+        // ignore range errors on detached nodes
+      }
       if (lastInserted.nodeType === Node.ELEMENT_NODE) {
         (lastInserted as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
@@ -3929,7 +4057,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       setBusyExport(true);
       try {
         await exportWordToDocx(title, payload);
-        notify(lang === 'vi' ? 'Đã xuất tệp Microsoft Word (.docx) chuẩn nguyên bản!' : 'Exported native .docx!');
+        notify(lang === 'vi' ? 'Đã xuất tệp Văn bản (.docx) chuẩn nguyên bản!' : 'Exported native .docx!');
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Lỗi xuất .docx');
       } finally {
@@ -4514,7 +4642,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       { label: 'Thống kê từ & Thuộc tính tệp (Word Count)', kw: 'thong ke tu word count properties', run: () => setShowWordCountModal(true) },
       { label: 'Gõ tắt AutoCorrect (/chxh, /ngay...)', kw: 'go tat autocorrect', run: () => setShowAutoCorrectModal(true) },
       { label: 'Xem trước khi in & Canh lề (Print Preview)', kw: 'in print preview le', run: () => setBackstageTab('print') },
-      { label: 'Xuất tệp Microsoft Word (.DOCX)', kw: 'xuat docx export', run: () => exportDocument('docx') },
+      { label: 'Xuất tệp Văn bản (.DOCX)', kw: 'xuat docx export', run: () => exportDocument('docx') },
       { label: 'Đọc số tiền thành chữ Tiếng Việt (125.000.000 → chữ)', kw: 'doc so tien thanh chu vnd', run: () => setVnUtilityTab('number_words') },
       { label: 'Chuyển mã Font TCVN3 / VNI ↔ Unicode', kw: 'chuyen ma font tcvn3 vni unicode', run: () => setVnUtilityTab('font_convert') },
       { label: 'Tiện ích Văn bản (Bỏ dấu, Chuẩn hóa, Xóa trùng, Sắp xếp)', kw: 'tien ich van ban bo dau chuan hoa', run: () => setVnUtilityTab('text_tools') },
@@ -4674,7 +4802,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             {tellMeOpen && (
               <div className="absolute left-0 top-full mt-1 w-80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-50 max-h-72 overflow-y-auto">
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Lệnh nhanh Word 365 (Nhấn Enter để chạy)
+                  Lệnh nhanh VinaDoc Pro (Nhấn Enter để chạy)
                 </div>
                 {filteredTellMe.length === 0 ? (
                   <div className="px-3 py-3 text-xs text-slate-400">Không thấy lệnh phù hợp...</div>
@@ -4739,6 +4867,195 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             <span>{lang === 'vi' ? 'Đề xuất' : 'Suggest'}</span>
           </button>
 
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowGoogleProMenu((v) => !v)}
+              className={`hidden md:flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+                showGoogleProMenu ? 'bg-white text-[#2B579A]' : 'bg-white/15 hover:bg-white/25 text-white'
+              }`}
+              title={lang === 'vi' ? 'Bộ công cụ VinaDoc Pro: Smart Canvas, Phê duyệt, Khóa đoạn & Navigator' : 'VinaDoc Pro Suite Tools'}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'VinaDoc Pro' : 'VinaDoc Pro'}</span>
+              <ChevronDown className="w-3 h-3" />
+            </button>
+            {showGoogleProMenu && (
+              <div className="absolute right-0 top-full mt-1 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-50 text-slate-800 dark:text-slate-100 text-xs">
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {lang === 'vi' ? 'Bộ công cụ VinaDoc Pro' : 'VinaDoc Pro Suite'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowCoverPickerModal(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
+                  <span>{lang === 'vi' ? 'Ảnh bìa tràn viền (Cover Image)' : 'Cover Image'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowCustomBlocksModal(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <BookmarkPlus className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>{lang === 'vi' ? 'Lưu & Chèn Khối dựng sẵn cá nhân' : 'Custom Building Blocks'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowFormalApprovalModal(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>{lang === 'vi' ? 'Phê duyệt Chính thức & Ký số (eSign)' : 'Approvals & eSignature'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowActivityModal(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <Activity className="w-3.5 h-3.5 text-violet-600" />
+                  <span>{lang === 'vi' ? 'Thống kê Người xem (Activity Dashboard)' : 'Activity Dashboard'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowNamedVersionsModal(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <History className="w-3.5 h-3.5 text-amber-600" />
+                  <span>{lang === 'vi' ? 'Mốc Lịch sử Đặt tên & So sánh Diff' : 'Named Versions & Compare'}</span>
+                </button>
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange({ ...payload, collapsibleHeadingsEnabled: !payload.collapsibleHeadingsEnabled });
+                    setShowGoogleProMenu(false);
+                    notify(
+                      !payload.collapsibleHeadingsEnabled
+                        ? 'Đã bật Thu gọn Tiêu đề (bấm vào H1/H2/H3 để gấp/mở chương)!'
+                        : 'Đã tắt Thu gọn Tiêu đề.'
+                    );
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-between"
+                >
+                  <span>{lang === 'vi' ? 'Thu gọn Chương theo Tiêu đề (H1–H3)' : 'Collapsible Headings'}</span>
+                  <span className={`font-bold ${payload.collapsibleHeadingsEnabled ? 'text-emerald-600' : 'text-slate-400'}`}>
+                    {payload.collapsibleHeadingsEnabled ? 'BẬT' : 'TẮT'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !(payload.autoMarkdownEnabled ?? true);
+                    onChange({ ...payload, autoMarkdownEnabled: next });
+                    setShowGoogleProMenu(false);
+                    notify(next ? 'Đã bật Auto-Markdown trực tiếp!' : 'Đã tắt Auto-Markdown.');
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-between"
+                >
+                  <span>{lang === 'vi' ? 'Tự động định dạng Markdown (#, **, [])' : 'Auto-Markdown Live'}</span>
+                  <span className={`font-bold ${(payload.autoMarkdownEnabled ?? true) ? 'text-emerald-600' : 'text-slate-400'}`}>
+                    {(payload.autoMarkdownEnabled ?? true) ? 'BẬT' : 'TẮT'}
+                  </span>
+                </button>
+                <div className="px-3 py-1.5 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const md = htmlToCleanMarkdown(editorRef.current?.innerHTML ?? payload.html);
+                      navigator.clipboard?.writeText(md).catch(() => {});
+                      setShowGoogleProMenu(false);
+                      notify(lang === 'vi' ? 'Đã sao chép toàn bài dạng Markdown!' : 'Copied as Markdown!');
+                    }}
+                    className="flex-1 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-semibold text-center"
+                  >
+                    Copy MD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setShowGoogleProMenu(false);
+                      try {
+                        const txt = await navigator.clipboard.readText();
+                        if (txt.trim()) {
+                          insertHtmlAtCursor(markdownToCleanHtml(txt));
+                          notify(lang === 'vi' ? 'Đã dán & chuyển Markdown thành định dạng!' : 'Pasted Markdown!');
+                        }
+                      } catch {
+                        notify(lang === 'vi' ? 'Trình duyệt chặn đọc Clipboard — hãy dùng Ctrl+V.' : 'Clipboard blocked.');
+                      }
+                    }}
+                    className="flex-1 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[11px] font-semibold text-center"
+                  >
+                    Paste MD
+                  </button>
+                </div>
+                <div className="px-3 py-1.5 flex items-center justify-between gap-1 border-t border-slate-100 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500">{lang === 'vi' ? 'Thả Reaction:' : 'React:'}</span>
+                  <div className="flex items-center gap-1">
+                    {['👍', '👀', '🎉', '❤️', '⚠️'].map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          insertHtmlAtCursor(
+                            `&nbsp;<span data-vina-chip="reaction" data-emoji="${em}" data-count="1" contenteditable="false" title="Bấm để cộng cảm xúc" style="display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:6px;background:#f8fafc;border:1px solid #cbd5e1;font-size:12px;font-weight:700;cursor:pointer;user-select:none;">${em} 1</span>&nbsp;`
+                          );
+                          setShowGoogleProMenu(false);
+                        }}
+                        className="w-6 h-6 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-sm flex items-center justify-center"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {lang === 'vi' ? 'Cộng tác Nâng cao & Điều hướng' : 'Advanced Collaboration & Navigation'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowStrictClauseDrawer((v) => !v);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <Lock className="w-3.5 h-3.5 text-rose-600" />
+                  <span>{lang === 'vi' ? 'Khóa đoạn Strict Lock & Duyệt Điều khoản' : 'Strict Lock & Clause Approval'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowNavigatorDrawer((v) => !v);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <Compass className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>{lang === 'vi' ? 'Cây Điều hướng Navigator Pro' : 'Navigator Pro Tree'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => setShowVoiceBar((v) => !v)}
@@ -4774,14 +5091,32 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <ChevronDown className="w-3 h-3" />
             </button>
             {showExportMenu && (
-              <div className="absolute right-0 top-full mt-1 w-56 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl py-1 z-50 text-slate-800 dark:text-slate-100">
+              <div className="absolute right-0 top-full mt-1 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl py-1 z-50 text-slate-800 dark:text-slate-100">
                 <button type="button" onClick={() => exportDocument('docx')} className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-between font-semibold text-blue-700 dark:text-blue-400">
-                  <span>Microsoft Word (.docx)</span>
+                  <span>Tài liệu chuẩn (.docx)</span>
                   <span className="text-[10px] opacity-75">Chuẩn gốc</span>
                 </button>
                 <button type="button" onClick={() => exportDocument('pdf')} className="w-full text-left px-3 py-2 text-xs hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center justify-between font-semibold text-emerald-700 dark:text-emerald-400">
                   <span>Xuất PDF trực tiếp (.pdf)</span>
                   <span className="text-[10px] opacity-75">In ấn</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setShowExportMenu(false);
+                    setBusyExport(true);
+                    try {
+                      const currentHtml = editorRef.current?.innerHTML ?? payload.html;
+                      await exportWordHybridPdf(title || 'VinaOffice_Word', { ...payload, html: currentHtml }, resolveFontCss(payload.fontFamily));
+                      notify(lang === 'vi' ? 'Đã xuất Hybrid PDF thông minh (mở lại vào VinaOffice vẫn sửa được 100%)!' : 'Exported Hybrid Editable PDF!');
+                    } finally {
+                      setBusyExport(false);
+                    }
+                  }}
+                  className="w-full text-left px-3 py-2 text-xs hover:bg-cyan-50 dark:hover:bg-slate-800 flex items-center justify-between font-semibold text-cyan-700 dark:text-cyan-400"
+                >
+                  <span>{lang === 'vi' ? 'Hybrid PDF sửa lại được (.pdf)' : 'Hybrid Editable PDF (.pdf)'}</span>
+                  <span className="text-[10px] opacity-75">Sửa lại 100%</span>
                 </button>
                 <button
                   type="button"
@@ -4792,7 +5127,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   className="w-full text-left px-3 py-2 text-xs hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-between font-semibold text-indigo-700 dark:text-indigo-400"
                 >
                   <span>{lang === 'vi' ? 'Xuất Ảnh Dài gửi Zalo (.png)' : 'Export Long Image (.png)'}</span>
-                  <span className="text-[10px] opacity-75">WPS</span>
+                  <span className="text-[10px] opacity-75">Mobile</span>
                 </button>
                 <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                 <button type="button" onClick={() => exportDocument('doc')} className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800">
@@ -7372,7 +7707,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               {(
                 [
                   { id: 'white', bg: '#ffffff', title: 'Trắng sáng' },
-                  { id: 'eye_green', bg: '#E3EDCD', title: 'Xanh đậu Bảo vệ mắt (WPS)' },
+                  { id: 'eye_green', bg: '#E3EDCD', title: 'Xanh đậu Bảo vệ mắt' },
                   { id: 'ivory', bg: '#FDFBF5', title: 'Kem ngà' },
                   { id: 'sky', bg: '#F3F8FF', title: 'Xanh dịu mắt' },
                   { id: 'sepia', bg: '#F7EFE1', title: 'Sepia cổ điển' },
@@ -7402,9 +7737,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold'
                   : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
               }`}
-              title={lang === 'vi' ? 'Hiện hộp công cụ đoạn văn nổi kiểu WPS khi bấm vào đoạn văn' : 'Toggle floating WPS Paragraph Toolbox'}
+              title={lang === 'vi' ? 'Hiện hộp công cụ đoạn văn nổi khi bấm vào đoạn văn' : 'Toggle floating Paragraph Toolbox'}
             >
-              <span>{lang === 'vi' ? 'Hộp đoạn văn WPS' : 'WPS Para Box'}</span>
+              <span>{lang === 'vi' ? 'Hộp đoạn văn nổi' : 'Para Toolbox'}</span>
             </button>
 
             {/* Show Group (Ruler · Gridlines · Navigation Pane · Formatting Marks · Line Numbers) */}
@@ -7682,6 +8017,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         <VoiceDictationBar
           lang={lang}
           onInsertText={(text) => {
+            if (!text || !text.trim()) return;
+            if (isDocLocked) {
+              notify(
+                lang === 'vi'
+                  ? 'Tài liệu đang ở chế độ Khóa chỉnh sửa — hãy bấm "Mở khóa chỉnh sửa" để chèn chữ từ giọng nói.'
+                  : 'Document is read-only — unlock editing to insert dictated text.'
+              );
+              return;
+            }
             const escaped = text
               .replace(/&/g, '&amp;')
               .replace(/</g, '&lt;')
@@ -8012,9 +8356,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             lang={lang}
             tabs={resolvedDocTabs}
             activeTabId={activeDocTabId}
+            summary={payload.summary || ''}
+            onChangeSummary={(summary) => onChange({ ...payload, summary })}
             onSelectTab={handleSelectDocTab}
             onAddTab={handleAddDocTab}
             onRenameTab={handleRenameDocTab}
+            onChangeTabIcon={handleChangeDocTabIcon}
             onDuplicateTab={handleDuplicateDocTab}
             onDeleteTab={handleDeleteDocTab}
             onClose={() => setShowDocTabsSidebar(false)}
@@ -8079,50 +8426,50 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </div>
           )}
 
+          {/* FIXED / STICKY MS Office Word Pro Horizontal Ruler across ALL pages */}
+          {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
+            <div className="no-print hidden md:flex justify-center shrink-0 z-20 px-2 sm:px-8 py-1.5 bg-slate-100/95 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shadow-2xs">
+              <MsOfficeProHorizontalRuler
+                lang={lang}
+                pageWidthPx={pageWidthPx}
+                pageWidthCm={pageWidthCm}
+                marginsCm={marginsCm}
+                firstLineIndentCm={payload.firstLineIndentCm || 0}
+                leftIndentCm={payload.indentLeftCm || 0}
+                rightIndentCm={payload.indentRightCm || 0}
+                tabStopsCm={(payload.tabStops || []).map((tb) => tb.cm)}
+                onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
+                onChangeIndents={(next) =>
+                  onChange({
+                    ...payload,
+                    firstLineIndentCm: next.firstLineIndentCm,
+                    indentLeftCm: next.leftIndentCm,
+                    indentRightCm: next.rightIndentCm,
+                  })
+                }
+                onChangeTabStops={(nextCmList) =>
+                  onChange({
+                    ...payload,
+                    tabStops: nextCmList.map((cm, idx) => ({
+                      id: `tab_${idx}_${cm}`,
+                      cm,
+                      align: 'left',
+                      leader: 'none',
+                    })),
+                  })
+                }
+              />
+            </div>
+          )}
+
           {/* Paginated Word Paper */}
           <div
             ref={paperScrollRef}
-            className="flex-1 overflow-y-auto overflow-x-hidden md:overflow-x-auto px-2 sm:px-8 py-2.5 sm:py-8"
+            className="flex-1 overflow-y-auto overflow-x-hidden md:overflow-x-auto px-2 sm:px-8 py-2.5 sm:py-6"
             onMouseDown={() => setSelectedObjId(null)}
           >
             {/* Dynamic @page Print Spec matching selected A5 / A4 / Letter & Portrait / Landscape */}
             <style>{`@media print { @page { size: ${payload.pageSize} ${payload.orientation || 'portrait'}; margin: ${marginsCm.top}cm ${marginsCm.right}cm ${marginsCm.bottom}cm ${marginsCm.left}cm; } }`}</style>
-
-            {/* MS Office Word Pro Interactive Horizontal Ruler (Left/Right margins, 3-part Indent markers, Tab Stops) */}
-            {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
-              <div className="hidden md:block mb-3">
-                <MsOfficeProHorizontalRuler
-                  lang={lang}
-                  pageWidthPx={pageWidthPx}
-                  pageWidthCm={pageWidthCm}
-                  marginsCm={marginsCm}
-                  firstLineIndentCm={payload.firstLineIndentCm || 0}
-                  leftIndentCm={payload.indentLeftCm || 0}
-                  rightIndentCm={payload.indentRightCm || 0}
-                  tabStopsCm={(payload.tabStops || []).map((tb) => tb.cm)}
-                  onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
-                  onChangeIndents={(next) =>
-                    onChange({
-                      ...payload,
-                      firstLineIndentCm: next.firstLineIndentCm,
-                      indentLeftCm: next.leftIndentCm,
-                      indentRightCm: next.rightIndentCm,
-                    })
-                  }
-                  onChangeTabStops={(nextCmList) =>
-                    onChange({
-                      ...payload,
-                      tabStops: nextCmList.map((cm, idx) => ({
-                        id: `tab_${idx}_${cm}`,
-                        cm,
-                        align: 'left',
-                        leader: 'none',
-                      })),
-                    })
-                  }
-                />
-              </div>
-            )}
 
             {/* Side-by-Side 2-Page Physical Sheet Spread View (A5 / A4 / Letter) */}
             {payload.viewMode === 'two_page' && (
@@ -8215,13 +8562,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
             <div className="flex items-start justify-center">
               {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
-                <MsOfficeProVerticalRuler
-                  lang={lang}
-                  pageHeightPx={pageHeightPx}
-                  pageHeightCm={pageHeightCm}
-                  marginsCm={marginsCm}
-                  onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
-                />
+                <div className="no-print hidden md:block sticky top-3 self-start shrink-0 z-10">
+                  <MsOfficeProVerticalRuler
+                    lang={lang}
+                    pageHeightPx={pageHeightPx}
+                    pageHeightCm={pageHeightCm}
+                    marginsCm={marginsCm}
+                    onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
+                  />
+                </div>
               )}
 
               <div
@@ -8250,6 +8599,26 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   ['--word-margin-right' as string]: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
                 }}
               >
+              {/* Google Docs Full-Bleed Cover Image Banner */}
+              {payload.coverImage && (
+                <div
+                  className="group relative w-full h-36 sm:h-44 overflow-hidden border-b border-slate-200 dark:border-slate-800"
+                  style={
+                    payload.coverImage.startsWith('linear-gradient')
+                      ? { background: payload.coverImage }
+                      : { backgroundImage: `url(${payload.coverImage})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setShowCoverPickerModal(true)}
+                    className="no-print opacity-0 group-hover:opacity-100 transition-opacity absolute top-3 right-3 px-2.5 py-1 rounded-lg bg-slate-950/65 hover:bg-slate-950/85 text-white text-[11px] font-semibold"
+                  >
+                    {lang === 'vi' ? 'Đổi ảnh bìa' : 'Change Cover'}
+                  </button>
+                </div>
+              )}
+
               {/* Live Vertical Alignment Guide Line while dragging Ruler Tab Stop or Margin */}
               {rulerGuideCm !== null && (
                 <div
@@ -8424,6 +8793,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   onInput={() => {
                     syncFromDom();
                     detectSlashCommandAtCaret();
+                    detectInlineAtMenuAtCaret();
                     updateWpsParagraphAnchor();
                   }}
                   onClick={(e) => {
@@ -8438,6 +8808,21 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   }}
                   onContextMenu={handleCanvasContextMenu}
                   onKeyDown={(e) => {
+                    if (e.key === 'Escape' && inlineAtMenu) {
+                      setInlineAtMenu(null);
+                      return;
+                    }
+                    if (
+                      e.key === ' ' &&
+                      !isComposing &&
+                      (payload.autoMarkdownEnabled ?? true) &&
+                      editorRef.current &&
+                      tryAutoFormatMarkdownOnSpace(editorRef.current)
+                    ) {
+                      e.preventDefault();
+                      syncFromDom();
+                      return;
+                    }
                     if (
                       isEditorEmpty &&
                       !e.ctrlKey &&
@@ -8583,6 +8968,56 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             onAcceptSuggestion={handleAcceptInlineSuggestion}
             onRejectSuggestion={handleRejectInlineSuggestion}
             onClose={() => setShowSuggestingDrawer(false)}
+          />
+        )}
+
+        {/* OnlyOffice Strict Co-Editing & Clause Approval Drawer */}
+        {showStrictClauseDrawer && (
+          <StrictCollabClauseApprovalDrawer
+            lang={lang}
+            docTitle={title}
+            html={payload.html}
+            strictMode={strictCollabMode}
+            onToggleStrictMode={(strict) => {
+              setStrictCollabMode(strict);
+              notify(
+                strict
+                  ? lang === 'vi'
+                    ? 'Đã bật chế độ Strict Lock: các đoạn đang sửa sẽ khóa cục bộ tới khi bấm Lưu.'
+                    : 'Strict Lock mode enabled: edits stay locked locally until saved.'
+                  : lang === 'vi'
+                  ? 'Đã chuyển về chế độ Fast Co-Editing thời gian thực.'
+                  : 'Switched back to Fast real-time Co-Editing.'
+              );
+            }}
+            onSaveStrictCheckpoint={() => {
+              onSaveNow?.();
+              notify(
+                lang === 'vi'
+                  ? 'Đã đồng bộ & phát hành bản khóa đoạn Strict Lock cho cả nhóm!'
+                  : 'Synced & published Strict Lock checkpoint to team!'
+              );
+            }}
+            onInsertApprovalTable={(tableHtml) => {
+              insertHtmlAtCursor(tableHtml);
+              notify(
+                lang === 'vi'
+                  ? 'Đã chèn Bảng Nhật ký Phê duyệt Điều khoản!'
+                  : 'Inserted Clause Approval Log Table!'
+              );
+            }}
+            onClose={() => setShowStrictClauseDrawer(false)}
+          />
+        )}
+
+        {/* Apache OpenOffice Navigator Pro Tree Drawer */}
+        {showNavigatorDrawer && (
+          <OpenOfficeNavigatorDrawer
+            lang={lang}
+            editorRef={editorRef}
+            html={payload.html}
+            bookmarks={payload.bookmarks}
+            onClose={() => setShowNavigatorDrawer(false)}
           />
         )}
 
@@ -9122,7 +9557,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs'
                   : 'hover:bg-white/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
               }`}
-              title={lang === 'vi' ? 'Không phân trang (Pageless View — giống Google Docs)' : 'Pageless View'}
+              title={lang === 'vi' ? 'Chế độ Không phân trang (Pageless View)' : 'Pageless View'}
             >
               Pageless
             </button>
@@ -9558,7 +9993,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               { id: 'open_inspector', label: 'Kiểm tra Sức khỏe & Trợ năng Tài liệu', category: 'Xem lại', keywords: 'inspector lỗi alt', run: () => setShowInspectorModal(true) },
               { id: 'cleanup_whitespace', label: 'Dọn sạch khoảng trắng thừa 1-Click', category: 'Công cụ', keywords: 'khoảng trắng dọn dẹp', run: cleanupDocumentWhitespace },
               { id: 'export_pdf', label: 'Xuất bản PDF chuẩn A5/A4/Letter', category: 'Xuất tệp', keywords: 'pdf in ấn', run: handleExportPdf },
-              { id: 'export_docx', label: 'Xuất tệp Microsoft Word (.docx)', category: 'Xuất tệp', keywords: 'docx word tải về', run: () => exportDocument('docx') },
+              { id: 'export_docx', label: 'Xuất tệp Văn bản (.docx)', category: 'Xuất tệp', keywords: 'docx word tải về', run: () => exportDocument('docx') },
             ] as WordHelpActionItem[]
           }
           onClose={() => setShowHelpCenter(false)}
@@ -10953,6 +11388,132 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             notify(lang === 'vi' ? 'Đã tải Ảnh Dài tối ưu gửi Zalo thành công!' : 'Long image exported!');
           }}
           onClose={() => setShowLongImageModal(false)}
+        />
+      )}
+
+      {inlineAtMenu && (
+        <InlineAtSmartMenuPopup
+          lang={lang}
+          position={{ top: inlineAtMenu.top, left: inlineAtMenu.left }}
+          query={inlineAtMenu.query}
+          allDocs={allDocs}
+          onInsertHtml={(html) => replaceAtTriggerWithHtml(html)}
+          onClose={() => setInlineAtMenu(null)}
+        />
+      )}
+
+      {showCustomBlocksModal && (
+        <CustomBuildingBlocksModal
+          lang={lang}
+          selectedHtml={selectedQuoteText}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            notify(lang === 'vi' ? 'Đã chèn Khối dựng sẵn cá nhân!' : 'Inserted Custom Block!');
+          }}
+          onClose={() => setShowCustomBlocksModal(false)}
+        />
+      )}
+
+      {showCoverPickerModal && (
+        <CoverImagePickerModal
+          lang={lang}
+          currentCover={payload.coverImage}
+          onSelectCover={(coverImage) => {
+            onChange({ ...payload, coverImage });
+            notify(coverImage ? (lang === 'vi' ? 'Đã cập nhật Ảnh bìa tài liệu!' : 'Cover image updated!') : 'Đã gỡ ảnh bìa.');
+          }}
+          onClose={() => setShowCoverPickerModal(false)}
+        />
+      )}
+
+      {assignTaskText !== null && (
+        <ChecklistToTaskAssignModal
+          lang={lang}
+          initialText={assignTaskText}
+          docTitle={title}
+          onAssigned={(summary) =>
+            notify(lang === 'vi' ? `Đã đồng bộ công việc sang Nhắc lịch: ${summary}` : `Synced task: ${summary}`)
+          }
+          onClose={() => setAssignTaskText(null)}
+        />
+      )}
+
+      {showFormalApprovalModal && (
+        <FormalApprovalESignModal
+          lang={lang}
+          docTitle={title}
+          currentHtml={editorRef.current?.innerHTML ?? payload.html}
+          workflow={payload.approvalWorkflow}
+          onUpdateWorkflow={(approvalWorkflow) => {
+            onChange({
+              ...payload,
+              approvalWorkflow,
+              ...(approvalWorkflow.locked
+                ? { protection: { mode: 'readonly', lockedBy: 'Luồng Phê duyệt eSign' } }
+                : payload.protection?.lockedBy === 'Luồng Phê duyệt eSign'
+                ? { protection: { mode: 'none' } }
+                : {}),
+            });
+          }}
+          onInsertESignBlock={(html) => {
+            insertHtmlAtCursor(html);
+            notify(lang === 'vi' ? 'Đã chèn Bảng Phê duyệt & Ký điện tử vào tài liệu!' : 'Inserted eSignature block!');
+          }}
+          onClose={() => setShowFormalApprovalModal(false)}
+        />
+      )}
+
+      {showActivityModal && (
+        <DocumentActivityDashboardModal
+          lang={lang}
+          docId={docId || title}
+          docTitle={title}
+          collaboratorEmails={collaboratorEmails}
+          onClose={() => setShowActivityModal(false)}
+        />
+      )}
+
+      {showNamedVersionsModal && (
+        <NamedVersionAndCompareModal
+          lang={lang}
+          docTitle={title}
+          currentHtml={editorRef.current?.innerHTML ?? payload.html}
+          localVersions={payload.localVersions || []}
+          cloudVersions={versions}
+          allDocs={allDocs}
+          onSaveNamedVersion={(label) => {
+            const currentHtml = editorRef.current?.innerHTML ?? payload.html;
+            const plain = (editorRef.current?.innerText || '').trim();
+            const wordCount = plain ? plain.split(/\s+/).length : 0;
+            const snap = {
+              id: `ver_${Date.now()}`,
+              label,
+              html: currentHtml,
+              wordCount,
+              timestamp: Date.now(),
+            };
+            onChange({
+              ...payload,
+              localVersions: [snap, ...(payload.localVersions || [])].slice(0, 30),
+            });
+            notify(lang === 'vi' ? `Đã lưu mốc đặt tên "${label}"!` : `Saved version "${label}"!`);
+          }}
+          onRestoreHtml={(html) => {
+            if (editorRef.current) editorRef.current.innerHTML = sanitizeDocumentHtml(html);
+            onChange({ ...payload, html });
+            notify(lang === 'vi' ? 'Đã khôi phục nội dung từ mốc lịch sử!' : 'Restored version!');
+          }}
+          onCreateDiffDoc={
+            onCreateWordDoc
+              ? (diffTitle, diffHtml) =>
+                  onCreateWordDoc(diffTitle, {
+                    ...payload,
+                    html: diffHtml,
+                    zoom: 100,
+                  })
+              : undefined
+          }
+          onClose={() => setShowNamedVersionsModal(false)}
         />
       )}
     </div>

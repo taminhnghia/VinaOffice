@@ -335,7 +335,7 @@ export const VoiceToFormModal: React.FC<{
     };
   }, []);
 
-  const toggleMic = () => {
+  const toggleMic = async () => {
     if (listening) {
       try {
         recognitionRef.current?.stop();
@@ -356,24 +356,52 @@ export const VoiceToFormModal: React.FC<{
       return;
     }
     setError(null);
-    const rec = new SpeechRec();
-    rec.lang = isVi ? 'vi-VN' : 'en-US';
-    rec.continuous = true;
-    rec.interimResults = true;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    rec.onresult = (event: any) => {
-      let full = '';
-      for (let i = 0; i < event.results.length; i++) {
-        full += event.results[i][0].transcript;
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+      } catch {
+        setError(
+          isVi
+            ? 'Vui lòng cấp quyền Microphone cho trình duyệt rồi bấm lại nút Micro nhé!'
+            : 'Please allow Microphone access in your browser and try again.'
+        );
+        return;
       }
-      setTranscript(full.trim());
-      setForm(parseVoiceToFormLocally(full.trim()));
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    rec.start();
-    setListening(true);
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = isVi ? 'vi-VN' : 'en-US';
+      rec.continuous = true;
+      rec.interimResults = true;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rec.onresult = (event: any) => {
+        let full = '';
+        for (let i = 0; i < event.results.length; i++) {
+          full += event.results[i][0].transcript;
+        }
+        setTranscript(full.trim());
+        setForm(parseVoiceToFormLocally(full.trim()));
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rec.onerror = (ev: any) => {
+        const code = String(ev?.error || '');
+        if (code === 'no-speech' || code === 'aborted') return;
+        setListening(false);
+        setError(
+          isVi
+            ? `Micro bị gián đoạn (${code}). Kiểm tra quyền Micro hoặc nhập tay bên dưới.`
+            : `Microphone interrupted (${code}).`
+        );
+      };
+      rec.onend = () => setListening(false);
+      recognitionRef.current = rec;
+      rec.start();
+      setListening(true);
+    } catch {
+      setListening(false);
+      setError(isVi ? 'Không thể khởi động Micro trên trình duyệt này.' : 'Could not start microphone.');
+    }
   };
 
   const handleInstantLocalParse = () => {

@@ -75,7 +75,7 @@ const MARGIN_PRESETS: {
   en: string;
   cm: WordCustomMargins;
 }[] = [
-  { id: 'normal', vi: 'Chuẩn Microsoft (2.54 cm)', en: 'Normal (2.54 cm)', cm: { top: 2.54, bottom: 2.54, left: 2.54, right: 2.54 } },
+  { id: 'normal', vi: 'Chuẩn Quốc tế (2.54 cm)', en: 'Normal (2.54 cm)', cm: { top: 2.54, bottom: 2.54, left: 2.54, right: 2.54 } },
   { id: 'vn_official', vi: 'Hành chính NĐ 30/2020 (T:2 D:2 Tr:3 Ph:1.5)', en: 'VN Official (3cm Left)', cm: { top: 2.0, bottom: 2.0, left: 3.0, right: 1.5 } },
   { id: 'narrow', vi: 'Lề hẹp (1.27 cm)', en: 'Narrow (1.27 cm)', cm: { top: 1.27, bottom: 1.27, left: 1.27, right: 1.27 } },
   { id: 'wide', vi: 'Lề rộng (Trái/Phải 4.5 cm)', en: 'Wide (4.5 cm)', cm: { top: 2.54, bottom: 2.54, left: 4.5, right: 4.5 } },
@@ -402,7 +402,7 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
                   <span>
                     {docType === 'word'
                       ? 'Mẫu Hành chính chuẩn Nghị định 30/2020/NĐ-CP (Áp dụng vào tài liệu này)'
-                      : 'Mẫu Tài chính & Kế toán Việt Nam (Công thức động Excel 365)'}
+                      : 'Mẫu Tài chính & Kế toán Việt Nam (Công thức động nâng cao)'}
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -587,15 +587,15 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
               <div className="flex flex-wrap gap-2">
                 {docType === 'word' && (
                   <>
-                    <button type="button" onClick={() => onExportFormat('docx')} className="px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold">Microsoft Word (.docx)</button>
+                    <button type="button" onClick={() => onExportFormat('docx')} className="px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold">Văn bản chuẩn (.docx)</button>
                     <button type="button" onClick={() => onExportFormat('pdf')} className="px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">PDF chuẩn in (.pdf)</button>
-                    <button type="button" onClick={() => onExportFormat('doc')} className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium">Word 97-2003 (.doc)</button>
+                    <button type="button" onClick={() => onExportFormat('doc')} className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium">Văn bản cũ (.doc)</button>
                     <button type="button" onClick={() => onExportFormat('html')} className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium">Web (.html)</button>
                   </>
                 )}
                 {docType === 'excel' && (
                   <>
-                    <button type="button" onClick={() => onExportFormat('xlsx')} className="px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Microsoft Excel (.xlsx)</button>
+                    <button type="button" onClick={() => onExportFormat('xlsx')} className="px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold">Bảng tính chuẩn (.xlsx)</button>
                     <button type="button" onClick={() => onExportFormat('pdf')} className="px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold">PDF (.pdf)</button>
                     <button type="button" onClick={() => onExportFormat('csv')} className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium">CSV (.csv)</button>
                   </>
@@ -615,8 +615,8 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
               {docType === 'word' && (
                 <>
                   <button type="button" onClick={() => onExportFormat('docx')} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 text-left">
-                    <div className="font-bold text-sm text-blue-600">Microsoft Word (.docx)</div>
-                    <p className="text-xs text-slate-500 mt-1">Giữ nguyên định dạng, bảng biểu, lề trang & hình ảnh để mở trên MS Word.</p>
+                    <div className="font-bold text-sm text-blue-600">Văn bản chuẩn (.docx)</div>
+                    <p className="text-xs text-slate-500 mt-1">Giữ nguyên định dạng, bảng biểu, lề trang & hình ảnh tương thích mọi trình soạn thảo.</p>
                   </button>
                   <button type="button" onClick={() => onExportFormat('pdf')} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 text-left">
                     <div className="font-bold text-sm text-emerald-600">Tài liệu PDF (.pdf)</div>
@@ -635,7 +635,7 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
               {docType === 'excel' && (
                 <>
                   <button type="button" onClick={() => onExportFormat('xlsx')} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 text-left">
-                    <div className="font-bold text-sm text-emerald-600">Microsoft Excel (.xlsx)</div>
+                    <div className="font-bold text-sm text-emerald-600">Bảng tính chuẩn (.xlsx)</div>
                     <p className="text-xs text-slate-500 mt-1">Xuất toàn bộ các sheet kèm công thức thật, gộp ô & độ rộng cột.</p>
                   </button>
                   <button type="button" onClick={() => onExportFormat('pdf')} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 text-left">

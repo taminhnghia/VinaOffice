@@ -319,7 +319,7 @@ export const Word365SmartArtChartModal: React.FC<{
             ) : (
               <BarChart3 className="w-4 h-4 text-emerald-600" />
             )}
-            <span>{lang === 'vi' ? 'SmartArt Pro & Biểu đồ Gốc Word 365' : 'Word 365 SmartArt & Native Charts'}</span>
+            <span>{lang === 'vi' ? 'SmartArt Pro & Biểu đồ Gốc' : 'SmartArt Pro & Native Charts'}</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />
@@ -1209,7 +1209,7 @@ export const DocumentInspectorModal: React.FC<{
               <div className="font-bold">
                 {totalIssues === 0 ? 'Tài liệu đạt chuẩn sẵn sàng gửi & in ấn!' : `Phát hiện ${totalIssues} hạng mục nên tối ưu trước khi gửi`}
               </div>
-              <div className="text-[11px] opacity-80">Quét tự động theo chuẩn Microsoft Word 365 Accessibility & Privacy Inspector.</div>
+              <div className="text-[11px] opacity-80">Quét tự động chuẩn Trợ năng, Bảo mật & Dữ liệu ẩn của VinaOffice.</div>
             </div>
           </div>
 

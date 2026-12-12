@@ -336,7 +336,7 @@ export const SmartTableBuilderModal: React.FC<{
           <div className="flex items-center gap-2">
             <Table2 className="w-4 h-4 text-emerald-600" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              {isVi ? 'Chuyển vùng thành Bảng Thông minh (Google Tables)' : 'Convert to Smart Table'}
+              {isVi ? 'Chuyển vùng thành Bảng Thông minh (Smart Table)' : 'Convert to Smart Table'}
             </h3>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600">

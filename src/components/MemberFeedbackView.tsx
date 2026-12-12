@@ -758,7 +758,7 @@ export const MemberFeedbackView: React.FC<MemberFeedbackViewProps> = ({
                     ))
                 ) : (
                   <div className="space-y-2 text-[11px] text-slate-500 dark:text-slate-400">
-                    <div>· {isVi ? 'Nâng cấp MS Office Pro (Word, Excel, Slides) & 5 tiện ích 0đ mới' : 'MS Office Pro upgrades & 5 new 0đ utilities'}</div>
+                    <div>· {isVi ? 'Nâng cấp VinaOffice Pro (VinaDoc, VinaSheet, VinaSlide) & 5 tiện ích 0đ mới' : 'VinaOffice Pro upgrades & 5 new 0đ utilities'}</div>
                     <div>· {isVi ? 'Cổng Quản trị Tài khoản, Hoa hồng Giới thiệu & Đổi Voucher đối tác' : 'Member Account, Affiliate & Partner Vouchers'}</div>
                     <div>· {isVi ? 'Phân quyền Admin CMS chi tiết & bật/tắt tính năng trực tiếp' : 'Granular Admin CMS RBAC & Feature Switchboard'}</div>
                   </div>

@@ -157,6 +157,7 @@ import {
   extractExcelSheetSnapshot,
 } from '../utils/automationEngine';
 import { ExcelWhatIfProModal } from './ExcelWhatIfModals';
+import { SheetGoalSeekScenarioModal } from './SheetGoalSeekScenarioModal';
 import {
   applySmartTableToSheet,
   ColumnStatsDrawer,
@@ -282,6 +283,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showFilterViewsModal, setShowFilterViewsModal] = useState(false);
   const [showSmartTableModal, setShowSmartTableModal] = useState(false);
   const [showSmartCleanupModal, setShowSmartCleanupModal] = useState(false);
+  const [showCalcGoalSeekModal, setShowCalcGoalSeekModal] = useState(false);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
 
@@ -1429,7 +1431,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
 
   const exportXlsx = () => {
     exportExcelToXlsx(title || 'VinaOffice_Excel', payload);
-    notify(lang === 'vi' ? 'Đã xuất tệp Microsoft Excel (.xlsx) chuẩn gốc kèm công thức!' : 'Exported native .xlsx workbook!');
+    notify(lang === 'vi' ? 'Đã xuất tệp Bảng tính (.xlsx) chuẩn gốc kèm công thức!' : 'Exported native .xlsx workbook!');
   };
 
   const buildSheetPrintHtml = () => {
@@ -2039,7 +2041,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               notify(lang === 'vi' ? `Đã gắn Dropdown Chip màu cho ${selectedSet.size} ô!` : `Applied Colored Dropdown Chips!`);
             }}
             className="hidden lg:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/40 whitespace-nowrap"
-            title={lang === 'vi' ? 'Gắn Dropdown Chip Trạng thái có màu (giống Google Sheets)' : 'Colored Dropdown Status Chips'}
+            title={lang === 'vi' ? 'Gắn Dropdown Chip Trạng thái có màu thông minh' : 'Colored Dropdown Status Chips'}
           >
             <CircleDot className="w-3.5 h-3.5 text-blue-600" />
             <span>{lang === 'vi' ? 'Chips màu' : 'Chips'}</span>
@@ -2647,6 +2649,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               <span>{lang === 'vi' ? 'Goal Seek · Kịch bản · Quét lỗi' : 'Goal Seek · What-If · Audit'}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setShowCalcGoalSeekModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap shrink-0"
+              title={lang === 'vi' ? 'Bộ giải Goal Seek & 3 Phương án What-If' : 'Goal Seek & 3-Scenario What-If Manager'}
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Solver What-If' : 'What-If Solver'}</span>
+            </button>
+
             <select
               aria-label="VN Financial Templates"
               defaultValue=""
@@ -3099,7 +3111,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           return (
             <div className="absolute left-28 right-4 top-full mt-0.5 z-50 bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-800 rounded-lg shadow-xl overflow-hidden text-xs">
               <div className="px-2.5 py-1 bg-emerald-50 dark:bg-emerald-950/50 border-b border-emerald-200 dark:border-emerald-900 text-[10px] font-semibold text-emerald-800 dark:text-emerald-300">
-                Gợi ý hàm Excel 365 &amp; Việt hóa (bấm để chèn nhanh vào {anchorCell})
+                Gợi ý hàm nâng cao &amp; Việt hóa (bấm để chèn nhanh vào {anchorCell})
               </div>
               <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-52 overflow-y-auto">
                 {matches.map((fn) => (
@@ -4806,6 +4818,23 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             notify(lang === 'vi' ? `Đã chuyển tới ô ${cell}` : `Jumped to ${cell}`);
           }}
           onClose={() => setWhatIfTab(null)}
+        />
+      )}
+
+      {showCalcGoalSeekModal && (
+        <SheetGoalSeekScenarioModal
+          lang={lang}
+          sheet={activeSheet}
+          onApplyCellValue={(cellKey, value) => {
+            setCellRaw(cellKey, value);
+            notify(lang === 'vi' ? `Đã áp dụng nghiệm Goal Seek vào ô ${cellKey} = ${value}` : `Applied Goal Seek to ${cellKey}`);
+          }}
+          onCreateScenarioSheet={(newSheet) => {
+            const nextSheets = [...payload.sheets, newSheet];
+            commitChange({ ...payload, sheets: nextSheets, activeSheetId: newSheet.id });
+            notify(lang === 'vi' ? `Đã tạo Sheet "${newSheet.name}"!` : `Created sheet "${newSheet.name}"!`);
+          }}
+          onClose={() => setShowCalcGoalSeekModal(false)}
         />
       )}
 

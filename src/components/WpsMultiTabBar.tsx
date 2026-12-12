@@ -213,7 +213,7 @@ export const WpsMultiTabBar: React.FC<WpsMultiTabBarProps> = ({
           }}
           title={
             isVi
-              ? 'Chia đôi màn hình để đối chiếu 2 tài liệu cùng lúc (WPS Split-View)'
+              ? 'Chia đôi màn hình để đối chiếu 2 tài liệu cùng lúc (Split-View)'
               : 'Toggle Split-View side-by-side document comparison'
           }
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors ${

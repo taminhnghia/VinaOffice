@@ -111,7 +111,7 @@ export const WpsEyeCareControl: React.FC<{
       <button
         type="button"
         onClick={() => setOpenMenu((v) => !v)}
-        title={isVi ? 'Chế độ Bảo vệ mắt WPS (Nền xanh dịu + hẹn nghỉ mắt 20-20-20)' : 'WPS Eye Protection Mode & Rest Timer'}
+        title={isVi ? 'Chế độ Bảo vệ mắt (Nền xanh dịu + hẹn nghỉ mắt 20-20-20)' : 'Eye Protection Mode & Rest Timer'}
         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ${
           eyeCareOn
             ? 'border-emerald-400 bg-[#E3EDCD] text-emerald-950'
@@ -134,7 +134,7 @@ export const WpsEyeCareControl: React.FC<{
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
                 <Eye className="w-4 h-4 text-emerald-600" />
-                <span>{isVi ? 'Bảo vệ mắt (WPS Eye Care)' : 'WPS Eye Protection'}</span>
+                <span>{isVi ? 'Bảo vệ mắt (Eye Care)' : 'Eye Protection'}</span>
               </div>
               <button type="button" onClick={() => setOpenMenu(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-3.5 h-3.5" />

@@ -144,7 +144,7 @@ export const WpsAutoBackupVaultModal: React.FC<{
             <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {isVi ? 'Két Sao lưu Tự động & Khôi phục (WPS Backup Vault)' : 'Auto-Backup & Recovery Vault'}
+                {isVi ? 'Két Sao lưu Tự động & Khôi phục (Backup Vault)' : 'Auto-Backup & Recovery Vault'}
               </h3>
               <p className="text-[11px] text-slate-500">
                 {isVi
@@ -314,7 +314,7 @@ export const ExportLongImageZaloModal: React.FC<{
           <div className="flex items-center gap-2">
             <ImageDown className="w-4 h-4 text-blue-600" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              {isVi ? 'Xuất Ảnh Dài gửi Zalo / Mobile (WPS Long Image)' : 'Export Long Image for Zalo / Mobile'}
+              {isVi ? 'Xuất Ảnh Dài gửi Zalo / Mobile (Long Image)' : 'Export Long Image for Zalo / Mobile'}
             </h3>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600">

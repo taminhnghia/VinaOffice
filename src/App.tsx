@@ -223,6 +223,12 @@ import {
   WpsAutoBackupVaultModal,
   type LocalBackupSnapshot,
 } from './components/WpsBackupAndLongImageModal';
+import { OnlyOfficeFillableFormModal } from './components/OnlyOfficeFillableFormModal';
+import { MasterDocumentBuilderModal } from './components/MasterDocAndNavigatorModal';
+import {
+  LiveVariablesSsoTModal,
+  type LiveWorkspaceVariable,
+} from './components/LiveVariablesSsoTModal';
 
 type MainSection =
   | 'landing'
@@ -362,6 +368,9 @@ function VinaOfficeApp() {
   const [showReminderNotesModal, setShowReminderNotesModal] = useState(false);
   const [showWpsPdfStudio, setShowWpsPdfStudio] = useState(false);
   const [showBackupVault, setShowBackupVault] = useState(false);
+  const [showFillableFormModal, setShowFillableFormModal] = useState(false);
+  const [showMasterDocModal, setShowMasterDocModal] = useState(false);
+  const [showLiveVarsModal, setShowLiveVarsModal] = useState(false);
   const [openTabIds, setOpenTabIds] = useState<string[]>(() =>
     loadJson<string[]>('vinaoffice_open_tabs_v1', [])
   );
@@ -1814,30 +1823,54 @@ function VinaOfficeApp() {
       {
         id: 'tool_wps_pdf_studio',
         group: 'tools',
-        label: isVi ? 'WPS PDF Studio Pro · Ký số · Highlight · Nén · Chuyển đổi (0đ)' : 'WPS PDF Studio Pro · Sign · Compress · Convert',
-        keywords: 'wps pdf studio ky so highlight dong dau nen pdf chuyen doi word excel',
+        label: isVi ? 'VinaPDF Studio Pro · Ký số · Highlight · Nén · Chuyển đổi (0đ)' : 'VinaPDF Studio Pro · Sign · Compress · Convert',
+        keywords: 'pdf studio ky so highlight dong dau nen pdf chuyen doi word excel',
         subtitle: isVi ? 'Chỉnh sửa, ký tay, đóng mộc đỏ, nén PDF & xuất VinaDoc/VinaSheet' : 'Annotate, sign, stamp, compress & convert PDF locally',
         onRun: () => setShowWpsPdfStudio(true),
       },
       {
         id: 'tool_backup_vault',
         group: 'tools',
-        label: isVi ? 'Két Sao lưu Tự động & Khôi phục (WPS Backup Vault)' : 'Auto-Backup & Recovery Vault',
+        label: isVi ? 'Két Sao lưu Tự động & Khôi phục (Backup Vault)' : 'Auto-Backup & Recovery Vault',
         keywords: 'sao luu backup khoi phuc vault lich su ban nhap chong mat du lieu',
         subtitle: isVi ? 'Khôi phục bản nháp tự động mỗi 90 giây & tải tệp sao lưu .JSON' : 'Restore 90s auto-snapshots & export .JSON backups',
         onRun: () => setShowBackupVault(true),
+      },
+      {
+        id: 'tool_fillable_form',
+        group: 'tools',
+        label: isVi ? 'Biểu Mẫu Khóa Khung Điền Liệu (.oform · 0đ)' : 'Locked Fillable Forms Studio (.oform)',
+        keywords: 'bieu mau khoa khung dien lieu form oform cccd mst vietqr',
+        subtitle: isVi ? 'Khóa khung NĐ 30, kiểm tra MST/CCCD/SĐT, đọc tiền bằng chữ & xuất VinaDoc' : 'Strict Fill Mode with validation & VietQR',
+        onRun: () => setShowFillableFormModal(true),
+      },
+      {
+        id: 'tool_master_doc',
+        group: 'tools',
+        label: isVi ? 'Master Document — Ghép Hồ Sơ Nhiều Chương (0đ)' : 'Master Document Compiler',
+        keywords: 'master document ghep chuong tong hop ho so muc luc danh muc bang hinh',
+        subtitle: isVi ? 'Gộp nhiều VinaDoc thành 1 hồ sơ có trang bìa, mục lục & danh mục bảng/hình' : 'Compile multiple VinaDocs with Auto-TOC',
+        onRun: () => setShowMasterDocModal(true),
+      },
+      {
+        id: 'tool_live_vars_ssot',
+        group: 'tools',
+        label: isVi ? 'Kho Biến Dữ Liệu Sống Xuyên Ứng Dụng (SSoT · 0đ)' : 'Live Cross-App Variables Hub (SSoT)',
+        keywords: 'bien du lieu song ssot variable hub dong bo xuyen ung dung',
+        subtitle: isVi ? 'Sửa 1 lần biến {{KEY}} (liên kết VinaSheet) → đồng bộ toàn bộ Doc/Sheet/Slide' : 'Sync {{VARIABLES}} across all workspace docs',
+        onRun: () => setShowLiveVarsModal(true),
       },
       {
         id: 'set_eye_care',
         group: 'settings',
         label: isVi
           ? eyeCare.eyeCareOn
-            ? 'Tắt chế độ Bảo vệ mắt (WPS Eye Care)'
-            : 'Bật chế độ Bảo vệ mắt nền xanh dịu (WPS Eye Care)'
+            ? 'Tắt chế độ Bảo vệ mắt (Eye Care)'
+            : 'Bật chế độ Bảo vệ mắt nền xanh dịu (Eye Care)'
           : eyeCare.eyeCareOn
-          ? 'Disable WPS Eye Protection Mode'
-          : 'Enable WPS Eye Protection Mode',
-        keywords: 'bao ve mat eye care xanh diu nghi mat wps',
+          ? 'Disable Eye Protection Mode'
+          : 'Enable Eye Protection Mode',
+        keywords: 'bao ve mat eye care xanh diu nghi mat',
         onRun: () => eyeCare.toggleEyeCare(),
       },
       {
@@ -1938,8 +1971,122 @@ function VinaOfficeApp() {
       );
       window.setTimeout(() => setLocalImportNotice(null), 3500);
     } else {
-      await handleCreateCustomDoc(snap.docType, `${snap.docTitle} (Khôi phục)`, snap.payload, 'Khôi phục WPS Vault');
+      await handleCreateCustomDoc(snap.docType, `${snap.docTitle} (Khôi phục)`, snap.payload, 'Khôi phục Két Sao lưu');
     }
+  };
+
+  const handleSyncVariablesAcrossWorkspace = (
+    vars: LiveWorkspaceVariable[]
+  ): { docsUpdated: number; replacements: number } => {
+    let docsUpdated = 0;
+    let replacements = 0;
+
+    const replaceInText = (text: string): { next: string; count: number } => {
+      let out = text;
+      let count = 0;
+      vars.forEach((v) => {
+        const token = `{{${v.key}}}`;
+        if (out.includes(token)) {
+          const parts = out.split(token);
+          count += parts.length - 1;
+          out = parts.join(v.value);
+        }
+      });
+      return { next: out, count };
+    };
+
+    const replaceInHtml = (html: string): { next: string; count: number } => {
+      let out = html;
+      let count = 0;
+      vars.forEach((v) => {
+        const safeVal = v.value.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        // Update live data-vina-var spans first
+        const spanRe = new RegExp(`(<span[^>]*data-vina-var="${v.key}"[^>]*>)([\\s\\S]*?)(</span>)`, 'gi');
+        out = out.replace(spanRe, (_m, open, _old, close) => {
+          count += 1;
+          return `${open}${safeVal}${close}`;
+        });
+        // Replace raw {{KEY}} tokens with live tagged span so future syncs keep updating!
+        const token = `{{${v.key}}}`;
+        if (out.includes(token)) {
+          const parts = out.split(token);
+          count += parts.length - 1;
+          out = parts.join(
+            `<span data-vina-var="${v.key}" style="padding:1px 5px;border-radius:4px;background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc;font-weight:600;">${safeVal}</span>`
+          );
+        }
+      });
+      return { next: out, count };
+    };
+
+    const updateDocList = (list: OfficeDocument[]): OfficeDocument[] =>
+      list.map((doc) => {
+        let docCount = 0;
+        let nextPayload = doc.payload;
+        if (doc.type === 'word') {
+          const wp = doc.payload as WordPayload;
+          const rMain = replaceInHtml(wp.html || '');
+          docCount += rMain.count;
+          const nextTabs = wp.docTabs?.map((tb) => {
+            const rt = replaceInHtml(tb.html || '');
+            docCount += rt.count;
+            return rt.count > 0 ? { ...tb, html: rt.next } : tb;
+          });
+          if (docCount > 0) {
+            nextPayload = { ...wp, html: rMain.next, ...(nextTabs ? { docTabs: nextTabs } : {}) };
+          }
+        } else if (doc.type === 'excel') {
+          const ep = doc.payload as ExcelPayload;
+          const nextSheets = ep.sheets.map((sh) => {
+            let changed = false;
+            const nextCells: Record<string, string> = {};
+            for (const [k, val] of Object.entries(sh.cells)) {
+              const r = replaceInText(val);
+              if (r.count > 0) {
+                docCount += r.count;
+                changed = true;
+                nextCells[k] = r.next;
+              } else {
+                nextCells[k] = val;
+              }
+            }
+            return changed ? { ...sh, cells: nextCells } : sh;
+          });
+          if (docCount > 0) nextPayload = { ...ep, sheets: nextSheets };
+        } else if (doc.type === 'ppt') {
+          const pp = doc.payload as PptPayload;
+          const nextSlides = pp.slides.map((sl) => ({
+            ...sl,
+            elements: sl.elements.map((el) => {
+              const r1 = replaceInText(el.content || '');
+              const r2 = el.subContent ? replaceInText(el.subContent) : { next: '', count: 0 };
+              docCount += r1.count + r2.count;
+              if (r1.count + r2.count === 0) return el;
+              return { ...el, content: r1.next, ...(el.subContent ? { subContent: r2.next } : {}) };
+            }),
+          }));
+          if (docCount > 0) nextPayload = { ...pp, slides: nextSlides };
+        }
+
+        if (docCount > 0) {
+          docsUpdated += 1;
+          replacements += docCount;
+          const updated = { ...doc, payload: nextPayload, updatedAt: Date.now() };
+          if (user && isOnline && doc.isCloudSynced) {
+            updateCloudDocument(updated, user, updated.ownerId === user.uid).catch(() => undefined);
+          }
+          return updated;
+        }
+        return doc;
+      });
+
+    if (user) {
+      setCloudDocs((prev) => updateDocList(prev));
+    } else {
+      setLocalDocs((prev) => updateDocList(prev));
+    }
+
+    return { docsUpdated, replacements };
   };
 
   const sharedQuickModals = (
@@ -1947,7 +2094,7 @@ function VinaOfficeApp() {
       <input
         ref={localFileInputRef}
         type="file"
-        accept=".docx,.doc,.html,.htm,.md,.markdown,.txt,.xlsx,.xls,.csv,.pptx,.json"
+        accept=".docx,.doc,.pdf,.html,.htm,.md,.markdown,.txt,.xlsx,.xls,.csv,.pptx,.json"
         onChange={handleOpenLocalFileChange}
         className="hidden"
       />
@@ -1998,10 +2145,10 @@ function VinaOfficeApp() {
         <WpsPdfStudioModal
           lang={lang}
           onCreateWordDoc={(docTitle, wordPayload, folder) =>
-            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'WPS PDF Studio')
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'VinaPDF Studio')
           }
           onCreateExcelDoc={(sheetTitle, excelPayload, folder) =>
-            handleCreateCustomDoc('excel', sheetTitle, excelPayload, folder || 'WPS PDF Studio')
+            handleCreateCustomDoc('excel', sheetTitle, excelPayload, folder || 'VinaPDF Studio')
           }
           onClose={() => setShowWpsPdfStudio(false)}
         />
@@ -2016,6 +2163,36 @@ function VinaOfficeApp() {
             if (activeDoc) saveBackupSnapshotToVault(activeDoc, 'manual');
           }}
           onClose={() => setShowBackupVault(false)}
+        />
+      )}
+
+      {showFillableFormModal && (
+        <OnlyOfficeFillableFormModal
+          lang={lang}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Biểu mẫu Khóa khung')
+          }
+          onClose={() => setShowFillableFormModal(false)}
+        />
+      )}
+
+      {showMasterDocModal && (
+        <MasterDocumentBuilderModal
+          lang={lang}
+          allDocs={allDocs}
+          onCreateMasterWordDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Master Document')
+          }
+          onClose={() => setShowMasterDocModal(false)}
+        />
+      )}
+
+      {showLiveVarsModal && (
+        <LiveVariablesSsoTModal
+          lang={lang}
+          allDocs={allDocs}
+          onSyncVariablesAcrossWorkspace={handleSyncVariablesAcrossWorkspace}
+          onClose={() => setShowLiveVarsModal(false)}
         />
       )}
 
@@ -2440,6 +2617,18 @@ function VinaOfficeApp() {
       setShowBackupVault(true);
       return;
     }
+    if (toolId === 'fillable_form') {
+      setShowFillableFormModal(true);
+      return;
+    }
+    if (toolId === 'master_doc') {
+      setShowMasterDocModal(true);
+      return;
+    }
+    if (toolId === 'live_vars_ssot') {
+      setShowLiveVarsModal(true);
+      return;
+    }
     setProOfficeModal(toolId);
   };
 
@@ -2588,7 +2777,7 @@ function VinaOfficeApp() {
               type="button"
               onClick={() => setShowBackupVault(true)}
               className="hidden lg:flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
-              title={lang === 'vi' ? 'Két Sao lưu Tự động & Khôi phục (WPS Backup Vault)' : 'Auto-Backup & Recovery Vault'}
+              title={lang === 'vi' ? 'Két Sao lưu Tự động & Khôi phục (Backup Vault)' : 'Auto-Backup & Recovery Vault'}
             >
               <ShieldCheck className="w-3.5 h-3.5" />
             </button>
@@ -2719,9 +2908,13 @@ function VinaOfficeApp() {
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {activeDoc.type === 'word' && (
             <WordEditor
+              docId={activeDoc.id}
               title={activeDoc.title}
               payload={activeDoc.payload as WordPayload}
               confidential={activeDoc.confidential}
+              collaboratorEmails={activeDoc.collaboratorEmails}
+              currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
+              currentUserEmail={user?.email || userProfile?.email || 'member@vinaoffice.vn'}
               lang={lang}
               allDocs={allDocs}
               excelDocs={allDocs.filter((d) => d.type === 'excel')}

@@ -683,6 +683,86 @@ export class SmartSpeechPlayer {
     return null;
   }
 
+  private mapLangToTl(langCode: SpeechLangCode): string {
+    const lc = langCode.toLowerCase();
+    if (lc.startsWith('vi')) return 'vi';
+    if (lc.startsWith('en')) return 'en';
+    if (lc.startsWith('ja')) return 'ja';
+    if (lc.startsWith('ko')) return 'ko';
+    if (lc.startsWith('zh')) return 'zh-CN';
+    if (lc.startsWith('fr')) return 'fr';
+    if (lc.startsWith('de')) return 'de';
+    if (lc.startsWith('es')) return 'es';
+    if (lc.startsWith('th')) return 'th';
+    if (lc.startsWith('ru')) return 'ru';
+    return 'vi';
+  }
+
+  /**
+   * Direct client-side no-referrer Cloud TTS playback (works even on pure static CDN / Vercel domains
+   * when /api/ai/tts-stream is unavailable, because HTMLAudioElement loads opaque audio without CORS).
+   */
+  private async playDirectCloudAudio(
+    text: string,
+    langCode: SpeechLangCode,
+    myRunId: number,
+    onPlaying?: () => void
+  ): Promise<boolean> {
+    if (this.runId !== myRunId || typeof window === 'undefined') return false;
+    const tl = this.mapLangToTl(langCode);
+    const urls = [
+      `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(text.slice(0, 180))}`,
+      `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(text.slice(0, 180))}`,
+    ];
+
+    const audio = this.ensureSharedAudio();
+    audio.setAttribute('referrerpolicy', 'no-referrer');
+    try {
+      (audio as HTMLAudioElement & { referrerPolicy?: string }).referrerPolicy = 'no-referrer';
+    } catch {
+      // ignore
+    }
+
+    for (const directUrl of urls) {
+      if (this.runId !== myRunId) return false;
+      const ok = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const safety = window.setTimeout(() => finish(false), 7500);
+        const finish = (res: boolean) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(safety);
+          audio.onended = null;
+          audio.onerror = null;
+          audio.onplaying = null;
+          resolve(res);
+        };
+        audio.onplaying = () => {
+          window.clearTimeout(safety);
+          if (this.runId !== myRunId) {
+            finish(false);
+            return;
+          }
+          try {
+            audio.playbackRate = this.currentRate;
+          } catch {
+            // ignore
+          }
+          onPlaying?.();
+        };
+        audio.onended = () => finish(true);
+        audio.onerror = () => finish(false);
+        audio.src = directUrl;
+        const p = audio.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => finish(false));
+        }
+      });
+      if (ok) return true;
+    }
+    return false;
+  }
+
   private playBlobUrl(
     blobUrl: string,
     myRunId: number,
@@ -932,11 +1012,26 @@ export class SmartSpeechPlayer {
               this.revokeBlobUrl(fetched.blobUrl);
               if (played) continue;
             } else {
-              // Cloud TTS unavailable on this domain/host -> switch instantly to Device TTS for remaining chunks!
+              // Attempt 3: Direct no-referrer Cloud Vietnamese MP3 (works even on pure static Vercel builds!)
+              const directOk = await this.playDirectCloudAudio(step.text, step.chunkLang, myRunId, () => {
+                options.onStatus?.({
+                  speaking: true,
+                  loading: false,
+                  activeLang: step.chunkLang,
+                  voiceLabel: `Cloud Direct · ${meta.labelVi}`,
+                  usingAiVoice: true,
+                  chunkIndex: i,
+                  totalChunks: plan.length,
+                  blockIndex: step.blockIndex,
+                });
+              });
+              if (directOk) continue;
+
+              // Only switch to Device TTS if BOTH /api/ai/tts* AND direct Cloud audio failed
               useCloud = false;
             }
 
-            // Guaranteed Device TTS Fallback (works on any custom domain like vinaoffice.asia even without TTS backend)
+            // Guaranteed Device TTS Fallback (works offline)
             if (this.runId === myRunId && this.isRunning) {
               if (!browserVoices.length) browserVoices = await getBrowserVoicesAsync(500);
               const strictVoice = pickBestNativeVoice(browserVoices, step.chunkLang);

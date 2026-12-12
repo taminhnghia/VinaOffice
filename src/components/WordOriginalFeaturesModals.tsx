@@ -161,7 +161,7 @@ export const WordArtModal: React.FC<{
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-sm">
             <Type className="w-4 h-4 text-blue-600" />
-            <span>{lang === 'vi' ? 'Chữ Nghệ thuật (Microsoft WordArt)' : 'WordArt Gallery'}</span>
+            <span>{lang === 'vi' ? 'Chữ Nghệ thuật (WordArt Studio)' : 'WordArt Gallery'}</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />

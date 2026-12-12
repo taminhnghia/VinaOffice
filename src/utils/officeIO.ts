@@ -21,6 +21,13 @@ import * as XLSX from 'xlsx';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
+import { PDFDocument } from 'pdf-lib';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+
+if (typeof window !== 'undefined' && pdfjsLib.GlobalWorkerOptions) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+}
 import type {
   CellStyle,
   ExcelPayload,
@@ -429,6 +436,128 @@ export async function exportWordPaginatedPdf(
   }
 
   downloadBlob(pdf.output('blob'), `${sanitizeFilename(title, 'VinaOffice_Word')}.pdf`);
+}
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function decodeUtf8Base64(b64: string): string {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * LibreOffice-style Hybrid PDF Export:
+ * Produces a crisp paginated PDF that ALSO embeds the complete VinaDoc JSON source
+ * as a native PDF attachment (`vinaoffice_source.json`) + UTF-8 subject marker,
+ * so re-opening the .pdf in VinaOffice restores 100% lossless editable formatting.
+ */
+export async function exportWordHybridPdf(
+  title: string,
+  payload: WordPayload,
+  cssFont = '"Times New Roman", serif'
+): Promise<void> {
+  const orientation = payload.orientation || 'portrait';
+  const pageSize = payload.pageSize || 'A4';
+  const margins = resolveWordMarginsCm(payload);
+
+  const pdf = new jsPDF({
+    orientation,
+    unit: 'mm',
+    format: pageSize.toLowerCase() as 'a4' | 'letter' | 'a5',
+  });
+  const pdfW = pdf.internal.pageSize.getWidth();
+  const pdfH = pdf.internal.pageSize.getHeight();
+  const mTopMm = margins.top * 10;
+  const mBottomMm = margins.bottom * 10;
+  const mLeftMm = margins.left * 10;
+  const mRightMm = margins.right * 10;
+  const contentWMm = Math.max(40, pdfW - mLeftMm - mRightMm);
+  const contentHMm = Math.max(40, pdfH - mTopMm - mBottomMm);
+  const renderWidthPx = Math.round((contentWMm / 25.4) * 96);
+
+  const stage = document.createElement('div');
+  stage.style.position = 'fixed';
+  stage.style.left = '-10000px';
+  stage.style.top = '0';
+  stage.style.width = `${renderWidthPx}px`;
+  stage.style.background = '#ffffff';
+  stage.style.color = '#0f172a';
+  stage.style.fontFamily = cssFont;
+  stage.style.fontSize = '15px';
+  stage.style.lineHeight = String(payload.lineSpacing || 1.65);
+  stage.className = `word-editor-canvas word-theme-${payload.documentTheme || 'default'}`;
+  stage.innerHTML = payload.html || '<p>&nbsp;</p>';
+  document.body.appendChild(stage);
+
+  try {
+    const canvas = await html2canvas(stage, {
+      scale: 2,
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: '#ffffff',
+      logging: false,
+    });
+    const pxPerMm = canvas.width / contentWMm;
+    const slicePxH = Math.max(40, Math.floor(contentHMm * pxPerMm));
+    let offsetY = 0;
+    let pageIdx = 0;
+    while (offsetY < canvas.height || (offsetY === 0 && canvas.height === 0)) {
+      if (pageIdx > 0) pdf.addPage();
+      pageIdx++;
+      const sliceH = Math.min(slicePxH, Math.max(1, canvas.height - offsetY));
+      const sliceCanvas = document.createElement('canvas');
+      sliceCanvas.width = canvas.width;
+      sliceCanvas.height = sliceH;
+      const ctx = sliceCanvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+        ctx.drawImage(canvas, 0, offsetY, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+      }
+      pdf.addImage(sliceCanvas.toDataURL('image/jpeg', 0.94), 'JPEG', mLeftMm, mTopMm, contentWMm, sliceH / pxPerMm, undefined, 'FAST');
+      offsetY += slicePxH;
+      if (canvas.height === 0) break;
+    }
+  } finally {
+    stage.remove();
+  }
+
+  const baseBytes = pdf.output('arraybuffer');
+  const pdfDoc = await PDFDocument.load(baseBytes);
+  const hybridBundle = JSON.stringify({
+    version: 'VINAOFFICE_HYBRID_V1',
+    title,
+    exportedAt: Date.now(),
+    wordPayload: { ...payload, zoom: payload.zoom || 100 },
+  });
+  const bundleBytes = new TextEncoder().encode(hybridBundle);
+  await pdfDoc.attach(bundleBytes, 'vinaoffice_source.json', {
+    mimeType: 'application/json',
+    description: 'VinaOffice AI Editable Source (Hybrid PDF)',
+    creationDate: new Date(),
+    modificationDate: new Date(),
+  });
+  pdfDoc.setTitle(title);
+  pdfDoc.setCreator('VinaOffice AI Hybrid PDF Engine');
+  pdfDoc.setKeywords(['VINAOFFICE_HYBRID_V1', 'VinaOffice', 'EditablePDF']);
+  const encoded = encodeUtf8Base64(hybridBundle);
+  if (encoded.length <= 240_000) {
+    pdfDoc.setSubject(`VINAOFFICE_HYBRID_B64:${encoded}`);
+  }
+
+  const finalBytes = await pdfDoc.save();
+  const outBlob = new Blob([finalBytes.buffer as ArrayBuffer], { type: 'application/pdf' });
+  downloadBlob(outBlob, `${sanitizeFilename(title, 'VinaOffice_Word')}_Hybrid.pdf`);
 }
 
 /**
@@ -1157,6 +1286,74 @@ export async function importLocalFileToDocument(file: File): Promise<ImportedLoc
         transition: 'fade',
         activeSlideIndex: 0,
         slides,
+      },
+    };
+  }
+
+  if (ext === 'pdf') {
+    const arrayBuffer = await file.arrayBuffer();
+    try {
+      const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true });
+      const subject = pdfDoc.getSubject() || '';
+      if (subject.startsWith('VINAOFFICE_HYBRID_B64:')) {
+        const jsonStr = decodeUtf8Base64(subject.slice('VINAOFFICE_HYBRID_B64:'.length));
+        const parsed = JSON.parse(jsonStr);
+        if (parsed?.wordPayload?.html) {
+          return {
+            type: 'word',
+            title: parsed.title || baseTitle.replace(/_Hybrid$/i, ''),
+            wordPayload: {
+              ...parsed.wordPayload,
+              zoom: parsed.wordPayload.zoom || 100,
+            },
+          };
+        }
+      }
+    } catch {
+      // Not a Hybrid PDF or unreadable metadata; fall back to pdfjs text extraction
+    }
+
+    const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
+    const pdf = await loadingTask.promise;
+    const pageHtmlParts: string[] = [];
+    const maxPages = Math.min(pdf.numPages, 40);
+    for (let p = 1; p <= maxPages; p++) {
+      const page = await pdf.getPage(p);
+      const textContent = await page.getTextContent();
+      const lines: string[] = [];
+      let currentLine = '';
+      let lastY: number | null = null;
+      for (const item of textContent.items) {
+        if (!('str' in item)) continue;
+        const y = Array.isArray(item.transform) ? Math.round(item.transform[5]) : 0;
+        if (lastY !== null && Math.abs(y - lastY) > 6 && currentLine.trim()) {
+          lines.push(currentLine.trim());
+          currentLine = '';
+        }
+        currentLine += item.str + (item.hasEOL ? '\n' : ' ');
+        lastY = y;
+      }
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      if (lines.length > 0) {
+        pageHtmlParts.push(
+          lines.map((ln) => `<p>${escapeHtmlBasic(ln)}</p>`).join('') +
+            (p < maxPages ? '<div class="word-page-break"></div>' : '')
+        );
+      }
+    }
+
+    return {
+      type: 'word',
+      title: baseTitle,
+      wordPayload: {
+        html: pageHtmlParts.join('') || `<p>${escapeHtmlBasic(baseTitle)}</p>`,
+        fontFamily: 'Times New Roman',
+        pageSize: 'A4',
+        margins: 'normal',
+        orientation: 'portrait',
+        lineSpacing: 1.5,
+        showPageNumbers: true,
+        zoom: 100,
       },
     };
   }

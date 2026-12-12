@@ -56,7 +56,7 @@ export const WpsParagraphToolbox: React.FC<WpsParagraphToolboxProps> = ({
     >
       <span
         className="inline-flex items-center gap-1 pr-1.5 mr-0.5 border-r border-slate-200 dark:border-slate-700 text-[10px] font-bold text-blue-600 dark:text-blue-400 select-none"
-        title={isVi ? 'Hộp công cụ đoạn văn nhanh kiểu WPS' : 'WPS Paragraph Layout Toolbox'}
+        title={isVi ? 'Hộp công cụ đoạn văn nhanh' : 'Paragraph Layout Toolbox'}
       >
         <SlidersHorizontal className="w-3 h-3" />
         <span>¶</span>
@@ -135,7 +135,7 @@ export const WpsParagraphToolbox: React.FC<WpsParagraphToolboxProps> = ({
       <button
         type="button"
         onClick={onCleanEmptyLines}
-        title={isVi ? 'Xóa các dòng trống thừa trong tài liệu (kiểu WPS)' : 'Remove extra empty lines'}
+        title={isVi ? 'Xóa các dòng trống thừa trong tài liệu' : 'Remove extra empty lines'}
         className="p-1 rounded text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
       >
         <Eraser className="w-3.5 h-3.5" />

@@ -352,7 +352,7 @@ export const WpsPdfStudioModal: React.FC<{
 
       const outBytes = await pdfDoc.save({ useObjectStreams: true });
       const base = fileName.replace(/\.pdf$/i, '') || 'VinaOffice_PDF';
-      downloadUint8(outBytes, `${base}_WPS_Signed.pdf`);
+      downloadUint8(outBytes, `${base}_VinaPDF_Signed.pdf`);
       setStatusNotice(isVi ? 'Đã xuất tệp PDF có đủ highlight, ghi chú & chữ ký!' : 'Exported annotated PDF!');
     } catch (err) {
       console.error('Export PDF error:', err);
@@ -519,7 +519,7 @@ export const WpsPdfStudioModal: React.FC<{
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {isVi ? 'WPS PDF Studio Pro · Ghi chú · Ký số · Nén · Chuyển đổi (0đ)' : 'WPS PDF Studio Pro · Annotate · Sign · Compress · Convert'}
+                {isVi ? 'VinaPDF Studio Pro · Ghi chú · Ký số · Nén · Chuyển đổi (0đ)' : 'VinaPDF Studio Pro · Annotate · Sign · Compress · Convert'}
               </h3>
               <p className="text-[11px] text-slate-500">
                 {fileName

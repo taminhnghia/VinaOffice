@@ -63,7 +63,7 @@ export const ExcelCellFormatModal: React.FC<ExcelCellFormatModalProps> = ({
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
               {lang === 'vi'
-                ? 'Tùy biến Kích thước Ô tính (Chuẩn Microsoft Excel)'
+                ? 'Tùy biến Kích thước Ô tính (VinaSheet Pro)'
                 : 'Excel Cell Size & Visibility Manager'}
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">

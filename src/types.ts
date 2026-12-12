@@ -173,6 +173,31 @@ export interface WordDocTab {
   id: string;
   title: string;
   html: string;
+  parentId?: string;
+  icon?: string;
+  updatedAt: number;
+}
+
+export interface WordApprovalSigner {
+  id: string;
+  name: string;
+  role: string;
+  email: string;
+  status: 'pending' | 'approved' | 'rejected';
+  signedAt?: number;
+  note?: string;
+  signatureText?: string;
+}
+
+export interface WordApprovalWorkflow {
+  enabled: boolean;
+  title: string;
+  dueDate: string;
+  autoLockOnApprove: boolean;
+  resetOnEdit: boolean;
+  locked: boolean;
+  contentHash?: string;
+  signers: WordApprovalSigner[];
   updatedAt: number;
 }
 
@@ -244,6 +269,11 @@ export interface WordPayload {
   activeTabId?: string;
   suggestingMode?: boolean;
   pendingSuggestions?: WordInlineSuggestion[];
+  coverImage?: string;
+  summary?: string;
+  collapsibleHeadingsEnabled?: boolean;
+  autoMarkdownEnabled?: boolean;
+  approvalWorkflow?: WordApprovalWorkflow;
 }
 
 export type CellFormatType = 'general' | 'vnd' | 'usd' | 'percent' | 'number' | 'accounting';

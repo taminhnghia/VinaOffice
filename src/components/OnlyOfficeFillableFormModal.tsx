@@ -272,8 +272,8 @@ export const OnlyOfficeFillableFormModal: React.FC<{
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                 {isVi
-                  ? 'Biểu mẫu Khóa khung (OnlyOffice Fillable Form + Chuẩn NĐ 30)'
-                  : 'Locked Fillable Forms Studio (OnlyOffice .oform Style)'}
+                  ? 'Biểu mẫu Khóa khung Điền liệu (.oform + Chuẩn NĐ 30)'
+                  : 'Locked Fillable Forms Studio (.oform)'}
               </h3>
               <p className="text-[11px] text-slate-500">
                 {isVi

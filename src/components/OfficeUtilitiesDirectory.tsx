@@ -13,6 +13,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Command,
+  Database,
   Eraser,
   FileDiff,
   FilePenLine,
@@ -87,7 +88,10 @@ export type UnifiedOfficeToolId =
   | 'money_loan_pro'
   | 'reminder_notes'
   | 'wps_pdf_studio'
-  | 'backup_vault';
+  | 'backup_vault'
+  | 'fillable_form'
+  | 'master_doc'
+  | 'live_vars_ssot';
 
 export type UtilityCategoryKey =
   | 'featured'
@@ -133,11 +137,11 @@ export const ALL_UTILITIES: UtilityCardDef[] = [
     pricing: '0đ',
     icon: FilePenLine,
     iconStyle: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
-    titleVi: 'WPS PDF Studio Pro · Ký số · Nén · Chuyển đổi',
-    titleEn: 'WPS PDF Studio · Annotate · Sign · Compress',
+    titleVi: 'VinaPDF Studio Pro · Ký số · Nén · Chuyển đổi',
+    titleEn: 'VinaPDF Studio Pro · Annotate · Sign · Compress',
     descVi: 'Tô sáng highlight, ghi chú, ký tay, đóng mộc đỏ trực tiếp trên PDF, nén nhẹ & chuyển sang Doc/Sheet.',
     descEn: 'Highlight, add notes, sign & stamp PDFs directly, compress size & convert to VinaDoc/VinaSheet.',
-    keywords: 'wps pdf studio sua pdf ky so dong dau nen pdf chuyen doi pdf sang word excel highlight',
+    keywords: 'pdf studio sua pdf ky so dong dau nen pdf chuyen doi pdf sang word excel highlight',
   },
   {
     id: 'backup_vault',
@@ -146,11 +150,50 @@ export const ALL_UTILITIES: UtilityCardDef[] = [
     pricing: '0đ',
     icon: ShieldCheck,
     iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400',
-    titleVi: 'Két Sao lưu Tự động & Khôi phục (WPS Vault)',
+    titleVi: 'Két Sao lưu Tự động & Khôi phục (Backup Vault)',
     titleEn: 'Auto-Backup & Recovery Vault',
     descVi: 'Tự chụp bản nháp khôi phục cục bộ mỗi 90 giây chống mất bài khi cúp điện, tải .JSON khôi phục.',
     descEn: 'Automatic local recovery snapshots every 90s against power/network loss with 1-click restore.',
     keywords: 'sao luu tu dong khoi phuc backup vault chong mat du lieu lich su ban nhap',
+  },
+  {
+    id: 'fillable_form',
+    category: 'drafting',
+    featured: true,
+    pricing: '0đ',
+    icon: ClipboardCheck,
+    iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+    titleVi: 'Biểu Mẫu Khóa Khung Điền Liệu (.oform)',
+    titleEn: 'Locked Fillable Forms Studio (.oform)',
+    descVi: 'Khóa bố cục NĐ 30 chỉ cho nhập vào ô trống, tự kiểm tra MST/CCCD/SĐT, đọc tiền bằng chữ & gắn VietQR.',
+    descEn: 'Strict fill mode with Tax ID/ID card validation, VND words & live VietQR generation.',
+    keywords: 'bieu mau khoa khung dien lieu form oform nd30 cccd mst vietqr de nghi tam ung',
+  },
+  {
+    id: 'master_doc',
+    category: 'drafting',
+    featured: true,
+    pricing: '0đ',
+    icon: FileStack,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'Master Document — Ghép Hồ Sơ Nhiều Chương',
+    titleEn: 'Master Document Compiler',
+    descVi: 'Gộp nhiều tài liệu VinaDoc thành 1 hồ sơ đồng bộ, tự tạo Trang bìa, Mục lục & Danh mục Bảng/Hình.',
+    descEn: 'Compile multiple VinaDocs into one master dossier with Auto-TOC and Table/Figure indexes.',
+    keywords: 'master document ghep chuong tong hop ho so muc luc danh muc bang hinh',
+  },
+  {
+    id: 'live_vars_ssot',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: Database,
+    iconStyle: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-400',
+    titleVi: 'Kho Biến Dữ Liệu Sống Xuyên Ứng Dụng (SSoT)',
+    titleEn: 'Live Cross-App Variables Hub (SSoT)',
+    descVi: 'Định nghĩa {{TEN_KHACH_HANG}}, {{GIA_TRI_HOP_DONG}} (liên kết ô VinaSheet) → đồng bộ cả Doc/Sheet/Slide 1 chạm.',
+    descEn: 'Define shared {{VARIABLES}} linked to VinaSheet cells and sync all Docs, Sheets & Slides in 1 click.',
+    keywords: 'bien du lieu song single source of truth ssot dong bo xuyen ung dung variable hub',
   },
   // ---- 1. SOẠN THẢO & VĂN THƯ NĐ 30 ----
   {

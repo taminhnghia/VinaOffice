@@ -167,7 +167,7 @@ export const StrictCollabClauseApprovalDrawer: React.FC<{
       {/* Fast vs Strict Co-Editing Mode (OnlyOffice Paradigm) */}
       <div className="p-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 space-y-2">
         <div className="font-semibold text-slate-700 dark:text-slate-300">
-          {isVi ? 'Chế độ Cộng tác (Kiểu OnlyOffice)' : 'Co-Editing Mode (OnlyOffice Style)'}
+          {isVi ? 'Chế độ Cộng tác (Fast / Strict Lock)' : 'Co-Editing Mode (Fast / Strict Lock)'}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           <button
