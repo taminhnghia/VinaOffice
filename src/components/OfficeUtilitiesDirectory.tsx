@@ -15,6 +15,7 @@ import {
   Command,
   Eraser,
   FileDiff,
+  FilePenLine,
   FileStack,
   Filter,
   FolderArchive,
@@ -36,6 +37,7 @@ import {
   Scissors,
   Search,
   Shield,
+  ShieldCheck,
   Stamp,
   Tag,
   X,
@@ -83,7 +85,9 @@ export type UnifiedOfficeToolId =
   | 'gantt_pro'
   | 'debt_reminder'
   | 'money_loan_pro'
-  | 'reminder_notes';
+  | 'reminder_notes'
+  | 'wps_pdf_studio'
+  | 'backup_vault';
 
 export type UtilityCategoryKey =
   | 'featured'
@@ -121,6 +125,32 @@ export const ALL_UTILITIES: UtilityCardDef[] = [
     descVi: 'Hẹn giờ báo chuông, lặp lịch ngày/tuần, ghim ghi chú màu & xuất nhanh ra VinaDoc.',
     descEn: 'Timed chime reminders, recurring schedules, pinned sticky notes & VinaDoc export.',
     keywords: 'nhac lich hen gio bao thuc ghi chu note keep lich hop deadline thong bao',
+  },
+  {
+    id: 'wps_pdf_studio',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ',
+    icon: FilePenLine,
+    iconStyle: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
+    titleVi: 'WPS PDF Studio Pro · Ký số · Nén · Chuyển đổi',
+    titleEn: 'WPS PDF Studio · Annotate · Sign · Compress',
+    descVi: 'Tô sáng highlight, ghi chú, ký tay, đóng mộc đỏ trực tiếp trên PDF, nén nhẹ & chuyển sang Doc/Sheet.',
+    descEn: 'Highlight, add notes, sign & stamp PDFs directly, compress size & convert to VinaDoc/VinaSheet.',
+    keywords: 'wps pdf studio sua pdf ky so dong dau nen pdf chuyen doi pdf sang word excel highlight',
+  },
+  {
+    id: 'backup_vault',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ',
+    icon: ShieldCheck,
+    iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400',
+    titleVi: 'Két Sao lưu Tự động & Khôi phục (WPS Vault)',
+    titleEn: 'Auto-Backup & Recovery Vault',
+    descVi: 'Tự chụp bản nháp khôi phục cục bộ mỗi 90 giây chống mất bài khi cúp điện, tải .JSON khôi phục.',
+    descEn: 'Automatic local recovery snapshots every 90s against power/network loss with 1-click restore.',
+    keywords: 'sao luu tu dong khoi phuc backup vault chong mat du lieu lich su ban nhap',
   },
   // ---- 1. SOẠN THẢO & VĂN THƯ NĐ 30 ----
   {

@@ -165,11 +165,14 @@ import {
   exportMailMergeToZip,
   exportWordPaginatedPdf,
   exportWordToDocx,
+  exportWordToLongImage,
   importDocxToHtml,
   printDocumentReliable,
   resolveWordMarginsCm,
   sanitizeFilename,
 } from '../utils/officeIO';
+import { WpsParagraphToolbox } from './WpsParagraphToolbox';
+import { ExportLongImageZaloModal } from './WpsBackupAndLongImageModal';
 import { WordFloatingLayer } from './WordFloatingLayer';
 import {
   MailMergeModal,
@@ -360,6 +363,7 @@ interface WordEditorProps {
   onLocationChange?: (label: string) => void;
   showAiPanel: boolean;
   onCloseAiPanel: () => void;
+  eyeCareOn?: boolean;
 }
 
 type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'mailings' | 'review' | 'view' | 'help';
@@ -393,6 +397,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   onLocationChange,
   showAiPanel,
   onCloseAiPanel,
+  eyeCareOn = false,
 }) => {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const pagePaperRef = useRef<HTMLDivElement | null>(null);
@@ -606,6 +611,89 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showSmartChipsModal, setShowSmartChipsModal] = useState(false);
   const [showDocTabsSidebar, setShowDocTabsSidebar] = useState(false);
   const [showSuggestingDrawer, setShowSuggestingDrawer] = useState(false);
+  const [showLongImageModal, setShowLongImageModal] = useState(false);
+  const [wpsToolboxEnabled, setWpsToolboxEnabled] = useState(true);
+  const [wpsToolboxTopPx, setWpsToolboxTopPx] = useState<number | null>(null);
+  const activeParaBlockRef = useRef<HTMLElement | null>(null);
+
+  const updateWpsParagraphAnchor = () => {
+    if (!wpsToolboxEnabled || !editorRef.current || !pagePaperRef.current) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    let node: Node | null = sel.anchorNode;
+    while (node && node !== editorRef.current) {
+      if (
+        node.nodeType === Node.ELEMENT_NODE &&
+        ['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'LI', 'BLOCKQUOTE'].includes((node as HTMLElement).tagName) &&
+        node.parentNode === editorRef.current
+      ) {
+        const block = node as HTMLElement;
+        activeParaBlockRef.current = block;
+        const paperRect = pagePaperRef.current.getBoundingClientRect();
+        const blockRect = block.getBoundingClientRect();
+        setWpsToolboxTopPx(Math.max(18, Math.round(blockRect.top - paperRect.top)));
+        return;
+      }
+      node = node.parentNode;
+    }
+  };
+
+  const getActiveBlockOrFirst = (): HTMLElement | null => {
+    if (activeParaBlockRef.current && editorRef.current?.contains(activeParaBlockRef.current)) {
+      return activeParaBlockRef.current;
+    }
+    return (editorRef.current?.firstElementChild as HTMLElement | null) || null;
+  };
+
+  const handleMoveActiveBlock = (dir: -1 | 1) => {
+    const block = getActiveBlockOrFirst();
+    if (!block || !editorRef.current) return;
+    if (dir === -1 && block.previousElementSibling) {
+      editorRef.current.insertBefore(block, block.previousElementSibling);
+      syncFromDom();
+      window.setTimeout(updateWpsParagraphAnchor, 20);
+    } else if (dir === 1 && block.nextElementSibling) {
+      editorRef.current.insertBefore(block.nextElementSibling, block);
+      syncFromDom();
+      window.setTimeout(updateWpsParagraphAnchor, 20);
+    }
+  };
+
+  const handleCleanEmptyLinesWps = () => {
+    if (!editorRef.current) return;
+    let removed = 0;
+    Array.from(editorRef.current.children).forEach((child) => {
+      const el = child as HTMLElement;
+      const isBlank =
+        (el.tagName === 'P' || el.tagName === 'DIV') &&
+        !el.querySelector('img, table, hr, svg') &&
+        (el.textContent || '').replace(/\u00a0/g, '').trim() === '';
+      if (isBlank && editorRef.current && editorRef.current.children.length > 1) {
+        el.remove();
+        removed += 1;
+      }
+    });
+    syncFromDom();
+    notify(
+      lang === 'vi'
+        ? removed > 0
+          ? `Đã dọn sạch ${removed} dòng trống thừa (WPS Smart Clean)!`
+          : 'Tài liệu đã gọn, không có dòng trống thừa.'
+        : removed > 0
+        ? `Cleaned ${removed} empty lines!`
+        : 'No extra empty lines found.'
+    );
+  };
+
+  const handleToggleActiveBlockCase = () => {
+    const block = getActiveBlockOrFirst();
+    if (!block) return;
+    const txt = block.textContent || '';
+    if (!txt.trim()) return;
+    const isAllUpper = txt === txt.toUpperCase() && txt !== txt.toLowerCase();
+    block.textContent = isAllUpper ? txt.charAt(0).toUpperCase() + txt.slice(1).toLowerCase() : txt.toUpperCase();
+    syncFromDom();
+  };
 
   const resolvedDocTabs: WordDocTab[] = useMemo(() => {
     if (payload.docTabs && payload.docTabs.length > 0) return payload.docTabs;
@@ -4350,14 +4438,17 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       ? 'max-w-[816px]'
       : 'max-w-[794px]';
 
+  const effectivePageColor = eyeCareOn ? 'eye_green' : payload.pageColor;
   const pageBgClass =
-    payload.pageColor === 'ivory'
+    effectivePageColor === 'eye_green'
+      ? 'bg-[#E3EDCD] text-[#1f2e1d]'
+      : effectivePageColor === 'ivory'
       ? 'bg-[#FDFBF5] text-stone-900'
-      : payload.pageColor === 'sky'
+      : effectivePageColor === 'sky'
       ? 'bg-[#F3F8FF] text-slate-900'
-      : payload.pageColor === 'sepia'
+      : effectivePageColor === 'sepia'
       ? 'bg-[#F7EFE1] text-[#3B2F2F]'
-      : payload.pageColor === 'dark'
+      : effectivePageColor === 'dark'
       ? 'bg-slate-900 text-slate-100'
       : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100';
 
@@ -4691,6 +4782,17 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 <button type="button" onClick={() => exportDocument('pdf')} className="w-full text-left px-3 py-2 text-xs hover:bg-emerald-50 dark:hover:bg-slate-800 flex items-center justify-between font-semibold text-emerald-700 dark:text-emerald-400">
                   <span>Xuất PDF trực tiếp (.pdf)</span>
                   <span className="text-[10px] opacity-75">In ấn</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowExportMenu(false);
+                    setShowLongImageModal(true);
+                  }}
+                  className="w-full text-left px-3 py-2 text-xs hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-between font-semibold text-indigo-700 dark:text-indigo-400"
+                >
+                  <span>{lang === 'vi' ? 'Xuất Ảnh Dài gửi Zalo (.png)' : 'Export Long Image (.png)'}</span>
+                  <span className="text-[10px] opacity-75">WPS</span>
                 </button>
                 <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                 <button type="button" onClick={() => exportDocument('doc')} className="w-full text-left px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800">
@@ -7270,6 +7372,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               {(
                 [
                   { id: 'white', bg: '#ffffff', title: 'Trắng sáng' },
+                  { id: 'eye_green', bg: '#E3EDCD', title: 'Xanh đậu Bảo vệ mắt (WPS)' },
                   { id: 'ivory', bg: '#FDFBF5', title: 'Kem ngà' },
                   { id: 'sky', bg: '#F3F8FF', title: 'Xanh dịu mắt' },
                   { id: 'sepia', bg: '#F7EFE1', title: 'Sepia cổ điển' },
@@ -7290,6 +7393,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 />
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setWpsToolboxEnabled((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
+                wpsToolboxEnabled
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 font-semibold'
+                  : 'border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Hiện hộp công cụ đoạn văn nổi kiểu WPS khi bấm vào đoạn văn' : 'Toggle floating WPS Paragraph Toolbox'}
+            >
+              <span>{lang === 'vi' ? 'Hộp đoạn văn WPS' : 'WPS Para Box'}</span>
+            </button>
 
             {/* Show Group (Ruler · Gridlines · Navigation Pane · Formatting Marks · Line Numbers) */}
             <button
@@ -8238,6 +8354,29 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 </div>
               )}
 
+              {/* WPS Floating Paragraph Smart Toolbox */}
+              {wpsToolboxEnabled && wpsToolboxTopPx !== null && !isDocLocked && (
+                <WpsParagraphToolbox
+                  lang={lang}
+                  topPx={wpsToolboxTopPx}
+                  lineSpacing={payload.lineSpacing || 1.5}
+                  onChangeLineSpacing={(val) => onChange({ ...payload, lineSpacing: val })}
+                  onIndent={() => exec('indent')}
+                  onOutdent={() => exec('outdent')}
+                  onToggleSpaceAfter={() =>
+                    onChange({
+                      ...payload,
+                      paragraphSpaceAfterPt: (payload.paragraphSpaceAfterPt ?? 6) > 2 ? 0 : 8,
+                    })
+                  }
+                  onMoveBlockUp={() => handleMoveActiveBlock(-1)}
+                  onMoveBlockDown={() => handleMoveActiveBlock(1)}
+                  onCleanEmptyLines={handleCleanEmptyLinesWps}
+                  onToggleBlockUppercase={handleToggleActiveBlockCase}
+                  onClose={() => setWpsToolboxTopPx(null)}
+                />
+              )}
+
               {/* Interactive Rich Text Canvas with Faded Ghost Placeholder & True Centimeter Margins */}
               <div className="relative z-10">
                 {isEditorEmpty && !isComposing && objects.length === 0 && (
@@ -8285,8 +8424,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   onInput={() => {
                     syncFromDom();
                     detectSlashCommandAtCaret();
+                    updateWpsParagraphAnchor();
                   }}
-                  onClick={handleCanvasClick}
+                  onClick={(e) => {
+                    handleCanvasClick(e);
+                    window.setTimeout(updateWpsParagraphAnchor, 15);
+                  }}
                   onDoubleClick={handleCanvasDoubleClick}
                   onMouseMove={handleCanvasMouseMove}
                   onMouseDown={handleCanvasMouseDown}
@@ -8319,6 +8462,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   }}
                   onKeyUp={() => {
                     saveSelection();
+                    updateWpsParagraphAnchor();
                     const sel = window.getSelection();
                     const anchorEl =
                       sel?.anchorNode?.nodeType === Node.ELEMENT_NODE
@@ -10796,6 +10940,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             notify(lang === 'vi' ? 'Đã chèn Smart Chip / Khối nội dung vào VinaDoc!' : 'Inserted Smart Chip!');
           }}
           onClose={() => setShowSmartChipsModal(false)}
+        />
+      )}
+
+      {showLongImageModal && (
+        <ExportLongImageZaloModal
+          lang={lang}
+          docTitle={title}
+          onExportLongImage={async (opts) => {
+            const currentHtml = editorRef.current?.innerHTML ?? payload.html;
+            await exportWordToLongImage(title, { ...payload, html: currentHtml }, opts);
+            notify(lang === 'vi' ? 'Đã tải Ảnh Dài tối ưu gửi Zalo thành công!' : 'Long image exported!');
+          }}
+          onClose={() => setShowLongImageModal(false)}
         />
       )}
     </div>

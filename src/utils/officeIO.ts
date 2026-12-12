@@ -431,6 +431,67 @@ export async function exportWordPaginatedPdf(
   downloadBlob(pdf.output('blob'), `${sanitizeFilename(title, 'VinaOffice_Word')}.pdf`);
 }
 
+/**
+ * WPS-style Export Long Image for Zalo / Mobile: renders the full document into one crisp vertical PNG/JPEG.
+ */
+export async function exportWordToLongImage(
+  title: string,
+  payload: WordPayload,
+  options: { includeHeaderFooter?: boolean; quality?: 'standard' | 'hd'; format?: 'png' | 'jpeg' } = {}
+): Promise<void> {
+  const { includeHeaderFooter = true, quality = 'hd', format = 'png' } = options;
+  const stage = document.createElement('div');
+  stage.style.position = 'fixed';
+  stage.style.left = '-99999px';
+  stage.style.top = '0';
+  stage.style.width = '794px';
+  stage.style.background = payload.pageColor === 'eye_green' ? '#E3EDCD' : '#ffffff';
+  stage.style.color = '#0f172a';
+  stage.style.fontFamily =
+    payload.fontFamily === 'sans'
+      ? '"Plus Jakarta Sans", sans-serif'
+      : payload.fontFamily === 'serif'
+      ? 'Lora, Georgia, serif'
+      : payload.fontFamily || '"Times New Roman", serif';
+  stage.style.padding = '36px 48px';
+  stage.style.boxSizing = 'border-box';
+  stage.style.lineHeight = String(payload.lineSpacing || 1.5);
+
+  const safeTitle = title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const headerHtml = includeHeaderFooter
+    ? `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #cbd5e1;padding-bottom:10px;margin-bottom:20px;font-family:sans-serif;font-size:12px;color:#475569;">
+        <strong style="color:#0f172a;font-size:14px;">${safeTitle}</strong>
+        <span>VinaOffice AI · ${new Date().toLocaleDateString('vi-VN')}</span>
+       </div>`
+    : '';
+  const footerHtml = includeHeaderFooter
+    ? `<div style="margin-top:28px;padding-top:10px;border-top:1px solid #e2e8f0;font-family:sans-serif;font-size:11px;color:#64748b;text-align:center;">
+        Xuất ảnh dài tối ưu Zalo/Mobile từ VinaOffice AI
+       </div>`
+    : '';
+
+  stage.innerHTML = `${headerHtml}<div style="font-size:14px;">${payload.html || '<p></p>'}</div>${footerHtml}`;
+  document.body.appendChild(stage);
+
+  try {
+    const canvas = await html2canvas(stage, {
+      scale: quality === 'hd' ? 2 : 1.4,
+      useCORS: true,
+      backgroundColor: payload.pageColor === 'eye_green' ? '#E3EDCD' : '#ffffff',
+      logging: false,
+    });
+    const mime = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), mime, format === 'jpeg' ? 0.9 : 1.0)
+    );
+    if (blob) {
+      downloadBlob(blob, `${sanitizeFilename(title, 'VinaOffice_LongImage')}.${format === 'jpeg' ? 'jpg' : 'png'}`);
+    }
+  } finally {
+    stage.remove();
+  }
+}
+
 function dataUrlToUint8Array(dataUrl: string): { bytes: Uint8Array; type: 'png' | 'jpg' } | null {
   try {
     const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);

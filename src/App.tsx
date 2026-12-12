@@ -211,6 +211,18 @@ import {
 } from './components/ScheduleReminderNotesModal';
 import { importLocalFileToDocument } from './utils/officeIO';
 import { extractLinkedChartFromDoc } from './components/GoogleSlidesWorkspaceWidgets';
+import { WpsMultiTabBar, WpsSplitDocumentPane } from './components/WpsMultiTabBar';
+import {
+  EyeRestBreakBanner,
+  useEyeCareMode,
+  WpsEyeCareControl,
+} from './components/WpsEyeCareBar';
+import { WpsPdfStudioModal } from './components/WpsPdfStudioModal';
+import {
+  saveBackupSnapshotToVault,
+  WpsAutoBackupVaultModal,
+  type LocalBackupSnapshot,
+} from './components/WpsBackupAndLongImageModal';
 
 type MainSection =
   | 'landing'
@@ -348,6 +360,16 @@ function VinaOfficeApp() {
     | null
   >(null);
   const [showReminderNotesModal, setShowReminderNotesModal] = useState(false);
+  const [showWpsPdfStudio, setShowWpsPdfStudio] = useState(false);
+  const [showBackupVault, setShowBackupVault] = useState(false);
+  const [openTabIds, setOpenTabIds] = useState<string[]>(() =>
+    loadJson<string[]>('vinaoffice_open_tabs_v1', [])
+  );
+  const [pinnedTabIds, setPinnedTabIds] = useState<string[]>(() =>
+    loadJson<string[]>('vinaoffice_pinned_tabs_v1', [])
+  );
+  const [splitDocId, setSplitDocId] = useState<string | null>(null);
+  const eyeCare = useEyeCareMode();
   const [localImportBusy, setLocalImportBusy] = useState(false);
   const [localImportNotice, setLocalImportNotice] = useState<string | null>(null);
   const localFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1790,6 +1812,35 @@ function VinaOfficeApp() {
         },
       },
       {
+        id: 'tool_wps_pdf_studio',
+        group: 'tools',
+        label: isVi ? 'WPS PDF Studio Pro · Ký số · Highlight · Nén · Chuyển đổi (0đ)' : 'WPS PDF Studio Pro · Sign · Compress · Convert',
+        keywords: 'wps pdf studio ky so highlight dong dau nen pdf chuyen doi word excel',
+        subtitle: isVi ? 'Chỉnh sửa, ký tay, đóng mộc đỏ, nén PDF & xuất VinaDoc/VinaSheet' : 'Annotate, sign, stamp, compress & convert PDF locally',
+        onRun: () => setShowWpsPdfStudio(true),
+      },
+      {
+        id: 'tool_backup_vault',
+        group: 'tools',
+        label: isVi ? 'Két Sao lưu Tự động & Khôi phục (WPS Backup Vault)' : 'Auto-Backup & Recovery Vault',
+        keywords: 'sao luu backup khoi phuc vault lich su ban nhap chong mat du lieu',
+        subtitle: isVi ? 'Khôi phục bản nháp tự động mỗi 90 giây & tải tệp sao lưu .JSON' : 'Restore 90s auto-snapshots & export .JSON backups',
+        onRun: () => setShowBackupVault(true),
+      },
+      {
+        id: 'set_eye_care',
+        group: 'settings',
+        label: isVi
+          ? eyeCare.eyeCareOn
+            ? 'Tắt chế độ Bảo vệ mắt (WPS Eye Care)'
+            : 'Bật chế độ Bảo vệ mắt nền xanh dịu (WPS Eye Care)'
+          : eyeCare.eyeCareOn
+          ? 'Disable WPS Eye Protection Mode'
+          : 'Enable WPS Eye Protection Mode',
+        keywords: 'bao ve mat eye care xanh diu nghi mat wps',
+        onRun: () => eyeCare.toggleEyeCare(),
+      },
+      {
         id: 'set_theme',
         group: 'settings',
         label: isVi ? (darkMode ? 'Chuyển giao diện Sáng' : 'Chuyển giao diện Tối') : darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode',
@@ -1804,7 +1855,92 @@ function VinaOfficeApp() {
         onRun: () => setLang((l) => (l === 'vi' ? 'en' : 'vi')),
       },
     ];
-  }, [lang, darkMode, activeDoc]);
+  }, [lang, darkMode, activeDoc, eyeCare.eyeCareOn]);
+
+  // WPS All-in-One Multi-Tab persistence & automatic tab tracking
+  useEffect(() => {
+    if (!activeDocId) return;
+    setOpenTabIds((prev) => {
+      if (prev.includes(activeDocId)) return prev;
+      const next = [...prev, activeDocId].slice(-12);
+      try {
+        localStorage.setItem('vinaoffice_open_tabs_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, [activeDocId]);
+
+  const openTabDocs = useMemo(
+    () =>
+      openTabIds
+        .map((id) => allDocs.find((d) => d.id === id))
+        .filter((d): d is OfficeDocument => Boolean(d)),
+    [openTabIds, allDocs]
+  );
+
+  const handleCloseTab = (docId: string) => {
+    setOpenTabIds((prev) => {
+      const next = prev.filter((id) => id !== docId);
+      try {
+        localStorage.setItem('vinaoffice_open_tabs_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      if (activeDocId === docId) {
+        const remainingValid = next.filter((id) => allDocs.some((d) => d.id === id));
+        setActiveDocId(remainingValid.length > 0 ? remainingValid[remainingValid.length - 1] : null);
+      }
+      return next;
+    });
+    if (splitDocId === docId) setSplitDocId(null);
+  };
+
+  const handleTogglePinTab = (docId: string) => {
+    setPinnedTabIds((prev) => {
+      const next = prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId];
+      try {
+        localStorage.setItem('vinaoffice_pinned_tabs_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // WPS Auto-Backup Vault: silent local recovery snapshot every 90s while editing
+  useEffect(() => {
+    if (!activeDoc) return;
+    const id = window.setInterval(() => {
+      saveBackupSnapshotToVault(activeDoc, 'auto');
+    }, 90_000);
+    return () => window.clearInterval(id);
+  }, [activeDoc]);
+
+  const handleRestoreFromBackupVault = async (snap: LocalBackupSnapshot) => {
+    const existing = allDocs.find((d) => d.id === snap.docId);
+    if (existing) {
+      setActiveDocId(existing.id);
+      if (user) {
+        const restored = { ...existing, payload: snap.payload, updatedAt: Date.now() };
+        setCloudDocs((prev) => prev.map((d) => (d.id === restored.id ? restored : d)));
+        if (isOnline) {
+          updateCloudDocument(restored, user, restored.ownerId === user.uid).catch(() => undefined);
+        }
+      } else {
+        setLocalDocs((prev) =>
+          prev.map((d) => (d.id === existing.id ? { ...d, payload: snap.payload, updatedAt: Date.now() } : d))
+        );
+      }
+      setLocalImportNotice(
+        lang === 'vi' ? `Đã khôi phục "${snap.docTitle}" từ két sao lưu!` : `Restored "${snap.docTitle}"!`
+      );
+      window.setTimeout(() => setLocalImportNotice(null), 3500);
+    } else {
+      await handleCreateCustomDoc(snap.docType, `${snap.docTitle} (Khôi phục)`, snap.payload, 'Khôi phục WPS Vault');
+    }
+  };
 
   const sharedQuickModals = (
     <>
@@ -1853,6 +1989,33 @@ function VinaOfficeApp() {
           reminder={dueReminder}
           onSnooze={() => snoozeDue(10)}
           onDismiss={dismissDue}
+        />
+      )}
+
+      {eyeCare.breakDue && <EyeRestBreakBanner lang={lang} onDismiss={eyeCare.dismissBreak} />}
+
+      {showWpsPdfStudio && (
+        <WpsPdfStudioModal
+          lang={lang}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'WPS PDF Studio')
+          }
+          onCreateExcelDoc={(sheetTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', sheetTitle, excelPayload, folder || 'WPS PDF Studio')
+          }
+          onClose={() => setShowWpsPdfStudio(false)}
+        />
+      )}
+
+      {showBackupVault && (
+        <WpsAutoBackupVaultModal
+          lang={lang}
+          activeDoc={activeDoc}
+          onRestoreSnapshot={handleRestoreFromBackupVault}
+          onManualBackupNow={() => {
+            if (activeDoc) saveBackupSnapshotToVault(activeDoc, 'manual');
+          }}
+          onClose={() => setShowBackupVault(false)}
         />
       )}
 
@@ -2269,6 +2432,14 @@ function VinaOfficeApp() {
       setShowReminderNotesModal(true);
       return;
     }
+    if (toolId === 'wps_pdf_studio') {
+      setShowWpsPdfStudio(true);
+      return;
+    }
+    if (toolId === 'backup_vault') {
+      setShowBackupVault(true);
+      return;
+    }
     setProOfficeModal(toolId);
   };
 
@@ -2277,8 +2448,39 @@ function VinaOfficeApp() {
     const meta = docAccent(activeDoc.type);
     const TypeIconComp = meta.icon;
 
+    const splitDoc = splitDocId ? allDocs.find((d) => d.id === splitDocId) || null : null;
+
     return (
-      <div className="h-screen w-full max-w-full flex flex-col bg-slate-50 dark:bg-slate-950 overflow-hidden">
+      <div
+        className={`h-screen w-full max-w-full flex flex-col overflow-hidden ${
+          eyeCare.eyeCareOn ? 'bg-[#EDF4DF] dark:bg-slate-950' : 'bg-slate-50 dark:bg-slate-950'
+        }`}
+      >
+        {/* WPS All-in-One Multi-Document Tab Bar */}
+        <WpsMultiTabBar
+          lang={lang}
+          openTabs={openTabDocs.length > 0 ? openTabDocs : [activeDoc]}
+          activeDocId={activeDoc.id}
+          pinnedTabIds={pinnedTabIds}
+          splitDocId={splitDoc?.id || null}
+          onSelectTab={async (docId) => {
+            if (docId === activeDoc.id) return;
+            await flushPendingCloudSave();
+            setActiveDocId(docId);
+          }}
+          onCloseTab={handleCloseTab}
+          onTogglePinTab={handleTogglePinTab}
+          onToggleSplitView={(docId) => setSplitDocId(docId ?? null)}
+          onCreateDoc={handleCreateDoc}
+          onOpenLocalFile={triggerOpenLocalFile}
+          onGoHome={async () => {
+            await flushPendingCloudSave();
+            setActiveDocId(null);
+            setShowAiPanel(false);
+            setCollabTab(null);
+          }}
+        />
+
         {/* Clean Single-Row Studio Header (Compact & Overflow-Safe on Mobile) */}
         <header className="no-print h-12 sm:h-14 px-2 sm:px-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 sm:gap-3 shrink-0 w-full max-w-full overflow-hidden">
           <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
@@ -2368,6 +2570,27 @@ function VinaOfficeApp() {
             >
               <FolderUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{lang === 'vi' ? 'Mở tệp' : 'Open'}</span>
+            </button>
+
+            <WpsEyeCareControl
+              lang={lang}
+              eyeCareOn={eyeCare.eyeCareOn}
+              timerActive={eyeCare.timerActive}
+              intervalMins={eyeCare.intervalMins}
+              secondsLeft={eyeCare.secondsLeft}
+              onToggleEyeCare={eyeCare.toggleEyeCare}
+              onToggleTimer={() => eyeCare.setTimerActive((v) => !v)}
+              onChangeInterval={eyeCare.changeInterval}
+              onResetTimer={eyeCare.resetTimer}
+            />
+
+            <button
+              type="button"
+              onClick={() => setShowBackupVault(true)}
+              className="hidden lg:flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap"
+              title={lang === 'vi' ? 'Két Sao lưu Tự động & Khôi phục (WPS Backup Vault)' : 'Auto-Backup & Recovery Vault'}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
             </button>
 
             <button
@@ -2514,6 +2737,7 @@ function VinaOfficeApp() {
               onLocationChange={collab.sendLocation}
               showAiPanel={showAiPanel}
               onCloseAiPanel={() => setShowAiPanel(false)}
+              eyeCareOn={eyeCare.eyeCareOn}
             />
           )}
 
@@ -2550,6 +2774,20 @@ function VinaOfficeApp() {
               onLocationChange={collab.sendLocation}
               showAiPanel={showAiPanel}
               onCloseAiPanel={() => setShowAiPanel(false)}
+            />
+          )}
+
+          {splitDoc && (
+            <WpsSplitDocumentPane
+              lang={lang}
+              doc={splitDoc}
+              allDocs={allDocs}
+              onChangeDoc={(id) => setSplitDocId(id)}
+              onPromoteToMain={(id) => {
+                setSplitDocId(activeDoc.id);
+                setActiveDocId(id);
+              }}
+              onClose={() => setSplitDocId(null)}
             />
           )}
 
@@ -3038,6 +3276,17 @@ function VinaOfficeApp() {
                 <span>{lang === 'vi' ? 'Góp ý' : 'Feedback'}</span>
               </button>
             )}
+            <WpsEyeCareControl
+              lang={lang}
+              eyeCareOn={eyeCare.eyeCareOn}
+              timerActive={eyeCare.timerActive}
+              intervalMins={eyeCare.intervalMins}
+              secondsLeft={eyeCare.secondsLeft}
+              onToggleEyeCare={eyeCare.toggleEyeCare}
+              onToggleTimer={() => eyeCare.setTimerActive((v) => !v)}
+              onChangeInterval={eyeCare.changeInterval}
+              onResetTimer={eyeCare.resetTimer}
+            />
             <button
               type="button"
               onClick={() => setShowReminderNotesModal(true)}

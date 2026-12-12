@@ -205,7 +205,7 @@ export interface WordPayload {
   viewMode?: WordViewMode;
   showGridlines?: boolean;
   highlightMergeFields?: boolean;
-  pageColor?: 'white' | 'ivory' | 'sky' | 'sepia' | 'dark';
+  pageColor?: 'white' | 'ivory' | 'sky' | 'sepia' | 'eye_green' | 'dark';
   pageBorder?: 'none' | 'thin' | 'double' | 'shadow' | 'dashed' | 'ornate';
   pageBorderColor?: string;
   tabStops?: WordTabStop[];
