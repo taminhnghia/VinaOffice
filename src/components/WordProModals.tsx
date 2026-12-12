@@ -924,52 +924,73 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
     }
   };
 
-  const launchLiveRecognitionSession = () => {
+  const launchLiveRecognitionSession = (explicitLang?: 'auto' | 'vi-VN' | 'en-US') => {
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) return false;
 
+    // Abort any stale instance cleanly before creating a fresh one
+    try {
+      recognitionRef.current?.abort?.();
+    } catch {
+      // ignore
+    }
+    recognitionRef.current = null;
+
     const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-    const isMobileOrSafari =
-      /Android|iPhone|iPad|iPod/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|Edg/i.test(ua));
+    const isAndroidOrIos = /Android|iPhone|iPad|iPod/i.test(ua);
+    const chosenLang = explicitLang || dictLang;
 
     try {
       const rec = new SpeechRec();
-      rec.lang = dictLang === 'en-US' ? 'en-US' : 'vi-VN';
-      // On Android Chrome & Safari, continuous=false + clean restart avoids dropped/duplicated words
-      rec.continuous = !isMobileOrSafari;
+      rec.lang = chosenLang === 'en-US' ? 'en-US' : 'vi-VN';
+      // Desktop Chrome/Edge/Safari works best with continuous=true; mobile restarts smoothly per utterance
+      rec.continuous = !isAndroidOrIos;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
 
       let receivedAnyAudio = false;
+      let lastFinalIdx = -1;
 
-      rec.onaudiostart = () => {
-        receivedAnyAudio = true;
+      rec.onstart = () => {
+        if (recognitionRef.current !== rec) return;
+        setIsListening(true);
         setStatusMsg(
           lang === 'vi'
-            ? 'Micro đã sẵn sàng — hãy nói tự nhiên (nói "xuống dòng", "dấu chấm", "dấu phẩy").'
+            ? 'Micro đã bật — hãy nói tự nhiên (hỗ trợ nói "xuống dòng", "dấu chấm", "dấu phẩy").'
             : 'Microphone active — speak naturally.'
         );
       };
 
+      rec.onaudiostart = () => {
+        if (recognitionRef.current !== rec) return;
+        receivedAnyAudio = true;
+      };
+
       rec.onspeechstart = () => {
+        if (recognitionRef.current !== rec) return;
+        receivedAnyAudio = true;
         setStatusMsg(
-          lang === 'vi' ? 'Đang ghi nhận giọng nói của bạn...' : 'Capturing your voice...'
+          lang === 'vi' ? 'Đang nghe & chuyển giọng nói thành văn bản...' : 'Listening & converting speech...'
         );
       };
 
       rec.onresult = (event: any) => {
+        if (recognitionRef.current !== rec) return;
+        receivedAnyAudio = true;
         let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        const startIdx = Math.max(event.resultIndex || 0, lastFinalIdx + 1);
+        for (let i = startIdx; i < event.results.length; i++) {
           const resItem = event.results[i];
           const transcript = String(resItem?.[0]?.transcript || '');
           if (!transcript) continue;
           if (resItem.isFinal) {
+            lastFinalIdx = i;
             interimTextRef.current = '';
             commitDictatedText(transcript);
             setStatusMsg(
               lang === 'vi'
-                ? 'Đã ghi nhận & chèn chữ vào văn bản! Tiếp tục nói hoặc bấm "Dừng nghe".'
-                : 'Captured & inserted into document! Keep speaking or click Stop.'
+                ? 'Đã chèn chữ vào tài liệu! Tiếp tục nói hoặc bấm "Dừng nghe".'
+                : 'Inserted into document! Keep speaking or click Stop.'
             );
           } else {
             interim += transcript;
@@ -980,12 +1001,13 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       };
 
       rec.onerror = (ev: any) => {
+        if (recognitionRef.current !== rec) return;
         const errCode = String(ev?.error || '');
         if (errCode === 'no-speech') {
           setStatusMsg(
             lang === 'vi'
-              ? 'Chưa nghe thấy tiếng nói — hãy nói to & rõ hơn gần micro...'
-              : 'No speech heard yet — please speak closer to the mic...'
+              ? 'Micro đang mở nhưng chưa nghe tiếng nói — hãy nói to & gần micro hơn...'
+              : 'Mic is open — please speak louder or closer to the mic...'
           );
           return;
         }
@@ -1003,29 +1025,29 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
           setMode('ai');
           setStatusMsg(
             lang === 'vi'
-              ? 'Trình duyệt tạm gián đoạn nhận diện trực tiếp — đã tự chuyển sang chế độ "Ghi âm AI"!'
-              : 'Live Speech unavailable here — switched automatically to AI Recording!'
+              ? 'Trình duyệt không kết nối được dịch vụ giọng nói trực tiếp — đã chuyển sang "Ghi âm AI". Bấm "Bắt đầu nói" ngay để ghi âm!'
+              : 'Browser Live Speech unavailable — switched to AI Record. Click Start to record!'
           );
-          void startAiRecording();
           return;
         }
         setStatusMsg(
           errCode === 'not-allowed'
             ? lang === 'vi'
-              ? `Trình duyệt đang chặn Micro trên ${window.location.hostname}. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ → Cho phép Microphone rồi thử lại!`
+              ? `Trình duyệt đang chặn Micro trên ${window.location.hostname}. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ → Cho phép Microphone rồi bấm "Bắt đầu nói"!`
               : `Microphone blocked on ${window.location.hostname}. Click the lock icon in the address bar and allow Microphone.`
             : errCode === 'audio-capture'
             ? lang === 'vi'
-              ? 'Không tìm thấy thiết bị Micro đang hoạt động. Hãy kiểm tra lại tai nghe/micro trên máy.'
+              ? 'Không tìm thấy thiết bị Micro đang hoạt động (hoặc ứng dụng khác đang chiếm micro). Hãy kiểm tra lại micro trên máy.'
               : 'No active microphone detected. Please check your input device.'
             : lang === 'vi'
-            ? `Nhận diện trực tiếp gián đoạn (${errCode}). Hãy thử lại hoặc bấm sang "Ghi âm AI".`
+            ? `Nhận diện trực tiếp tạm dừng (${errCode}). Bấm "Bắt đầu nói" để thử lại hoặc chuyển sang "Ghi âm AI".`
             : `Speech error (${errCode}). Retry or switch to AI Record mode.`
         );
       };
 
       rec.onend = () => {
-        // Flush any spoken interim words that Chrome hadn't finalized before ending the turn!
+        if (recognitionRef.current !== rec) return;
+        // Flush any spoken interim words that browser hadn't finalized before ending the turn
         if (interimTextRef.current.trim()) {
           flushPendingInterim();
         }
@@ -1033,12 +1055,12 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
           clearRestartTimer();
           restartTimerRef.current = setTimeout(() => {
             if (!wantListeningRef.current) return;
-            const restarted = launchLiveRecognitionSession();
+            const restarted = launchLiveRecognitionSession(chosenLang);
             if (!restarted) {
               wantListeningRef.current = false;
               setIsListening(false);
             }
-          }, receivedAnyAudio ? 160 : 350);
+          }, receivedAnyAudio ? 180 : 420);
           return;
         }
         wantListeningRef.current = false;
@@ -1046,6 +1068,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       };
 
       recognitionRef.current = rec;
+      // Start synchronously within click gesture so Safari/Chrome never reject or lock the mic twice
       rec.start();
       return true;
     } catch {
@@ -1053,11 +1076,11 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
     }
   };
 
-  const toggleLiveSpeech = async () => {
+  const toggleLiveSpeech = () => {
     if (isListening || wantListeningRef.current) {
       wantListeningRef.current = false;
       clearRestartTimer();
-      // Commit any interim words right away so nothing spoken is lost on Stop!
+      // Commit any interim words right away so nothing spoken is lost on Stop
       flushPendingInterim();
       try {
         recognitionRef.current?.stop?.();
@@ -1084,35 +1107,15 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       return;
     }
 
-    // Explicitly warm up microphone permission first so Chrome/Edge/Safari never silently hangs on SpeechRecognition
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      try {
-        const probeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        probeStream.getTracks().forEach((t) => t.stop());
-      } catch (permErr) {
-        const name = (permErr as { name?: string })?.name || '';
-        setStatusMsg(
-          name === 'NotAllowedError' || name === 'PermissionDeniedError'
-            ? lang === 'vi'
-              ? `Vui lòng bấm biểu tượng ổ khóa trên thanh địa chỉ (${window.location.hostname}) → Cho phép Microphone rồi bấm "Bắt đầu nói" lại!`
-              : `Please allow Microphone permission for ${window.location.hostname} in the address bar.`
-            : lang === 'vi'
-            ? 'Không tìm thấy Micro khả dụng trên thiết bị này. Hãy kiểm tra lại kết nối micro.'
-            : 'No microphone available on this device.'
-        );
-        return;
-      }
-    }
-
     wantListeningRef.current = true;
     setIsListening(true);
     setStatusMsg(
       lang === 'vi'
-        ? 'Đang mở Micro nhận diện trực tiếp... Hãy bắt đầu nói.'
+        ? 'Đang bật Micro nhận diện trực tiếp... Hãy bắt đầu nói.'
         : 'Starting live voice dictation... Begin speaking.'
     );
 
-    const started = launchLiveRecognitionSession();
+    const started = launchLiveRecognitionSession(dictLang);
     if (!started) {
       wantListeningRef.current = false;
       setIsListening(false);
@@ -1142,7 +1145,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
               if (mode === 'ai') {
                 void startAiRecording();
               } else {
-                void toggleLiveSpeech();
+                toggleLiveSpeech();
               }
             }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white transition-colors whitespace-nowrap ${
@@ -1205,7 +1208,13 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
 
           <select
             value={dictLang}
-            onChange={(e) => setDictLang(e.target.value as 'auto' | 'vi-VN' | 'en-US')}
+            onChange={(e) => {
+              const nextLang = e.target.value as 'auto' | 'vi-VN' | 'en-US';
+              setDictLang(nextLang);
+              if (mode === 'live' && wantListeningRef.current) {
+                launchLiveRecognitionSession(nextLang);
+              }
+            }}
             className="px-1.5 py-1 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900 text-[11px] font-medium"
           >
             <option value="vi-VN">Tiếng Việt</option>

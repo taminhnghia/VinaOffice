@@ -66,6 +66,10 @@ import {
   SlideHandoutModal,
   SlideLayersPanel,
 } from './VinaSlideProModals';
+import {
+  PresenterStudioOverlay,
+  SlideAutoLayoutModal,
+} from './VinaSlideProMaxModals';
 
 interface PowerPointEditorProps {
   title: string;
@@ -169,6 +173,8 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showLinkedChartModal, setShowLinkedChartModal] = useState(false);
   const [showLayersPanel, setShowLayersPanel] = useState(false);
   const [showHandoutModal, setShowHandoutModal] = useState(false);
+  const [showAutoLayoutModal, setShowAutoLayoutModal] = useState(false);
+  const [showPresenterStudio, setShowPresenterStudio] = useState(false);
   const [spotlightQaId, setSpotlightQaId] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [drawColor, setDrawColor] = useState('#facc15');
@@ -1429,6 +1435,26 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           <span>{lang === 'vi' ? 'Handout / Doc' : 'Handout'}</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => setShowAutoLayoutModal(true)}
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap shrink-0"
+          title={lang === 'vi' ? 'Tự động dàn trang đồ họa: Timeline, SWOT, Funnel, 2 cột, KPI' : 'Agency Auto-Layout Designer'}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>{lang === 'vi' ? 'Auto-Layout' : 'Auto-Layout'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowPresenterStudio(true)}
+          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 whitespace-nowrap shrink-0"
+          title={lang === 'vi' ? 'Màn hình Diễn giả: Đèn Laser ảo, Bút vẽ trực tiếp, Đồng hồ đếm ngược & Kịch bản' : 'Presenter Studio'}
+        >
+          <Play className="w-3.5 h-3.5 text-rose-600" />
+          <span>{lang === 'vi' ? 'Diễn giả Studio' : 'Presenter'}</span>
+        </button>
+
         <div className="flex items-center gap-1.5 ml-auto shrink-0">
           <button
             type="button"
@@ -2456,6 +2482,37 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               : undefined
           }
           onClose={() => setShowHandoutModal(false)}
+        />
+      )}
+      {showAutoLayoutModal && (
+        <SlideAutoLayoutModal
+          lang={lang}
+          wordDocs={(allDocs || []).filter((d) => d.type === 'word')}
+          onApplyLayoutSlide={(designedSlide, mode) => {
+            if (mode === 'replace') {
+              const nextSlides = payload.slides.map((s, i) => (i === activeIdx ? designedSlide : s));
+              onChange({ ...payload, slides: nextSlides });
+            } else {
+              const nextSlides = [...payload.slides, designedSlide];
+              onChange({ ...payload, slides: nextSlides, activeSlideIndex: nextSlides.length - 1 });
+            }
+          }}
+          onClose={() => setShowAutoLayoutModal(false)}
+        />
+      )}
+
+      {showPresenterStudio && (
+        <PresenterStudioOverlay
+          lang={lang}
+          deckTitle={title}
+          slides={payload.slides}
+          initialSlideIndex={activeIdx}
+          themeBgClass={payload.theme === 'midnight' ? 'bg-slate-900' : 'bg-white'}
+          themeTextClass={payload.theme === 'midnight' ? 'text-white' : 'text-slate-900'}
+          onUpdateSpeakerNotes={(slideIdx, notes) => {
+            updateSlide(slideIdx, (s) => ({ ...s, speakerNotes: notes }));
+          }}
+          onClose={() => setShowPresenterStudio(false)}
         />
       )}
     </div>

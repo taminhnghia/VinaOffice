@@ -29,10 +29,11 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import type { AppLanguage, OfficeDocument, WordPayload } from '../types';
 import { loadCompanyProfile, WORD_PAGE_BREAK_HTML } from '../utils/automationEngine';
+import { VinaPdfFormAndOptimizePanel } from './VinaPdfFormAndOptimizePanel';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-type VinaPdfTab = 'studio' | 'organize' | 'compare' | 'convert';
+type VinaPdfTab = 'studio' | 'organize' | 'compare' | 'convert' | 'form_opt';
 type StudioTool = 'select' | 'redact' | 'text' | 'signature' | 'stamp';
 
 interface PdfOverlayItem {
@@ -842,6 +843,7 @@ export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
               { id: 'organize', icon: Layers, label: isVi ? 'Gộp, Tách & Xoay trang' : 'Organize Pages' },
               { id: 'compare', icon: GitCompare, label: isVi ? 'So sánh 2 bản PDF' : 'Visual Diff' },
               { id: 'convert', icon: FileCode2, label: isVi ? 'PDF ↔ VinaDoc / PNG' : 'Convert PDF' },
+              { id: 'form_opt', icon: Shield, label: isVi ? 'Điền mẫu & Nén <2MB' : 'Form & Optimize' },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1554,6 +1556,7 @@ export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
           </div>
         </div>
       )}
+      {activeTab === 'form_opt' && <VinaPdfFormAndOptimizePanel lang={lang} />}
     </div>
   );
 };

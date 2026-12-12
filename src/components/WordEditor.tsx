@@ -207,6 +207,7 @@ import {
   IdCardGpkdOcrModal,
 } from './OfficeProSuiteModals';
 import { LegalContractAuditorModal } from './VinaEnterpriseSuiteModals';
+import { VinaDocProMaxModal } from './VinaDocProMaxModal';
 import { DocToVinaSlideModal } from './VinaSlideAndIndustryModals';
 import { ApprovalAndProtectedShareModal } from './ApprovalAndProtectedShareModal';
 import { BilingualContractModal } from './BilingualAndPdfBinderModals';
@@ -653,6 +654,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showSuggestingDrawer, setShowSuggestingDrawer] = useState(false);
   const [showLongImageModal, setShowLongImageModal] = useState(false);
   const [showStrictClauseDrawer, setShowStrictClauseDrawer] = useState(false);
+  const [showVinaDocProMaxModal, setShowVinaDocProMaxModal] = useState(false);
   const [strictCollabMode, setStrictCollabMode] = useState(false);
   const [showNavigatorDrawer, setShowNavigatorDrawer] = useState(false);
   const [showGoogleProMenu, setShowGoogleProMenu] = useState(false);
@@ -4900,9 +4902,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </button>
           ))}
 
-          {/* Microsoft Word Iconic "Tell me what you want to do" Quick Action Search */}
-          <div className="relative ml-2 pb-1 hidden xl:block">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/15 focus-within:bg-white focus-within:text-slate-900 text-blue-100 transition-colors w-52">
+          {/* Quick Action Search (only on ultra-wide screens so the 10 ribbon tabs never clip) */}
+          <div className="relative ml-2 pb-1 hidden 2xl:block">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/15 focus-within:bg-white focus-within:text-slate-900 text-blue-100 transition-colors w-48">
               <Lightbulb className="w-3.5 h-3.5 shrink-0 text-amber-300" />
               <input
                 value={tellMeQuery}
@@ -4919,7 +4921,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     setTellMeOpen(false);
                   }
                 }}
-                placeholder={lang === 'vi' ? 'Bạn muốn làm gì? (Tìm lệnh)...' : 'Tell me what you want to do...'}
+                placeholder={lang === 'vi' ? 'Tìm lệnh nhanh...' : 'Tell me what to do...'}
                 className="bg-transparent text-xs outline-none w-full placeholder:text-blue-100/80 focus:placeholder:text-slate-400"
               />
             </div>
@@ -4953,59 +4955,85 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           </div>
         </div>
 
-        {/* Right Persistent Smart Chips, Tabs, Suggesting, Voice Dictation, Print Preview & Export (.docx/.pdf) */}
-        <div className="flex items-center gap-1 pb-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowSmartChipsModal(true)}
-            className="hidden lg:flex items-center gap-1 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap transition-colors"
-            title={lang === 'vi' ? 'Chèn @ Smart Chips & Khối tài liệu thông minh' : 'Insert @ Smart Chips & Building Blocks'}
-          >
-            <AtSign className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Smart Chips' : 'Chips'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowDocTabsSidebar((v) => !v)}
-            className={`hidden xl:flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
-              showDocTabsSidebar ? 'bg-white text-[#2B579A]' : 'bg-white/15 hover:bg-white/25 text-white'
-            }`}
-            title={lang === 'vi' ? 'Tab tài liệu con trong 1 file (Document Tabs)' : 'Document Tabs'}
-          >
-            <Layers className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? `Tabs (${resolvedDocTabs.length})` : `Tabs (${resolvedDocTabs.length})`}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowSuggestingDrawer((v) => !v)}
-            className={`hidden xl:flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
-              showSuggestingDrawer || payload.suggestingMode
-                ? 'bg-emerald-500 text-white'
-                : 'bg-white/15 hover:bg-white/25 text-white'
-            }`}
-            title={lang === 'vi' ? 'Chế độ Đề xuất chỉnh sửa (Suggesting Mode)' : 'Suggesting Mode'}
-          >
-            <FileDiff className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Đề xuất' : 'Suggest'}</span>
-          </button>
-
+        {/* Clean, Non-Overlapping Right Action Cluster */}
+        <div className="flex items-center gap-1 pb-1 pl-2 border-l border-white/15 shrink-0">
           <div className="relative">
             <button
               type="button"
               onClick={() => setShowGoogleProMenu((v) => !v)}
-              className={`hidden md:flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
                 showGoogleProMenu ? 'bg-white text-[#2B579A]' : 'bg-white/15 hover:bg-white/25 text-white'
               }`}
-              title={lang === 'vi' ? 'Bộ công cụ VinaDoc Pro: Smart Canvas, Phê duyệt, Khóa đoạn & Navigator' : 'VinaDoc Pro Suite Tools'}
+              title={lang === 'vi' ? 'VinaDoc Pro: Radar Pháp chế, Biến Thông minh, Smart Chips, Tabs & Đề xuất' : 'VinaDoc Pro Suite'}
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'VinaDoc Pro' : 'VinaDoc Pro'}</span>
-              <ChevronDown className="w-3 h-3" />
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{lang === 'vi' ? 'VinaDoc Pro' : 'Pro'}</span>
+              <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
             {showGoogleProMenu && (
-              <div className="absolute right-0 top-full mt-1 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-50 text-slate-800 dark:text-slate-100 text-xs">
+              <div className="absolute right-0 top-full mt-1 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-50 text-slate-800 dark:text-slate-100 text-xs max-h-[75vh] overflow-y-auto">
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                  {lang === 'vi' ? 'VinaDoc Pro Max · Pháp chế & Tự động hóa' : 'VinaDoc Pro Max'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowVinaDocProMaxModal(true);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2 font-semibold text-blue-700 dark:text-blue-300"
+                >
+                  <Scale className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'vi' ? 'Radar Pháp chế, Biến Thông minh & Kho Điều khoản' : 'Legal Radar, Smart Fields & Clauses'}</span>
+                </button>
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  {lang === 'vi' ? 'Smart Canvas & Cộng tác nhanh' : 'Smart Canvas & Quick Panels'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowSmartChipsModal(true);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <AtSign className="w-3.5 h-3.5 text-blue-600" />
+                  <span>{lang === 'vi' ? 'Chèn @ Smart Chips & Khối thông minh' : 'Insert @ Smart Chips'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowDocTabsSidebar((v) => !v);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-between"
+                >
+                  <span className="flex items-center gap-2">
+                    <Layers className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>{lang === 'vi' ? `Tab tài liệu con (${resolvedDocTabs.length})` : `Document Tabs (${resolvedDocTabs.length})`}</span>
+                  </span>
+                  <span className={`font-bold ${showDocTabsSidebar ? 'text-emerald-600' : 'text-slate-400'}`}>
+                    {showDocTabsSidebar ? 'MỞ' : 'ẨN'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowSuggestingDrawer((v) => !v);
+                  }}
+                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-between"
+                >
+                  <span className="flex items-center gap-2">
+                    <FileDiff className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{lang === 'vi' ? 'Chế độ Đề xuất chỉnh sửa (Suggesting)' : 'Suggesting Mode'}</span>
+                  </span>
+                  <span className={`font-bold ${showSuggestingDrawer || payload.suggestingMode ? 'text-emerald-600' : 'text-slate-400'}`}>
+                    {showSuggestingDrawer || payload.suggestingMode ? 'BẬT' : 'TẮT'}
+                  </span>
+                </button>
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
                 <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                   {lang === 'vi' ? 'Bộ công cụ VinaDoc Pro' : 'VinaDoc Pro Suite'}
                 </div>
@@ -5183,23 +5211,23 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           <button
             type="button"
             onClick={() => setShowVoiceBar((v) => !v)}
-            className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
               showVoiceBar ? 'bg-red-500 text-white' : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
             title={lang === 'vi' ? 'Nói viết chữ (Voice Dictation)' : 'Voice Dictation'}
           >
-            <Mic className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">{lang === 'vi' ? 'Nói viết chữ' : 'Dictate'}</span>
+            <Mic className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">{lang === 'vi' ? 'Nói viết chữ' : 'Dictate'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setBackstageTab('print')}
-            className="hidden sm:flex items-center gap-1 px-2.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap"
+            className="hidden sm:flex items-center gap-1 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap"
             title={lang === 'vi' ? 'Xem trước khi in & Canh lề (Ctrl+P)' : 'Print Preview & Page Setup'}
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">{lang === 'vi' ? 'Xem trước & In' : 'Print'}</span>
+            <Printer className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">{lang === 'vi' ? 'In' : 'Print'}</span>
           </button>
 
           <div className="relative">
@@ -11830,6 +11858,25 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               : undefined
           }
           onClose={() => setShowBatchMailMergeProModal(false)}
+        />
+      )}
+      {showVinaDocProMaxModal && (
+        <VinaDocProMaxModal
+          lang={lang}
+          docTitle={title}
+          currentHtml={editorRef.current?.innerHTML ?? payload.html}
+          allWordDocs={[]}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+          }}
+          onReplaceHtml={(nextHtml, toast) => {
+            if (editorRef.current) {
+              editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+            }
+            onChange({ ...payload, html: sanitizeDocumentHtml(nextHtml) });
+            notify(toast);
+          }}
+          onClose={() => setShowVinaDocProMaxModal(false)}
         />
       )}
     </div>

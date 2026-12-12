@@ -220,6 +220,7 @@ import { importLocalFileToDocument } from './utils/officeIO';
 import { extractLinkedChartFromDoc } from './components/GoogleSlidesWorkspaceWidgets';
 import { WpsMultiTabBar, WpsSplitDocumentPane } from './components/WpsMultiTabBar';
 import {
+  EyeCareScreenOverlay,
   EyeRestBreakBanner,
   useEyeCareMode,
   WpsEyeCareControl,
@@ -248,6 +249,9 @@ import {
   BatchFileLabModal,
   MiniWikiPublishModal,
 } from './components/BatchFileLabAndMiniWikiModals';
+import { VinaFlowApprovalView } from './components/VinaFlowApprovalView';
+import { VinaHubProjectSyncView } from './components/VinaHubProjectSyncView';
+import { VinaDataIntakeView } from './components/VinaDataIntakeView';
 
 type MainSection =
   | 'landing'
@@ -257,6 +261,9 @@ type MainSection =
   | 'excel'
   | 'ppt'
   | 'vinapdf'
+  | 'vinaflow'
+  | 'vinahub'
+  | 'vinadata'
   | 'converters'
   | 'security'
   | 'plans'
@@ -2086,6 +2093,23 @@ function VinaOfficeApp() {
     }
   };
 
+  const handlePatchAnyDocPayload = (
+    docId: string,
+    nextPayload: WordPayload | ExcelPayload | PptPayload
+  ) => {
+    const existing = allDocs.find((d) => d.id === docId);
+    if (!existing) return;
+    const updated: OfficeDocument = { ...existing, payload: nextPayload, updatedAt: Date.now() };
+    if (user) {
+      setCloudDocs((prev) => prev.map((d) => (d.id === docId ? updated : d)));
+      if (isOnline) {
+        updateCloudDocument(updated, user, updated.ownerId === user.uid).catch(() => undefined);
+      }
+    } else {
+      setLocalDocs((prev) => prev.map((d) => (d.id === docId ? updated : d)));
+    }
+  };
+
   const handleSyncVariablesAcrossWorkspace = (
     vars: LiveWorkspaceVariable[]
   ): { docsUpdated: number; replacements: number } => {
@@ -2250,6 +2274,7 @@ function VinaOfficeApp() {
         />
       )}
 
+      <EyeCareScreenOverlay active={eyeCare.eyeCareOn} />
       {eyeCare.breakDue && <EyeRestBreakBanner lang={lang} onDismiss={eyeCare.dismissBreak} />}
 
       {showWpsPdfStudio && (
@@ -3567,6 +3592,9 @@ function VinaOfficeApp() {
             { id: 'excel' as const, modKey: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel') },
             { id: 'ppt' as const, modKey: 'ppt', icon: Presentation, label: t(lang, 'navPpt') },
             { id: 'vinapdf' as const, icon: FileCheck2, label: lang === 'vi' ? 'VinaPDF · Ký & Biên tập' : 'VinaPDF Studio' },
+            { id: 'vinaflow' as const, icon: Stamp, label: lang === 'vi' ? 'VinaFlow · Trình ký & QR' : 'VinaFlow Approvals' },
+            { id: 'vinahub' as const, icon: RefreshCw, label: lang === 'vi' ? 'VinaHub · Dự án & Sync sống' : 'VinaHub Live Sync' },
+            { id: 'vinadata' as const, icon: Receipt, label: lang === 'vi' ? 'VinaData · Quét HĐ & Biên bản' : 'VinaData Intake' },
             { id: 'converters' as const, modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích' : 'Converters & Tools' },
             { id: 'account' as const, icon: UserCheck, label: lang === 'vi' ? 'Tài khoản & Điểm thưởng' : 'Account & Rewards' },
             { id: 'feedback' as const, modKey: 'feedback', icon: MessageSquareText, label: lang === 'vi' ? 'Góp ý & Cải thiện' : 'Feedback & Updates' },
@@ -3789,6 +3817,12 @@ function VinaOfficeApp() {
                   ? t(lang, 'navPpt')
                   : section === 'vinapdf'
                   ? 'VinaPDF Studio'
+                  : section === 'vinaflow'
+                  ? 'VinaFlow · Trình ký & SHA-256'
+                  : section === 'vinahub'
+                  ? 'VinaHub · Dự án & Sync sống'
+                  : section === 'vinadata'
+                  ? 'VinaData · Quét Hóa đơn & Biên bản'
                   : section === 'converters'
                   ? lang === 'vi'
                     ? 'Chuyển đổi & Tiện ích'
@@ -4300,6 +4334,27 @@ function VinaOfficeApp() {
               allDocs={allDocs}
               currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
               onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaPDF Chuyển đổi')}
+            />
+          ) : section === 'vinaflow' ? (
+            <VinaFlowApprovalView
+              lang={lang}
+              allDocs={allDocs}
+              currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
+              onOpenDoc={(id) => setActiveDocId(id)}
+              onUpdateWordDocPayload={(id, wp) => handlePatchAnyDocPayload(id, wp)}
+            />
+          ) : section === 'vinahub' ? (
+            <VinaHubProjectSyncView
+              lang={lang}
+              allDocs={allDocs}
+              onOpenDoc={(id) => setActiveDocId(id)}
+              onUpdateDocPayload={handlePatchAnyDocPayload}
+            />
+          ) : section === 'vinadata' ? (
+            <VinaDataIntakeView
+              lang={lang}
+              onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaData')}
+              onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaData')}
             />
           ) : section === 'converters' ? (
             <AdvancedConverterHubView

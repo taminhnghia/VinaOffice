@@ -173,6 +173,7 @@ import {
   buildWordReportFromExcelSnapshot,
   extractExcelSheetSnapshot,
 } from '../utils/automationEngine';
+import { VinaSheetProMaxModal } from './VinaSheetProMaxModal';
 import { ExcelWhatIfProModal } from './ExcelWhatIfModals';
 import { SheetGoalSeekScenarioModal } from './SheetGoalSeekScenarioModal';
 import {
@@ -290,6 +291,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
   const [showGoalSeek, setShowGoalSeek] = useState(false);
   const [showExecutiveKpiModal, setShowExecutiveKpiModal] = useState(false);
+  const [showSheetProMaxModal, setShowSheetProMaxModal] = useState(false);
   const [showDataTools, setShowDataTools] = useState(false);
   const [showSparklineModal, setShowSparklineModal] = useState(false);
   // Excel Pro+ (B1–B10) state
@@ -3626,6 +3628,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               <span>{lang === 'vi' ? 'KPI Dashboard Điều hành' : 'Executive KPI Dashboard'}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setShowSheetProMaxModal(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap shrink-0"
+              title={lang === 'vi' ? '3 Kịch bản, Goal Seek, Kiểm toán Bảng tính & Chuẩn hóa Dữ liệu VN' : 'Scenario, Audit & Data Cleaning'}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Kịch bản, Kiểm toán & Làm sạch Pro' : 'Scenario, Audit & Clean Pro'}</span>
+            </button>
+
             {onCreatePptDoc && (
               <button
                 type="button"
@@ -6215,6 +6227,33 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           }
           onExportPpt={onCreatePptDoc}
           onClose={() => setShowExecutiveKpiModal(false)}
+        />
+      )}
+      {showSheetProMaxModal && (
+        <VinaSheetProMaxModal
+          lang={lang}
+          sheets={payload.sheets}
+          activeSheet={activeSheet}
+          allSheetsCellsMap={allSheetsCellsMap}
+          onUpdateActiveCells={(nextCells, toastMessage) => {
+            updateActiveSheet((s) => ({ ...s, cells: nextCells }));
+            notify(toastMessage);
+          }}
+          onAddConsolidatedSheet={(name, cells) => {
+            const newId = `sh_cons_${Date.now()}`;
+            onChange({
+              ...payload,
+              activeSheetId: newId,
+              sheets: [...payload.sheets, { id: newId, name, cells, styles: {} }],
+            });
+            notify(lang === 'vi' ? `Đã tạo sheet tổng hợp "${name}"!` : `Created "${name}"!`);
+          }}
+          onJumpToCell={(cellId) => {
+            setAnchorCell(cellId);
+            setFocusCell(cellId);
+            setNameBoxDraft(cellId);
+          }}
+          onClose={() => setShowSheetProMaxModal(false)}
         />
       )}
     </div>
