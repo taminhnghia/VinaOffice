@@ -124,7 +124,7 @@ export type WordPageNumberPosition =
   | 'footer_left'
   | 'footer_center'
   | 'footer_right';
-export type WordViewMode = 'print' | 'two_page' | 'web' | 'draft';
+export type WordViewMode = 'print' | 'two_page' | 'web' | 'draft' | 'pageless';
 export type WordCitationStyle = 'APA' | 'IEEE' | 'MLA' | 'TCVN';
 export type WordTabAlign = 'left' | 'center' | 'right' | 'decimal' | 'bar';
 export type WordTabLeader = 'none' | 'dots' | 'dashes' | 'underline';
@@ -167,6 +167,23 @@ export interface WordStickyNote {
   color: 'yellow' | 'pink' | 'blue' | 'green';
   pinned?: boolean;
   createdAt: number;
+}
+
+export interface WordDocTab {
+  id: string;
+  title: string;
+  html: string;
+  updatedAt: number;
+}
+
+export interface WordInlineSuggestion {
+  id: string;
+  type: 'insert' | 'delete' | 'replace';
+  originalText: string;
+  suggestedText: string;
+  author: string;
+  timestamp: number;
+  status: 'pending' | 'accepted' | 'rejected';
 }
 
 export interface WordPayload {
@@ -223,6 +240,10 @@ export interface WordPayload {
   watermarkText?: string;
   watermarkOpacity?: number;
   objects?: WordFloatingObject[];
+  docTabs?: WordDocTab[];
+  activeTabId?: string;
+  suggestingMode?: boolean;
+  pendingSuggestions?: WordInlineSuggestion[];
 }
 
 export type CellFormatType = 'general' | 'vnd' | 'usd' | 'percent' | 'number' | 'accounting';
@@ -299,6 +320,23 @@ export interface ExcelCellImage {
   label?: string;
 }
 
+export interface ExcelSmartTable {
+  id: string;
+  name: string;
+  range: string;
+  headerBg: string;
+  banded: boolean;
+  groupByCol?: string;
+  showFooterTotal?: boolean;
+}
+
+export interface ExcelFilterView {
+  id: string;
+  name: string;
+  columnFilters: Record<string, ExcelColumnFilter>;
+  createdAt: number;
+}
+
 export interface ExcelSheet {
   id: string;
   name: string;
@@ -311,6 +349,8 @@ export interface ExcelSheet {
   colCount?: number;
   merges?: ExcelMergeRange[];
   validations?: Record<string, string[]>; // e.g. { "C2": ["Đã duyệt", "Chờ duyệt", "Từ chối"] }
+  dropdownColors?: Record<string, Record<string, { bg: string; text: string }>>;
+  checkboxCells?: string[];
   dependentValidations?: Record<string, { sourceCell: string; mapping: Record<string, string[]> }>;
   numberValidations?: Record<string, { min?: number; max?: number; label?: string }>;
   sparklines?: Record<string, ExcelSparklineConfig>;
@@ -320,6 +360,9 @@ export interface ExcelSheet {
   namedRanges?: Record<string, string>;
   conditionalRules?: ExcelConditionalRule[];
   columnFilters?: Record<string, ExcelColumnFilter>;
+  filterViews?: ExcelFilterView[];
+  activeFilterViewId?: string;
+  smartTables?: ExcelSmartTable[];
   slicerCols?: string[];
   editHistory?: ExcelCellEditEntry[];
   protected?: boolean;
@@ -348,7 +391,24 @@ export interface ExcelPayload {
   };
 }
 
-export type SlideElementType = 'text' | 'heading' | 'bullets' | 'shape' | 'kpi' | 'image';
+export type SlideElementType = 'text' | 'heading' | 'bullets' | 'shape' | 'kpi' | 'image' | 'table' | 'chart' | 'embed';
+
+export type SlideAnimationEffect = 'none' | 'fade' | 'fly_up' | 'fly_left' | 'zoom';
+
+export interface SlideLinkedChartData {
+  sourceDocId: string;
+  sourceDocTitle: string;
+  sheetId: string;
+  sheetName: string;
+  labelCol: string;
+  valueCol: string;
+  startRow: number;
+  endRow: number;
+  chartType: 'bar' | 'line' | 'pie';
+  labels: string[];
+  values: number[];
+  lastSyncedAt: number;
+}
 
 export interface SlideElement {
   id: string;
@@ -367,6 +427,13 @@ export interface SlideElement {
   borderRadius?: number;
   shapeKind?: 'rect' | 'rounded' | 'circle';
   imageUrl?: string;
+  tableData?: string[][];
+  linkedChart?: SlideLinkedChartData;
+  embedUrl?: string;
+  animation?: {
+    effect: SlideAnimationEffect;
+    order: number;
+  };
 }
 
 export type SlideThemeId = 'navy' | 'minimal' | 'emerald' | 'midnight' | 'terracotta';
@@ -381,6 +448,15 @@ export interface SlideMasterConfig {
   showSlideNumbers?: boolean;
 }
 
+export interface SlideQaQuestion {
+  id: string;
+  author: string;
+  text: string;
+  votes: number;
+  answered?: boolean;
+  createdAt: number;
+}
+
 export interface SlideItem {
   id: string;
   title: string;
@@ -388,6 +464,8 @@ export interface SlideItem {
   bgOverride?: string;
   speakerNotes: string;
   elements: SlideElement[];
+  skipped?: boolean;
+  qaQuestions?: SlideQaQuestion[];
 }
 
 export interface PptPayload {
@@ -396,6 +474,7 @@ export interface PptPayload {
   slides: SlideItem[];
   activeSlideIndex: number;
   master?: SlideMasterConfig;
+  qaQuestions?: SlideQaQuestion[];
 }
 
 export interface OfficeDocument {

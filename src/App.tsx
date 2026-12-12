@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
+  AlarmClock,
   AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
@@ -22,6 +23,7 @@ import {
   FileText,
   FolderArchive,
   FolderOpen,
+  FolderUp,
   Globe,
   GraduationCap,
   Headphones,
@@ -197,6 +199,18 @@ import {
   MoneyWordsAndLoanProModal,
   VnEncodingConverterModal,
 } from './components/MsOfficeProSuiteModals';
+import { VinaSplashScreen } from './components/VinaSplashScreen';
+import {
+  WorkspaceRightSidePanel,
+  type OfflineSyncQueueEntry,
+} from './components/WorkspaceRightSidePanel';
+import {
+  DueReminderToastBanner,
+  ScheduleReminderNotesModal,
+  useDueRemindersWatcher,
+} from './components/ScheduleReminderNotesModal';
+import { importLocalFileToDocument } from './utils/officeIO';
+import { extractLinkedChartFromDoc } from './components/GoogleSlidesWorkspaceWidgets';
 
 type MainSection =
   | 'landing'
@@ -217,6 +231,7 @@ const LOCAL_COMMENTS_KEY = 'vinaoffice_local_comments_v1';
 const LOCAL_VERSIONS_KEY = 'vinaoffice_local_versions_v1';
 const LOCAL_AUDIT_KEY = 'vinaoffice_local_audit_v1';
 const LOCAL_TICKETS_KEY = 'vinaoffice_local_tickets_v1';
+const OFFLINE_QUEUE_KEY = 'vinaoffice_offline_queue_v1';
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -332,6 +347,14 @@ function VinaOfficeApp() {
     | 'money_loan_pro'
     | null
   >(null);
+  const [showReminderNotesModal, setShowReminderNotesModal] = useState(false);
+  const [localImportBusy, setLocalImportBusy] = useState(false);
+  const [localImportNotice, setLocalImportNotice] = useState<string | null>(null);
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
+  const { dueReminder, dismissDue, snoozeDue } = useDueRemindersWatcher();
+  const [offlineQueue, setOfflineQueue] = useState<OfflineSyncQueueEntry[]>(() =>
+    loadJson<OfflineSyncQueueEntry[]>(OFFLINE_QUEUE_KEY, [])
+  );
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
   const [syncError, setSyncError] = useState('');
 
@@ -670,6 +693,22 @@ function VinaOfficeApp() {
       }
 
       if (user) {
+        if (!isOnline) {
+          setOfflineQueue((prev) => {
+            const next = [
+              { docId: updated.id, docTitle: updated.title, queuedAt: Date.now() },
+              ...prev.filter((q) => q.docId !== updated.id),
+            ];
+            try {
+              localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+            } catch {
+              // ignore storage error
+            }
+            return next;
+          });
+          setSaveState('saved');
+          return;
+        }
         setSaveState('saving');
         pendingCloudDocRef.current = updated;
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -686,6 +725,18 @@ function VinaOfficeApp() {
             console.error('Cloud update failed:', e);
             setSyncError(formatFriendlyCloudError(e, lang));
             setSaveState('error');
+            setOfflineQueue((prev) => {
+              const next = [
+                { docId: updated.id, docTitle: updated.title, queuedAt: Date.now() },
+                ...prev.filter((q) => q.docId !== updated.id),
+              ];
+              try {
+                localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+              } catch {
+                // ignore
+              }
+              return next;
+            });
           }
         };
         if (immediateCloud) {
@@ -695,8 +746,130 @@ function VinaOfficeApp() {
         }
       }
     },
-    [activeDoc, user, collab, sharedLinkDoc, lang]
+    [activeDoc, user, collab, sharedLinkDoc, lang, isOnline]
   );
+
+  // Flush queued offline document changes automatically when online
+  const handleFlushOfflineQueue = useCallback(async () => {
+    if (!isOnline || offlineQueue.length === 0) return;
+    if (!user) {
+      setOfflineQueue([]);
+      try {
+        localStorage.removeItem(OFFLINE_QUEUE_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const remaining: OfflineSyncQueueEntry[] = [];
+    for (const entry of offlineQueue) {
+      const target = cloudDocs.find((d) => d.id === entry.docId);
+      if (!target) continue;
+      try {
+        await updateCloudDocument(target, user, target.ownerId === user.uid);
+      } catch {
+        remaining.push(entry);
+      }
+    }
+    setOfflineQueue(remaining);
+    try {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remaining));
+    } catch {
+      // ignore
+    }
+  }, [isOnline, offlineQueue, user, cloudDocs]);
+
+  useEffect(() => {
+    if (isOnline && offlineQueue.length > 0 && user) {
+      handleFlushOfflineQueue();
+    }
+  }, [isOnline, user, offlineQueue.length, handleFlushOfflineQueue]);
+
+  // Sync all linked VinaSheet charts embedded inside any VinaSlide presentation across workspace
+  const handleSyncAllCrossLinks = useCallback((): number => {
+    let syncedCount = 0;
+    const syncList = (docs: OfficeDocument[]) =>
+      docs.map((doc) => {
+        if (doc.type !== 'ppt') return doc;
+        const payload = doc.payload as PptPayload;
+        let docChanged = false;
+        const nextSlides = payload.slides.map((slide) => {
+          let slideChanged = false;
+          const nextElements = slide.elements.map((el) => {
+            if (el.type !== 'chart' || !el.linkedChart) return el;
+            const srcDoc = docs.find((d) => d.id === el.linkedChart?.sourceDocId && d.type === 'excel');
+            if (!srcDoc) return el;
+            const refreshed = extractLinkedChartFromDoc(
+              srcDoc,
+              el.linkedChart.sheetId,
+              el.linkedChart.labelCol,
+              el.linkedChart.valueCol,
+              el.linkedChart.startRow,
+              el.linkedChart.endRow,
+              el.linkedChart.chartType
+            );
+            if (!refreshed) return el;
+            syncedCount += 1;
+            slideChanged = true;
+            docChanged = true;
+            return { ...el, linkedChart: refreshed };
+          });
+          return slideChanged ? { ...slide, elements: nextElements } : slide;
+        });
+        if (!docChanged) return doc;
+        const nextDoc: OfficeDocument = {
+          ...doc,
+          payload: { ...payload, slides: nextSlides },
+          updatedAt: Date.now(),
+        };
+        if (user && isOnline) {
+          updateCloudDocument(nextDoc, user, nextDoc.ownerId === user.uid).catch(() => undefined);
+        }
+        return nextDoc;
+      });
+
+    if (user) {
+      setCloudDocs((prev) => syncList(prev));
+    } else {
+      setLocalDocs((prev) => syncList(prev));
+    }
+    return syncedCount;
+  }, [user, isOnline]);
+
+  const triggerOpenLocalFile = useCallback(() => {
+    localFileInputRef.current?.click();
+  }, []);
+
+  const handleOpenLocalFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLocalImportBusy(true);
+    setLocalImportNotice(null);
+    try {
+      const imported = await importLocalFileToDocument(file);
+      if (imported.type === 'word' && imported.wordPayload) {
+        await handleCreateCustomDoc('word', imported.title, imported.wordPayload, 'Mở từ Máy tính');
+      } else if (imported.type === 'excel' && imported.excelPayload) {
+        await handleCreateCustomDoc('excel', imported.title, imported.excelPayload, 'Mở từ Máy tính');
+      } else if (imported.type === 'ppt' && imported.pptPayload) {
+        await handleCreateCustomDoc('ppt', imported.title, imported.pptPayload, 'Mở từ Máy tính');
+      }
+      setLocalImportNotice(
+        lang === 'vi' ? `Đã mở "${file.name}" vào VinaOffice` : `Opened "${file.name}" in VinaOffice`
+      );
+      window.setTimeout(() => setLocalImportNotice(null), 4000);
+    } catch (err) {
+      console.error('Local file import error:', err);
+      setSyncError(
+        lang === 'vi'
+          ? `Không thể đọc tệp "${file.name}". Hỗ trợ .docx, .doc, .xlsx, .xls, .csv, .pptx, .html, .md, .txt.`
+          : `Could not open "${file.name}". Supported: .docx, .xlsx, .csv, .pptx, .html, .md, .txt.`
+      );
+    } finally {
+      setLocalImportBusy(false);
+    }
+  };
 
   const persistNewDocument = async (newDoc: OfficeDocument, auditLabel: string) => {
     if (user) {
@@ -1169,18 +1342,22 @@ function VinaOfficeApp() {
     return { icon: Presentation, color: 'text-orange-600 dark:text-orange-400', bg: 'bg-orange-50 dark:bg-orange-950/50', label: 'VinaSlide' };
   };
 
-  // Global Ctrl+K / Cmd+K shortcut to open 0đ Command Palette anywhere in workspace/editors
+  // Global Ctrl+K (Command Palette) & Ctrl+O (Open Local File) shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         if (section === 'landing' && !activeDoc) return;
         e.preventDefault();
         setShowCommandPalette((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        if (section === 'landing' && !activeDoc) return;
+        e.preventDefault();
+        triggerOpenLocalFile();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [section, activeDoc]);
+  }, [section, activeDoc, triggerOpenLocalFile]);
 
   const commandPaletteActions: CommandActionItem[] = useMemo(() => {
     const isVi = lang === 'vi';
@@ -1547,6 +1724,22 @@ function VinaOfficeApp() {
           ]
         : []),
       {
+        id: 'tool_open_local_file',
+        group: 'create',
+        label: isVi ? 'Mở tài liệu từ máy tính (.docx, .xlsx, .pptx, .csv, .txt)' : 'Open Document from Computer (Ctrl+O)',
+        keywords: 'mo tep may tinh import upload docx xlsx pptx csv txt html md ctrl+o',
+        subtitle: isVi ? 'Mở trực tiếp file Office từ máy tính để chỉnh sửa (Ctrl+O)' : 'Open local Office files directly into VinaOffice',
+        onRun: () => triggerOpenLocalFile(),
+      },
+      {
+        id: 'tool_reminder_notes',
+        group: 'tools',
+        label: isVi ? 'Nhắc lịch & Ghi chú thông minh (0đ)' : 'Schedule Reminders & Quick Notes (0đ)',
+        keywords: 'nhac lich hen gio bao thuc ghi chu note keep lich hop deadline',
+        subtitle: isVi ? 'Hẹn giờ báo chuông, lặp lịch & ghim ghi chú nhanh' : 'Timed chime reminders & color sticky notes',
+        onRun: () => setShowReminderNotesModal(true),
+      },
+      {
         id: 'nav_account',
         group: 'navigation',
         label: isVi ? 'Tài khoản, Thời hạn gói, Hoa hồng & Đổi Voucher' : 'Member Account, Affiliate & Vouchers',
@@ -1615,6 +1808,54 @@ function VinaOfficeApp() {
 
   const sharedQuickModals = (
     <>
+      <input
+        ref={localFileInputRef}
+        type="file"
+        accept=".docx,.doc,.html,.htm,.md,.markdown,.txt,.xlsx,.xls,.csv,.pptx,.json"
+        onChange={handleOpenLocalFileChange}
+        className="hidden"
+      />
+
+      {localImportNotice && (
+        <div className="fixed bottom-4 left-4 z-50 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-blue-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+          <FolderUp className="w-3.5 h-3.5 shrink-0" />
+          <span>{localImportNotice}</span>
+        </div>
+      )}
+
+      {showReminderNotesModal && (
+        <ScheduleReminderNotesModal
+          lang={lang}
+          onClose={() => setShowReminderNotesModal(false)}
+          onExportToWord={(docTitle, html) =>
+            handleCreateCustomDoc(
+              'word',
+              docTitle,
+              {
+                html,
+                fontFamily: 'Times New Roman',
+                pageSize: 'A4',
+                margins: 'vn_official',
+                orientation: 'portrait',
+                lineSpacing: 1.5,
+                showPageNumbers: true,
+                zoom: 100,
+              },
+              'Nhắc lịch & Ghi chú'
+            )
+          }
+        />
+      )}
+
+      {dueReminder && (
+        <DueReminderToastBanner
+          lang={lang}
+          reminder={dueReminder}
+          onSnooze={() => snoozeDue(10)}
+          onDismiss={dismissDue}
+        />
+      )}
+
       {showCommandPalette && (
         <GlobalCommandPaletteModal
           lang={lang}
@@ -2024,6 +2265,10 @@ function VinaOfficeApp() {
       setHubAutomationModal('profile');
       return;
     }
+    if (toolId === 'reminder_notes') {
+      setShowReminderNotesModal(true);
+      return;
+    }
     setProOfficeModal(toolId);
   };
 
@@ -2113,6 +2358,26 @@ function VinaOfficeApp() {
                 <span>{t(lang, 'saveNow')}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={triggerOpenLocalFile}
+              disabled={localImportBusy}
+              className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap"
+              title={lang === 'vi' ? 'Mở tài liệu từ máy tính (.docx, .xlsx, .pptx, .csv, .txt · Ctrl+O)' : 'Open file from computer (Ctrl+O)'}
+            >
+              <FolderUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{lang === 'vi' ? 'Mở tệp' : 'Open'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowReminderNotesModal(true)}
+              className="hidden md:flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-amber-600 dark:text-amber-400 whitespace-nowrap"
+              title={lang === 'vi' ? 'Nhắc lịch & Ghi chú nhanh' : 'Schedule Reminders & Notes'}
+            >
+              <AlarmClock className="w-3.5 h-3.5" />
+            </button>
 
             <button
               type="button"
@@ -2307,6 +2572,18 @@ function VinaOfficeApp() {
               onClose={() => setCollabTab(null)}
             />
           )}
+
+          <WorkspaceRightSidePanel
+            lang={lang}
+            isOnline={isOnline}
+            allDocs={allDocs}
+            activeDoc={activeDoc}
+            offlineQueue={offlineQueue}
+            onFlushOfflineQueue={handleFlushOfflineQueue}
+            onOpenDoc={(id) => setActiveDocId(id)}
+            onSyncAllCrossLinks={handleSyncAllCrossLinks}
+            onCreateMeetingMinutes={() => setHubAutomationModal('meeting')}
+          />
         </div>
 
         {showShareModal && (
@@ -2761,6 +3038,25 @@ function VinaOfficeApp() {
                 <span>{lang === 'vi' ? 'Góp ý' : 'Feedback'}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setShowReminderNotesModal(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-400 text-xs font-semibold text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0 transition-colors"
+              title={lang === 'vi' ? 'Nhắc lịch & Ghi chú thông minh (0đ)' : 'Schedule Reminders & Quick Notes'}
+            >
+              <AlarmClock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span className="hidden sm:inline">{lang === 'vi' ? 'Nhắc lịch' : 'Reminders'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={triggerOpenLocalFile}
+              disabled={localImportBusy}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 hover:border-emerald-500 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+              title={lang === 'vi' ? 'Mở tài liệu từ máy tính (.docx, .xlsx, .pptx, .csv, .txt · Ctrl+O)' : 'Open Document from Computer (Ctrl+O)'}
+            >
+              <FolderUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="hidden md:inline">{lang === 'vi' ? 'Mở tệp máy tính' : 'Open File'}</span>
+            </button>
             <PWAInstallButton lang={lang} variant="header" />
             <button
               type="button"
@@ -2867,7 +3163,8 @@ function VinaOfficeApp() {
           </div>
         )}
 
-        {/* Viewport Body (Extra bottom padding on mobile for frosted Bottom Nav Bar) */}
+        {/* Viewport Body + Collapsible Right Workspace Side Panel */}
+        <div className="flex-1 flex min-h-0 overflow-hidden">
         <main className="flex-1 overflow-y-auto pb-20 lg:pb-6">
           {section === 'admin' && isAdmin && user ? (
             <AdminCmsView
@@ -3084,6 +3381,15 @@ function VinaOfficeApp() {
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>{lang === 'vi' ? 'Soạn VinaDoc ngay' : 'New VinaDoc'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={triggerOpenLocalFile}
+                        disabled={localImportBusy}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-[11.5px] font-semibold transition-colors"
+                      >
+                        <FolderUp className="w-3.5 h-3.5" />
+                        <span>{lang === 'vi' ? 'Mở từ máy tính' : 'Open from PC'}</span>
                       </button>
                       <button
                         type="button"
@@ -3421,6 +3727,18 @@ function VinaOfficeApp() {
             </div>
           )}
         </main>
+        <WorkspaceRightSidePanel
+          lang={lang}
+          isOnline={isOnline}
+          allDocs={allDocs}
+          activeDoc={null}
+          offlineQueue={offlineQueue}
+          onFlushOfflineQueue={handleFlushOfflineQueue}
+          onOpenDoc={(id) => setActiveDocId(id)}
+          onSyncAllCrossLinks={handleSyncAllCrossLinks}
+          onCreateMeetingMinutes={() => setHubAutomationModal('meeting')}
+        />
+        </div>
       </div>
 
       {/* Native Mobile Floating Action Button (FAB) for 1-Thumb Quick Create */}
@@ -3710,8 +4028,11 @@ function VinaOfficeApp() {
 }
 
 export default function App() {
+  const initialLang: AppLanguage =
+    typeof window !== 'undefined' && localStorage.getItem('vinaoffice_lang') === 'en' ? 'en' : 'vi';
   return (
     <ErrorBoundary>
+      <VinaSplashScreen lang={initialLang} />
       <VinaOfficeApp />
     </ErrorBoundary>
   );

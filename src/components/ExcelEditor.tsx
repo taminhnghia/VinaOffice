@@ -157,6 +157,14 @@ import {
   extractExcelSheetSnapshot,
 } from '../utils/automationEngine';
 import { ExcelWhatIfProModal } from './ExcelWhatIfModals';
+import {
+  applySmartTableToSheet,
+  ColumnStatsDrawer,
+  FilterViewsModal,
+  SmartCleanupModal,
+  SmartTableBuilderModal,
+  STATUS_DROPDOWN_COLOR_PRESET,
+} from './GoogleSheetsWorkspaceWidgets';
 
 interface ExcelEditorProps {
   title: string;
@@ -270,6 +278,10 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showBatchInvoiceModal, setShowBatchInvoiceModal] = useState(false);
   const [exportingCrossApp, setExportingCrossApp] = useState<'word' | 'ppt' | null>(null);
   const [whatIfTab, setWhatIfTab] = useState<'goalseek' | 'scenarios' | 'audit' | 'validation' | null>(null);
+  const [showColumnStats, setShowColumnStats] = useState(false);
+  const [showFilterViewsModal, setShowFilterViewsModal] = useState(false);
+  const [showSmartTableModal, setShowSmartTableModal] = useState(false);
+  const [showSmartCleanupModal, setShowSmartCleanupModal] = useState(false);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
 
@@ -1977,6 +1989,104 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             }`}
           >
             <span>{mobileToolsOpen ? 'Ẩn thanh' : 'Công cụ'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const keys = Array.from(selectedSet);
+              if (keys.length === 0) return;
+              updateActiveSheet((s) => {
+                const cbSet = new Set<string>(s.checkboxCells || []);
+                const nextCells = { ...s.cells };
+                const allAlready = keys.every((k) => cbSet.has(k));
+                keys.forEach((k) => {
+                  if (allAlready) {
+                    cbSet.delete(k);
+                  } else {
+                    cbSet.add(k);
+                    if (!nextCells[k]) nextCells[k] = 'FALSE';
+                  }
+                });
+                return { ...s, checkboxCells: Array.from(cbSet), cells: nextCells };
+              });
+              notify(lang === 'vi' ? `Đã bật/tắt Checkbox cho ${selectedSet.size} ô!` : `Toggled Checkboxes for ${selectedSet.size} cells!`);
+            }}
+            className="hidden lg:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
+            title={lang === 'vi' ? 'Chèn ô Checkbox tương tác (TRUE/FALSE)' : 'Insert Interactive Checkbox'}
+          >
+            <ListChecks className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Checkbox</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const keys = Array.from(selectedSet);
+              if (keys.length === 0) return;
+              const opts = lang === 'vi'
+                ? ['Chưa làm', 'Đang xử lý', 'Chờ duyệt', 'Hoàn thành', 'Trễ hạn']
+                : ['Pending', 'In Progress', 'Done', 'Overdue'];
+              updateActiveSheet((s) => {
+                const nextVal = { ...(s.validations || {}) };
+                const nextColors = { ...(s.dropdownColors || {}) };
+                const nextCells = { ...s.cells };
+                keys.forEach((k) => {
+                  nextVal[k] = opts;
+                  nextColors[k] = { ...STATUS_DROPDOWN_COLOR_PRESET };
+                  if (!nextCells[k]) nextCells[k] = opts[0];
+                });
+                return { ...s, validations: nextVal, dropdownColors: nextColors, cells: nextCells };
+              });
+              notify(lang === 'vi' ? `Đã gắn Dropdown Chip màu cho ${selectedSet.size} ô!` : `Applied Colored Dropdown Chips!`);
+            }}
+            className="hidden lg:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/40 whitespace-nowrap"
+            title={lang === 'vi' ? 'Gắn Dropdown Chip Trạng thái có màu (giống Google Sheets)' : 'Colored Dropdown Status Chips'}
+          >
+            <CircleDot className="w-3.5 h-3.5 text-blue-600" />
+            <span>{lang === 'vi' ? 'Chips màu' : 'Chips'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSmartTableModal(true)}
+            className="hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 whitespace-nowrap"
+            title={lang === 'vi' ? 'Chuyển thành Bảng Thông minh (Smart Table + Footer SUM)' : 'Smart Table'}
+          >
+            <Table2 className="w-3.5 h-3.5 text-emerald-600" />
+            <span>{lang === 'vi' ? 'Bảng TM' : 'Smart Table'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowFilterViewsModal(true)}
+            className={`hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
+              activeSheet.activeFilterViewId
+                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+            title={lang === 'vi' ? 'Chế độ Lọc cá nhân (Filter Views)' : 'Filter Views'}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Filter Views' : 'Filter Views'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowColumnStats((v) => !v)}
+            className={`hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
+              showColumnStats
+                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+            }`}
+            title={lang === 'vi' ? 'Thống kê phân bố cột tức thì (Column Stats)' : 'Column Stats'}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Thống kê cột' : 'Col Stats'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSmartCleanupModal(true)}
+            className="hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-950/40 whitespace-nowrap"
+            title={lang === 'vi' ? 'Dọn sạch khoảng trắng & trùng lặp (Smart Cleanup)' : 'Smart Cleanup'}
+          >
+            <Wand2 className="w-3.5 h-3.5 text-amber-600" />
+            <span>{lang === 'vi' ? 'Dọn sạch' : 'Cleanup'}</span>
           </button>
           <button
             type="button"
@@ -3728,19 +3838,51 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                               />
                             )}
 
-                            {dropdownOpts && dropdownOpts.length > 0 ? (
-                              <select
-                                value={activeSheet.cells[key] ?? ''}
-                                onChange={(e) => setCellRaw(key, e.target.value)}
-                                className="w-full h-full bg-transparent text-xs focus:outline-none cursor-pointer relative z-10"
+                            {(activeSheet.checkboxCells || []).includes(key) ? (
+                              <div
+                                onMouseDown={(e) => e.stopPropagation()}
+                                className="flex items-center justify-center w-full h-full relative z-10"
                               >
-                                <option value="">— Chọn —</option>
-                                {dropdownOpts.map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
+                                <input
+                                  type="checkbox"
+                                  checked={String(activeSheet.cells[key] ?? '').toUpperCase() === 'TRUE'}
+                                  onChange={(e) => setCellRaw(key, e.target.checked ? 'TRUE' : 'FALSE')}
+                                  className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
+                                />
+                              </div>
+                            ) : dropdownOpts && dropdownOpts.length > 0 ? (
+                              (() => {
+                                const currentVal = activeSheet.cells[key] ?? '';
+                                const chipTheme =
+                                  activeSheet.dropdownColors?.[key]?.[currentVal] ||
+                                  STATUS_DROPDOWN_COLOR_PRESET[currentVal];
+                                return (
+                                  <select
+                                    value={currentVal}
+                                    onChange={(e) => setCellRaw(key, e.target.value)}
+                                    style={
+                                      chipTheme
+                                        ? {
+                                            backgroundColor: chipTheme.bg,
+                                            color: chipTheme.text,
+                                          }
+                                        : undefined
+                                    }
+                                    className={`w-full text-xs focus:outline-none cursor-pointer relative z-10 ${
+                                      chipTheme
+                                        ? 'rounded-md px-1.5 py-0.5 font-semibold'
+                                        : 'h-full bg-transparent'
+                                    }`}
+                                  >
+                                    <option value="">— Chọn —</option>
+                                    {dropdownOpts.map((opt) => (
+                                      <option key={opt} value={opt}>
+                                        {opt}
+                                      </option>
+                                    ))}
+                                  </select>
+                                );
+                              })()
                             ) : isEditing ? (
                               <input
                                 autoFocus
@@ -4107,6 +4249,16 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               )}
             </div>
           </aside>
+        )}
+
+        {showColumnStats && (
+          <ColumnStatsDrawer
+            lang={lang}
+            sheet={activeSheet}
+            colLetter={anchorCell.replace(/\d+$/, '') || 'A'}
+            rowCount={rowCount}
+            onClose={() => setShowColumnStats(false)}
+          />
         )}
       </div>
 
@@ -4654,6 +4806,80 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             notify(lang === 'vi' ? `Đã chuyển tới ô ${cell}` : `Jumped to ${cell}`);
           }}
           onClose={() => setWhatIfTab(null)}
+        />
+      )}
+
+      {showFilterViewsModal && (
+        <FilterViewsModal
+          lang={lang}
+          filterViews={activeSheet.filterViews || []}
+          activeFilterViewId={activeSheet.activeFilterViewId}
+          currentFilters={activeSheet.columnFilters || {}}
+          onSaveNewView={(viewName) => {
+            const newView = {
+              id: `fv_${Date.now()}`,
+              name: viewName,
+              columnFilters: { ...(activeSheet.columnFilters || {}) },
+              createdAt: Date.now(),
+            };
+            updateActiveSheet((s) => ({
+              ...s,
+              filterViews: [...(s.filterViews || []), newView],
+              activeFilterViewId: newView.id,
+            }));
+            notify(lang === 'vi' ? `Đã lưu chế độ lọc "${viewName}"!` : `Saved Filter View "${viewName}"!`);
+          }}
+          onApplyView={(view) => {
+            if (!view) {
+              updateActiveSheet((s) => ({
+                ...s,
+                columnFilters: {},
+                activeFilterViewId: undefined,
+              }));
+              notify(lang === 'vi' ? 'Đã tắt bộ lọc cá nhân!' : 'Cleared Filter View!');
+            } else {
+              updateActiveSheet((s) => ({
+                ...s,
+                columnFilters: { ...view.columnFilters },
+                activeFilterViewId: view.id,
+              }));
+              notify(lang === 'vi' ? `Đang xem bộ lọc "${view.name}"` : `Applied Filter View "${view.name}"`);
+            }
+          }}
+          onDeleteView={(id) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              filterViews: (s.filterViews || []).filter((v) => v.id !== id),
+              activeFilterViewId: s.activeFilterViewId === id ? undefined : s.activeFilterViewId,
+            }));
+          }}
+          onClose={() => setShowFilterViewsModal(false)}
+        />
+      )}
+
+      {showSmartTableModal && (
+        <SmartTableBuilderModal
+          lang={lang}
+          defaultRange={selectionLabel.includes(':') ? selectionLabel : 'A1:F8'}
+          onApplySmartTable={(cfg) => {
+            updateActiveSheet((s) => applySmartTableToSheet(s, cfg));
+            notify(lang === 'vi' ? `Đã tạo Bảng thông minh "${cfg.name}"!` : `Applied Smart Table "${cfg.name}"!`);
+          }}
+          onClose={() => setShowSmartTableModal(false)}
+        />
+      )}
+
+      {showSmartCleanupModal && (
+        <SmartCleanupModal
+          lang={lang}
+          sheet={activeSheet}
+          rowCount={rowCount}
+          colCount={activeColsCount}
+          onApplyCleanup={(nextCells, summary) => {
+            updateActiveSheet((s) => ({ ...s, cells: nextCells }));
+            notify(summary);
+          }}
+          onClose={() => setShowSmartCleanupModal(false)}
         />
       )}
     </div>

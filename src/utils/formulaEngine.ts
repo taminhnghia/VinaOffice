@@ -619,6 +619,103 @@ export function evaluateCell(
         return cnt;
       }
 
+      if (fn === 'QUERY') {
+        const bounds = parseRangeBounds();
+        if (peek()?.type === 'comma') consume();
+        const queryStr = String(peek()?.type !== 'rparen' ? parseComparison() : 'SELECT *');
+        while (peek() && peek()?.type !== 'rparen') consume();
+        if (peek()?.type === 'rparen') consume();
+        if (!bounds) return '#REF!';
+        const s = parseCellRef(bounds.start);
+        const e = parseCellRef(bounds.end);
+        if (!s || !e) return '#REF!';
+        const minC = Math.min(s.col, e.col);
+        const maxC = Math.max(s.col, e.col);
+        const minR = Math.min(s.row, e.row);
+        const maxR = Math.max(s.row, e.row);
+        const rows: EvalValue[][] = [];
+        for (let r = minR; r <= maxR; r++) {
+          const rowVals: EvalValue[] = [];
+          for (let c = minC; c <= maxC; c++) {
+            rowVals.push(evalRef(`${colIndexToLetter(c)}${r}`));
+          }
+          rows.push(rowVals);
+        }
+        const colToIdx = (tok: string): number => {
+          const colNum = tok.match(/^COL(\d+)$/i);
+          if (colNum) return Math.max(0, parseInt(colNum[1], 10) - 1);
+          const lIdx = letterToColIndex(tok.toUpperCase());
+          return Math.max(0, lIdx - minC);
+        };
+        let filtered = rows;
+        const whereMatch = queryStr.match(/WHERE\s+([A-Za-z0-9]+)\s*(>=|<=|<>|!=|=|>|<|CONTAINS)\s*('[^']*'|"[^"]*"|-?\d+(?:\.\d+)?)/i);
+        if (whereMatch) {
+          const ci = colToIdx(whereMatch[1]);
+          const op = whereMatch[2].toUpperCase();
+          const rawVal = whereMatch[3].replace(/^['"]|['"]$/g, '');
+          const rhsNum = Number(rawVal);
+          filtered = filtered.filter((row) => {
+            const cell = row[ci] ?? '';
+            if (op === 'CONTAINS') return String(cell).toLowerCase().includes(rawVal.toLowerCase());
+            const lhsNum = toNumber(cell);
+            if (!Number.isNaN(rhsNum) && !Number.isNaN(lhsNum)) {
+              if (op === '>') return lhsNum > rhsNum;
+              if (op === '<') return lhsNum < rhsNum;
+              if (op === '>=') return lhsNum >= rhsNum;
+              if (op === '<=') return lhsNum <= rhsNum;
+              if (op === '=') return lhsNum === rhsNum;
+              return lhsNum !== rhsNum;
+            }
+            const eq = String(cell).toLowerCase() === rawVal.toLowerCase();
+            return op === '=' ? eq : !eq;
+          });
+        }
+        const aggMatch = queryStr.match(/SELECT\s+(SUM|AVG|COUNT|MAX|MIN)\s*\(\s*([A-Za-z0-9]+)\s*\)/i);
+        if (aggMatch) {
+          const aggFn = aggMatch[1].toUpperCase();
+          const ci = colToIdx(aggMatch[2]);
+          const numsInCol = filtered.map((r) => toNumber(r[ci] ?? '')).filter((n) => !Number.isNaN(n));
+          if (aggFn === 'COUNT') return filtered.filter((r) => String(r[ci] ?? '').trim() !== '').length;
+          if (aggFn === 'SUM') return numsInCol.reduce((a, b) => a + b, 0);
+          if (aggFn === 'AVG') return numsInCol.length ? numsInCol.reduce((a, b) => a + b, 0) / numsInCol.length : 0;
+          if (aggFn === 'MAX') return numsInCol.length ? Math.max(...numsInCol) : 0;
+          if (aggFn === 'MIN') return numsInCol.length ? Math.min(...numsInCol) : 0;
+        }
+        const orderMatch = queryStr.match(/ORDER\s+BY\s+([A-Za-z0-9]+)(?:\s+(ASC|DESC))?/i);
+        if (orderMatch) {
+          const ci = colToIdx(orderMatch[1]);
+          const desc = (orderMatch[2] || 'ASC').toUpperCase() === 'DESC';
+          filtered = [...filtered].sort((a, b) => {
+            const na = toNumber(a[ci] ?? '');
+            const nb = toNumber(b[ci] ?? '');
+            if (!Number.isNaN(na) && !Number.isNaN(nb)) return desc ? nb - na : na - nb;
+            return desc
+              ? String(b[ci] ?? '').localeCompare(String(a[ci] ?? ''), 'vi')
+              : String(a[ci] ?? '').localeCompare(String(b[ci] ?? ''), 'vi');
+          });
+        }
+        const limitMatch = queryStr.match(/LIMIT\s+(\d+)/i);
+        if (limitMatch) {
+          filtered = filtered.slice(0, Math.max(1, parseInt(limitMatch[1], 10)));
+        }
+        const selectMatch = queryStr.match(/SELECT\s+(.+?)(?:\s+WHERE|\s+ORDER|\s+LIMIT|$)/i);
+        const selCols =
+          selectMatch && selectMatch[1].trim() !== '*'
+            ? selectMatch[1].split(',').map((c) => colToIdx(c.trim()))
+            : Array.from({ length: maxC - minC + 1 }, (_, idx) => idx);
+        return filtered
+          .map((r) => selCols.map((ci) => String(r[ci] ?? '')).join(' · '))
+          .filter((line) => line.replace(/·/g, '').trim() !== '')
+          .join(' | ');
+      }
+
+      if (fn === 'ARRAYFORMULA') {
+        const val = peek()?.type !== 'rparen' ? parseComparison() : '';
+        while (peek() && peek()?.type !== 'rparen') consume();
+        if (peek()?.type === 'rparen') consume();
+        return val;
+      }
+
       if (fn === 'FILTER') {
         const dataRefs = parseRangeRefs() || [];
         if (peek()?.type === 'comma') consume();
@@ -798,6 +895,56 @@ export function evaluateCell(
         case 'UNIQUE': {
           const uniq = Array.from(new Set(args.map((v) => String(v).trim()).filter(Boolean)));
           return uniq.join(', ');
+        }
+        case 'SORT': {
+          const items = args.map((v) => String(v).trim()).filter(Boolean);
+          const allNumeric = items.length > 0 && items.every((it) => !Number.isNaN(Number(it.replace(/,/g, ''))));
+          const sorted = allNumeric
+            ? [...items].sort((a, b) => Number(a.replace(/,/g, '')) - Number(b.replace(/,/g, '')))
+            : [...items].sort((a, b) => a.localeCompare(b, 'vi'));
+          return sorted.join(', ');
+        }
+        case 'SPLIT': {
+          const src = String(args[0] ?? '');
+          const delim = String(args[1] ?? ',');
+          const parts = src.split(delim).map((p) => p.trim()).filter(Boolean);
+          const idx = args[2] !== undefined ? Math.max(1, Math.floor(toNumber(args[2]) || 1)) : 0;
+          return idx > 0 ? parts[idx - 1] ?? '' : parts.join(' | ');
+        }
+        case 'REGEXMATCH': {
+          try {
+            const re = new RegExp(String(args[1] ?? ''), 'i');
+            return re.test(String(args[0] ?? ''));
+          } catch {
+            return '#VALUE!';
+          }
+        }
+        case 'REGEXEXTRACT': {
+          try {
+            const re = new RegExp(String(args[1] ?? ''), 'i');
+            const m = String(args[0] ?? '').match(re);
+            return m ? m[1] ?? m[0] : '#N/A';
+          } catch {
+            return '#VALUE!';
+          }
+        }
+        case 'REGEXREPLACE': {
+          try {
+            const re = new RegExp(String(args[1] ?? ''), 'gi');
+            return String(args[0] ?? '').replace(re, String(args[2] ?? ''));
+          } catch {
+            return '#VALUE!';
+          }
+        }
+        case 'SPARKLINE': {
+          if (nums.length === 0) return '';
+          const bars = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+          const min = Math.min(...nums);
+          const max = Math.max(...nums);
+          const span = max - min || 1;
+          return nums
+            .map((n) => bars[Math.min(bars.length - 1, Math.max(0, Math.round(((n - min) / span) * (bars.length - 1))))])
+            .join('');
         }
         case 'IRR': {
           if (nums.length < 2) return '#NUM!';
@@ -1141,6 +1288,14 @@ export const EXCEL_FUNCTION_CATALOG = [
   { name: 'WORKDAY', syntax: '=WORKDAY("01/03/2026",10)', descVi: 'Tính ngày kết thúc sau N ngày làm việc' },
   { name: 'WEEKNUM', syntax: '=WEEKNUM("15/03/2026")', descVi: 'Trả về số thứ tự tuần trong năm' },
   { name: 'UNIQUE', syntax: '=UNIQUE(A2:A10)', descVi: 'Lọc danh sách giá trị duy nhất không trùng lặp' },
+  { name: 'SORT', syntax: '=SORT(A2:A10)', descVi: 'Sắp xếp nhanh danh sách theo bảng chữ cái/số (Google Sheets)' },
+  { name: 'SPLIT', syntax: '=SPLIT(A2,",",1)', descVi: 'Tách chuỗi theo ký tự phân cách (Google Sheets)' },
+  { name: 'QUERY', syntax: '=QUERY(A2:F10,"SELECT SUM(F) WHERE B > 1000000")', descVi: 'Truy vấn dữ liệu kiểu SQL chuẩn Google Sheets (SELECT/WHERE/ORDER BY/LIMIT)' },
+  { name: 'REGEXMATCH', syntax: '=REGEXMATCH(A2,"^0[35789]\\d{8}$")', descVi: 'Kiểm tra khớp biểu thức chính quy Regex (SĐT, Email, MST)' },
+  { name: 'REGEXEXTRACT', syntax: '=REGEXEXTRACT(A2,"\\d+")', descVi: 'Trích xuất chuỗi con bằng biểu thức Regex' },
+  { name: 'REGEXREPLACE', syntax: '=REGEXREPLACE(A2,"\\s+"," ")', descVi: 'Thay thế văn bản hàng loạt bằng biểu thức Regex' },
+  { name: 'ARRAYFORMULA', syntax: '=ARRAYFORMULA(SUM(B2:B6)*1.1)', descVi: 'Đánh giá biểu thức mảng chuẩn Google Sheets' },
+  { name: 'SPARKLINE', syntax: '=SPARKLINE(B2:E2)', descVi: 'Vẽ biểu đồ mini xu hướng ngay bên trong ô (▁▂▃▅▇█)' },
   { name: 'FILTER', syntax: '=FILTER(A2:A6,H2:H6,"Vượt mục tiêu")', descVi: 'Trích xuất các mục thỏa điều kiện lọc' },
   { name: 'EOMONTH', syntax: '=EOMONTH("01/03/2026",1)', descVi: 'Tìm ngày cuối tháng sau N tháng' },
   { name: 'DATEDIF', syntax: '=DATEDIF("01/01/2025","01/01/2026","M")', descVi: 'Tính số ngày/tháng/năm giữa 2 mốc thời gian' },

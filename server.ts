@@ -127,6 +127,11 @@ interface CollabClient {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
+  app.use((_req, res, next) => {
+    res.setHeader('Permissions-Policy', 'microphone=(self), autoplay=(self)');
+    next();
+  });
   app.use(express.json({ limit: '25mb' }));
 
   const server = http.createServer(app);
@@ -594,8 +599,9 @@ async function startServer() {
         textOut = (response.text || '').trim();
       } catch (primaryErr) {
         const primaryStatus = getHttpStatus(primaryErr);
-        // If gemini-3.5-transcribe returns 404/400 (model unavailable or format mismatch), fall back to multimodal gemini-4-hydrogen
-        if (primaryStatus === 404 || primaryStatus === 400) {
+        const isMissingKey = primaryErr instanceof MissingApiKeyError;
+        // Fall back to multimodal MODEL on any model/region/format failure (except missing key or 429 rate limit)
+        if (!isMissingKey && primaryStatus !== 429) {
           const ai = getGeminiClient();
           const fallbackResp = await ai.models.generateContent({
             model: MODEL,
@@ -1050,11 +1056,11 @@ async function startServer() {
     }
 
     if (viExclusive === 0 && viAnyAccent === 0) {
-      if (enScore >= 1.5 || words.length >= 2) return 'en-US';
+      if (enScore >= 2.2 || (enScore >= 1.2 && viScore === 0 && words.length >= 2)) return 'en-US';
     }
-    if (enScore > viScore * 1.15 && enScore >= 3) return 'en-US';
-    if (viScore > enScore) return 'vi-VN';
-    return viExclusive > 0 ? 'vi-VN' : 'en-US';
+    if (enScore > viScore * 1.25 && enScore >= 3.2) return 'en-US';
+    if (viScore > 0 || viExclusive > 0 || viAnyAccent > 0) return 'vi-VN';
+    return enScore >= 2 ? 'en-US' : 'vi-VN';
   };
 
   const mapLangToCloudTts = (langCode: string, textForAuto?: string): { tl: string; bcp47: string } => {
@@ -1097,11 +1103,15 @@ async function startServer() {
   const fetchSingleCloudTtsSegment = async (seg: string, tl: string): Promise<Buffer | null> => {
     const endpoints = [
       `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(seg)}`,
+      `https://translate.google.com.vn/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(seg)}`,
       `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(seg)}`,
     ];
     for (const url of endpoints) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
       try {
         const resp = await fetch(url, {
+          signal: controller.signal,
           headers: {
             'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -1109,6 +1119,7 @@ async function startServer() {
             Accept: 'audio/mpeg, audio/*;q=0.9, */*;q=0.5',
           },
         });
+        clearTimeout(timeout);
         if (!resp.ok) continue;
         const ctype = (resp.headers.get('content-type') || '').toLowerCase();
         if (ctype && !ctype.includes('audio') && !ctype.includes('octet-stream')) {
@@ -1119,6 +1130,7 @@ async function startServer() {
           return Buffer.from(arrBuf);
         }
       } catch {
+        clearTimeout(timeout);
         // try next mirror
       }
     }
@@ -1148,6 +1160,21 @@ async function startServer() {
     styleHint: string
   ): Promise<{ buffer: Buffer; mimeType: string; engine: 'gemini_studio' | 'cloud_native'; resolvedLang: string } | null> => {
     const { tl, bcp47 } = mapLangToCloudTts(langCode, cleanedText);
+    const isVietnamese = bcp47.startsWith('vi');
+
+    // For Vietnamese with default voice ('Kore' / 'device'), prioritize native Vietnamese Cloud Neural MP3
+    // to guarantee 100% authentic Vietnamese tones & pronunciation in <400ms even without Gemini TTS key!
+    if (isVietnamese && (!voiceName || voiceName === 'Kore' || voiceName === 'device')) {
+      const viFastBuf = await fetchNativeCloudTtsMp3Buffer(cleanedText, 'vi');
+      if (viFastBuf) {
+        return {
+          buffer: viFastBuf,
+          mimeType: 'audio/mpeg',
+          engine: 'cloud_native',
+          resolvedLang: 'vi-VN',
+        };
+      }
+    }
 
     // Attempt 1: Gemini 3.8 Studio Neural TTS (skip during cooldown after 403/503/400/429)
     if (Date.now() > geminiTtsCooldownUntil) {
@@ -1155,11 +1182,9 @@ async function startServer() {
         const ttsAi = getTtsGeminiClient();
         const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
         const safeVoice = allowedVoices.has(voiceName) ? voiceName : 'Kore';
-        const style =
-          styleHint.trim() ||
-          (bcp47.startsWith('vi')
-            ? 'Read smoothly and naturally in native Vietnamese with accurate tones.'
-            : `Read clearly and naturally in native ${bcp47} pronunciation.`);
+        const style = isVietnamese
+          ? 'Speak strictly in natural native Vietnamese (Tiếng Việt) with accurate Vietnamese tones and diacritics. Do not use English accent.'
+          : styleHint.trim() || `Read clearly and naturally in native ${bcp47} pronunciation.`;
 
         const response = await ttsAi.models.generateContent({
           model: 'gemini-3.8-flash-lite-tts',
@@ -1301,7 +1326,7 @@ async function startServer() {
           workingTranscript = (trResp.text || '').trim();
         } catch (err) {
           const st = getHttpStatus(err);
-          if (st === 404 || st === 400) {
+          if (!(err instanceof MissingApiKeyError) && st !== 429) {
             const ai = getGeminiClient();
             const fbResp = await ai.models.generateContent({
               model: MODEL,

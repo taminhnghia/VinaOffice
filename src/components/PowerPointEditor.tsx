@@ -6,16 +6,19 @@ import {
   AlignRight,
   ArrowDown,
   ArrowUp,
+  BarChart3,
   Bold,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
+  Grid2x2,
   Hash,
   Image as ImageIcon,
   List,
   Loader2,
   Maximize2,
+  MessageCircleQuestion,
   Minimize2,
   Play,
   Plus,
@@ -23,9 +26,11 @@ import {
   Redo2,
   Sparkles,
   Square,
+  Table2,
   Trash2,
   Type as TypeIcon,
   Undo2,
+  Video,
   X,
 } from 'lucide-react';
 import type {
@@ -33,8 +38,10 @@ import type {
   DocType,
   OfficeDocument,
   PptPayload,
+  SlideAnimationEffect,
   SlideElement,
   SlideItem,
+  SlideLinkedChartData,
   SlideThemeId,
   SlideTransition,
 } from '../types';
@@ -42,6 +49,16 @@ import { t } from '../i18n';
 import { downloadBlob, sanitizeFilename } from '../utils/officeIO';
 import { SKYLINE_IMAGE, STRATEGY_IMAGE } from '../data/defaultDocs';
 import { BackstageTab, OfficeBackstageModal } from './OfficeBackstageModal';
+import {
+  AudienceQaModal,
+  extractLinkedChartFromDoc,
+  InsertLinkedSheetChartModal,
+  LinkedSlideChartSvg,
+  PresenterDrawingControls,
+  PresenterDrawingOverlay,
+  SlideGridViewModal,
+  type PresenterStroke,
+} from './GoogleSlidesWorkspaceWidgets';
 
 interface PowerPointEditorProps {
   title: string;
@@ -138,6 +155,14 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [laserEnabled, setLaserEnabled] = useState(false);
   const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null);
   const [presenterSeconds, setPresenterSeconds] = useState(0);
+  const [showGridView, setShowGridView] = useState(false);
+  const [showQaModal, setShowQaModal] = useState(false);
+  const [showLinkedChartModal, setShowLinkedChartModal] = useState(false);
+  const [spotlightQaId, setSpotlightQaId] = useState<string | null>(null);
+  const [drawMode, setDrawMode] = useState(false);
+  const [drawColor, setDrawColor] = useState('#facc15');
+  const [strokesBySlide, setStrokesBySlide] = useState<Record<string, PresenterStroke[]>>({});
+  const [revealStep, setRevealStep] = useState(0);
   const [timerRunning, setTimerRunning] = useState(true);
   const [showMasterModal, setShowMasterModal] = useState(false);
   const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
@@ -257,22 +282,61 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   }, [activeIdx, slides.length]);
 
   // Presentation keyboard navigation
+  const maxAnimationStepOnActive = (activeSlide?.elements || []).reduce((mx, el) => {
+    if (el.animation && el.animation.effect !== 'none') {
+      return Math.max(mx, el.animation.order || 1);
+    }
+    return mx;
+  }, 0);
+
+  const findNextVisibleSlideIndex = (fromIdx: number, dir: 1 | -1): number => {
+    let cursor = fromIdx + dir;
+    while (cursor >= 0 && cursor < slides.length) {
+      if (!slides[cursor]?.skipped) return cursor;
+      cursor += dir;
+    }
+    return fromIdx;
+  };
+
+  const advancePresentation = () => {
+    if (revealStep < maxAnimationStepOnActive) {
+      setRevealStep((s) => s + 1);
+      return;
+    }
+    const nextIdx = findNextVisibleSlideIndex(activeIdx, 1);
+    if (nextIdx !== activeIdx) {
+      setRevealStep(0);
+      onChange({ ...payload, activeSlideIndex: nextIdx });
+    }
+  };
+
+  const retreatPresentation = () => {
+    const prevIdx = findNextVisibleSlideIndex(activeIdx, -1);
+    if (prevIdx !== activeIdx) {
+      setRevealStep(0);
+      onChange({ ...payload, activeSlideIndex: prevIdx });
+    }
+  };
+
   useEffect(() => {
-    if (!presenting) return;
+    if (!presenting) {
+      setRevealStep(0);
+      return;
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPresenting(false);
       } else if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
         e.preventDefault();
-        onChange({ ...payload, activeSlideIndex: Math.min(slides.length - 1, activeIdx + 1) });
+        advancePresentation();
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
-        onChange({ ...payload, activeSlideIndex: Math.max(0, activeIdx - 1) });
+        retreatPresentation();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [presenting, activeIdx, slides.length, payload, onChange]);
+  }, [presenting, activeIdx, slides.length, payload, onChange, revealStep, maxAnimationStepOnActive]);
 
   const updateSlide = (slideIdx: number, updater: (s: SlideItem) => SlideItem) => {
     const nextSlides = slides.map((s, i) => (i === slideIdx ? updater(s) : s));
@@ -360,6 +424,54 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         h: 56,
         content: 'Visual slide illustration',
         imageUrl: activeIdx % 2 === 0 ? STRATEGY_IMAGE : SKYLINE_IMAGE,
+        borderRadius: 12,
+      },
+      table: {
+        id,
+        type: 'table',
+        x: 10,
+        y: 28,
+        w: 80,
+        h: 48,
+        content: lang === 'vi' ? 'Bảng dữ liệu' : 'Data Table',
+        tableData: [
+          [lang === 'vi' ? 'Hạng mục' : 'Metric', 'Q1', 'Q2', 'Q3'],
+          [lang === 'vi' ? 'Doanh thu' : 'Revenue', '1.2 tỷ', '1.6 tỷ', '2.1 tỷ'],
+          [lang === 'vi' ? 'Lợi nhuận' : 'Profit', '310 tr', '420 tr', '580 tr'],
+        ],
+      },
+      chart: {
+        id,
+        type: 'chart',
+        x: 12,
+        y: 24,
+        w: 76,
+        h: 58,
+        content: lang === 'vi' ? 'Biểu đồ liên kết VinaSheet' : 'Linked VinaSheet Chart',
+        linkedChart: {
+          sourceDocId: '',
+          sourceDocTitle: lang === 'vi' ? 'Báo cáo Doanh thu 4 Quý' : 'Quarterly Revenue Report',
+          sheetId: '',
+          sheetName: 'Sheet1',
+          labelCol: 'A',
+          valueCol: 'B',
+          startRow: 2,
+          endRow: 5,
+          chartType: 'bar',
+          labels: ['Q1', 'Q2', 'Q3', 'Q4'],
+          values: [120, 165, 210, 260],
+          lastSyncedAt: Date.now(),
+        },
+      },
+      embed: {
+        id,
+        type: 'embed',
+        x: 18,
+        y: 22,
+        w: 64,
+        h: 56,
+        content: lang === 'vi' ? 'Video / Trang nhúng' : 'Embedded Video / Media',
+        embedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
         borderRadius: 12,
       },
     };
@@ -857,16 +969,117 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         }
       : {};
 
+    const animEffect = el.animation?.effect || 'none';
+    const isAnimated = !interactive && animEffect !== 'none';
+    const animOrder = el.animation?.order || 1;
+    const isHiddenBeforeReveal = isAnimated && revealStep < animOrder;
+    const animHiddenClass = isHiddenBeforeReveal
+      ? animEffect === 'fly_up'
+        ? 'opacity-0 translate-y-8 pointer-events-none'
+        : animEffect === 'fly_left'
+        ? 'opacity-0 translate-x-10 pointer-events-none'
+        : animEffect === 'zoom'
+        ? 'opacity-0 scale-75 pointer-events-none'
+        : 'opacity-0 pointer-events-none'
+      : 'opacity-100 translate-y-0 translate-x-0 scale-100';
+
     return (
       <div
         key={el.id}
         style={style}
         {...commonProps}
-        className={`absolute transition-shadow ${
+        className={`absolute transition-all duration-300 ${animHiddenClass} ${
           interactive ? 'cursor-move' : ''
         } ${isSelected ? 'ring-2 ring-orange-500 ring-offset-1 rounded' : ''}`}
       >
-        {el.type === 'image' && el.imageUrl ? (
+        {interactive && animEffect !== 'none' && (
+          <span className="absolute -top-2.5 -left-2.5 z-20 px-1.5 py-0.5 rounded bg-orange-600 text-white text-[9px] font-bold tabular-nums shadow-xs">
+            #{animOrder}
+          </span>
+        )}
+        {el.type === 'table' && el.tableData ? (
+          <div className="w-full h-full bg-white/95 rounded-lg border border-slate-300 overflow-hidden shadow-xs">
+            <table className="w-full h-full border-collapse text-xs text-slate-800">
+              <tbody>
+                {el.tableData.map((row, rIdx) => (
+                  <tr key={rIdx} className={rIdx === 0 ? 'bg-slate-900 text-white font-bold' : rIdx % 2 === 1 ? 'bg-white' : 'bg-slate-50'}>
+                    {row.map((cell, cIdx) => (
+                      <td key={cIdx} className="border border-slate-200 px-2 py-1 align-middle">
+                        {interactive && isSelected ? (
+                          <input
+                            value={cell}
+                            onChange={(e) => {
+                              const nextData = (el.tableData || []).map((r, ri) =>
+                                ri === rIdx ? r.map((v, ci) => (ci === cIdx ? e.target.value : v)) : r
+                              );
+                              updateElement(el.id, { tableData: nextData });
+                            }}
+                            className="w-full bg-transparent text-xs focus:outline-none"
+                          />
+                        ) : (
+                          <span>{cell}</span>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : el.type === 'chart' && el.linkedChart ? (
+          <LinkedSlideChartSvg
+            chart={el.linkedChart}
+            accent={payload.master?.accentColor || theme.accent}
+            lang={lang}
+            presenting={!interactive}
+            onSync={() => {
+              const lc = el.linkedChart;
+              if (!lc?.sourceDocId) return;
+              const srcDoc = allDocs.find((d) => d.id === lc.sourceDocId);
+              if (!srcDoc) return;
+              const refreshed = extractLinkedChartFromDoc(
+                srcDoc,
+                lc.sheetId,
+                lc.labelCol,
+                lc.valueCol,
+                lc.startRow,
+                lc.endRow,
+                lc.chartType
+              );
+              if (refreshed) {
+                updateElement(el.id, { linkedChart: refreshed });
+              }
+            }}
+          />
+        ) : el.type === 'embed' ? (
+          <div className="w-full h-full flex flex-col rounded-lg overflow-hidden border border-slate-300 bg-slate-950 text-white shadow-xs">
+            {interactive && isSelected && (
+              <div className="px-2 py-1 bg-slate-900 border-b border-slate-800 flex items-center gap-1.5">
+                <Video className="w-3 h-3 text-orange-400 shrink-0" />
+                <input
+                  value={el.embedUrl || ''}
+                  onChange={(e) => updateElement(el.id, { embedUrl: e.target.value })}
+                  placeholder="https://www.youtube.com/embed/..."
+                  className="flex-1 bg-slate-800 px-2 py-0.5 rounded text-[10px] text-white focus:outline-none"
+                />
+              </div>
+            )}
+            {el.embedUrl && /^https:\/\//i.test(el.embedUrl) ? (
+              <iframe
+                src={el.embedUrl}
+                title={el.content || 'Embedded Media'}
+                className="w-full flex-1 border-0"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+              />
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center p-4 text-center text-xs text-slate-400">
+                <Video className="w-8 h-8 mb-2 text-orange-400" />
+                <span>{lang === 'vi' ? 'Nhập liên kết HTTPS YouTube/Vimeo để nhúng video' : 'Enter an HTTPS YouTube/Vimeo embed URL'}</span>
+              </div>
+            )}
+          </div>
+        ) : el.type === 'image' && el.imageUrl ? (
           <img
             src={el.imageUrl}
             alt={el.content}
@@ -1109,6 +1322,18 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           <span>{t(lang, 'pptInsertImage')}</span>
           <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
         </label>
+        <button type="button" onClick={() => addElement('table')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <Table2 className="w-3.5 h-3.5 text-blue-600" />
+          <span>{lang === 'vi' ? 'Bảng' : 'Table'}</span>
+        </button>
+        <button type="button" onClick={() => setShowLinkedChartModal(true)} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <BarChart3 className="w-3.5 h-3.5 text-emerald-600" />
+          <span>{lang === 'vi' ? 'Biểu đồ sống' : 'Linked Chart'}</span>
+        </button>
+        <button type="button" onClick={() => addElement('embed')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
+          <Video className="w-3.5 h-3.5 text-rose-600" />
+          <span>{lang === 'vi' ? 'Video' : 'Embed'}</span>
+        </button>
 
         <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
 
@@ -1139,6 +1364,26 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           <option value="morph">Morph Pro</option>
           <option value="none">None</option>
         </select>
+
+        <button
+          type="button"
+          onClick={() => setShowGridView(true)}
+          className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+          title={lang === 'vi' ? 'Xem lưới toàn bộ Slide & Ẩn Slide (Skip Slide)' : 'Slide Grid View & Skip Slide'}
+        >
+          <Grid2x2 className="w-3.5 h-3.5 text-orange-600" />
+          <span>{lang === 'vi' ? 'Lưới Slide' : 'Grid'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowQaModal(true)}
+          className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-orange-50 dark:hover:bg-orange-950/30 whitespace-nowrap shrink-0"
+          title={lang === 'vi' ? 'Hỏi đáp Khán giả trực tiếp với mã QR (Audience Q&A)' : 'Live Audience Q&A'}
+        >
+          <MessageCircleQuestion className="w-3.5 h-3.5 text-orange-600" />
+          <span>{lang === 'vi' ? 'Q&A' : 'Q&A'}</span>
+        </button>
 
         <button
           type="button"
@@ -1258,6 +1503,43 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             <button type="button" onClick={() => updateElement(selectedEl.id, { y: Math.max(0, Math.round((50 - selectedEl.h / 2) * 10) / 10) })} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Căn giữa dọc Slide">Giữa V</button>
             <button type="button" onClick={() => distributeElements('horizontal')} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Dàn đều khoảng cách ngang (3+ đối tượng)">Dàn H</button>
             <button type="button" onClick={() => distributeElements('vertical')} className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800" title="Dàn đều khoảng cách dọc (3+ đối tượng)">Dàn V</button>
+          </div>
+          <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200 dark:border-slate-700">
+            <span className="text-[10.5px] font-semibold text-slate-500">{lang === 'vi' ? 'Hiệu ứng:' : 'Anim:'}</span>
+            <select
+              value={selectedEl.animation?.effect || 'none'}
+              onChange={(e) => {
+                const eff = e.target.value as SlideAnimationEffect;
+                updateElement(selectedEl.id, {
+                  animation: eff === 'none' ? undefined : { effect: eff, order: selectedEl.animation?.order || 1 },
+                });
+              }}
+              className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+            >
+              <option value="none">{lang === 'vi' ? 'Không' : 'None'}</option>
+              <option value="fade">Fade In</option>
+              <option value="fly_up">Fly Up</option>
+              <option value="fly_left">Fly Left</option>
+              <option value="zoom">Zoom In</option>
+            </select>
+            {selectedEl.animation && selectedEl.animation.effect !== 'none' && (
+              <input
+                type="number"
+                min={1}
+                max={9}
+                value={selectedEl.animation.order || 1}
+                onChange={(e) =>
+                  updateElement(selectedEl.id, {
+                    animation: {
+                      effect: selectedEl.animation?.effect || 'fade',
+                      order: Math.max(1, Math.min(9, Number(e.target.value) || 1)),
+                    },
+                  })
+                }
+                title={lang === 'vi' ? 'Thứ tự xuất hiện khi bấm chuột trình chiếu' : 'Click reveal order'}
+                className="w-10 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs"
+              />
+            )}
           </div>
           <button
             type="button"
@@ -1678,6 +1960,38 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   style={{ left: `${laserPos.x}%`, top: `${laserPos.y}%` }}
                 />
               )}
+              <PresenterDrawingOverlay
+                active={drawMode}
+                color={drawColor}
+                strokes={strokesBySlide[activeSlide.id] || []}
+                onAddStroke={(st) =>
+                  setStrokesBySlide((prev) => ({
+                    ...prev,
+                    [activeSlide.id]: [...(prev[activeSlide.id] || []), st],
+                  }))
+                }
+              />
+              {spotlightQaId && (() => {
+                const q = (payload.qaQuestions || []).find((item) => item.id === spotlightQaId);
+                if (!q) return null;
+                return (
+                  <div className="absolute inset-x-8 bottom-10 z-40 rounded-2xl bg-slate-950/92 border border-orange-500/60 px-6 py-4 text-white shadow-2xl backdrop-blur-sm">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
+                        {lang === 'vi' ? `Câu hỏi khán giả · ${q.author}` : `Audience Question · ${q.author}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSpotlightQaId(null)}
+                        className="text-slate-400 hover:text-white text-xs"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <p className="text-lg font-semibold leading-snug">{q.text}</p>
+                  </div>
+                );
+              })()}
             </div>
 
             {presenterViewMode && (
@@ -1749,7 +2063,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2 bg-slate-900/95 border border-slate-700 px-4 py-2 rounded-xl text-white text-xs">
             <button
               type="button"
-              onClick={() => onChange({ ...payload, activeSlideIndex: Math.max(0, activeIdx - 1) })}
+              onClick={retreatPresentation}
               disabled={activeIdx === 0}
               className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-40"
             >
@@ -1757,11 +2071,12 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             </button>
             <span className="font-mono tabular-nums px-2">
               {activeIdx + 1} / {slides.length}
+              {maxAnimationStepOnActive > 0 ? ` · #${revealStep}/${maxAnimationStepOnActive}` : ''}
             </span>
             <button
               type="button"
-              onClick={() => onChange({ ...payload, activeSlideIndex: Math.min(slides.length - 1, activeIdx + 1) })}
-              disabled={activeIdx === slides.length - 1}
+              onClick={advancePresentation}
+              disabled={activeIdx === slides.length - 1 && revealStep >= maxAnimationStepOnActive}
               className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-40"
             >
               <ChevronRight className="w-4 h-4" />
@@ -1776,10 +2091,43 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setLaserEnabled((v) => !v)}
+              onClick={() => {
+                setLaserEnabled((v) => !v);
+                if (!laserEnabled) setDrawMode(false);
+              }}
               className={`px-2.5 py-1 rounded font-semibold ${laserEnabled ? 'bg-red-600 text-white' : 'hover:bg-slate-800'}`}
             >
               {lang === 'vi' ? 'Bút Laser đỏ' : 'Laser Pointer'}
+            </button>
+            <PresenterDrawingControls
+              lang={lang}
+              drawMode={drawMode}
+              drawColor={drawColor}
+              strokeCount={(strokesBySlide[activeSlide.id] || []).length}
+              onToggleDraw={() => {
+                setDrawMode((v) => !v);
+                if (!drawMode) setLaserEnabled(false);
+              }}
+              onChangeColor={setDrawColor}
+              onUndoStroke={() =>
+                setStrokesBySlide((prev) => ({
+                  ...prev,
+                  [activeSlide.id]: (prev[activeSlide.id] || []).slice(0, -1),
+                }))
+              }
+              onClearStrokes={() =>
+                setStrokesBySlide((prev) => ({
+                  ...prev,
+                  [activeSlide.id]: [],
+                }))
+              }
+            />
+            <button
+              type="button"
+              onClick={() => setShowQaModal(true)}
+              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-orange-600 font-semibold"
+            >
+              Q&A ({(payload.qaQuestions || []).length})
             </button>
             <button
               type="button"
@@ -1901,6 +2249,115 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             if (fmt === 'html') exportPresentationHtml();
           }}
           onClose={() => setBackstageTab(null)}
+        />
+      )}
+
+      {showGridView && (
+        <SlideGridViewModal
+          lang={lang}
+          slides={slides}
+          activeIdx={activeIdx}
+          themeBg={theme.bg}
+          themeAccent={payload.master?.accentColor || theme.accent}
+          onSelectSlide={(idx) => onChange({ ...payload, activeSlideIndex: idx })}
+          onMoveSlide={(fromIdx, toIdx) => {
+            if (toIdx < 0 || toIdx >= slides.length) return;
+            const next = [...slides];
+            const [moved] = next.splice(fromIdx, 1);
+            next.splice(toIdx, 0, moved);
+            commitChange({ ...payload, slides: next, activeSlideIndex: toIdx });
+          }}
+          onToggleSkip={(idx) => {
+            updateSlide(idx, (s) => ({ ...s, skipped: !s.skipped }));
+          }}
+          onDuplicateSlide={(idx) => {
+            const src = slides[idx];
+            if (!src) return;
+            const clone: SlideItem = {
+              ...src,
+              id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              title: `${src.title} (Copy)`,
+              elements: src.elements.map((el) => ({
+                ...el,
+                id: `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              })),
+            };
+            const next = [...slides];
+            next.splice(idx + 1, 0, clone);
+            commitChange({ ...payload, slides: next, activeSlideIndex: idx + 1 });
+          }}
+          onDeleteSlide={(idx) => {
+            if (slides.length <= 1) return;
+            const next = slides.filter((_, i) => i !== idx);
+            commitChange({
+              ...payload,
+              slides: next,
+              activeSlideIndex: Math.max(0, Math.min(activeIdx, next.length - 1)),
+            });
+          }}
+          onClose={() => setShowGridView(false)}
+        />
+      )}
+
+      {showQaModal && (
+        <AudienceQaModal
+          lang={lang}
+          deckTitle={title}
+          questions={payload.qaQuestions || []}
+          spotlightQuestionId={spotlightQaId}
+          onAddQuestion={(author, text) => {
+            const newQ = {
+              id: `qa_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              author,
+              text,
+              votes: 1,
+              answered: false,
+              createdAt: Date.now(),
+            };
+            onChange({ ...payload, qaQuestions: [newQ, ...(payload.qaQuestions || [])] });
+          }}
+          onUpvote={(id) => {
+            onChange({
+              ...payload,
+              qaQuestions: (payload.qaQuestions || []).map((q) => (q.id === id ? { ...q, votes: q.votes + 1 } : q)),
+            });
+          }}
+          onToggleSpotlight={(id) => setSpotlightQaId(id)}
+          onToggleAnswered={(id) => {
+            onChange({
+              ...payload,
+              qaQuestions: (payload.qaQuestions || []).map((q) => (q.id === id ? { ...q, answered: !q.answered } : q)),
+            });
+          }}
+          onClose={() => setShowQaModal(false)}
+        />
+      )}
+
+      {showLinkedChartModal && (
+        <InsertLinkedSheetChartModal
+          lang={lang}
+          allDocs={allDocs}
+          onInsertChart={(chartData: SlideLinkedChartData) => {
+            const id = `el_chart_${Date.now()}`;
+            updateSlide(activeIdx, (s) => ({
+              ...s,
+              elements: [
+                ...s.elements,
+                {
+                  id,
+                  type: 'chart',
+                  x: 12,
+                  y: 22,
+                  w: 76,
+                  h: 58,
+                  content: chartData.sourceDocTitle,
+                  linkedChart: chartData,
+                },
+              ],
+            }));
+            setSelectedElId(id);
+          }}
+          onClose={() => setShowLinkedChartModal(false)}
         />
       )}
     </div>

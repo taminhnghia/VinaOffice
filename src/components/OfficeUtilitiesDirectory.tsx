@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlarmClock,
   AlertTriangle,
   Banknote,
   BookMarked,
@@ -81,7 +82,8 @@ export type UnifiedOfficeToolId =
   | 'clause_library'
   | 'gantt_pro'
   | 'debt_reminder'
-  | 'money_loan_pro';
+  | 'money_loan_pro'
+  | 'reminder_notes';
 
 export type UtilityCategoryKey =
   | 'featured'
@@ -107,6 +109,19 @@ interface UtilityCardDef {
 }
 
 export const ALL_UTILITIES: UtilityCardDef[] = [
+  {
+    id: 'reminder_notes',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: AlarmClock,
+    iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400',
+    titleVi: 'Nhắc lịch & Ghi chú thông minh',
+    titleEn: 'Schedule Reminders & Quick Notes',
+    descVi: 'Hẹn giờ báo chuông, lặp lịch ngày/tuần, ghim ghi chú màu & xuất nhanh ra VinaDoc.',
+    descEn: 'Timed chime reminders, recurring schedules, pinned sticky notes & VinaDoc export.',
+    keywords: 'nhac lich hen gio bao thuc ghi chu note keep lich hop deadline thong bao',
+  },
   // ---- 1. SOẠN THẢO & VĂN THƯ NĐ 30 ----
   {
     id: 'voice_form',

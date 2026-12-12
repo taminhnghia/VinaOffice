@@ -21,7 +21,15 @@ import * as XLSX from 'xlsx';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
-import type { CellStyle, ExcelPayload, ExcelSheet, WordCustomMargins, WordPayload } from '../types';
+import type {
+  CellStyle,
+  ExcelPayload,
+  ExcelSheet,
+  PptPayload,
+  SlideItem,
+  WordCustomMargins,
+  WordPayload,
+} from '../types';
 import { colIndexToLetter, evaluateCell } from './formulaEngine';
 
 export function resolveWordMarginsCm(payload: Pick<WordPayload, 'margins' | 'customMargins'>): WordCustomMargins {
@@ -924,4 +932,256 @@ export async function importXlsxFile(file: File): Promise<ExcelSheet[]> {
   });
 
   return sheets;
+}
+
+/**
+ * Extracts slides from a real PowerPoint .pptx archive using JSZip & XML parsing.
+ */
+export async function importPptxToSlides(file: File): Promise<{ slides: SlideItem[] }> {
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const slideFiles = Object.keys(zip.files)
+    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+    .sort((a, b) => {
+      const na = parseInt(a.match(/slide(\d+)\.xml$/i)?.[1] || '0', 10);
+      const nb = parseInt(b.match(/slide(\d+)\.xml$/i)?.[1] || '0', 10);
+      return na - nb;
+    });
+
+  const parser = new DOMParser();
+  const slides: SlideItem[] = [];
+
+  for (let i = 0; i < slideFiles.length; i += 1) {
+    const xmlStr = await zip.files[slideFiles[i]].async('string');
+    const xmlDoc = parser.parseFromString(xmlStr, 'application/xml');
+    const paragraphs: string[] = [];
+    const pNodes = Array.from(xmlDoc.getElementsByTagName('a:p'));
+    for (const p of pNodes) {
+      const tNodes = Array.from(p.getElementsByTagName('a:t'));
+      const line = tNodes.map((t) => t.textContent || '').join('').trim();
+      if (line) paragraphs.push(line);
+    }
+
+    const titleLine = paragraphs[0] || `Slide ${i + 1}`;
+    const bodyLines = paragraphs.slice(1).join('\n');
+
+    slides.push({
+      id: `slide_imp_${Date.now()}_${i}`,
+      title: titleLine.slice(0, 64),
+      layout: i === 0 ? 'title' : 'bullets',
+      speakerNotes: '',
+      elements: [
+        {
+          id: `el_title_${Date.now()}_${i}`,
+          type: 'heading',
+          x: 6,
+          y: 10,
+          w: 88,
+          h: 16,
+          content: titleLine,
+          fontSize: 30,
+          bold: true,
+          align: 'left',
+        },
+        ...(bodyLines
+          ? [
+              {
+                id: `el_body_${Date.now()}_${i}`,
+                type: 'text' as const,
+                x: 6,
+                y: 30,
+                w: 88,
+                h: 56,
+                content: bodyLines,
+                fontSize: 16,
+                bold: false,
+                align: 'left' as const,
+              },
+            ]
+          : []),
+      ],
+    });
+  }
+
+  if (slides.length === 0) {
+    const fallbackTitle = file.name.replace(/\.[^.]+$/, '');
+    slides.push({
+      id: `slide_imp_${Date.now()}_0`,
+      title: fallbackTitle.slice(0, 64) || 'Slide 1',
+      layout: 'title',
+      speakerNotes: '',
+      elements: [
+        {
+          id: `el_empty_${Date.now()}`,
+          type: 'heading',
+          x: 10,
+          y: 36,
+          w: 80,
+          h: 22,
+          content: fallbackTitle,
+          fontSize: 32,
+          bold: true,
+          align: 'center',
+        },
+      ],
+    });
+  }
+
+  return { slides };
+}
+
+function escapeHtmlBasic(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function markdownToSimpleHtml(md: string): string {
+  const lines = md.replace(/\r\n/g, '\n').split('\n');
+  return lines
+    .map((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return '<p><br></p>';
+      if (trimmed.startsWith('### ')) return `<h3>${escapeHtmlBasic(trimmed.slice(4))}</h3>`;
+      if (trimmed.startsWith('## ')) return `<h2>${escapeHtmlBasic(trimmed.slice(3))}</h2>`;
+      if (trimmed.startsWith('# ')) return `<h1>${escapeHtmlBasic(trimmed.slice(2))}</h1>`;
+      if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+        return `<p>• ${escapeHtmlBasic(trimmed.slice(2))}</p>`;
+      }
+      const formatted = escapeHtmlBasic(trimmed)
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.+?)\*/g, '<em>$1</em>');
+      return `<p>${formatted}</p>`;
+    })
+    .join('');
+}
+
+export interface ImportedLocalDocResult {
+  type: 'word' | 'excel' | 'ppt';
+  title: string;
+  wordPayload?: WordPayload;
+  excelPayload?: ExcelPayload;
+  pptPayload?: PptPayload;
+}
+
+/**
+ * Opens any local Office/text file from the user's computer (.docx, .doc, .html, .md, .txt, .xlsx, .xls, .csv, .pptx, .json)
+ * and converts it into a ready-to-edit VinaOffice document payload.
+ */
+export async function importLocalFileToDocument(file: File): Promise<ImportedLocalDocResult> {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const baseTitle = file.name.replace(/\.[^.]+$/, '').trim() || 'Tài liệu nhập từ máy tính';
+
+  if (ext === 'xlsx' || ext === 'xls' || ext === 'csv') {
+    const sheets = await importXlsxFile(file);
+    return {
+      type: 'excel',
+      title: baseTitle,
+      excelPayload: {
+        sheets: sheets.length
+          ? sheets
+          : [{ id: `sheet_${Date.now()}`, name: 'Sheet1', cells: {}, styles: {} }],
+        activeSheetId: sheets[0]?.id || `sheet_${Date.now()}`,
+      },
+    };
+  }
+
+  if (ext === 'pptx') {
+    const { slides } = await importPptxToSlides(file);
+    return {
+      type: 'ppt',
+      title: baseTitle,
+      pptPayload: {
+        theme: 'navy',
+        transition: 'fade',
+        activeSlideIndex: 0,
+        slides,
+      },
+    };
+  }
+
+  if (ext === 'docx') {
+    const html = await importDocxToHtml(file);
+    return {
+      type: 'word',
+      title: baseTitle,
+      wordPayload: {
+        html,
+        fontFamily: 'Times New Roman',
+        pageSize: 'A4',
+        margins: 'normal',
+        orientation: 'portrait',
+        lineSpacing: 1.5,
+        showPageNumbers: true,
+        zoom: 100,
+      },
+    };
+  }
+
+  if (ext === 'json') {
+    const text = await file.text();
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed?.type === 'word' && parsed?.wordPayload?.html) {
+        return { type: 'word', title: parsed.title || baseTitle, wordPayload: parsed.wordPayload };
+      }
+      if (parsed?.type === 'excel' && Array.isArray(parsed?.excelPayload?.sheets)) {
+        return { type: 'excel', title: parsed.title || baseTitle, excelPayload: parsed.excelPayload };
+      }
+      if (parsed?.type === 'ppt' && Array.isArray(parsed?.pptPayload?.slides)) {
+        return { type: 'ppt', title: parsed.title || baseTitle, pptPayload: parsed.pptPayload };
+      }
+    } catch {
+      // fall through as formatted text
+    }
+    return {
+      type: 'word',
+      title: baseTitle,
+      wordPayload: {
+        html: `<pre style="white-space:pre-wrap;font-family:monospace;font-size:13px;">${escapeHtmlBasic(text)}</pre>`,
+        fontFamily: 'Times New Roman',
+        pageSize: 'A4',
+        margins: 'normal',
+        zoom: 100,
+      },
+    };
+  }
+
+  const rawText = await file.text();
+  let html = '<p></p>';
+  if (ext === 'html' || ext === 'htm' || ext === 'doc') {
+    const parser = new DOMParser();
+    const parsed = parser.parseFromString(rawText, 'text/html');
+    const bodyHtml = parsed.body?.innerHTML?.trim();
+    html = bodyHtml && /<[a-z][\s\S]*>/i.test(bodyHtml)
+      ? bodyHtml
+      : rawText
+          .replace(/\r\n/g, '\n')
+          .split('\n')
+          .map((line) => (line.trim() ? `<p>${escapeHtmlBasic(line)}</p>` : '<p><br></p>'))
+          .join('');
+  } else if (ext === 'md' || ext === 'markdown') {
+    html = markdownToSimpleHtml(rawText);
+  } else {
+    html = rawText
+      .replace(/\r\n/g, '\n')
+      .split('\n')
+      .map((line) => (line.trim() ? `<p>${escapeHtmlBasic(line)}</p>` : '<p><br></p>'))
+      .join('');
+  }
+
+  return {
+    type: 'word',
+    title: baseTitle,
+    wordPayload: {
+      html,
+      fontFamily: 'Times New Roman',
+      pageSize: 'A4',
+      margins: 'normal',
+      orientation: 'portrait',
+      lineSpacing: 1.5,
+      showPageNumbers: true,
+      zoom: 100,
+    },
+  };
 }

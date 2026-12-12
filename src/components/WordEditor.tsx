@@ -5,6 +5,7 @@ import {
   AlignLeft,
   AlignRight,
   ArrowDownAZ,
+  AtSign,
   Bold,
   BookMarked,
   Calendar,
@@ -142,9 +143,11 @@ import type {
   OfficeDocument,
   PptPayload,
   WordCustomMargins,
+  WordDocTab,
   WordDocumentTheme,
   WordFloatingObject,
   WordInlineComment,
+  WordInlineSuggestion,
   WordLiveExcelLink,
   WordPageNumberFormat,
   WordPageNumberPosition,
@@ -220,8 +223,18 @@ import {
   SmartArtQrModal,
   TrackChangesDrawer,
   WORD_ND30_TEMPLATES,
-  WordInteractiveRuler,
 } from './WordAdvancedModals';
+import {
+  MsOfficeProHorizontalRuler,
+  MsOfficeProVerticalRuler,
+} from './MsOfficeProRuler';
+import {
+  cycleStatusChipElement,
+  DocumentTabsSidebar,
+  SmartChipsAtMenuModal,
+  SuggestingModeDrawer,
+  toggleChecklistItemElement,
+} from './GoogleDocsWorkspaceWidgets';
 import {
   CaptionListModal,
   CoverPageGalleryModal,
@@ -590,6 +603,153 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [macroSteps, setMacroSteps] = useState<{ command: string; value?: string }[]>([]);
   const [busyExport, setBusyExport] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
+  const [showSmartChipsModal, setShowSmartChipsModal] = useState(false);
+  const [showDocTabsSidebar, setShowDocTabsSidebar] = useState(false);
+  const [showSuggestingDrawer, setShowSuggestingDrawer] = useState(false);
+
+  const resolvedDocTabs: WordDocTab[] = useMemo(() => {
+    if (payload.docTabs && payload.docTabs.length > 0) return payload.docTabs;
+    return [
+      {
+        id: 'tab_main',
+        title: lang === 'vi' ? 'Nội dung chính' : 'Main Document',
+        html: payload.html,
+        updatedAt: Date.now(),
+      },
+    ];
+  }, [payload.docTabs, payload.html, lang]);
+
+  const activeDocTabId = payload.activeTabId || resolvedDocTabs[0]?.id || 'tab_main';
+
+  const handleSelectDocTab = (tabId: string) => {
+    const currentHtml = editorRef.current?.innerHTML ?? payload.html;
+    const syncedTabs = resolvedDocTabs.map((tab) =>
+      tab.id === activeDocTabId ? { ...tab, html: currentHtml, updatedAt: Date.now() } : tab
+    );
+    const target = syncedTabs.find((tab) => tab.id === tabId);
+    if (!target) return;
+    if (editorRef.current) {
+      editorRef.current.innerHTML = sanitizeDocumentHtml(target.html);
+    }
+    onChange({
+      ...payload,
+      html: target.html,
+      docTabs: syncedTabs,
+      activeTabId: tabId,
+    });
+    notify(`${lang === 'vi' ? 'Đã chuyển sang tab' : 'Switched to tab'}: ${target.title}`);
+  };
+
+  const handleAddDocTab = () => {
+    const currentHtml = editorRef.current?.innerHTML ?? payload.html;
+    const syncedTabs = resolvedDocTabs.map((tab) =>
+      tab.id === activeDocTabId ? { ...tab, html: currentHtml, updatedAt: Date.now() } : tab
+    );
+    const newId = `tab_${Date.now()}`;
+    const nextNum = syncedTabs.length + 1;
+    const newTab: WordDocTab = {
+      id: newId,
+      title: lang === 'vi' ? `Phụ lục / Tab ${nextNum}` : `Tab ${nextNum}`,
+      html: `<h2>${lang === 'vi' ? `Nội dung Tab ${nextNum}` : `Tab ${nextNum} Content`}</h2><p></p>`,
+      updatedAt: Date.now(),
+    };
+    if (editorRef.current) {
+      editorRef.current.innerHTML = newTab.html;
+    }
+    onChange({
+      ...payload,
+      html: newTab.html,
+      docTabs: [...syncedTabs, newTab],
+      activeTabId: newId,
+    });
+  };
+
+  const handleRenameDocTab = (tabId: string, newTitle: string) => {
+    const nextTabs = resolvedDocTabs.map((tab) => (tab.id === tabId ? { ...tab, title: newTitle } : tab));
+    onChange({ ...payload, docTabs: nextTabs, activeTabId: activeDocTabId });
+  };
+
+  const handleDuplicateDocTab = (tabId: string) => {
+    const src = resolvedDocTabs.find((tab) => tab.id === tabId);
+    if (!src) return;
+    const dup: WordDocTab = {
+      id: `tab_${Date.now()}`,
+      title: `${src.title} (${lang === 'vi' ? 'Bản sao' : 'Copy'})`,
+      html: tabId === activeDocTabId ? editorRef.current?.innerHTML ?? payload.html : src.html,
+      updatedAt: Date.now(),
+    };
+    onChange({
+      ...payload,
+      docTabs: [...resolvedDocTabs, dup],
+      activeTabId: activeDocTabId,
+    });
+    notify(lang === 'vi' ? 'Đã nhân bản tab tài liệu!' : 'Duplicated document tab!');
+  };
+
+  const handleDeleteDocTab = (tabId: string) => {
+    if (resolvedDocTabs.length <= 1) return;
+    const nextTabs = resolvedDocTabs.filter((tab) => tab.id !== tabId);
+    const nextActive = activeDocTabId === tabId ? nextTabs[0] : nextTabs.find((tab) => tab.id === activeDocTabId) || nextTabs[0];
+    if (editorRef.current && activeDocTabId === tabId) {
+      editorRef.current.innerHTML = sanitizeDocumentHtml(nextActive.html);
+    }
+    onChange({
+      ...payload,
+      html: activeDocTabId === tabId ? nextActive.html : payload.html,
+      docTabs: nextTabs,
+      activeTabId: nextActive.id,
+    });
+  };
+
+  const handleAddInlineSuggestion = (type: 'insert' | 'delete' | 'replace', originalText: string, suggestedText: string) => {
+    const item: WordInlineSuggestion = {
+      id: `sugg_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      type,
+      originalText,
+      suggestedText,
+      author: lang === 'vi' ? 'Bạn (Đề xuất)' : 'You (Suggested)',
+      timestamp: Date.now(),
+      status: 'pending',
+    };
+    onChange({
+      ...payload,
+      suggestingMode: true,
+      pendingSuggestions: [item, ...(payload.pendingSuggestions || [])],
+    });
+    notify(lang === 'vi' ? 'Đã thêm đề xuất chỉnh sửa!' : 'Added edit suggestion!');
+  };
+
+  const handleAcceptInlineSuggestion = (id: string) => {
+    const list = payload.pendingSuggestions || [];
+    const target = list.find((s) => s.id === id);
+    if (!target) return;
+    let nextHtml = editorRef.current?.innerHTML ?? payload.html;
+    if (target.type === 'replace' && target.originalText) {
+      nextHtml = nextHtml.replace(target.originalText, target.suggestedText);
+    } else if (target.type === 'delete' && target.originalText) {
+      nextHtml = nextHtml.replace(target.originalText, '');
+    } else if (target.type === 'insert' && target.suggestedText) {
+      nextHtml = `${nextHtml}<p>${target.suggestedText}</p>`;
+    }
+    if (editorRef.current) {
+      editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+    }
+    onChange({
+      ...payload,
+      html: nextHtml,
+      pendingSuggestions: list.map((s) => (s.id === id ? { ...s, status: 'accepted' as const } : s)),
+    });
+    notify(lang === 'vi' ? 'Đã chấp nhận đề xuất chỉnh sửa!' : 'Accepted suggestion!');
+  };
+
+  const handleRejectInlineSuggestion = (id: string) => {
+    const list = payload.pendingSuggestions || [];
+    onChange({
+      ...payload,
+      pendingSuggestions: list.map((s) => (s.id === id ? { ...s, status: 'rejected' as const } : s)),
+    });
+    notify(lang === 'vi' ? 'Đã từ chối đề xuất!' : 'Rejected suggestion!');
+  };
 
   const isDocLocked = Boolean(payload.protection && payload.protection.mode !== 'none');
 
@@ -1535,6 +1695,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     setSelectedObjId(null);
     saveSelection();
     const target = e.target as HTMLElement;
+    if (cycleStatusChipElement(target)) {
+      syncFromDom();
+      notify(lang === 'vi' ? 'Đã chuyển trạng thái Smart Chip!' : 'Cycled Status Smart Chip!');
+      return;
+    }
+    if (toggleChecklistItemElement(target)) {
+      syncFromDom();
+      return;
+    }
     const xrefEl = target.closest('.word-xref[data-xref-target]') as HTMLElement | null;
     if (xrefEl && editorRef.current) {
       const targetText = (xrefEl.getAttribute('data-xref-target') || '').trim().toLowerCase();
@@ -4441,13 +4610,49 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           </div>
         </div>
 
-        {/* Right Persistent Voice Dictation, Print Preview & Export (.docx/.pdf) */}
+        {/* Right Persistent Smart Chips, Tabs, Suggesting, Voice Dictation, Print Preview & Export (.docx/.pdf) */}
         <div className="flex items-center gap-1 pb-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowSmartChipsModal(true)}
+            className="hidden lg:flex items-center gap-1 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+            title={lang === 'vi' ? 'Chèn @ Smart Chips & Khối tài liệu thông minh' : 'Insert @ Smart Chips & Building Blocks'}
+          >
+            <AtSign className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Smart Chips' : 'Chips'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowDocTabsSidebar((v) => !v)}
+            className={`hidden xl:flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+              showDocTabsSidebar ? 'bg-white text-[#2B579A]' : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+            title={lang === 'vi' ? 'Tab tài liệu con trong 1 file (Document Tabs)' : 'Document Tabs'}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? `Tabs (${resolvedDocTabs.length})` : `Tabs (${resolvedDocTabs.length})`}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSuggestingDrawer((v) => !v)}
+            className={`hidden xl:flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+              showSuggestingDrawer || payload.suggestingMode
+                ? 'bg-emerald-500 text-white'
+                : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+            title={lang === 'vi' ? 'Chế độ Đề xuất chỉnh sửa (Suggesting Mode)' : 'Suggesting Mode'}
+          >
+            <FileDiff className="w-3.5 h-3.5" />
+            <span>{lang === 'vi' ? 'Đề xuất' : 'Suggest'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowVoiceBar((v) => !v)}
             className={`flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
-              showVoiceBar ? 'bg-red-500 text-white animate-pulse' : 'bg-white/15 hover:bg-white/25 text-white'
+              showVoiceBar ? 'bg-red-500 text-white' : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
             title={lang === 'vi' ? 'Nói viết chữ (Voice Dictation)' : 'Voice Dictation'}
           >
@@ -7684,8 +7889,22 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         </div>
       )}
 
-      {/* Workspace Body: 3-in-1 Navigation Pane + Split/Paginated Canvas + AI Panel */}
+      {/* Workspace Body: Document Tabs + 3-in-1 Navigation Pane + Split/Paginated Canvas + AI Panel */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
+        {showDocTabsSidebar && (
+          <DocumentTabsSidebar
+            lang={lang}
+            tabs={resolvedDocTabs}
+            activeTabId={activeDocTabId}
+            onSelectTab={handleSelectDocTab}
+            onAddTab={handleAddDocTab}
+            onRenameTab={handleRenameDocTab}
+            onDuplicateTab={handleDuplicateDocTab}
+            onDeleteTab={handleDeleteDocTab}
+            onClose={() => setShowDocTabsSidebar(false)}
+          />
+        )}
+
         {showOutline && (
           <Word365NavigationPane
             lang={lang}
@@ -7753,36 +7972,38 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             {/* Dynamic @page Print Spec matching selected A5 / A4 / Letter & Portrait / Landscape */}
             <style>{`@media print { @page { size: ${payload.pageSize} ${payload.orientation || 'portrait'}; margin: ${marginsCm.top}cm ${marginsCm.right}cm ${marginsCm.bottom}cm ${marginsCm.left}cm; } }`}</style>
 
-            {/* Interactive Draggable Centimeter Ruler (Desktop/Tablet only so mobile stays 100% viewport-fitted) */}
-            {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && (
-              <div className="hidden md:block">
-                <WordInteractiveRuler
-                  widthPx={pageWidthPx}
-                  widthCm={pageWidthCm}
+            {/* MS Office Word Pro Interactive Horizontal Ruler (Left/Right margins, 3-part Indent markers, Tab Stops) */}
+            {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
+              <div className="hidden md:block mb-3">
+                <MsOfficeProHorizontalRuler
+                  lang={lang}
+                  pageWidthPx={pageWidthPx}
+                  pageWidthCm={pageWidthCm}
                   marginsCm={marginsCm}
                   firstLineIndentCm={payload.firstLineIndentCm || 0}
-                  tabStops={payload.tabStops || []}
-                  lang={lang}
+                  leftIndentCm={payload.indentLeftCm || 0}
+                  rightIndentCm={payload.indentRightCm || 0}
+                  tabStopsCm={(payload.tabStops || []).map((tb) => tb.cm)}
                   onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
-                  onChangeFirstLineIndent={(cm) => onChange({ ...payload, firstLineIndentCm: cm })}
-                  onChangeTabStops={(nextTabs) => onChange({ ...payload, tabStops: nextTabs })}
-                  onActiveGuideChange={setRulerGuideCm}
-                  onInsertTabLeaderLine={(tabCm, align, leader) => {
-                    const borderStyle =
-                      leader === 'dashes'
-                        ? '1px dashed #475569'
-                        : leader === 'underline'
-                        ? '1px solid #475569'
-                        : leader === 'dots'
-                        ? '1px dotted #475569'
-                        : 'none';
-                    const html =
-                      leader !== 'none'
-                        ? `<p class="word-tab-leader" style="display:flex;align-items:baseline;gap:6px;margin:4px 0;"><span>Hạng mục / Tiêu đề:</span><span style="flex:1;border-bottom:${borderStyle};">&nbsp;</span><span>Giá trị (${tabCm}cm)</span></p><p></p>`
-                        : `<p style="display:flex;justify-content:${align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'space-between'};margin:4px 0;"><span>Mục bên trái</span><span>Mục tại mốc ${tabCm}cm</span></p><p></p>`;
-                    insertHtmlAtCursor(html);
-                    notify(`Đã chèn dòng Tab Stop (${tabCm} cm · ${leader})!`);
-                  }}
+                  onChangeIndents={(next) =>
+                    onChange({
+                      ...payload,
+                      firstLineIndentCm: next.firstLineIndentCm,
+                      indentLeftCm: next.leftIndentCm,
+                      indentRightCm: next.rightIndentCm,
+                    })
+                  }
+                  onChangeTabStops={(nextCmList) =>
+                    onChange({
+                      ...payload,
+                      tabStops: nextCmList.map((cm, idx) => ({
+                        id: `tab_${idx}_${cm}`,
+                        cm,
+                        align: 'left',
+                        leader: 'none',
+                      })),
+                    })
+                  }
                 />
               </div>
             )}
@@ -7876,25 +8097,43 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               </div>
             )}
 
-            <div
-              ref={pagePaperRef}
-              className={`print-only-page relative mx-auto ${
-                payload.viewMode === 'two_page' ? 'hidden' : ''
-              } ${
-                payload.viewMode === 'web' ? 'max-w-full w-full' : maxWClass
-              } ${pageBgClass} ${
-                payload.viewMode === 'print' || !payload.viewMode ? pageBorderClass : 'border border-slate-200 dark:border-slate-800'
-              } ${payload.showGridlines ? 'word-gridlines' : ''} transition-transform origin-top`}
-              style={{
-                width: payload.viewMode === 'web' ? '100%' : `min(100%, ${pageWidthPx}px)`,
-                minHeight: `${snappedTotalPaperHeightPx}px`,
-                transform: `scale(${(payload.zoom || 100) / 100})`,
-                fontFamily: resolveFontCss(payload.fontFamily),
-                borderColor: payload.pageBorder && payload.pageBorder !== 'none' ? payload.pageBorderColor : undefined,
-                ['--word-margin-left' as string]: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
-                ['--word-margin-right' as string]: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
-              }}
-            >
+            <div className="flex items-start justify-center">
+              {(payload.showRuler ?? true) && payload.viewMode !== 'two_page' && payload.viewMode !== 'pageless' && (
+                <MsOfficeProVerticalRuler
+                  lang={lang}
+                  pageHeightPx={pageHeightPx}
+                  pageHeightCm={pageHeightCm}
+                  marginsCm={marginsCm}
+                  onChangeMargins={(nextCm) => onChange({ ...payload, margins: 'custom', customMargins: nextCm })}
+                />
+              )}
+
+              <div
+                ref={pagePaperRef}
+                className={`print-only-page relative ${
+                  payload.viewMode === 'two_page' ? 'hidden' : ''
+                } ${
+                  payload.viewMode === 'web' || payload.viewMode === 'pageless' ? 'max-w-5xl w-full rounded-xl' : maxWClass
+                } ${pageBgClass} ${
+                  payload.viewMode === 'pageless'
+                    ? 'border border-slate-200/70 dark:border-slate-800 shadow-xs'
+                    : payload.viewMode === 'print' || !payload.viewMode
+                    ? pageBorderClass
+                    : 'border border-slate-200 dark:border-slate-800'
+                } ${payload.showGridlines ? 'word-gridlines' : ''} transition-transform origin-top`}
+                style={{
+                  width:
+                    payload.viewMode === 'web' || payload.viewMode === 'pageless'
+                      ? '100%'
+                      : `min(100%, ${pageWidthPx}px)`,
+                  minHeight: payload.viewMode === 'pageless' ? '78vh' : `${snappedTotalPaperHeightPx}px`,
+                  transform: `scale(${(payload.zoom || 100) / 100})`,
+                  fontFamily: resolveFontCss(payload.fontFamily),
+                  borderColor: payload.pageBorder && payload.pageBorder !== 'none' ? payload.pageBorderColor : undefined,
+                  ['--word-margin-left' as string]: `${Math.round((marginsCm.left + (payload.indentLeftCm || 0) + (payload.hangingIndentCm || 0)) * CM_TO_PX)}px`,
+                  ['--word-margin-right' as string]: `${Math.round((marginsCm.right + (payload.indentRightCm || 0)) * CM_TO_PX)}px`,
+                }}
+              >
               {/* Live Vertical Alignment Guide Line while dragging Ruler Tab Stop or Margin */}
               {rulerGuideCm !== null && (
                 <div
@@ -8183,9 +8422,25 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   </div>
                 );
               })()}
+              </div>
             </div>
           </div>
         </div>
+
+        {/* Google Docs Suggesting Mode Drawer */}
+        {showSuggestingDrawer && (
+          <SuggestingModeDrawer
+            lang={lang}
+            suggestingMode={Boolean(payload.suggestingMode)}
+            onToggleMode={(enabled) => onChange({ ...payload, suggestingMode: enabled })}
+            suggestions={payload.pendingSuggestions || []}
+            selectedText={selectedQuoteText}
+            onAddSuggestion={handleAddInlineSuggestion}
+            onAcceptSuggestion={handleAcceptInlineSuggestion}
+            onRejectSuggestion={handleRejectInlineSuggestion}
+            onClose={() => setShowSuggestingDrawer(false)}
+          />
+        )}
 
         {/* Layout -> Arrange -> Selection Pane Drawer */}
         {showSelectionPane && (
@@ -8714,6 +8969,18 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               title="Bố cục Web (Web Layout)"
             >
               <Globe className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ ...payload, viewMode: 'pageless' })}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                payload.viewMode === 'pageless'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs'
+                  : 'hover:bg-white/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+              title={lang === 'vi' ? 'Không phân trang (Pageless View — giống Google Docs)' : 'Pageless View'}
+            >
+              Pageless
             </button>
           </div>
 
@@ -10517,6 +10784,18 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 }
               : undefined
           }
+        />
+      )}
+
+      {showSmartChipsModal && (
+        <SmartChipsAtMenuModal
+          lang={lang}
+          onInsertHtml={(html) => {
+            insertHtmlAtCursor(html);
+            setShowSmartChipsModal(false);
+            notify(lang === 'vi' ? 'Đã chèn Smart Chip / Khối nội dung vào VinaDoc!' : 'Inserted Smart Chip!');
+          }}
+          onClose={() => setShowSmartChipsModal(false)}
         />
       )}
     </div>

@@ -610,13 +610,12 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
   onInsertText,
   onClose,
 }) => {
-  // Detect iOS / Safari / WebView / iframe where webkitSpeechRecognition commonly throws service-not-allowed
+  // Prefer instant 0đ browser SpeechRecognition whenever supported on standalone domains (e.g. vinaoffice.asia).
+  // Fall back to AI Studio recording only when Web Speech API is missing or inside restricted WebView/iframe.
   const prefersAiRecording = (() => {
     if (typeof window === 'undefined' || typeof navigator === 'undefined') return true;
     const ua = navigator.userAgent || '';
-    const isIOS = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const isInAppWebView = /FBAN|FBAV|Instagram|Zalo|Line|MicroMessenger|wv\b/i.test(ua);
-    const isSafariOnly = /Safari/i.test(ua) && !/Chrome|CriOS|Edg|OPR/i.test(ua);
     const isIframe = (() => {
       try {
         return window.self !== window.top;
@@ -625,10 +624,10 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       }
     })();
     const hasSpeechRec = Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
-    return !hasSpeechRec || isIOS || isInAppWebView || isSafariOnly || isIframe;
+    return !hasSpeechRec || isInAppWebView || isIframe;
   })();
 
-  const [dictLang, setDictLang] = useState<'auto' | 'vi-VN' | 'en-US'>('auto');
+  const [dictLang, setDictLang] = useState<'auto' | 'vi-VN' | 'en-US'>('vi-VN');
   const [mode, setMode] = useState<'ai' | 'live'>(prefersAiRecording ? 'ai' : 'live');
   const [isListening, setIsListening] = useState(false);
   const [interimText, setInterimText] = useState('');
@@ -637,6 +636,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
   const [recordSeconds, setRecordSeconds] = useState(0);
 
   const recognitionRef = useRef<any>(null);
+  const wantListeningRef = useRef(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -659,6 +659,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
 
   useEffect(() => {
     return () => {
+      wantListeningRef.current = false;
       stopTimer();
       try {
         recognitionRef.current?.stop();
@@ -752,7 +753,19 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Lỗi kết nối chép lời AI.';
-      setStatusMsg(msg);
+      const hasLiveSpeech = Boolean(
+        typeof window !== 'undefined' && ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)
+      );
+      if (hasLiveSpeech) {
+        setMode('live');
+        setStatusMsg(
+          lang === 'vi'
+            ? `${msg} — Đã tự chuyển sang chế độ "Nói trực tiếp 0đ (Live)" chạy ngay trên trình duyệt của tên miền này! Bấm "Bắt đầu nói" để dùng ngay.`
+            : `${msg} — Switched automatically to 0đ Browser Live Speech! Click Start to dictate immediately.`
+        );
+      } else {
+        setStatusMsg(msg);
+      }
     } finally {
       setAiProcessing(false);
     }
@@ -860,7 +873,8 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
   };
 
   const toggleLiveSpeech = () => {
-    if (isListening) {
+    if (isListening || wantListeningRef.current) {
+      wantListeningRef.current = false;
       try {
         recognitionRef.current?.stop();
       } catch {
@@ -868,6 +882,15 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       }
       setIsListening(false);
       setInterimText('');
+      return;
+    }
+
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setStatusMsg(
+        lang === 'vi'
+          ? 'Trình duyệt yêu cầu truy cập qua HTTPS (https://) để bật Micro nói viết chữ.'
+          : 'Microphone dictation requires a secure HTTPS connection.'
+      );
       return;
     }
 
@@ -883,6 +906,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       rec.lang = dictLang === 'en-US' ? 'en-US' : 'vi-VN';
       rec.continuous = true;
       rec.interimResults = true;
+      rec.maxAlternatives = 1;
 
       rec.onresult = (event: any) => {
         let interim = '';
@@ -898,36 +922,52 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       };
 
       rec.onerror = (ev: any) => {
+        const errCode = String(ev?.error || '');
+        if (errCode === 'no-speech' || errCode === 'aborted') {
+          // Keep listening gently across pauses instead of killing dictation
+          return;
+        }
+        wantListeningRef.current = false;
         setIsListening(false);
         setInterimText('');
-        if (ev.error === 'service-not-allowed' || ev.error === 'network' || ev.error === 'language-not-supported') {
-          // Seamless auto-fallback on Production / iOS / Safari / WebView!
+        if (errCode === 'service-not-allowed' || errCode === 'network' || errCode === 'language-not-supported') {
           setMode('ai');
           setStatusMsg(
             lang === 'vi'
-              ? 'Trình duyệt không hỗ trợ Live Speech — đã tự chuyển sang "Ghi âm AI Studio" chạy chuẩn mọi thiết bị!'
+              ? 'Trình duyệt tạm gián đoạn Live Speech — đang tự chuyển sang "Ghi âm AI Studio" chạy chuẩn mọi tên miền!'
               : 'Live Speech unavailable here — switched automatically to AI Studio Recording!'
           );
           void startAiRecording();
           return;
         }
         setStatusMsg(
-          ev.error === 'not-allowed'
+          errCode === 'not-allowed'
             ? lang === 'vi'
-              ? 'Vui lòng cấp quyền Microphone cho trình duyệt hoặc chuyển sang "Ghi âm AI".'
-              : 'Please allow Microphone permission or switch to AI Record.'
+              ? `Vui lòng bấm biểu tượng ổ khóa trên thanh địa chỉ (${window.location.hostname}) → Cho phép Microphone rồi thử lại!`
+              : `Please click the lock icon in the address bar (${window.location.hostname}) and allow Microphone access.`
             : lang === 'vi'
-            ? `Live Speech gián đoạn (${ev.error}). Hãy bấm sang "Ghi âm AI".`
-            : `Speech error (${ev.error}). Switch to AI Record mode.`
+            ? `Live Speech gián đoạn (${errCode}). Hãy thử lại hoặc bấm sang "Ghi âm AI".`
+            : `Speech error (${errCode}). Retry or switch to AI Record mode.`
         );
       };
 
       rec.onend = () => {
-        setIsListening(false);
         setInterimText('');
+        if (wantListeningRef.current) {
+          // Auto-restart seamlessly if Chrome ended the session on a brief silence pause
+          try {
+            rec.start();
+            return;
+          } catch {
+            // fall through to stop cleanly
+          }
+        }
+        wantListeningRef.current = false;
+        setIsListening(false);
       };
 
       recognitionRef.current = rec;
+      wantListeningRef.current = true;
       rec.start();
       setIsListening(true);
       setStatusMsg(
@@ -936,6 +976,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
           : 'Listening live... Speak naturally into your microphone.'
       );
     } catch {
+      wantListeningRef.current = false;
       setMode('ai');
       void startAiRecording();
     }

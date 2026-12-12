@@ -373,7 +373,17 @@ export function pickBestNativeVoice(
 
   const matching = voices.filter((v) => {
     const vLang = (v.lang || '').toLowerCase().replace('_', '-');
-    return vLang === targetFull || vLang.startsWith(`${targetPrefix}-`) || vLang === targetPrefix;
+    const vName = (v.name || '').toLowerCase();
+    if (vLang === targetFull || vLang.startsWith(`${targetPrefix}-`) || vLang === targetPrefix) {
+      return true;
+    }
+    if (
+      targetPrefix === 'vi' &&
+      (vName.includes('vietnam') || vName.includes('tiếng việt') || vName.includes('hoaimy') || vName.includes('namminh'))
+    ) {
+      return true;
+    }
+    return false;
   });
 
   if (matching.length === 0) return null;
@@ -411,6 +421,7 @@ export interface SmartSpeechStatus {
   chunkIndex: number;
   totalChunks: number;
   blockIndex?: number;
+  errorMessage?: string;
 }
 
 export interface SmartSpeechOptions {
@@ -580,30 +591,95 @@ export class SmartSpeechPlayer {
     signal: AbortSignal
   ): Promise<PrefetchedCloudChunk | null> {
     const url = this.buildStreamUrl(text, langCode, voiceName, studioStyle);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    // Attempt 1: Fast binary GET /api/ai/tts-stream
+    {
       if (signal.aborted) return null;
+      const reqCtrl = new AbortController();
+      const onParentAbort = () => reqCtrl.abort();
+      signal.addEventListener('abort', onParentAbort, { once: true });
+      const timeoutId = window.setTimeout(() => reqCtrl.abort(), 6500);
       try {
-        const res = await fetch(url, { signal, cache: 'force-cache' });
-        if (!res.ok) continue;
-        const ctype = (res.headers.get('content-type') || '').toLowerCase();
-        if (ctype && !ctype.includes('audio') && !ctype.includes('octet-stream')) {
-          continue;
+        const res = await fetch(url, { signal: reqCtrl.signal, cache: 'force-cache' });
+        window.clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onParentAbort);
+        if (res.ok) {
+          const ctype = (res.headers.get('content-type') || '').toLowerCase();
+          if (!ctype || ctype.includes('audio') || ctype.includes('octet-stream')) {
+            const blob = await res.blob();
+            if (blob.size >= 200 && !signal.aborted) {
+              const blobUrl = URL.createObjectURL(blob);
+              this.activeBlobUrls.add(blobUrl);
+              const headerLang = (res.headers.get('X-TTS-Lang') || langCode) as SpeechLangCode;
+              const engine = res.headers.get('X-TTS-Engine') || 'cloud_native';
+              return {
+                blobUrl,
+                engine,
+                resolvedLang: SUPPORTED_SPEECH_LANGS.some((l) => l.code === headerLang) ? headerLang : langCode,
+              };
+            }
+          }
         }
-        const blob = await res.blob();
-        if (blob.size < 200 || signal.aborted) continue;
-        const blobUrl = URL.createObjectURL(blob);
-        this.activeBlobUrls.add(blobUrl);
-        const headerLang = (res.headers.get('X-TTS-Lang') || langCode) as SpeechLangCode;
-        const engine = res.headers.get('X-TTS-Engine') || 'cloud_native';
-        return {
-          blobUrl,
-          engine,
-          resolvedLang: SUPPORTED_SPEECH_LANGS.some((l) => l.code === headerLang) ? headerLang : langCode,
-        };
       } catch {
+        window.clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onParentAbort);
         if (signal.aborted) return null;
       }
     }
+
+    // Attempt 2: POST /api/ai/tts JSON base64 fallback (bypasses CDN/proxy query-string UTF-8 issues on custom domains)
+    if (!signal.aborted) {
+      const reqCtrl = new AbortController();
+      const onParentAbort = () => reqCtrl.abort();
+      signal.addEventListener('abort', onParentAbort, { once: true });
+      const timeoutId = window.setTimeout(() => reqCtrl.abort(), 7000);
+      try {
+        const meta = getSpeechLangMeta(langCode);
+        const styleObj = STUDIO_STYLE_OPTIONS.find((s) => s.id === studioStyle) || STUDIO_STYLE_OPTIONS[0];
+        const postRes = await fetch('/api/ai/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: reqCtrl.signal,
+          body: JSON.stringify({
+            text,
+            langCode,
+            voiceName,
+            styleHint: `${meta.aiStyleHint} ${styleObj.promptHint}`,
+          }),
+        });
+        window.clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onParentAbort);
+        if (postRes.ok) {
+          const json = (await postRes.json().catch(() => ({}))) as {
+            audioBase64?: string;
+            mimeType?: string;
+            engine?: string;
+            lang?: string;
+          };
+          if (json.audioBase64 && !signal.aborted) {
+            const binaryStr = atob(json.audioBase64);
+            const bytes = new Uint8Array(binaryStr.length);
+            for (let b = 0; b < binaryStr.length; b += 1) {
+              bytes[b] = binaryStr.charCodeAt(b);
+            }
+            const blob = new Blob([bytes], { type: json.mimeType || 'audio/mpeg' });
+            if (blob.size >= 200) {
+              const blobUrl = URL.createObjectURL(blob);
+              this.activeBlobUrls.add(blobUrl);
+              const resolved = (json.lang || langCode) as SpeechLangCode;
+              return {
+                blobUrl,
+                engine: json.engine || 'cloud_native',
+                resolvedLang: SUPPORTED_SPEECH_LANGS.some((l) => l.code === resolved) ? resolved : langCode,
+              };
+            }
+          }
+        }
+      } catch {
+        window.clearTimeout(timeoutId);
+        signal.removeEventListener('abort', onParentAbort);
+      }
+    }
+
     return null;
   }
 
@@ -658,7 +734,7 @@ export class SmartSpeechPlayer {
   private speakStrictNativeVoice(
     text: string,
     langCode: SpeechLangCode,
-    voice: SpeechSynthesisVoice,
+    voice: SpeechSynthesisVoice | null,
     myRunId: number
   ): Promise<boolean> {
     return new Promise((resolve) => {
@@ -666,14 +742,42 @@ export class SmartSpeechPlayer {
         resolve(false);
         return;
       }
+      try {
+        window.speechSynthesis.resume();
+      } catch {
+        // ignore
+      }
       const utter = new SpeechSynthesisUtterance(text);
-      utter.voice = voice;
-      utter.lang = voice.lang || langCode;
-      utter.rate = this.currentRate;
+      if (voice) {
+        utter.voice = voice;
+        utter.lang = voice.lang || langCode;
+      } else {
+        utter.lang = langCode;
+      }
+      utter.rate = Math.max(0.5, Math.min(2.5, this.currentRate));
       let finished = false;
+      // Chrome speechSynthesis 15s stall workaround: periodically call resume() while speaking
+      const keepAlive = window.setInterval(() => {
+        if (this.runId !== myRunId || finished) {
+          window.clearInterval(keepAlive);
+          return;
+        }
+        try {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+          }
+        } catch {
+          // ignore
+        }
+      }, 4000);
+
+      const safetyTimeout = window.setTimeout(() => done(true), Math.max(12000, text.length * 140));
+
       const done = (ok: boolean) => {
         if (finished) return;
         finished = true;
+        window.clearInterval(keepAlive);
+        window.clearTimeout(safetyTimeout);
         resolve(ok);
       };
       utter.onend = () => done(true);
@@ -765,8 +869,8 @@ export class SmartSpeechPlayer {
     return (async () => {
       try {
         const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-        const useCloud = wantCloudVoice && !offline;
-        const browserVoices = !useCloud ? await getBrowserVoicesAsync(500) : [];
+        let useCloud = wantCloudVoice && !offline;
+        let browserVoices = await getBrowserVoicesAsync(500);
 
         let prefetchedNext: Promise<PrefetchedCloudChunk | null> | null = useCloud
           ? this.fetchCloudAudioBlob(plan[0].text, plan[0].chunkLang, aiVoiceName, studioStyle, abortController.signal)
@@ -799,19 +903,18 @@ export class SmartSpeechPlayer {
               break;
             }
 
-            // Start prefetching chunk i+1 in parallel while chunk i plays
-            if (i + 1 < plan.length) {
-              const nextStep = plan[i + 1];
-              prefetchedNext = this.fetchCloudAudioBlob(
-                nextStep.text,
-                nextStep.chunkLang,
-                aiVoiceName,
-                studioStyle,
-                abortController.signal
-              );
-            }
-
             if (fetched) {
+              // Start prefetching chunk i+1 in parallel while chunk i plays
+              if (i + 1 < plan.length) {
+                const nextStep = plan[i + 1];
+                prefetchedNext = this.fetchCloudAudioBlob(
+                  nextStep.text,
+                  nextStep.chunkLang,
+                  aiVoiceName,
+                  studioStyle,
+                  abortController.signal
+                );
+              }
               const resolvedMeta = getSpeechLangMeta(fetched.resolvedLang);
               const engineTag = fetched.engine === 'gemini_studio' ? `Studio ${voiceMeta.shortLabel}` : 'Cloud Neural';
               const played = await this.playBlobUrl(fetched.blobUrl, myRunId, () => {
@@ -828,65 +931,51 @@ export class SmartSpeechPlayer {
               });
               this.revokeBlobUrl(fetched.blobUrl);
               if (played) continue;
+            } else {
+              // Cloud TTS unavailable on this domain/host -> switch instantly to Device TTS for remaining chunks!
+              useCloud = false;
             }
 
-            // Only fall back to strict matching-language device voice if Cloud TTS completely failed
+            // Guaranteed Device TTS Fallback (works on any custom domain like vinaoffice.asia even without TTS backend)
             if (this.runId === myRunId && this.isRunning) {
-              const voices = await getBrowserVoicesAsync(400);
-              const strictVoice = pickBestNativeVoice(voices, step.chunkLang);
-              if (strictVoice) {
-                options.onStatus?.({
-                  speaking: true,
-                  loading: false,
-                  activeLang: step.chunkLang,
-                  voiceLabel: `${strictVoice.name} (${meta.shortLabel})`,
-                  usingAiVoice: false,
-                  chunkIndex: i,
-                  totalChunks: plan.length,
-                  blockIndex: step.blockIndex,
-                });
-                await this.speakStrictNativeVoice(step.text, step.chunkLang, strictVoice, myRunId);
-              }
-            }
-          } else {
-            const strictVoice = pickBestNativeVoice(browserVoices, step.chunkLang);
-            if (strictVoice) {
+              if (!browserVoices.length) browserVoices = await getBrowserVoicesAsync(500);
+              const strictVoice = pickBestNativeVoice(browserVoices, step.chunkLang);
+              const fallbackLabel = strictVoice
+                ? `${strictVoice.name} (${meta.shortLabel})`
+                : step.chunkLang === 'vi-VN'
+                ? 'Thiết bị thiếu giọng VI (hãy bật mạng để dùng Cloud Việt)'
+                : `Giọng thiết bị (${meta.shortLabel})`;
               options.onStatus?.({
                 speaking: true,
                 loading: false,
                 activeLang: step.chunkLang,
-                voiceLabel: strictVoice.name,
+                voiceLabel: fallbackLabel,
                 usingAiVoice: false,
                 chunkIndex: i,
                 totalChunks: plan.length,
                 blockIndex: step.blockIndex,
               });
               await this.speakStrictNativeVoice(step.text, step.chunkLang, strictVoice, myRunId);
-            } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-              // Device lacks native voice for this language (e.g. Vietnamese missing on OS) -> use Cloud TTS!
-              const cloudFallback = await this.fetchCloudAudioBlob(
-                step.text,
-                step.chunkLang,
-                aiVoiceName,
-                studioStyle,
-                abortController.signal
-              );
-              if (cloudFallback && this.runId === myRunId && this.isRunning) {
-                await this.playBlobUrl(cloudFallback.blobUrl, myRunId, () => {
-                  options.onStatus?.({
-                    speaking: true,
-                    loading: false,
-                    activeLang: cloudFallback.resolvedLang,
-                    voiceLabel: `Cloud Neural · ${meta.labelVi}`,
-                    usingAiVoice: true,
-                    chunkIndex: i,
-                    totalChunks: plan.length,
-                    blockIndex: step.blockIndex,
-                  });
-                });
-                this.revokeBlobUrl(cloudFallback.blobUrl);
-              }
             }
+          } else {
+            if (!browserVoices.length) browserVoices = await getBrowserVoicesAsync(500);
+            const strictVoice = pickBestNativeVoice(browserVoices, step.chunkLang);
+            const fallbackLabel = strictVoice
+              ? strictVoice.name
+              : step.chunkLang === 'vi-VN'
+              ? 'Thiết bị thiếu gói giọng Tiếng Việt — hãy chọn giọng Cloud (Kore)'
+              : `Giọng thiết bị (${meta.shortLabel})`;
+            options.onStatus?.({
+              speaking: true,
+              loading: false,
+              activeLang: step.chunkLang,
+              voiceLabel: fallbackLabel,
+              usingAiVoice: false,
+              chunkIndex: i,
+              totalChunks: plan.length,
+              blockIndex: step.blockIndex,
+            });
+            await this.speakStrictNativeVoice(step.text, step.chunkLang, strictVoice, myRunId);
           }
         }
       } finally {
