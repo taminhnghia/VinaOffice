@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   Banknote,
   BookmarkPlus,
+  BookOpen,
   BookOpenCheck,
   Building2,
   Calculator,
@@ -22,6 +23,7 @@ import {
   Eye,
   FileCheck2,
   FileDiff,
+  FileSignature,
   FileSpreadsheet,
   FileStack,
   FileText,
@@ -32,6 +34,7 @@ import {
   GraduationCap,
   Headphones,
   History,
+  Home,
   IdCard,
   Languages,
   Layers,
@@ -48,8 +51,10 @@ import {
   MessageSquareText,
   Mic,
   Moon,
+  Palette,
   Plus,
   Presentation,
+  QrCode,
   Receipt,
   RefreshCw,
   Save,
@@ -59,6 +64,7 @@ import {
   Share2,
   Shield,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Stamp,
   Star,
@@ -66,8 +72,10 @@ import {
   Tag,
   Trash2,
   UploadCloud,
+  User as UserIcon,
   UserCheck,
   Users,
+  Workflow,
   X,
 } from 'lucide-react';
 import { auth, FIREBASE_AUTH_SETTINGS_URL, formatFriendlyCloudError, googleProvider } from './firebase';
@@ -252,6 +260,8 @@ import {
 import { VinaFlowApprovalView } from './components/VinaFlowApprovalView';
 import { VinaHubProjectSyncView } from './components/VinaHubProjectSyncView';
 import { VinaDataIntakeView } from './components/VinaDataIntakeView';
+import { VinaBottomNavBar } from './components/VinaBottomNavBar';
+import { VinaNextSuiteView, type VinaNextTabId } from './components/VinaNextSuiteView';
 
 type MainSection =
   | 'landing'
@@ -264,6 +274,7 @@ type MainSection =
   | 'vinaflow'
   | 'vinahub'
   | 'vinadata'
+  | 'vinanext'
   | 'converters'
   | 'security'
   | 'plans'
@@ -345,6 +356,9 @@ function VinaOfficeApp() {
         userManuallyOpenedLandingRef.current = true;
         return 'landing';
       }
+      if (params.get('vinanext') || params.get('vinaform')) {
+        return 'vinanext';
+      }
       if (params.get('view') === 'app' || params.get('doc')) {
         return 'hub';
       }
@@ -363,8 +377,47 @@ function VinaOfficeApp() {
     }
     return 'landing';
   });
+  const [vinaNextTab, setVinaNextTab] = useState<VinaNextTabId>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get('vinanext');
+      if (
+        tabParam === 'vinaform' ||
+        tabParam === 'bulksign' ||
+        tabParam === 'knowledge' ||
+        tabParam === 'automate' ||
+        tabParam === 'phonescan' ||
+        tabParam === 'brandaudit'
+      ) {
+        return tabParam;
+      }
+    } catch {
+      // ignore
+    }
+    return 'vinaform';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileCreateSheetOpen, setMobileCreateSheetOpen] = useState(false);
+
+  const pendingSignBadgeCount = useMemo(() => {
+    let count = 0;
+    try {
+      const rawBulk = localStorage.getItem('vinaoffice_bulksign_campaigns_v1');
+      if (rawBulk) {
+        const parsed = JSON.parse(rawBulk) as { recipients?: { status?: string }[] }[];
+        if (Array.isArray(parsed)) {
+          for (const c of parsed) {
+            count += (c.recipients || []).filter((r) => r.status !== 'signed').length;
+          }
+        }
+      } else {
+        count = 3;
+      }
+    } catch {
+      count = 3;
+    }
+    return count;
+  }, [section, mobileCreateSheetOpen]);
   const [searchQuery, setSearchQuery] = useState('');
   const [hubFilter, setHubFilter] = useState<'all' | 'starred' | 'shared'>('all');
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
@@ -3595,6 +3648,7 @@ function VinaOfficeApp() {
             { id: 'vinaflow' as const, icon: Stamp, label: lang === 'vi' ? 'VinaFlow · Trình ký & QR' : 'VinaFlow Approvals' },
             { id: 'vinahub' as const, icon: RefreshCw, label: lang === 'vi' ? 'VinaHub · Dự án & Sync sống' : 'VinaHub Live Sync' },
             { id: 'vinadata' as const, icon: Receipt, label: lang === 'vi' ? 'VinaData · Quét HĐ & Biên bản' : 'VinaData Intake' },
+            { id: 'vinanext' as const, icon: Workflow, label: lang === 'vi' ? 'VinaNext · 6 Công cụ Đột phá' : 'VinaNext · 6 Pro Tools' },
             { id: 'converters' as const, modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích' : 'Converters & Tools' },
             { id: 'account' as const, icon: UserCheck, label: lang === 'vi' ? 'Tài khoản & Điểm thưởng' : 'Account & Rewards' },
             { id: 'feedback' as const, modKey: 'feedback', icon: MessageSquareText, label: lang === 'vi' ? 'Góp ý & Cải thiện' : 'Feedback & Updates' },
@@ -3823,6 +3877,10 @@ function VinaOfficeApp() {
                   ? 'VinaHub · Dự án & Sync sống'
                   : section === 'vinadata'
                   ? 'VinaData · Quét Hóa đơn & Biên bản'
+                  : section === 'vinanext'
+                  ? lang === 'vi'
+                    ? 'VinaNext · 6 Công cụ Đột phá AI & Tự động hóa'
+                    : 'VinaNext · 6 Breakthrough Tools'
                   : section === 'converters'
                   ? lang === 'vi'
                     ? 'Chuyển đổi & Tiện ích'
@@ -4355,6 +4413,16 @@ function VinaOfficeApp() {
               lang={lang}
               onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaData')}
               onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaData')}
+            />
+          ) : section === 'vinanext' ? (
+            <VinaNextSuiteView
+              lang={lang}
+              initialTab={vinaNextTab}
+              allDocs={allDocs}
+              onOpenDoc={(id) => setActiveDocId(id)}
+              onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaNext Pro')}
+              onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaNext Pro')}
+              onUpdateDocPayload={handlePatchAnyDocPayload}
             />
           ) : section === 'converters' ? (
             <AdvancedConverterHubView
@@ -4962,29 +5030,24 @@ function VinaOfficeApp() {
         </div>
       </div>
 
-      {/* Native Mobile Floating Action Button (FAB) for 1-Thumb Quick Create */}
-      <button
-        type="button"
-        onClick={() => setMobileCreateSheetOpen(true)}
-        aria-label={lang === 'vi' ? 'Tạo tài liệu mới' : 'Create new document'}
-        className="lg:hidden fixed right-4 bottom-[76px] z-30 w-13 h-13 rounded-2xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white shadow-lg shadow-blue-600/30 flex items-center justify-center transition-all"
-      >
-        <Plus className="w-6 h-6" />
-      </button>
-
-      {/* Smooth Mobile Quick-Create Bottom Sheet */}
+      {/* Center Orb Quick Launcher Bottom Sheet: Create Docs + 6 VinaNext Breakthrough Tools */}
       {mobileCreateSheetOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end">
           <div
             className="flex-1 bg-slate-950/45 backdrop-blur-[2px]"
             onClick={() => setMobileCreateSheetOpen(false)}
           />
-          <div className="bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 px-4 pt-3 pb-7 shadow-2xl space-y-3">
+          <div className="bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 px-4 pt-3 pb-7 shadow-2xl space-y-4 max-h-[82vh] overflow-y-auto">
             <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto" />
             <div className="flex items-center justify-between px-1">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {lang === 'vi' ? 'Khởi tạo nhanh tài liệu' : 'Quick Create'}
-              </h3>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {lang === 'vi' ? 'Trung tâm VinaNext & Tạo nhanh' : 'VinaNext Hub & Quick Create'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {lang === 'vi' ? 'Khởi tạo tài liệu hoặc mở ngay 6 công cụ đột phá' : 'Create files or open 6 automation tools'}
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileCreateSheetOpen(false)}
@@ -4993,101 +5056,177 @@ function VinaOfficeApp() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-1 gap-2">
+
+            {/* 4-column Quick Create Row */}
+            <div className="grid grid-cols-4 gap-2">
               {[
                 {
-                  title: lang === 'vi' ? 'Văn bản VinaDoc chuẩn A5/A4/Letter' : 'New VinaDoc Document',
-                  sub: lang === 'vi' ? 'Soạn thảo hành chính, luận văn, hợp đồng' : 'Reports, contracts, academic papers',
+                  label: 'VinaDoc',
                   icon: FileText,
-                  iconBg: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+                  cls: 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-400',
                   action: () => {
                     setMobileCreateSheetOpen(false);
                     handleCreateDoc('word');
                   },
                 },
                 {
-                  title: lang === 'vi' ? 'Bảng tính VinaSheet Pro' : 'New VinaSheet Pro',
-                  sub: lang === 'vi' ? 'Công thức động, bảng lương, tài chính, GPA' : 'Dynamic formulas, payroll & charts',
+                  label: 'VinaSheet',
                   icon: FileSpreadsheet,
-                  iconBg: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+                  cls: 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400',
                   action: () => {
                     setMobileCreateSheetOpen(false);
                     handleCreateDoc('excel');
                   },
                 },
                 {
-                  title: lang === 'vi' ? 'Bài thuyết trình VinaSlide 16:9' : 'New VinaSlide Deck',
-                  sub: lang === 'vi' ? 'Slide kéo thả, Pitch Deck, bảo vệ khóa luận' : 'Interactive 16:9 canvas & presenter',
+                  label: 'VinaSlide',
                   icon: Presentation,
-                  iconBg: 'bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400',
+                  cls: 'bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-400',
                   action: () => {
                     setMobileCreateSheetOpen(false);
                     handleCreateDoc('ppt');
                   },
                 },
                 {
-                  title: lang === 'vi' ? 'Mở Kho 80+ Biểu mẫu Đa ngành' : 'Browse 80+ Templates',
-                  sub: lang === 'vi' ? 'Công văn NĐ 30, Khóa luận, Startup, BĐS' : 'Official, academic & business starters',
-                  icon: Sparkles,
-                  iconBg: 'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400',
+                  label: 'VinaPDF',
+                  icon: FileCheck2,
+                  cls: 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400',
                   action: () => {
                     setMobileCreateSheetOpen(false);
-                    setSection('templates');
+                    setSection('vinapdf');
                   },
                 },
-              ].map((opt) => (
+              ].map((q) => (
                 <button
-                  key={opt.title}
+                  key={q.label}
                   type="button"
-                  onClick={opt.action}
-                  className="flex items-center gap-3.5 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/50 active:bg-slate-100 dark:active:bg-slate-800 text-left transition-colors"
+                  onClick={q.action}
+                  className="flex flex-col items-center justify-center gap-1.5 py-2.5 px-1 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 active:scale-95 transition-transform"
                 >
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${opt.iconBg}`}>
-                    <opt.icon className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">{opt.title}</div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{opt.sub}</div>
-                  </div>
+                  <span className={`w-9 h-9 rounded-xl flex items-center justify-center ${q.cls}`}>
+                    <q.icon className="w-4.5 h-4.5" />
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">{q.label}</span>
                 </button>
               ))}
+            </div>
+
+            {/* 6 VinaNext Pro Breakthrough Tools */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold text-emerald-800 dark:text-emerald-400 px-1">
+                {lang === 'vi' ? '6 Công cụ Đột phá VinaNext Pro' : '6 VinaNext Pro Modules'}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    {
+                      tab: 'vinaform' as const,
+                      icon: QrCode,
+                      title: 'VinaForm & QR',
+                      sub: lang === 'vi' ? 'Thu thập QR ngoại tuyến' : 'Offline QR intake',
+                    },
+                    {
+                      tab: 'bulksign' as const,
+                      icon: FileSignature,
+                      title: lang === 'vi' ? 'Ký số hàng loạt' : 'Bulk e-Sign',
+                      sub: lang === 'vi' ? 'Nhắc ký tự động SHA-256' : 'Auto reminders',
+                    },
+                    {
+                      tab: 'knowledge' as const,
+                      icon: BookOpen,
+                      title: 'VinaKnowledge',
+                      sub: lang === 'vi' ? 'Hỏi đáp toàn kho tài liệu' : 'Cited corpus Q&A',
+                    },
+                    {
+                      tab: 'automate' as const,
+                      icon: Workflow,
+                      title: 'VinaAutomate',
+                      sub: lang === 'vi' ? 'Tự động hóa liên phân hệ' : 'No-code workflows',
+                    },
+                    {
+                      tab: 'phonescan' as const,
+                      icon: Smartphone,
+                      title: lang === 'vi' ? 'Quét ĐT → Máy tính' : 'Phone QR Scan',
+                      sub: lang === 'vi' ? 'Chụp HĐ, CCCD qua QR' : 'Instant camera OCR',
+                    },
+                    {
+                      tab: 'brandaudit' as const,
+                      icon: Palette,
+                      title: lang === 'vi' ? 'Kiểm định Thương hiệu' : 'Brand Auditor',
+                      sub: lang === 'vi' ? 'Sửa đồng loạt font/màu' : '1-click brand fix',
+                    },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.tab}
+                    type="button"
+                    onClick={() => {
+                      setVinaNextTab(item.tab);
+                      setSection('vinanext');
+                      setMobileCreateSheetOpen(false);
+                    }}
+                    className="flex items-start gap-2.5 p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-800/50 active:bg-emerald-50/60 dark:active:bg-emerald-950/30 text-left transition-colors"
+                  >
+                    <span className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                      <item.icon className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{item.title}</div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{item.sub}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Premium Frosted Mobile Bottom Tab Navigation (4 Clean Tabs + Safe Area Inset) */}
-      <nav
-        aria-label="Mobile Navigation"
-        className="lg:hidden fixed inset-x-0 bottom-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1"
-      >
-        {(
-          [
-            { id: 'hub', icon: FolderOpen, label: lang === 'vi' ? 'Tài liệu' : 'Files' },
-            { id: 'templates', icon: Sparkles, label: lang === 'vi' ? 'Kho mẫu' : 'Templates' },
-            { id: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi' : 'Tools' },
-            { id: 'plans', icon: Headphones, label: lang === 'vi' ? 'Gói & Hỗ trợ' : 'Plans' },
-          ] as const
-        ).map((tab) => {
-          const active =
-            section === tab.id || (tab.id === 'hub' && ['word', 'excel', 'ppt'].includes(section));
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSection(tab.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-colors ${
-                active
-                  ? 'text-blue-600 dark:text-blue-400 font-bold bg-blue-50/70 dark:bg-blue-950/40'
-                  : 'text-slate-500 dark:text-slate-400 font-medium'
-              }`}
-            >
-              <tab.icon className="w-4.5 h-4.5" />
-              <span className="text-[10.5px] leading-tight">{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Signature 5-Tab VinaOffice Bottom Navigation Bar (Emerald-Gold Elevated Center Orb) */}
+      <VinaBottomNavBar
+        className="lg:hidden"
+        ariaLabel={lang === 'vi' ? 'Thanh điều hướng VinaOffice' : 'VinaOffice Mobile Navigation'}
+        items={[
+          {
+            id: 'hub',
+            label: lang === 'vi' ? 'Trang chủ' : 'Home',
+            icon: Home,
+            active: section === 'hub' || ['word', 'excel', 'ppt'].includes(section),
+            onClick: () => setSection('hub'),
+          },
+          {
+            id: 'suite',
+            label: lang === 'vi' ? 'Phân hệ' : 'Modules',
+            icon: LayoutGrid,
+            active: ['templates', 'vinapdf', 'vinahub', 'vinadata', 'converters'].includes(section),
+            onClick: () => setSection('templates'),
+          },
+          {
+            id: 'vinanext_orb',
+            label: 'VinaNext',
+            icon: Sparkles,
+            isCenterHero: true,
+            hasAccentDot: true,
+            active: section === 'vinanext' || mobileCreateSheetOpen,
+            onClick: () => setMobileCreateSheetOpen((v) => !v),
+          },
+          {
+            id: 'vinaflow',
+            label: lang === 'vi' ? 'Trình ký' : 'Sign',
+            icon: Stamp,
+            badgeCount: pendingSignBadgeCount,
+            active: section === 'vinaflow',
+            onClick: () => setSection('vinaflow'),
+          },
+          {
+            id: 'account',
+            label: lang === 'vi' ? 'Tài khoản' : 'Account',
+            icon: UserIcon,
+            active: section === 'account' || section === 'plans',
+            onClick: () => setSection('account'),
+          },
+        ]}
+      />
 
       {hubAutomationModal === 'meeting' && (
         <MeetingMinutesModal

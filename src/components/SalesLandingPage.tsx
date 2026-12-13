@@ -11,8 +11,12 @@ import {
   FileSpreadsheet,
   FileText,
   FolderKanban,
+  Gift,
   GraduationCap,
   Headphones,
+  Home,
+  Layers,
+  LayoutGrid,
   Lock,
   Mail,
   Menu,
@@ -27,12 +31,14 @@ import {
   ShieldCheck,
   Stamp,
   Sun,
+  User,
   Workflow,
   X,
 } from 'lucide-react';
 import type { AppLanguage, CmsConfigData } from '../types';
 import { BRAND_LOGO_URL } from '../constants/branding';
 import { PWAInstallButton } from './PwaWidgets';
+import { VinaBottomNavBar } from './VinaBottomNavBar';
 import heroBoardroomImg from '../assets/images/vina_sales_hero_1797106056996.jpg';
 import tplProfileImg from '../assets/images/vina_template_profile_1797106058013.jpg';
 import tplFinanceDeskImg from '../assets/images/vina_template_finance_1797106056958.jpg';
@@ -115,6 +121,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 }) => {
   const isEn = lang === 'en';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [activeMobileTab, setActiveMobileTab] = useState<'home' | 'products' | 'pricing' | 'account'>('home');
   const [activeTab, setActiveTab] = useState<DemoTabId>('doc');
   const [activeRole, setActiveRole] = useState<RoleTabId>('hr');
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
@@ -1903,8 +1910,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         </div>
       </section>
 
-      {/* QUIET FOOTER — Mobile Flex-Wrap Safe */}
-      <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 py-8">
+      {/* QUIET FOOTER — Mobile Flex-Wrap Safe & Bottom Nav Clearance */}
+      <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 pt-8 pb-24 lg:pb-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-center sm:text-left">
             <img src={BRAND_LOGO_URL} alt="VinaOffice AI" className="w-6 h-6 rounded object-contain shrink-0" />
@@ -1929,6 +1936,64 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
           </div>
         </div>
       </footer>
+
+      {/* Signature 5-Tab Mobile Bottom Navigation Bar on Sales Landing Page */}
+      <VinaBottomNavBar
+        className="lg:hidden"
+        ariaLabel={isEn ? 'VinaOffice Mobile Navigation' : 'Thanh điều hướng di động VinaOffice'}
+        items={[
+          {
+            id: 'home',
+            label: isEn ? 'Home' : 'Trang chủ',
+            icon: Home,
+            active: activeMobileTab === 'home',
+            onClick: () => {
+              setActiveMobileTab('home');
+              document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' });
+            },
+          },
+          {
+            id: 'products',
+            label: isEn ? 'Suite' : 'Sản phẩm',
+            icon: LayoutGrid,
+            active: activeMobileTab === 'products',
+            onClick: () => {
+              setActiveMobileTab('products');
+              document.getElementById('showcase')?.scrollIntoView({ behavior: 'smooth' });
+            },
+          },
+          {
+            id: 'promo',
+            label: isEn ? 'Offers' : 'Ưu đãi',
+            icon: Gift,
+            isCenterHero: true,
+            hasAccentDot: true,
+            active: trialModalOpen,
+            onClick: () => requestOneTapTrial(),
+          },
+          {
+            id: 'pricing',
+            label: isEn ? 'Plans' : 'Bảng giá',
+            icon: Layers,
+            badgeCount: 3,
+            active: activeMobileTab === 'pricing',
+            onClick: () => {
+              setActiveMobileTab('pricing');
+              document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
+            },
+          },
+          {
+            id: 'account',
+            label: isEn ? 'Account' : 'Tài khoản',
+            icon: User,
+            active: activeMobileTab === 'account',
+            onClick: () => {
+              setActiveMobileTab('account');
+              requestOneTapTrial();
+            },
+          },
+        ]}
+      />
 
       {/* 1-TAP TRIAL EMAIL MODAL */}
       {trialModalOpen && (

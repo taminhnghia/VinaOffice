@@ -2433,6 +2433,150 @@ Trả về JSON theo đúng schema:
     }
   });
 
+  // 10. VinaKnowledge — Grounded Corpus Q&A with Exact Citations
+  app.post('/api/ai/knowledge', async (req, res) => {
+    try {
+      const { question = '', chunks = [], lang = 'vi' } = req.body || {};
+      const cleanQuestion = String(question || '').trim();
+      const safeChunks = Array.isArray(chunks) ? chunks.slice(0, 24) : [];
+      if (!cleanQuestion) {
+        return res.status(400).json({ error: lang === 'en' ? 'Please enter a question.' : 'Vui lòng nhập câu hỏi cần tra cứu.' });
+      }
+      if (safeChunks.length === 0) {
+        return res.status(400).json({ error: lang === 'en' ? 'No document content found to search.' : 'Chưa có nội dung tài liệu nào trong kho để tra cứu.' });
+      }
+
+      const serializedCorpus = safeChunks
+        .map(
+          (c: Record<string, unknown>, idx: number) =>
+            `[REF_${idx + 1}] docId="${String(c.docId || '')}" | title="${String(c.docTitle || '')}" | type="${String(c.docType || '')}" | location="${String(c.locationLabel || '')}"\n${String(c.snippet || '').slice(0, 1400)}`
+        )
+        .join('\n\n---\n\n');
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: `Bạn là trợ lý VinaKnowledge chuyên tra cứu toàn bộ kho tài liệu nội bộ của doanh nghiệp.
+Chỉ sử dụng thông tin có trong các đoạn tài liệu [REF_1..N] bên dưới để trả lời câu hỏi, KHÔNG bịa đặt dữ kiện ngoài tài liệu.
+Ngôn ngữ trả lời: ${lang === 'en' ? 'English' : 'Tiếng Việt'}.
+
+CÂU HỎI: ${cleanQuestion}
+
+KHO TÀI LIỆU:
+${serializedCorpus}
+
+Trả về JSON chuẩn gồm:
+- answer: Câu trả lời rõ ràng, có cấu trúc gạch đầu dòng ngắn gọn và dẫn chiếu số liệu/tên điều khoản nếu có.
+- citations: Mảng các trích dẫn thực sự dùng để trả lời, gồm docId, docTitle, locationLabel, excerpt (đoạn trích ngắn nguyên văn <= 220 ký tự), relevanceNote (1 câu ngắn giải thích liên quan).
+- followUps: 2-3 câu hỏi gợi ý tiếp theo phù hợp ngữ cảnh.`,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              answer: { type: Type.STRING },
+              citations: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    docId: { type: Type.STRING },
+                    docTitle: { type: Type.STRING },
+                    locationLabel: { type: Type.STRING },
+                    excerpt: { type: Type.STRING },
+                    relevanceNote: { type: Type.STRING },
+                  },
+                },
+              },
+              followUps: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        answer: String(parsed.answer || ''),
+        citations: Array.isArray(parsed.citations) ? parsed.citations : [],
+        followUps: Array.isArray(parsed.followUps) ? parsed.followUps.map(String).filter(Boolean) : [],
+      });
+    } catch (error) {
+      sendAiError(res, 'VinaKnowledge AI Error', error, 'Không thể truy vấn kho tài liệu bằng AI lúc này.');
+    }
+  });
+
+  // 11. Mobile-to-Desktop QR Document Capture & Structured OCR
+  app.post('/api/ai/phone-scan', async (req, res) => {
+    try {
+      const { imageBase64 = '', mimeType = 'image/jpeg', scanType = 'invoice', lang = 'vi' } = req.body || {};
+      const rawBase64 = String(imageBase64 || '').trim();
+      if (!rawBase64) {
+        return res.status(400).json({ error: lang === 'en' ? 'Missing image payload.' : 'Thiếu dữ liệu ảnh cần quét.' });
+      }
+      const cleanBase64 = rawBase64.includes(',') ? rawBase64.split(',')[1] : rawBase64;
+
+      const modeHint: Record<string, string> = {
+        invoice: 'Hóa đơn GTGT / Biên lai bán lẻ (Số hóa đơn, Ngày, Nhà cung cấp, Mã số thuế, Tiền trước thuế, Thuế VAT, Tổng thanh toán, Diễn giải).',
+        id_card: 'CCCD / CMND / Giấy phép kinh doanh (Họ tên hoặc Tên công ty, Số CCCD/MST, Ngày sinh/Ngày cấp, Địa chỉ thường trú/Trụ sở, Cơ quan cấp).',
+        whiteboard: 'Bảng viết tay / Ghi chú cuộc họp (Tiêu đề, Các ý chính, Đầu việc cần làm & Người phụ trách, Hạn chót).',
+        business_card: 'Danh thiếp đối tác (Họ và tên, Chức danh, Công ty, Số điện thoại, Email, Địa chỉ, Website).',
+      };
+
+      const ai = getGeminiClient();
+      const response = await ai.models.generateContent({
+        model: MODEL,
+        contents: {
+          parts: [
+            { inlineData: { mimeType: String(mimeType || 'image/jpeg'), data: cleanBase64 } },
+            {
+              text: `Bạn là hệ thống OCR & bóc tách cấu trúc văn phòng VinaOffice.
+Loại tài liệu cần đọc: ${modeHint[String(scanType)] || modeHint.invoice}
+Ngôn ngữ nhãn trường: ${lang === 'en' ? 'English' : 'Tiếng Việt'}.
+Hãy đọc chính xác toàn bộ nội dung trong ảnh và trả về JSON theo schema:
+- title: Tiêu đề ngắn gọn cho tài liệu vừa quét
+- summary: 1-2 câu mô tả tóm tắt
+- fields: Mảng các cặp { label, value } bóc tách chuẩn xác (chỉ ghi những gì có trong ảnh, không bịa)
+- fullText: Toàn bộ văn bản sạch đã sắp xếp thành các đoạn rõ ràng để chèn thẳng vào VinaDoc.`,
+            },
+          ],
+        },
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              summary: { type: Type.STRING },
+              fields: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    label: { type: Type.STRING },
+                    value: { type: Type.STRING },
+                  },
+                },
+              },
+              fullText: { type: Type.STRING },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text || '{}').trim());
+      return res.json({
+        title: String(parsed.title || 'Tài liệu quét từ điện thoại'),
+        summary: String(parsed.summary || ''),
+        fields: Array.isArray(parsed.fields) ? parsed.fields : [],
+        fullText: String(parsed.fullText || ''),
+      });
+    } catch (error) {
+      sendAiError(res, 'Phone OCR Scan Error', error, 'Không thể bóc tách dữ liệu ảnh bằng AI lúc này.');
+    }
+  });
+
   // Ensure /api/* routes always return JSON (never fall through to Vite HTML <!doctype>)
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint không tồn tại hoặc máy chủ đang khởi động lại.' });
