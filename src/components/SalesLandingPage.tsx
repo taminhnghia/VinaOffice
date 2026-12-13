@@ -17,7 +17,9 @@ import {
   Home,
   Layers,
   LayoutGrid,
+  Loader2,
   Lock,
+  LogIn,
   Mail,
   Menu,
   Moon,
@@ -53,7 +55,12 @@ interface SalesLandingPageProps {
   cmsConfig: CmsConfigData;
   initialTrialEmail?: string;
   isSignedIn?: boolean;
+  userDisplayName?: string;
+  userPhotoUrl?: string;
   onStartTrial: (email: string, templateId?: string) => void;
+  onGoogleSignIn: () => Promise<{ ok: boolean; error?: string }>;
+  onMemberEmailLogin: (email: string) => void;
+  onEnterWorkspace: () => void;
   onSubmitTicket: (
     subject: string,
     message: string,
@@ -116,7 +123,12 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   cmsConfig,
   initialTrialEmail = '',
   isSignedIn = false,
+  userDisplayName = '',
+  userPhotoUrl = '',
   onStartTrial,
+  onGoogleSignIn,
+  onMemberEmailLogin,
+  onEnterWorkspace,
   onSubmitTicket,
 }) => {
   const isEn = lang === 'en';
@@ -138,6 +150,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   const [trialModalEmail, setTrialModalEmail] = useState(initialTrialEmail);
   const [trialModalError, setTrialModalError] = useState('');
   const [pendingTemplateId, setPendingTemplateId] = useState<string | undefined>(undefined);
+
+  // Returning / Registered Member Sign-In Modal State
+  const [memberLoginOpen, setMemberLoginOpen] = useState(false);
+  const [memberEmail, setMemberEmail] = useState(initialTrialEmail);
+  const [memberEmailError, setMemberEmailError] = useState('');
+  const [googleSigningIn, setGoogleSigningIn] = useState(false);
+  const [googleSignInError, setGoogleSignInError] = useState('');
 
   // Consultation Form State
   const [selectedPlan, setSelectedPlan] = useState<PlanCode>('pro');
@@ -173,6 +192,18 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     }
     ogUrlMeta.setAttribute('content', canonicalUrl);
   }, [lang, isEn]);
+
+  useEffect(() => {
+    if (!memberLoginOpen && !trialModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMemberLoginOpen(false);
+        setTrialModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [memberLoginOpen, trialModalOpen]);
 
   const annualFactor = useMemo(
     () => Math.max(0.5, 1 - (cmsConfig.annualDiscountPct || 20) / 100),
@@ -237,6 +268,51 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     setHeroEmail(cleaned);
     setTrialModalOpen(false);
     onStartTrial(cleaned, pendingTemplateId);
+  };
+
+  const openMemberLoginModal = () => {
+    if (isSignedIn) {
+      onEnterWorkspace();
+      return;
+    }
+    setMemberEmail((prev) => prev || heroEmail || initialTrialEmail);
+    setMemberEmailError('');
+    setGoogleSignInError('');
+    setTrialModalOpen(false);
+    setMobileNavOpen(false);
+    setMemberLoginOpen(true);
+  };
+
+  const handleGoogleSignInClick = async () => {
+    setGoogleSignInError('');
+    setGoogleSigningIn(true);
+    try {
+      const res = await onGoogleSignIn();
+      if (res.ok) {
+        setMemberLoginOpen(false);
+      } else if (res.error) {
+        setGoogleSignInError(res.error);
+      }
+    } finally {
+      setGoogleSigningIn(false);
+    }
+  };
+
+  const handleMemberEmailSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = memberEmail.trim();
+    if (!isValidEmail(cleaned)) {
+      setMemberEmailError(
+        isEn
+          ? 'Please enter the email you registered with.'
+          : 'Vui lòng nhập đúng email bạn đã đăng ký trước đó.'
+      );
+      return;
+    }
+    setMemberEmailError('');
+    setHeroEmail(cleaned);
+    setMemberLoginOpen(false);
+    onMemberEmailLogin(cleaned);
   };
 
   const handleCopyShareLink = async () => {
@@ -861,7 +937,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             <img
               src={BRAND_LOGO_URL}
               alt="VinaOffice AI"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-contain shrink-0"
+              className="w-7 h-7 sm:w-8 sm:h-8 min-w-7 min-h-7 sm:min-w-8 sm:min-h-8 aspect-square rounded-lg object-contain shrink-0 flex-none select-none"
             />
             <span className="text-[15px] sm:text-base font-extrabold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
               VinaOffice<span className="text-blue-600 dark:text-blue-400"> AI</span>
@@ -929,22 +1005,43 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            <button
-              type="button"
-              onClick={() => requestOneTapTrial()}
-              className="inline-flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
-            >
-              <span>
-                {isSignedIn
-                  ? isEn
-                    ? 'Workspace'
-                    : 'Vào App'
-                  : isEn
-                  ? 'Try Free'
-                  : 'Dùng thử'}
-              </span>
-              <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
-            </button>
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={onEnterWorkspace}
+                className="inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                {userPhotoUrl && (
+                  <img
+                    src={userPhotoUrl}
+                    alt={userDisplayName || 'Member'}
+                    referrerPolicy="no-referrer"
+                    className="w-5 h-5 rounded-full object-cover ring-1 ring-white/50 shrink-0"
+                  />
+                )}
+                <span>{isEn ? 'Open App' : 'Vào phần mềm'}</span>
+                <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={openMemberLoginModal}
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-600 hover:text-blue-600 dark:hover:border-blue-400 dark:hover:text-blue-400 text-slate-800 dark:text-slate-100 text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isEn ? 'Sign In' : 'Đăng nhập'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestOneTapTrial()}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 sm:px-4 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  <span>{isEn ? 'Try Free' : 'Dùng thử'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -959,7 +1056,45 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 
         {/* Mobile Nav Drawer */}
         {mobileNavOpen && (
-          <div className="lg:hidden bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5 space-y-2 shadow-xl">
+          <div className="lg:hidden bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5 space-y-2.5 shadow-xl">
+            {/* Quick Member Access Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
+              {isSignedIn ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    onEnterWorkspace();
+                  }}
+                  className="w-full h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2"
+                >
+                  <span>{isEn ? 'Open VinaOffice Workspace' : 'Vào ngay phần mềm VinaOffice'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={openMemberLoginModal}
+                    className="w-full h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-bold inline-flex items-center justify-center gap-2"
+                  >
+                    <LogIn className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                    <span>{isEn ? 'Member Sign In' : 'Đăng nhập thành viên'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      requestOneTapTrial();
+                    }}
+                    className="w-full h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2"
+                  >
+                    <span>{isEn ? 'Launch Free Trial' : 'Mở Dùng thử 1-Chạm'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
             <div className="space-y-1">
               {[
                 { href: '#showcase', label: isEn ? '7-Subsystem Suite' : '7 Phân hệ VinaOffice' },
@@ -1036,54 +1171,145 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   : 'Thay thế 6 phần mềm rời rạc trong một nền tảng duy nhất: Soạn thảo A4 chuẩn Nghị định 30, Bảng tính 3 kịch bản & Goal Seek, Trình chiếu Auto-Layout, VinaPDF ký & điền Form tại máy, Trình ký QR SHA-256, Sync sống liên ứng dụng và Quét hóa đơn VAT.'}
               </p>
 
-              {/* 1-Tap Email Trial Bar */}
-              <form onSubmit={handleHeroTrialSubmit} className="space-y-2.5 max-w-xl">
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="relative flex-1 min-w-0">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="email"
-                      value={heroEmail}
-                      onChange={(e) => {
-                        setHeroEmail(e.target.value);
-                        if (heroEmailError) setHeroEmailError('');
-                      }}
-                      placeholder={
-                        isEn
-                          ? 'Enter work or student email...'
-                          : 'Nhập email công việc hoặc sinh viên...'
-                      }
-                      className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
-                    />
+              {/* Signed-In Direct Entry OR 1-Tap Email Trial + Returning Member Login */}
+              {isSignedIn ? (
+                <div className="max-w-xl rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {userPhotoUrl ? (
+                      <img
+                        src={userPhotoUrl}
+                        alt={userDisplayName || 'Member'}
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/40 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                        <User className="w-5 h-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                        {isEn ? 'Signed in to VinaOffice' : 'Đã đăng nhập tài khoản thành viên'}
+                      </div>
+                      <div className="text-sm font-bold text-slate-950 dark:text-white truncate">
+                        {userDisplayName || initialTrialEmail}
+                      </div>
+                    </div>
                   </div>
                   <button
-                    type="submit"
-                    className="h-12 px-5 sm:px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-blue-600/20"
+                    type="button"
+                    onClick={onEnterWorkspace}
+                    className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-blue-600/20"
                   >
-                    <span>{isEn ? 'Launch Free Workspace' : 'Mở Dùng thử 1-Chạm'}</span>
+                    <span>{isEn ? 'Open Workspace' : 'Vào phần mềm ngay'}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
-                {heroEmailError && (
-                  <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                    {heroEmailError}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    {isEn ? 'No credit card needed' : 'Không cần thẻ tín dụng'}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    {isEn ? 'Opens .DOCX, .XLSX, .PPTX & PDF' : 'Mở chuẩn .DOCX, .XLSX, .PPTX, PDF'}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                    {isEn ? 'Instant browser launch' : 'Chạy ngay trên trình duyệt'}
-                  </span>
+              ) : (
+                <div className="space-y-3 max-w-xl">
+                  <form onSubmit={handleHeroTrialSubmit} className="space-y-2.5">
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <div className="relative flex-1 min-w-0">
+                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="email"
+                          value={heroEmail}
+                          onChange={(e) => {
+                            setHeroEmail(e.target.value);
+                            if (heroEmailError) setHeroEmailError('');
+                          }}
+                          placeholder={
+                            isEn
+                              ? 'Enter work or student email...'
+                              : 'Nhập email công việc hoặc sinh viên...'
+                          }
+                          className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="h-12 px-5 sm:px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-blue-600/20"
+                      >
+                        <span>{isEn ? 'Launch Free Workspace' : 'Mở Dùng thử 1-Chạm'}</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                    {heroEmailError && (
+                      <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                        {heroEmailError}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        {isEn ? 'No credit card needed' : 'Không cần thẻ tín dụng'}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        {isEn ? 'Opens .DOCX, .XLSX, .PPTX & PDF' : 'Mở chuẩn .DOCX, .XLSX, .PPTX, PDF'}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        {isEn ? 'Instant browser launch' : 'Chạy ngay trên trình duyệt'}
+                      </span>
+                    </div>
+                  </form>
+
+                  {/* Returning & Registered Members Quick Sign-In Bar */}
+                  <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-2.5">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                      {isEn
+                        ? 'Already have an account or registered?'
+                        : 'Đã có tài khoản hoặc đã đăng ký?'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={googleSigningIn}
+                        onClick={handleGoogleSignInClick}
+                        className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-600 dark:hover:border-blue-400 text-xs font-bold text-slate-800 dark:text-slate-100 transition-colors disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {googleSigningIn ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                        ) : (
+                          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
+                            <path
+                              fill="#4285F4"
+                              d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4-3.1Z"
+                            />
+                            <path
+                              fill="#EA4335"
+                              d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.94 1.19 15.23 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
+                            />
+                          </svg>
+                        )}
+                        <span>{isEn ? 'Sign in with Google' : 'Đăng nhập Google'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openMemberLoginModal}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap"
+                      >
+                        <LogIn className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Registered Member Login' : 'Đăng nhập Thành viên'}</span>
+                      </button>
+                    </div>
+                  </div>
+                  {googleSignInError && !memberLoginOpen && (
+                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                      {googleSignInError}
+                    </p>
+                  )}
                 </div>
-              </form>
+              )}
             </div>
 
             {/* Right Visual Showcase Frame */}
@@ -1914,7 +2140,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 pt-8 pb-24 lg:pb-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-center sm:text-left">
-            <img src={BRAND_LOGO_URL} alt="VinaOffice AI" className="w-6 h-6 rounded object-contain shrink-0" />
+            <img
+              src={BRAND_LOGO_URL}
+              alt="VinaOffice AI"
+              className="w-6 h-6 min-w-6 min-h-6 aspect-square rounded-md object-contain shrink-0 flex-none select-none"
+            />
             <span className="font-bold text-slate-900 dark:text-white">VinaOffice AI</span>
             <span aria-hidden="true">·</span>
             <span>{isEn ? '7-in-1 Vietnamese Office Suite' : 'Bộ Văn Phòng 7-Trong-1 Cho Người Việt'}</span>
@@ -1929,6 +2159,19 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
               {isEn ? 'Pricing' : 'Bảng giá'}
             </a>
+            <button
+              type="button"
+              onClick={openMemberLoginModal}
+              className="font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
+            >
+              {isSignedIn
+                ? isEn
+                  ? 'Open Workspace'
+                  : 'Vào phần mềm'
+                : isEn
+                ? 'Member Sign In'
+                : 'Đăng nhập thành viên'}
+            </button>
             <span className="inline-flex items-center gap-1 whitespace-nowrap">
               <Lock className="w-3 h-3" />
               <span>{isEn ? 'Local-first privacy' : 'Bảo mật tại máy'}</span>
@@ -1946,7 +2189,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             id: 'home',
             label: isEn ? 'Home' : 'Trang chủ',
             icon: Home,
-            active: activeMobileTab === 'home',
+            active: activeMobileTab === 'home' && !memberLoginOpen,
             onClick: () => {
               setActiveMobileTab('home');
               document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' });
@@ -1956,7 +2199,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             id: 'products',
             label: isEn ? 'Suite' : 'Sản phẩm',
             icon: LayoutGrid,
-            active: activeMobileTab === 'products',
+            active: activeMobileTab === 'products' && !memberLoginOpen,
             onClick: () => {
               setActiveMobileTab('products');
               document.getElementById('showcase')?.scrollIntoView({ behavior: 'smooth' });
@@ -1976,7 +2219,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             label: isEn ? 'Plans' : 'Bảng giá',
             icon: Layers,
             badgeCount: 3,
-            active: activeMobileTab === 'pricing',
+            active: activeMobileTab === 'pricing' && !memberLoginOpen,
             onClick: () => {
               setActiveMobileTab('pricing');
               document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
@@ -1984,21 +2227,178 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
           },
           {
             id: 'account',
-            label: isEn ? 'Account' : 'Tài khoản',
-            icon: User,
-            active: activeMobileTab === 'account',
+            label: isSignedIn
+              ? isEn
+                ? 'Open App'
+                : 'Vào App'
+              : isEn
+              ? 'Sign In'
+              : 'Đăng nhập',
+            icon: isSignedIn ? User : LogIn,
+            active: activeMobileTab === 'account' || memberLoginOpen,
             onClick: () => {
               setActiveMobileTab('account');
-              requestOneTapTrial();
+              openMemberLoginModal();
             },
           },
         ]}
       />
 
+      {/* RETURNING & REGISTERED MEMBER SIGN-IN MODAL */}
+      {memberLoginOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setMemberLoginOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={BRAND_LOGO_URL}
+                  alt="VinaOffice AI"
+                  className="w-9 h-9 min-w-9 min-h-9 aspect-square rounded-xl object-contain shrink-0 flex-none select-none"
+                />
+                <div className="min-w-0">
+                  <h3 className="text-lg font-extrabold text-slate-950 dark:text-white leading-tight">
+                    {isEn ? 'Member Sign In' : 'Đăng nhập Thành viên'}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {isEn
+                      ? 'For members with an existing account or registered email.'
+                      : 'Dành cho thành viên đã có tài khoản hoặc đã đăng ký.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMemberLoginOpen(false)}
+                aria-label={isEn ? 'Close sign-in dialog' : 'Đóng cửa sổ đăng nhập'}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Option 1: Google Cloud Account Sign-In */}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={googleSigningIn}
+                onClick={handleGoogleSignInClick}
+                className="w-full h-11 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-950 text-sm font-bold inline-flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60 shadow-sm"
+              >
+                {googleSigningIn ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4-3.1Z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.94 1.19 15.23 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
+                    />
+                  </svg>
+                )}
+                <span>
+                  {googleSigningIn
+                    ? isEn
+                      ? 'Signing in...'
+                      : 'Đang đăng nhập...'
+                    : isEn
+                    ? 'Continue with Google Account'
+                    : 'Đăng nhập bằng tài khoản Google'}
+                </span>
+              </button>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
+                {isEn
+                  ? 'Syncs cloud documents, Pro subscription & approval history automatically.'
+                  : 'Tự động đồng bộ tài liệu đám mây, gói Pro & lịch sử trình ký.'}
+              </p>
+              {googleSignInError && (
+                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+                  {googleSignInError}
+                </div>
+              )}
+            </div>
+
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-1 border-t border-slate-200 dark:border-slate-800" />
+              <span className="px-3 text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                {isEn ? 'Or registered email' : 'Hoặc email đã đăng ký'}
+              </span>
+              <div className="flex-1 border-t border-slate-200 dark:border-slate-800" />
+            </div>
+
+            {/* Option 2: Previously Registered Email Member Access */}
+            <form onSubmit={handleMemberEmailSubmit} className="space-y-3">
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="email"
+                  required
+                  value={memberEmail}
+                  onChange={(e) => {
+                    setMemberEmail(e.target.value);
+                    if (memberEmailError) setMemberEmailError('');
+                  }}
+                  placeholder={
+                    isEn ? 'Enter your registered email...' : 'Nhập email đã đăng ký (vd: ten@congty.vn)...'
+                  }
+                  className="w-full h-11 pl-10 pr-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                />
+              </div>
+              {memberEmailError && (
+                <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{memberEmailError}</p>
+              )}
+              <button
+                type="submit"
+                className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <span>{isEn ? 'Verify & Enter Workspace' : 'Xác nhận & Vào phần mềm'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+              {isEn ? 'New to VinaOffice?' : 'Chưa từng đăng ký VinaOffice?'}{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setMemberLoginOpen(false);
+                  setTrialModalOpen(true);
+                }}
+                className="font-bold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                {isEn ? 'Start free trial' : 'Dùng thử miễn phí ngay'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 1-TAP TRIAL EMAIL MODAL */}
       {trialModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-5">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setTrialModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg font-extrabold text-slate-950 dark:text-white">
@@ -2043,6 +2443,17 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
+
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+              {isEn ? 'Already have an account?' : 'Đã có tài khoản thành viên?'}{' '}
+              <button
+                type="button"
+                onClick={openMemberLoginModal}
+                className="font-bold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                {isEn ? 'Sign in here' : 'Đăng nhập tại đây'}
+              </button>
+            </div>
           </div>
         </div>
       )}

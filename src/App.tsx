@@ -653,6 +653,15 @@ function VinaOfficeApp() {
       setAuthReady(true);
       setSyncError('');
       if (u) {
+        try {
+          localStorage.setItem('vinaoffice_member_activated', '1');
+        } catch {
+          // ignore storage error
+        }
+        // Immediately enter workspace for already-signed-in accounts without waiting for Firestore network calls
+        if (!userManuallyOpenedLandingRef.current) {
+          setSection((curr) => (curr === 'landing' ? 'hub' : curr));
+        }
         let capturedRef = '';
         try {
           capturedRef = localStorage.getItem('vinaoffice_ref_code') || '';
@@ -701,7 +710,9 @@ function VinaOfficeApp() {
         setIsSuperAdmin(false);
         setAdminPermissions([]);
         try {
-          localStorage.removeItem('vinaoffice_member_activated');
+          if (!(localStorage.getItem('vinaoffice_trial_email') || '').trim()) {
+            localStorage.removeItem('vinaoffice_member_activated');
+          }
         } catch {
           // ignore
         }
@@ -1383,7 +1394,14 @@ function VinaOfficeApp() {
     setAuthError('');
     setAuthDomainBlocked(false);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user) {
+        try {
+          localStorage.setItem('vinaoffice_member_activated', '1');
+        } catch {
+          // ignore
+        }
+      }
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().includes('unauthorized-domain')) {
@@ -1393,10 +1411,49 @@ function VinaOfficeApp() {
     }
   };
 
+  const handleLandingGoogleSignIn = async (): Promise<{ ok: boolean; error?: string }> => {
+    setAuthError('');
+    setAuthDomainBlocked(false);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (cred.user) {
+        try {
+          localStorage.setItem('vinaoffice_member_activated', '1');
+        } catch {
+          // ignore
+        }
+        userManuallyOpenedLandingRef.current = false;
+        setSection('hub');
+        try {
+          const url = new URL(window.location.href);
+          if (url.searchParams.has('view') || url.searchParams.has('sales')) {
+            url.searchParams.delete('view');
+            url.searchParams.delete('sales');
+            window.history.replaceState({}, '', url.toString());
+          }
+        } catch {
+          // ignore
+        }
+        return { ok: true };
+      }
+      return { ok: false };
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      if (raw.toLowerCase().includes('unauthorized-domain')) {
+        setAuthDomainBlocked(true);
+      }
+      const friendly = formatFriendlyCloudError(err, lang);
+      setAuthError(friendly);
+      return { ok: false, error: friendly };
+    }
+  };
+
   const handleSignOut = async () => {
     await signOut(auth);
+    setTrialEmail('');
     try {
       localStorage.removeItem('vinaoffice_member_activated');
+      localStorage.removeItem('vinaoffice_trial_email');
     } catch {
       // ignore
     }
@@ -3553,7 +3610,11 @@ function VinaOfficeApp() {
 
   // Standalone Full-Bleed Sales & Product Introduction Page (Default Landing Entry)
   if (section === 'landing') {
-    const enterWorkspace = (email?: string, templateId?: string) => {
+    const enterWorkspace = (
+      email?: string,
+      templateId?: string,
+      sourceOverride?: 'landing_hero' | 'landing_modal' | 'landing_template' | 'workspace_prompt'
+    ) => {
       const cleanedEmail = (email || '').trim();
       if (cleanedEmail) {
         if (cleanedEmail !== trialEmail) {
@@ -3564,10 +3625,15 @@ function VinaOfficeApp() {
             // ignore storage error
           }
         }
-        // Always persist 1-tap email trial lead directly to Firestore /trialLeads for Admin CMS Upsell CRM
+        try {
+          localStorage.setItem('vinaoffice_member_activated', '1');
+        } catch {
+          // ignore storage error
+        }
+        // Always persist 1-tap email trial / member login lead to Firestore /trialLeads for Admin CMS CRM
         void recordTrialLead({
           email: cleanedEmail,
-          source: templateId ? 'landing_template' : 'landing_hero',
+          source: sourceOverride || (templateId ? 'landing_template' : 'landing_hero'),
           templateId: templateId || 'hub',
           lang,
         });
@@ -3602,7 +3668,12 @@ function VinaOfficeApp() {
         cmsConfig={cmsConfig}
         initialTrialEmail={user?.email || trialEmail}
         isSignedIn={Boolean(user)}
+        userDisplayName={user?.displayName || userProfile?.displayName || ''}
+        userPhotoUrl={user?.photoURL || ''}
         onStartTrial={(email, templateId) => enterWorkspace(email, templateId)}
+        onGoogleSignIn={handleLandingGoogleSignIn}
+        onMemberEmailLogin={(email) => enterWorkspace(email, undefined, 'landing_modal')}
+        onEnterWorkspace={() => enterWorkspace(user?.email || trialEmail)}
         onSubmitTicket={handleSubmitTicket}
       />
     );
@@ -3618,13 +3689,13 @@ function VinaOfficeApp() {
             setSection('hub');
             setMobileMenuOpen(false);
           }}
-          className="flex items-center gap-2.5 text-left whitespace-nowrap group"
+          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 group"
         >
           <img
             src={BRAND_LOGO_URL}
             alt="VinaOffice AI"
             referrerPolicy="no-referrer"
-            className="w-8 h-8 rounded-xl object-cover shadow-xs ring-1 ring-slate-200/80 dark:ring-slate-700 shrink-0"
+            className="w-8 h-8 min-w-8 min-h-8 aspect-square rounded-xl object-contain shadow-xs shrink-0 flex-none select-none"
           />
           <div className="leading-tight">
             <div className="text-sm font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
@@ -3968,22 +4039,22 @@ function VinaOfficeApp() {
                   src={BRAND_LOGO_URL}
                   alt="VinaOffice AI"
                   referrerPolicy="no-referrer"
-                  className="w-6 h-6 rounded-lg object-cover ring-1 ring-slate-200/70 dark:ring-slate-700 shrink-0"
+                  className="w-6 h-6 min-w-6 min-h-6 aspect-square rounded-lg object-contain shrink-0 flex-none select-none"
                 />
-                <PanelLeft className="w-4 h-4" />
+                <PanelLeft className="w-4 h-4 shrink-0" />
               </button>
             )}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden flex items-center gap-2 -ml-1 p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="lg:hidden flex items-center justify-center -ml-1 p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 flex-none"
               aria-label="Mở trình đơn"
             >
               <img
                 src={BRAND_LOGO_URL}
                 alt="VinaOffice AI"
                 referrerPolicy="no-referrer"
-                className="w-7 h-7 rounded-lg object-cover shadow-2xs ring-1 ring-slate-200/70 dark:ring-slate-700 shrink-0"
+                className="w-8 h-8 min-w-8 min-h-8 aspect-square rounded-lg object-contain shadow-2xs shrink-0 flex-none select-none"
               />
             </button>
             <div className="min-w-0">
@@ -4588,7 +4659,7 @@ function VinaOfficeApp() {
                         src={BRAND_LOGO_URL}
                         alt="VinaOffice AI"
                         referrerPolicy="no-referrer"
-                        className="w-5 h-5 rounded object-cover shadow-2xs shrink-0"
+                        className="w-5 h-5 min-w-5 min-h-5 aspect-square rounded object-contain shadow-2xs shrink-0 flex-none select-none"
                       />
                       <span className="text-[10.5px] font-semibold tracking-wide uppercase text-blue-600 dark:text-blue-400">
                         VinaOffice Cloud Suite

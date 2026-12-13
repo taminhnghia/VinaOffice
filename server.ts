@@ -502,7 +502,7 @@ async function startServer() {
         return res.status(400).json({ error: 'Missing image data' });
       }
       const ai = getGeminiClient();
-      const cleanedBase64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+      const cleanedBase64 = imageBase64.replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '').trim();
       const langPrompt =
         language === 'en'
           ? 'Extract all tabular data, line items, quantities, unit prices, and totals cleanly in English.'
@@ -558,7 +558,18 @@ async function startServer() {
       if (!audioBase64 || typeof audioBase64 !== 'string') {
         return res.status(400).json({ error: 'Thiếu dữ liệu âm thanh để chép lời.' });
       }
-      const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+      const trimmedAudio = audioBase64.trim();
+      const commaIdx = trimmedAudio.indexOf(',');
+      const cleanedBase64 = (
+        trimmedAudio.startsWith('data:') && commaIdx !== -1
+          ? trimmedAudio.slice(commaIdx + 1)
+          : trimmedAudio.replace(/^data:[^,]*;base64,/i, '')
+      )
+        .replace(/\s+/g, '')
+        .trim();
+      if (!cleanedBase64) {
+        return res.status(400).json({ error: 'Dữ liệu âm thanh trống sau khi giải mã.' });
+      }
       const rawMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
       let safeMime = 'audio/webm';
       if (rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4') {
@@ -959,7 +970,7 @@ async function startServer() {
   app.post('/api/ai/ocr-extract', async (req, res) => {
     try {
       const { base64Data = '', mimeType = 'image/png', mode = 'preserve_layout', language = 'vi' } = req.body ?? {};
-      const cleaned = String(base64Data).replace(/^data:[^;]+;base64,/, '').trim();
+      const cleaned = String(base64Data).replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '').trim();
       if (!cleaned) {
         return res.status(400).json({ error: 'Vui lòng chọn tệp ảnh hoặc PDF scan để trích xuất.' });
       }
@@ -1300,7 +1311,15 @@ async function startServer() {
       let workingTranscript = String(transcript || '').trim();
 
       if (!workingTranscript && audioBase64 && typeof audioBase64 === 'string') {
-        const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+        const trimmedAudio = audioBase64.trim();
+        const commaIdx = trimmedAudio.indexOf(',');
+        const cleanedBase64 = (
+          trimmedAudio.startsWith('data:') && commaIdx !== -1
+            ? trimmedAudio.slice(commaIdx + 1)
+            : trimmedAudio.replace(/^data:[^,]*;base64,/i, '')
+        )
+          .replace(/\s+/g, '')
+          .trim();
         const rawMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
         const safeMime =
           rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4'
@@ -1418,7 +1437,7 @@ async function startServer() {
       }[] = [];
 
       for (const img of batch) {
-        const cleaned = String(img.base64 || '').replace(/^data:[^;]+;base64,/, '').trim();
+        const cleaned = String(img.base64 || '').replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '').trim();
         if (!cleaned) continue;
         const mimeType = String(img.mimeType || 'image/jpeg').split(';')[0].trim();
         const resp = await ai.models.generateContent({

@@ -247,7 +247,7 @@ async function extractPdfTextOrOcr(
   ocrLang: string,
   onProgress?: (p: LocalOcrProgress) => void
 ): Promise<{ text: string; sourceType: 'pdf_text' | 'pdf_ocr'; pageCount: number }> {
-  const base64 = fileDataUrl.replace(/^data:[^;]+;base64,/, '');
+  const base64 = fileDataUrl.replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '');
   const binaryString = atob(base64);
   const bytes = new Uint8Array(binaryString.length);
   for (let i = 0; i < binaryString.length; i++) {

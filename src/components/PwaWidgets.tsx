@@ -14,6 +14,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { AppLanguage } from '../types';
 import { t } from '../i18n';
+import { BRAND_LOGO_URL } from '../constants/branding';
 
 interface PWAInstallButtonProps {
   lang: AppLanguage;
@@ -78,9 +79,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           >
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-                  <Download className="w-4 h-4" />
-                </div>
+                <img
+                  src={BRAND_LOGO_URL}
+                  alt="VinaOffice AI"
+                  className="w-8 h-8 min-w-8 min-h-8 aspect-square rounded-lg object-contain shrink-0 flex-none select-none"
+                />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                     {isVi ? 'Cài đặt VinaOffice AI lên thiết bị' : 'Install VinaOffice AI App'}

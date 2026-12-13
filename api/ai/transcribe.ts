@@ -59,7 +59,18 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    const trimmedAudio = audioBase64.trim();
+    const commaIdx = trimmedAudio.indexOf(',');
+    const cleanedBase64 = (
+      trimmedAudio.startsWith('data:') && commaIdx !== -1
+        ? trimmedAudio.slice(commaIdx + 1)
+        : trimmedAudio.replace(/^data:[^,]*;base64,/i, '')
+    )
+      .replace(/\s+/g, '')
+      .trim();
+    if (!cleanedBase64) {
+      return jsonResp({ error: 'Dữ liệu âm thanh trống sau khi giải mã.', errorCode: 'EMPTY_AUDIO' }, 400);
+    }
     if (cleanedBase64.length > 6_000_000) {
       return jsonResp(
         {

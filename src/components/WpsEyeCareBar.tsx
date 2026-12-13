@@ -122,18 +122,30 @@ export const WpsEyeCareControl: React.FC<{
   const isVi = lang === 'vi';
   const [openMenu, setOpenMenu] = useState(false);
   const anchorRef = useRef<HTMLDivElement | null>(null);
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number }>({ top: 56, right: 16 });
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; width: number }>({
+    top: 60,
+    left: 12,
+    width: 288,
+  });
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
 
   const updateMenuPosition = () => {
     const el = anchorRef.current;
-    if (!el) return;
+    if (!el || typeof window === 'undefined') return;
     const rect = el.getBoundingClientRect();
-    const right = Math.max(12, window.innerWidth - rect.right);
-    const top = Math.min(window.innerHeight - 260, rect.bottom + 8);
-    setMenuPos({ top: Math.max(12, top), right });
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 12;
+    const width = Math.min(304, vw - margin * 2);
+    // Center horizontally on narrow mobile screens; right-align to trigger on larger screens with strict clamping
+    const left =
+      vw < 640
+        ? Math.round((vw - width) / 2)
+        : Math.max(margin, Math.min(rect.right - width, vw - width - margin));
+    const top = Math.max(margin, Math.min(vh - 280, rect.bottom + 8));
+    setMenuPos({ top, left, width });
   };
 
   useEffect(() => {
@@ -214,22 +226,26 @@ export const WpsEyeCareControl: React.FC<{
         typeof document !== 'undefined' &&
         createPortal(
           <>
-            <div className="fixed inset-0 z-[9990]" onClick={() => setOpenMenu(false)} />
             <div
-              style={{ top: `${menuPos.top}px`, right: `${menuPos.right}px` }}
-              className="fixed z-[9995] w-72 max-w-[calc(100vw-24px)] rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3.5 space-y-3 text-xs"
+              className="fixed inset-0 z-[9990] bg-slate-950/25 sm:bg-transparent"
+              onClick={() => setOpenMenu(false)}
+            />
+            <div
+              style={{ top: `${menuPos.top}px`, left: `${menuPos.left}px`, width: `${menuPos.width}px` }}
+              className="fixed z-[9995] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-4 space-y-3 text-xs"
             >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
-                  <Eye className="w-4 h-4 text-emerald-600" />
-                  <span>{isVi ? 'Bảo vệ mắt (Eye Care)' : 'Eye Protection'}</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white min-w-0">
+                  <Eye className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="truncate">{isVi ? 'Bảo vệ mắt (Eye Care)' : 'Eye Protection'}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setOpenMenu(false)}
-                  className="text-slate-400 hover:text-slate-600 p-0.5 rounded"
+                  aria-label={isVi ? 'Đóng' : 'Close'}
+                  className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center shrink-0"
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 

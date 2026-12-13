@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FileText, Presentation, Table2 } from 'lucide-react';
 import { AppLanguage } from '../types';
+import { BRAND_LOGO_URL } from '../constants/branding';
 
 interface VinaSplashScreenProps {
   lang: AppLanguage;
@@ -46,17 +47,13 @@ export const VinaSplashScreen: React.FC<VinaSplashScreenProps> = ({ lang, onDone
       aria-label="VinaOffice AI Loading"
     >
       <div className="flex flex-col items-center px-6 max-w-sm w-full">
-        {/* WPS-inspired crisp centered logo emblem */}
-        <div className="relative mb-5">
-          <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-600 shadow-xl shadow-blue-600/25 flex items-center justify-center border border-white/25">
-            <svg viewBox="0 0 64 64" className="w-12 h-12" aria-hidden="true">
-              <path
-                d="M14 16L27 48H33L46 16H38.5L30 38.5L21.5 16H14Z"
-                fill="#FFFFFF"
-              />
-              <circle cx="48" cy="45" r="5" fill="#38BDF8" />
-            </svg>
-          </div>
+        {/* Official 1:1 VinaOffice brand logo (locked aspect-square) */}
+        <div className="relative mb-5 shrink-0">
+          <img
+            src={BRAND_LOGO_URL}
+            alt="VinaOffice AI"
+            className="w-20 h-20 min-w-20 min-h-20 aspect-square shrink-0 object-contain rounded-[22px] shadow-xl shadow-blue-600/20"
+          />
         </div>
 
         {/* Brand wordmark */}

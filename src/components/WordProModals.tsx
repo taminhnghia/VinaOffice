@@ -780,6 +780,10 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
         reader.readAsDataURL(blob);
       });
 
+      const rawBase64 = dataUrl.includes(',')
+        ? dataUrl.slice(dataUrl.indexOf(',') + 1).replace(/\s+/g, '')
+        : dataUrl.replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '');
+
       const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
       const isAppleBrowser =
         /iPad|iPhone|iPod/i.test(ua) || (/Safari/i.test(ua) && !/Chrome|Chromium|Android/i.test(ua));
@@ -801,7 +805,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          audioBase64: dataUrl,
+          audioBase64: rawBase64,
           mimeType,
           language: languageParam,
         }),
@@ -815,7 +819,14 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
               : 'Transcribe API not found on this deployment (404).'
           );
         }
-        throw new Error(json.error || `Lỗi chép lời (${res.status})`);
+        const rawErr = String(json.error || `Lỗi chép lời (${res.status})`);
+        const safeErr =
+          rawErr.length > 220 || rawErr.includes('base64,')
+            ? lang === 'vi'
+              ? `Máy chủ AI từ chối định dạng âm thanh (${res.status}). Hãy thử nói lại hoặc dùng chế độ Trực tiếp (0đ).`
+              : `AI server rejected audio payload (${res.status}). Please retry or use Browser Live Speech.`
+            : rawErr;
+        throw new Error(safeErr);
       }
       const finalText = (json.text || '').trim();
       if (finalText) {
