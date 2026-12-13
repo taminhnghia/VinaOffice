@@ -12,6 +12,7 @@ import {
   BookOpenCheck,
   Building2,
   Calculator,
+  ChevronRight,
   ClipboardList,
   Cloud,
   CloudOff,
@@ -52,6 +53,9 @@ import {
   Mic,
   Moon,
   Palette,
+  PanelLeft,
+  Pin,
+  PinOff,
   Plus,
   Presentation,
   QrCode,
@@ -398,6 +402,56 @@ function VinaOfficeApp() {
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileCreateSheetOpen, setMobileCreateSheetOpen] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinaoffice_sidebar_pinned_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [sidebarHoverOpen, setSidebarHoverOpen] = useState(false);
+  const sidebarHoverTimerRef = useRef<number | null>(null);
+
+  const openHoverSidebar = useCallback(() => {
+    if (sidebarHoverTimerRef.current) {
+      window.clearTimeout(sidebarHoverTimerRef.current);
+      sidebarHoverTimerRef.current = null;
+    }
+    setSidebarHoverOpen(true);
+  }, []);
+
+  const scheduleCloseHoverSidebar = useCallback(() => {
+    if (sidebarHoverTimerRef.current) {
+      window.clearTimeout(sidebarHoverTimerRef.current);
+    }
+    sidebarHoverTimerRef.current = window.setTimeout(() => {
+      setSidebarHoverOpen(false);
+      sidebarHoverTimerRef.current = null;
+    }, 180);
+  }, []);
+
+  const toggleSidebarPin = useCallback(() => {
+    setSidebarPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinaoffice_sidebar_pinned_v1', next ? '1' : '0');
+      } catch {
+        // ignore storage error
+      }
+      if (!next) {
+        setSidebarHoverOpen(false);
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (sidebarHoverTimerRef.current) {
+        window.clearTimeout(sidebarHoverTimerRef.current);
+      }
+    };
+  }, []);
 
   const pendingSignBadgeCount = useMemo(() => {
     let count = 0;
@@ -3581,13 +3635,36 @@ function VinaOfficeApp() {
             </div>
           </div>
         </button>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={toggleSidebarPin}
+            className={`hidden lg:inline-flex items-center justify-center p-1.5 rounded-lg transition-colors ${
+              sidebarPinned
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
+                : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title={
+              sidebarPinned
+                ? lang === 'vi'
+                  ? 'Bỏ ghim (tự thu gọn ẩn khi rời chuột)'
+                  : 'Unpin sidebar (auto-hide on mouse leave)'
+                : lang === 'vi'
+                ? 'Ghim cố định thanh điều hướng'
+                : 'Pin sidebar open'
+            }
+            aria-label={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar'}
+          >
+            {sidebarPinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Quick Create Suite Actions */}
@@ -3667,6 +3744,7 @@ function VinaOfficeApp() {
                   userManuallyOpenedLandingRef.current = item.id === 'landing';
                   setSection(item.id);
                   setMobileMenuOpen(false);
+                  setSidebarHoverOpen(false);
                 }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                   active
@@ -3687,6 +3765,7 @@ function VinaOfficeApp() {
               onClick={() => {
                 setSection('admin');
                 setMobileMenuOpen(false);
+                setSidebarHoverOpen(false);
               }}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 section === 'admin'
@@ -3824,10 +3903,43 @@ function VinaOfficeApp() {
   // Main Workspace Dashboard View
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
-        {sidebarContent}
-      </aside>
+      {/* Desktop Sidebar: Auto-Hide Overlay on Hover (default) or Pinned Docked Column */}
+      {sidebarPinned ? (
+        <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+          {sidebarContent}
+        </aside>
+      ) : (
+        <>
+          {/* Left-Edge Hover Sensor Strip + Subtle Pull Handle */}
+          <div
+            onMouseEnter={openHoverSidebar}
+            onClick={openHoverSidebar}
+            aria-label={lang === 'vi' ? 'Rê chuột mở thanh điều hướng' : 'Hover to open navigation'}
+            className="hidden lg:flex fixed inset-y-0 left-0 z-40 w-3.5 items-center group cursor-pointer"
+          >
+            <span
+              className={`flex items-center justify-center w-4.5 h-14 rounded-r-xl bg-white/95 dark:bg-slate-900/95 border border-l-0 border-slate-200/90 dark:border-slate-700/90 shadow-md text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 group-hover:w-5.5 transition-all duration-200 ${
+                sidebarHoverOpen ? 'opacity-0 pointer-events-none' : 'opacity-90'
+              }`}
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </span>
+          </div>
+
+          {/* Floating Auto-Hide Sidebar Drawer (Compositor-only translateX, zero layout shift) */}
+          <aside
+            onMouseEnter={openHoverSidebar}
+            onMouseLeave={scheduleCloseHoverSidebar}
+            className={`hidden lg:block fixed inset-y-0 left-0 z-50 w-64 h-screen transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform ${
+              sidebarHoverOpen
+                ? 'translate-x-0 shadow-[12px_0_36px_rgba(15,23,42,0.16)] dark:shadow-[12px_0_40px_rgba(0,0,0,0.55)]'
+                : '-translate-x-full pointer-events-none'
+            }`}
+          >
+            {sidebarContent}
+          </aside>
+        </>
+      )}
 
       {/* Mobile Drawer Sidebar */}
       {mobileMenuOpen && (
@@ -3842,6 +3954,25 @@ function VinaOfficeApp() {
         {/* Clean Workspace Top Bar (Minimal Native Glass on Mobile with Logo & Avatar) */}
         <header className="h-14 px-3.5 sm:px-6 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 flex items-center justify-between gap-2.5 sticky top-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
+            {!sidebarPinned && (
+              <button
+                type="button"
+                onMouseEnter={openHoverSidebar}
+                onMouseLeave={scheduleCloseHoverSidebar}
+                onClick={() => setSidebarHoverOpen((v) => !v)}
+                className="hidden lg:inline-flex items-center gap-2 -ml-1.5 px-2 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
+                title={lang === 'vi' ? 'Rê chuột hoặc bấm để mở thanh điều hướng' : 'Hover or click to open sidebar'}
+                aria-label={lang === 'vi' ? 'Mở thanh điều hướng' : 'Open navigation sidebar'}
+              >
+                <img
+                  src={BRAND_LOGO_URL}
+                  alt="VinaOffice AI"
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 rounded-lg object-cover ring-1 ring-slate-200/70 dark:ring-slate-700 shrink-0"
+                />
+                <PanelLeft className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
