@@ -640,16 +640,43 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
   const [aiProcessing, setAiProcessing] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [capturedWords, setCapturedWords] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
 
   const recognitionRef = useRef<any>(null);
   const wantListeningRef = useRef(false);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const interimTextRef = useRef('');
   const lastCommittedRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const clearStartWatchdog = () => {
+    if (startWatchdogRef.current) {
+      clearTimeout(startWatchdogRef.current);
+      startWatchdogRef.current = null;
+    }
+  };
+
+  const stopMicMeter = () => {
+    if (meterRafRef.current != null) {
+      cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      try {
+        void audioCtxRef.current.close();
+      } catch {
+        // ignore
+      }
+      audioCtxRef.current = null;
+    }
+    setMicLevel(0);
+  };
 
   const clearRestartTimer = () => {
     if (restartTimerRef.current) {
@@ -667,6 +694,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
   };
 
   const stopMediaTracks = () => {
+    stopMicMeter();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -718,6 +746,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
     return () => {
       wantListeningRef.current = false;
       clearRestartTimer();
+      clearStartWatchdog();
       stopTimer();
       try {
         recognitionRef.current?.abort?.();
@@ -867,9 +896,44 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
           ? candidateMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
           : '';
 
-      const recorder = chosenMime
-        ? new MediaRecorder(stream, { mimeType: chosenMime })
-        : new MediaRecorder(stream);
+      // Start live visual microphone signal meter
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const src = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          src.connect(analyser);
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          const tickMeter = () => {
+            if (!audioCtxRef.current) return;
+            analyser.getByteTimeDomainData(dataArr);
+            let sumSq = 0;
+            for (let i = 0; i < dataArr.length; i += 1) {
+              const v = (dataArr[i] - 128) / 128;
+              sumSq += v * v;
+            }
+            const rms = Math.sqrt(sumSq / dataArr.length);
+            setMicLevel(Math.min(100, Math.round(rms * 380)));
+            meterRafRef.current = requestAnimationFrame(tickMeter);
+          };
+          meterRafRef.current = requestAnimationFrame(tickMeter);
+        }
+      } catch {
+        // ignore WebAudio meter fallback
+      }
+
+      // Speech-optimized 32kbps bitrate keeps payloads tiny (~240KB/min) for Vercel serverless limits
+      let recorder: MediaRecorder;
+      try {
+        recorder = chosenMime
+          ? new MediaRecorder(stream, { mimeType: chosenMime, audioBitsPerSecond: 32000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+      } catch {
+        recorder = chosenMime ? new MediaRecorder(stream, { mimeType: chosenMime }) : new MediaRecorder(stream);
+      }
 
       recorder.ondataavailable = (ev) => {
         if (ev.data && ev.data.size > 0) {
@@ -949,10 +1013,31 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
       rec.maxAlternatives = 1;
 
       let receivedAnyAudio = false;
+      let startedOk = false;
       let lastFinalIdx = -1;
+
+      clearStartWatchdog();
+      startWatchdogRef.current = setTimeout(() => {
+        if (recognitionRef.current !== rec || startedOk || !wantListeningRef.current) return;
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
+        wantListeningRef.current = false;
+        setIsListening(false);
+        setMode('ai');
+        setStatusMsg(
+          lang === 'vi'
+            ? 'Trình duyệt không phản hồi nhận diện trực tiếp — đã tự chuyển sang "Ghi âm AI". Bấm "Bắt đầu nói" để ghi âm và chép chữ chuẩn dấu!'
+            : 'Live Speech timed out — switched to AI Record. Click Start to record & transcribe!'
+        );
+      }, 3500);
 
       rec.onstart = () => {
         if (recognitionRef.current !== rec) return;
+        startedOk = true;
+        clearStartWatchdog();
         setIsListening(true);
         setStatusMsg(
           lang === 'vi'
@@ -963,6 +1048,8 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
 
       rec.onaudiostart = () => {
         if (recognitionRef.current !== rec) return;
+        startedOk = true;
+        clearStartWatchdog();
         receivedAnyAudio = true;
       };
 
@@ -976,8 +1063,14 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
 
       rec.onresult = (event: any) => {
         if (recognitionRef.current !== rec) return;
+        startedOk = true;
+        clearStartWatchdog();
         receivedAnyAudio = true;
         let interim = '';
+        // Guard against Safari / Android Chrome resetting results list length between turns
+        if (event.results.length <= lastFinalIdx) {
+          lastFinalIdx = -1;
+        }
         const startIdx = Math.max(event.resultIndex || 0, lastFinalIdx + 1);
         for (let i = startIdx; i < event.results.length; i++) {
           const resItem = event.results[i];
@@ -1002,6 +1095,7 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
 
       rec.onerror = (ev: any) => {
         if (recognitionRef.current !== rec) return;
+        clearStartWatchdog();
         const errCode = String(ev?.error || '');
         if (errCode === 'no-speech') {
           setStatusMsg(
@@ -1268,17 +1362,30 @@ export const VoiceDictationBar: React.FC<VoiceDictationBarProps> = ({
         </button>
       </div>
 
-      <div className="text-[11px] text-blue-800 dark:text-blue-200 leading-snug">
-        {interimText
-          ? `${lang === 'vi' ? 'Đang nghe: ' : 'Hearing: '}"${interimText}..."`
-          : statusMsg ||
-            (mode === 'ai'
-              ? lang === 'vi'
-                ? 'Chế độ Ghi âm AI: Bấm "Bắt đầu nói", nói xong bấm "Dừng & Chép" để tự động chèn văn bản chuẩn dấu câu.'
-                : 'AI Recording: Click Start, speak, then click Stop to transcribe.'
-              : lang === 'vi'
-              ? 'Đặt con trỏ vào vị trí cần chèn rồi bấm "Bắt đầu nói" để nhập văn bản trực tiếp bằng giọng nói.'
-              : 'Place cursor in the document and click Start to dictate live.')}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className="text-[11px] text-blue-800 dark:text-blue-200 leading-snug flex-1 min-w-[200px]">
+          {interimText
+            ? `${lang === 'vi' ? 'Đang nghe: ' : 'Hearing: '}"${interimText}..."`
+            : statusMsg ||
+              (mode === 'ai'
+                ? lang === 'vi'
+                  ? 'Chế độ Ghi âm AI: Bấm "Bắt đầu nói", nói xong bấm "Dừng & Chép" để tự động chèn văn bản chuẩn dấu câu.'
+                  : 'AI Recording: Click Start, speak, then click Stop to transcribe.'
+                : lang === 'vi'
+                ? 'Đặt con trỏ vào vị trí cần chèn rồi bấm "Bắt đầu nói" để nhập văn bản trực tiếp bằng giọng nói.'
+                : 'Place cursor in the document and click Start to dictate live.')}
+        </div>
+        {isListening && mode === 'ai' && (
+          <div className="flex items-center gap-1.5 shrink-0" title={lang === 'vi' ? 'Cường độ tín hiệu Micro' : 'Mic input level'}>
+            <span className="text-[10px] font-semibold text-blue-700 dark:text-blue-300">Mic</span>
+            <div className="w-20 h-2 rounded-full bg-blue-200/80 dark:bg-blue-900 overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-75"
+                style={{ width: `${Math.max(8, micLevel)}%` }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

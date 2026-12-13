@@ -9,12 +9,10 @@ import {
   Copy,
   FileCheck2,
   FileSpreadsheet,
-  FileStack,
   FileText,
-  Globe,
+  FolderKanban,
   GraduationCap,
   Headphones,
-  Layers,
   Lock,
   Mail,
   Menu,
@@ -24,11 +22,12 @@ import {
   Presentation,
   QrCode,
   Scale,
+  ScanLine,
   Send,
   ShieldCheck,
-  Sparkles,
   Stamp,
   Sun,
+  Workflow,
   X,
 } from 'lucide-react';
 import type { AppLanguage, CmsConfigData } from '../types';
@@ -56,7 +55,7 @@ interface SalesLandingPageProps {
   ) => Promise<void>;
 }
 
-type DemoTabId = 'doc' | 'sheet' | 'slide' | 'pdf';
+type DemoTabId = 'doc' | 'sheet' | 'slide' | 'pdf' | 'flow' | 'hub' | 'data';
 type RoleTabId = 'hr' | 'finance' | 'legal' | 'student';
 type PlanCode = 'student_free' | 'basic' | 'pro' | 'enterprise';
 
@@ -85,7 +84,7 @@ function EditorialImage({
   if (failed) {
     return (
       <div
-        className={`flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 text-xs font-medium ${className}`}
+        className={`flex items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-xs font-medium px-4 text-center ${className}`}
       >
         <span>{alt}</span>
       </div>
@@ -147,8 +146,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   useEffect(() => {
     document.documentElement.lang = lang;
     document.title = isEn
-      ? 'VinaOffice AI — Modern Vietnamese Office Suite: VinaDoc, VinaSheet, VinaSlide & VinaPDF'
-      : 'VinaOffice AI — Bộ Văn Phòng Toàn Diện: VinaDoc, VinaSheet, VinaSlide & VinaPDF';
+      ? 'VinaOffice AI — 7-in-1 Vietnamese Office Suite: VinaDoc, VinaSheet, VinaSlide, VinaPDF & Approval Flow'
+      : 'VinaOffice AI — Bộ Văn Phòng 7-Trong-1 Cho Doanh Nghiệp Việt: VinaDoc, VinaSheet, VinaSlide, VinaPDF & VinaFlow';
 
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
     let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -179,7 +178,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     const annualLegacyCost = roiTeamSeats * internationalMonthlyPerSeat * 12;
     const annualVinaCost = roiTeamSeats * vinaProAnnualPerSeat * 12;
     const annualSavingsVnd = Math.max(0, annualLegacyCost - annualVinaCost);
-    const hoursSavedPerMonth = Math.round(roiTeamSeats * 7.5);
+    const hoursSavedPerMonth = Math.round(roiTeamSeats * 8.5);
     const savingsPct = Math.round((annualSavingsVnd / Math.max(1, annualLegacyCost)) * 100);
     return {
       vinaProAnnualPerSeat,
@@ -266,21 +265,39 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     setFormError('');
     setSubmitting(true);
     try {
-      const planLabelMap: Record<PlanCode, string> = {
-        student_free: 'Sinh viên & Cá nhân 0đ',
-        basic: 'Gói Cơ bản',
-        pro: 'Gói VinaOffice Pro',
-        enterprise: 'Gói Doanh nghiệp',
-      };
-      const subject = `[Tư vấn Bán hàng] ${planLabelMap[selectedPlan]} — ${company.trim() || fullName.trim()}`;
-      const message = [
-        `Họ tên: ${fullName.trim()}`,
-        `Liên hệ: ${contact.trim()}`,
-        `Đơn vị / Công ty: ${company.trim() || 'Chưa cung cấp'}`,
-        `Quy mô nhân sự: ${teamSize}`,
-        `Gói quan tâm: ${planLabelMap[selectedPlan]} (${billingCycle === 'annual' ? 'Thanh toán năm' : 'Thanh toán tháng'})`,
-        `Nhu cầu chi tiết: ${note.trim() || 'Tư vấn triển khai và báo giá VAT'}`,
-      ].join('\n');
+      const planLabelMap: Record<PlanCode, string> = isEn
+        ? {
+            student_free: 'Student & Personal Free',
+            basic: 'Standard Plan',
+            pro: 'VinaOffice Pro',
+            enterprise: 'Enterprise Plan',
+          }
+        : {
+            student_free: 'Sinh viên & Cá nhân 0đ',
+            basic: 'Gói Cơ bản',
+            pro: 'Gói VinaOffice Pro',
+            enterprise: 'Gói Doanh nghiệp',
+          };
+      const subject = isEn
+        ? `[Sales Inquiry] ${planLabelMap[selectedPlan]} — ${company.trim() || fullName.trim()}`
+        : `[Tư vấn Bán hàng] ${planLabelMap[selectedPlan]} — ${company.trim() || fullName.trim()}`;
+      const message = isEn
+        ? [
+            `Full Name: ${fullName.trim()}`,
+            `Contact: ${contact.trim()}`,
+            `Company: ${company.trim() || 'Not provided'}`,
+            `Team Size: ${teamSize}`,
+            `Selected Plan: ${planLabelMap[selectedPlan]} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'})`,
+            `Notes: ${note.trim() || 'Deployment consultation & VAT invoice quote'}`,
+          ].join('\n')
+        : [
+            `Họ tên: ${fullName.trim()}`,
+            `Liên hệ: ${contact.trim()}`,
+            `Đơn vị / Công ty: ${company.trim() || 'Chưa cung cấp'}`,
+            `Quy mô nhân sự: ${teamSize}`,
+            `Gói quan tâm: ${planLabelMap[selectedPlan]} (${billingCycle === 'annual' ? 'Thanh toán năm' : 'Thanh toán tháng'})`,
+            `Nhu cầu chi tiết: ${note.trim() || 'Tư vấn triển khai và báo giá VAT'}`,
+          ].join('\n');
 
       await onSubmitTicket(subject, message, selectedPlan === 'enterprise' ? 'high' : 'normal');
       const refCode = `VO-${String(Date.now()).slice(-6)}`;
@@ -305,106 +322,191 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       {
         id: 'doc' as const,
         icon: FileText,
-        label: isEn ? 'VinaDoc · A4 & Decree 30' : 'VinaDoc · Chuẩn NĐ 30',
+        shortLabel: 'VinaDoc',
+        label: isEn ? 'VinaDoc · Decree 30' : 'VinaDoc · NĐ 30',
         headline: isEn
-          ? 'Full-page A4 pagination, per-page headers & footers, Decree 30 Auto-Fix & Batch Mail Merge'
-          : 'Phân trang A4 chuẩn từng tờ, Footer đầy đủ mỗi trang, Kiểm định NĐ 30 & Trộn thư Hàng loạt',
+          ? 'Full-page A4 editor with Legal Risk Radar, Smart Fields, Bilingual Redline & Studio Voice'
+          : 'Soạn thảo A4 chuẩn Nghị định 30 tích hợp Radar Pháp lý, Trường thông minh & Giọng đọc Studio',
         description: isEn
-          ? 'Fixed top & left rulers across every page, automatic per-page numbering, 1-click Decree 30/2020 compliance fix, contract pre-flight checks, live SSoT variables, and standalone Mini Wiki publishing.'
-          : 'Thước ngang/dọc cố định xuyên trang, Header & Footer tự động trên từng trang A4 đầy đủ, kiểm định và tự chuẩn hóa Nghị định 30/2020 chỉ 1 chạm, rà soát lỗi hợp đồng trước ký và trộn thư hàng loạt từ VinaSheet.',
+          ? 'Every page prints exactly as designed with per-page footers, 1-click Decree 30 Auto-Fix, instant Vietnamese legal clause audit, auto bilingual amount-in-words, customizable Studio AI Read Aloud voices, and live Voice Dictation.'
+          : 'Mỗi trang A4 hiển thị và in ra chuẩn từng milimet kèm Footer đánh số trang, tự chuẩn hóa Nghị định 30/2020 chỉ 1 chạm, quét rủi ro điều khoản hợp đồng, tự đọc tiền bằng chữ song ngữ Việt-Anh, Đọc to tùy biến giọng Studio và Nói viết chữ.',
         bullets: isEn
           ? [
-              'True full-page A4/A5/Letter sheets with crisp per-page footers & print parity',
-              '1-click Decree 30/2020 Auto-Fix + Tax ID, CCCD & placeholder pre-flight check',
-              'Batch Mail Merge Pro (VinaSheet → multi-page A4 PDF) + Save as Personal Template',
+              'Legal Risk Radar & Side-by-Side Redline Diff with 1-click clause merge',
+              'Smart Fields auto-converting numeric totals into Vietnamese & English words',
+              'Customizable Studio AI Read Aloud voices + live Voice-to-Text dictation',
             ]
           : [
-              'Mỗi trang A4/A5/Letter là một tờ đầy đủ chuẩn in kèm Footer đánh số 1/N trên từng trang',
-              '1-chạm Tự động Chuẩn hóa Nghị định 30/2020 & soát chỗ trống, MST, tiền số/bằng chữ',
-              'Trộn thư hàng loạt Pro từ VinaSheet sang PDF A4 + Lưu tài liệu làm Mẫu cá nhân',
+              'Radar Rà soát Rủi ro Pháp lý, Kho Điều khoản chuẩn & So sánh Redline 2 cột',
+              'Trường thông minh tự động đổi tiền số sang tiền bằng chữ song ngữ Việt – Anh',
+              'Đọc to tùy biến giọng Nam/Nữ Studio AI, tải Audio & Nói viết chữ trực tiếp',
             ],
         templateId: 'ws_word_decree30_dispatch',
         ctaLabel: isEn ? 'Open Decree 30 Template' : 'Mở thử Tờ trình Chuẩn NĐ 30',
         image: tplProfileImg,
-        badge: isEn ? 'DOCX · FULL A4 PDF · MINI WIKI' : 'DOCX · IN A4 CHUẨN · MINI WIKI',
+        meta: isEn ? 'DOCX · Full A4 PDF · Legal Radar · Studio Voice' : 'DOCX · Chuẩn A4 PDF · Radar Pháp lý · Giọng Studio',
       },
       {
         id: 'sheet' as const,
         icon: FileSpreadsheet,
-        label: isEn ? 'VinaSheet · Accounting & KPI' : 'VinaSheet · Kế toán & KPI',
+        shortLabel: 'VinaSheet',
+        label: isEn ? 'VinaSheet · Finance' : 'VinaSheet · Bảng tính',
         headline: isEn
-          ? 'Full spreadsheet engine with Vietnamese tax formulas, Pivot tables & Executive KPI Dashboards'
-          : 'Bảng tính tài chính chuyên sâu với hàm Thuế TNCN, Pivot & Executive KPI Dashboard 1-Chạm',
+          ? '3-Scenario Modeling, Goal Seek Solver, Formula Anomaly Audit & Vietnamese Data Cleaning'
+          : 'Phân tích 3 Kịch bản, Goal Seek, Kiểm toán Lỗi công thức & Làm sạch Dữ liệu Việt Nam',
         description: isEn
-          ? 'Built-in =THUETNCN(), =DOCSO(), =XLOOKUP(), formula auditing, multi-level sort, cell protection, and an instant Executive KPI Dashboard that exports straight into VinaSlide.'
-          : 'Tích hợp đầy đủ hàm =THUETNCN(), =DOCSO(), =XLOOKUP(), kiểm toán công thức, sắp xếp đa cột, khóa vùng nhập liệu có mật khẩu và bộ tạo KPI Dashboard Điều hành xuất thẳng sang VinaSlide.',
+          ? 'Built-in =THUETNCN(), =DOCSO(), =XLOOKUP(), 3-scenario financial comparison (-15% / Base / +20%), numerical Goal Seek solver, outlier & formula error audit with 1-click IFERROR wrap, and multi-sheet consolidation.'
+          : 'Tích hợp sẵn hàm =THUETNCN(), =DOCSO(), =XLOOKUP(), mô phỏng 3 kịch bản tài chính, giải ngược mục tiêu Goal Seek, kiểm toán phát hiện lỗi #REF!/#DIV/0! và số ngoại lai, chuẩn hóa tên/SĐT/ngày Việt Nam cùng gộp đa Sheet 1 chạm.',
         bullets: isEn
           ? [
-              'Real-time payroll, OT attendance, VAT ledger & project ROI financial sheets',
-              'Instant Executive KPI Dashboard with progress bars & Top-6 rankings',
-              '100% compatible .XLSX / .CSV round-trip + VietQR Invoice ledger sync',
+              '3-Scenario Manager & numerical Goal Seek solver for revenue/break-even targets',
+              'Formula & Statistical Outlier Audit with 1-click IFERROR protection',
+              'VN Data Cleaning Studio (Title Case, split names, phone & dd/mm/yyyy) + Multi-Sheet merge',
             ]
           : [
-              'Mẫu Bảng lương, Chấm công OT, Sổ thuế VAT & Dòng tiền ROI chạy công thức sống',
-              'Tạo Executive KPI Dashboard trực quan và đẩy thẳng thành Slide báo cáo chỉ 1 chạm',
-              'Xuất nhập chuẩn .XLSX / .CSV không lỗi công thức + đồng bộ Hóa đơn VietQR',
+              'Quản lý 3 Kịch bản (-15% / Cơ sở / +20%) & giải ngược mục tiêu Goal Seek',
+              'Kiểm toán công thức, phát hiện dữ liệu trùng/ngoại lai & bọc IFERROR 1 chạm',
+              'Chuẩn hóa Họ tên, SĐT, ngày dd/mm/yyyy Việt Nam & Gộp dữ liệu đa Sheet',
             ],
         templateId: 'ws_excel_project_roi',
         ctaLabel: isEn ? 'Open Project ROI Sheet' : 'Mở thử Bảng tính ROI Dự án',
         image: tplFinanceDeskImg,
-        badge: isEn ? 'XLSX · PIVOT · KPI DASHBOARD' : 'XLSX · PIVOT · KPI DASHBOARD',
+        meta: isEn ? 'XLSX · Goal Seek · Anomaly Audit · KPI Dashboard' : 'XLSX · Goal Seek · Kiểm toán lỗi · KPI Dashboard',
       },
       {
         id: 'slide' as const,
         icon: Presentation,
-        label: isEn ? 'VinaSlide · Pro Pitch Decks' : 'VinaSlide · Thuyết trình Pro',
+        shortLabel: 'VinaSlide',
+        label: isEn ? 'VinaSlide · Studio' : 'VinaSlide · Trình chiếu',
         headline: isEn
-          ? 'Executive 16:9 decks with Slide Master Brand Kit, Layer Panel, A4 Handout PDF & VinaDoc export'
-          : 'Slide 16:9 đẳng cấp với Brand Kit đồng bộ, Quản lý Layer, Xuất Handout A4 & Chuyển VinaDoc',
+          ? '1-Click Agency Auto-Layout Designer & Full-Screen Presenter Studio with Laser & Drawing Pen'
+          : 'Tự dàn trang Slide chuẩn Agency 1-Chạm & Phòng Diễn giả kèm Tia Laser, Bút vẽ trực tiếp',
         description: isEn
-          ? 'Design investor pitch decks and board reviews with smart alignment guides, Z-order Layer inspector, live linked VinaSheet charts, A4 Handout PDF printing (2/4/6 slides per page), and native .PPTX export.'
-          : 'Thiết kế Pitch Deck gọi vốn & báo cáo HĐQT mượt mà với lưới căn chỉnh thông minh, bảng quản lý Layer (Z-Order), biểu đồ liên kết từ VinaSheet, xuất Handout PDF (2/4/6 slide/trang A4) và xuất chuẩn .PPTX.',
+          ? 'Transform plain notes or any VinaDoc straight into visual Timeline, SWOT, Funnel, 2-Column Compare, or 3-Card KPI slides. Present full-screen with a virtual laser pointer, live annotation pen, countdown timer, and auto-generated talking scripts.'
+          : 'Biến ghi chú hoặc tệp VinaDoc thành bố cục Timeline, SWOT, Phễu bán hàng, So sánh 2 cột hay 3 thẻ KPI chỉ 1 chạm. Chế độ Diễn giả toàn màn hình tích hợp Tia Laser ảo, Bút vẽ ghi chú trực tiếp, đồng hồ đếm ngược và kịch bản lời thoại tự động.',
         bullets: isEn
           ? [
-              'Slide Master & Brand Kit: sync logo, colors, typography & footer across every slide',
-              'Interactive Layer Panel (Z-Order) + Live Audience Q&A + Presenter Timer',
-              '1-click A4 Handout PDF (2/4/6 per page) & 1-click convert entire deck to VinaDoc',
+              'Agency Auto-Layout: Timeline, SWOT, Funnel, Compare & KPI cards in 1 click',
+              'Presenter Studio: Virtual Laser Pointer, Live Drawing Pen & Countdown Timer',
+              'Slide Master Brand Kit, A4 Handout PDF (2/4/6 per page) & native .PPTX export',
             ]
           : [
-              'Slide Master & Brand Kit: đồng bộ Logo, màu thương hiệu & chân trang toàn bộ Slide',
-              'Bảng Layer Z-Order + Hỏi đáp Q&A mã QR + Màn hình diễn giả kèm đồng hồ đếm giờ',
-              'Xuất Handout PDF chuẩn A4 (2/4/6 slide/trang) & 1-chạm chuyển toàn bộ Slide sang VinaDoc',
+              'Tự dàn trang chuẩn Agency (Timeline, SWOT, Phễu, So sánh, KPI) từ nội dung thô',
+              'Phòng Diễn giả Studio: Tia Laser đỏ, Bút vẽ lên slide, Đồng hồ & Kịch bản nói',
+              'Slide Master đồng bộ thương hiệu, xuất Handout PDF A4 & tệp chuẩn .PPTX',
             ],
         templateId: 'ws_ppt_investor_pitch_pro',
-        ctaLabel: isEn ? 'Launch Series A Pitch Deck' : 'Mở thử Bộ Slide Gọi vốn 6 Trang',
+        ctaLabel: isEn ? 'Launch Pitch Deck Studio' : 'Mở thử Bộ Slide Thuyết trình',
         image: tplStrategyImg,
-        badge: isEn ? 'PPTX · HANDOUT A4 · LAYER PANEL' : 'PPTX · HANDOUT A4 · LAYER PANEL',
+        meta: isEn ? 'PPTX · Auto-Layout · Presenter Laser · Handout A4' : 'PPTX · Auto-Layout · Diễn giả Laser · Handout A4',
       },
       {
         id: 'pdf' as const,
         icon: FileCheck2,
-        label: isEn ? 'VinaPDF · Sign, Seal & Diff' : 'VinaPDF · Ký, Dấu đỏ & So sánh',
+        shortLabel: 'VinaPDF',
+        label: isEn ? 'VinaPDF · Local Lab' : 'VinaPDF · Ký & Form',
         headline: isEn
-          ? 'Dedicated browser-local PDF subsystem: Handwritten Sign, Red Stamp, Redaction, Merge/Split & Visual Diff'
-          : 'Phân hệ VinaPDF độc lập chạy 100% tại máy: Ký tay, Dấu đỏ, Che mật, Gộp/Tách & So sánh 2 bản PDF',
+          ? 'Interactive PDF Form Filler, Anti-Leak Watermarks, Red Stamps & Public Portal <2MB Optimizer'
+          : 'Điền Form PDF trực tiếp, Đóng dấu Chống rò rỉ, Mộc đỏ & Nén chuẩn Cổng Dịch vụ công <2MB',
         description: isEn
-          ? 'Stop paying for separate PDF subscriptions or uploading confidential contracts to unknown servers. Sign by hand, apply circular company stamps, blackout sensitive fields, organize pages, diff two PDF versions, and convert PDF back to editable VinaDoc.'
-          : 'Thay thế hoàn toàn phần mềm PDF trả phí rời rạc mà không bao giờ tải tệp mật lên máy chủ ngoài. Ký tay điện tử, đóng mộc tròn đỏ, che thông tin mật (Redaction), gộp/tách/xoay trang, đối chiếu từng con số giữa 2 bản PDF và chuyển ngược sang VinaDoc.',
+          ? '100% browser-local PDF subsystem so confidential files never leave your machine. Drop Text/Checkbox/Date fields onto scanned PDFs with 1-click company auto-fill, stamp anti-leak recipient watermarks, sign by hand, diff 2 versions, and compress for Vietnamese e-Government portals.'
+          : 'Phân hệ VinaPDF chạy 100% tại trình duyệt — tệp mật không bao giờ tải lên máy chủ ngoài. Click điền trực tiếp Text/Checkbox/Ngày lên biểu mẫu PDF từ hồ sơ công ty, đóng dấu chống rò rỉ theo tên người nhận, ký tay, mộc đỏ giáp lai và nén gọn <2MB nộp Cổng DVC.',
         bullets: isEn
           ? [
-              'Interactive PDF Canvas: handwritten signature pad, circular red stamp & black redaction boxes',
-              'Visual Multi-PDF Organizer: merge files, reorder, rotate 90°, split ranges & auto page numbering',
-              'Visual PDF Diff (flags changed money/dates) + 1-click PDF → editable VinaDoc / PNG',
+              'Interactive PDF Form Filler + 1-click Company Profile quick-fill baked into PDF',
+              'Anti-Leak Recipient Watermark, Handwritten Sign, Circular Red Stamp & Redaction',
+              'Public Portal Size Optimizer (<2MB / <5MB) + Visual PDF Diff & Merge/Split',
             ]
           : [
-              'Biên tập PDF trực tiếp: Ký tay điện tử, đóng mộc đỏ công ty, che mật & Watermark bảo mật',
-              'Quản lý Trang PDF: Gộp nhiều tệp, sắp xếp, xoay 90°, tách trang & tự đánh số Trang X / Y',
-              'So sánh 2 bản PDF cảnh báo đổi số tiền/ngày tháng + 1-chạm chuyển PDF sang VinaDoc',
+              'Điền biểu mẫu PDF trực tiếp (Text/Tick/Ngày) tự nạp từ Hồ sơ Công ty',
+              'Watermark chống rò rỉ theo người nhận, Ký tay, Mộc đỏ 3.6cm & Che mật',
+              'Tối ưu dung lượng <2MB / <5MB nộp Dịch vụ công + So sánh 2 bản PDF',
             ],
         templateId: 'ws_word_bilingual_commercial_contract',
-        ctaLabel: isEn ? 'Try Bilingual Contract & VinaPDF' : 'Mở thử Hợp đồng Song ngữ & VinaPDF',
+        ctaLabel: isEn ? 'Open Contract & VinaPDF' : 'Mở thử Hợp đồng & VinaPDF',
         image: salesTeamImg,
-        badge: isEn ? 'VINAPDF STUDIO · 100% LOCAL PRIVACY' : 'PHÂN HỆ VINAPDF · 100% BẢO MẬT TẠI MÁY',
+        meta: isEn ? '100% Local Privacy · Form Filler · Portal <2MB' : '100% Bảo mật tại máy · Điền Form · Nén <2MB',
+      },
+      {
+        id: 'flow' as const,
+        icon: Workflow,
+        shortLabel: 'VinaFlow',
+        label: isEn ? 'VinaFlow · Approval' : 'VinaFlow · Trình ký',
+        headline: isEn
+          ? 'Multi-Level Approval Dossier Room with SHA-256 Tamper-Proof Digest & Printable QR Verification Seal'
+          : 'Phòng Trình ký Đa cấp với Mã băm SHA-256 Chống sửa đổi & Tem QR Xác thực Hồ sơ',
+        description: isEn
+          ? 'Bundle VinaDoc, VinaSheet, and VinaSlide files into one approval dossier routed across Draft → Manager → Finance/Legal → Director. Compute a real cryptographic SHA-256 hash, detect any post-approval edits, print an A4 cover sheet, or stamp the QR seal right into your document.'
+          : 'Gom trọn bộ Tờ trình, Bảng dự toán và Slide vào một hồ sơ trình ký 4 cấp (Soạn thảo → Trưởng phòng → Kế toán/Pháp chế → Giám đốc). Niêm phong toàn vẹn bằng mã băm SHA-256 thật, phát hiện ngay nếu nội dung bị chỉnh sửa và đóng tem QR trực tiếp lên văn bản.',
+        bullets: isEn
+          ? [
+              '4-stage internal approval workflow with immutable audit trail & return notes',
+              'Real browser SHA-256 integrity verification flagging any tampered content',
+              'Auto-generated QR verification seal printable as A4 cover or stamped into VinaDoc',
+            ]
+          : [
+              'Luồng duyệt 4 cấp rõ trách nhiệm kèm lịch sử kiểm toán không thể xóa sửa',
+              'Kiểm tra toàn vẹn mã băm SHA-256 thật — cảnh báo tức thì nếu hồ sơ bị sửa đổi',
+              'Sinh tem QR xác thực in Phiếu trình ký A4 hoặc đóng thẳng vào cuối VinaDoc',
+            ],
+        templateId: 'ws_word_decree30_dispatch',
+        ctaLabel: isEn ? 'Try Approval Workflow' : 'Mở thử Phòng Trình ký VinaFlow',
+        image: heroBoardroomImg,
+        meta: isEn ? 'SHA-256 Integrity · QR Seal · Multi-Level Audit' : 'Toàn vẹn SHA-256 · Tem QR · Duyệt đa cấp',
+      },
+      {
+        id: 'hub' as const,
+        icon: FolderKanban,
+        shortLabel: 'VinaHub',
+        label: isEn ? 'VinaHub · Live Sync' : 'VinaHub · Sync sống',
+        headline: isEn
+          ? 'Project & Client Dossiers with 1-Click Cross-App Live Sync from VinaSheet to VinaDoc & VinaSlide'
+          : 'Hồ sơ Dự án Tập trung & Đồng bộ Số liệu Sống từ VinaSheet sang VinaDoc và VinaSlide',
+        description: isEn
+          ? 'Never manually copy-paste numbers across reports and pitch decks again. Link any VinaSheet formula cell to your VinaDoc contract or VinaSlide KPI cards — whenever spreadsheet numbers update, click Sync once to refresh every linked document simultaneously.'
+          : 'Chấm dứt cảnh sửa số ở bảng tính rồi quên sửa trong báo cáo và slide. Gắn liên kết sống từ bất kỳ ô công thức VinaSheet nào vào văn bản VinaDoc hoặc thẻ KPI trên VinaSlide — cập nhật 1 lần, đồng bộ toàn bộ hồ sơ dự án chỉ trong 1 giây.',
+        bullets: isEn
+          ? [
+              'Live Cross-App Sync: VinaSheet formula cells update VinaDoc & VinaSlide in 1 click',
+              'Unified Project & Client Dossier rooms grouping docs, sheets, decks & progress',
+              'Zero copy-paste discrepancies across quarterly board reports and client quotes',
+            ]
+          : [
+              'Sync sống liên phân hệ: 1 ô VinaSheet tự cập nhật sang VinaDoc & VinaSlide',
+              'Gom toàn bộ tài liệu, bảng tính, slide theo từng Dự án / Khách hàng kèm tiến độ',
+              'Loại bỏ 100% sai lệch số liệu giữa bảng tính tài chính và báo cáo trình Ban Giám đốc',
+            ],
+        templateId: 'ws_excel_project_roi',
+        ctaLabel: isEn ? 'Explore Live Sync Workspace' : 'Trải nghiệm VinaHub Sync sống',
+        image: tplFinanceDeskImg,
+        meta: isEn ? 'Cross-App Sync · Project Dossiers · Zero Drift' : 'Sync sống liên ứng dụng · Hồ sơ Dự án',
+      },
+      {
+        id: 'data' as const,
+        icon: ScanLine,
+        shortLabel: 'VinaData',
+        label: isEn ? 'VinaData · OCR & Meet' : 'VinaData · Quét HĐ',
+        headline: isEn
+          ? 'Batch VAT Invoice OCR to VinaSheet Ledger & Smart Meeting Minutes with Auto Action-Item Extraction'
+          : 'Quét OCR Hóa đơn VAT vào Bảng kê VinaSheet & Trợ lý Biên bản Họp tự tách Đầu việc',
+        description: isEn
+          ? 'Upload photos or PDFs of Vietnamese VAT invoices and receipts — VinaData extracts supplier, Tax ID, invoice number, VAT, and totals, flags duplicate invoices, and exports a live =SUM() ledger to VinaSheet. Plus turn meeting voice/notes into Decree 30 minutes and an action tracker.'
+          : 'Tải lên ảnh chụp hoặc PDF hóa đơn VAT, biên lai chi phí — VinaData tự bóc tách NCC, MST, số hóa đơn, VAT, cảnh báo trùng hóa đơn và xuất bảng kê có sẵn hàm =SUM() sang VinaSheet. Chuyển ngay ghi âm/ghi chú họp thành Biên bản chuẩn NĐ 30 và bảng giao việc.',
+        bullets: isEn
+          ? [
+              'Multi-file Image/PDF VAT Invoice OCR with duplicate invoice number detection',
+              '1-click export to structured VinaSheet VAT ledger with live =ROUND & =SUM formulas',
+              'Smart Meeting Minutes: voice/notes → Decree 30 VinaDoc + Action Items VinaSheet',
+            ]
+          : [
+              'Quét OCR nhiều hóa đơn/biên lai (ảnh & PDF) tự phát hiện trùng số hóa đơn',
+              '1 chạm xuất Bảng kê Thuế VAT sang VinaSheet đầy đủ công thức =ROUND / =SUM',
+              'Trợ lý Biên bản Họp: giọng nói/ghi chú → Biên bản NĐ 30 + Bảng giao việc VinaSheet',
+            ],
+        templateId: 'ws_word_decree30_dispatch',
+        ctaLabel: isEn ? 'Try Smart Intake & OCR' : 'Thử Quét Hóa đơn & Biên bản Họp',
+        image: tplProfileImg,
+        meta: isEn ? 'VAT Invoice OCR · Duplicate Alert · Meeting AI' : 'OCR Hóa đơn VAT · Chống trùng · Biên bản Họp',
       },
     ],
     [isEn]
@@ -416,60 +518,60 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     () => [
       {
         span: 'lg:col-span-2',
-        icon: QrCode,
+        icon: Workflow,
         accent: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50',
-        kicker: isEn ? 'FINANCE & BILLING · 0Đ ON-DEVICE' : 'TÀI CHÍNH & CHỐT ĐƠN · 0Đ TẠI MÁY',
+        kicker: isEn ? 'VINAFLOW · CRYPTOGRAPHIC APPROVAL' : 'VINAFLOW · TRÌNH KÝ & XÁC THỰC',
         title: isEn
-          ? 'VinaInvoice Studio — 1-Tap Quote & VietQR Invoice'
-          : 'VinaInvoice Studio — Báo giá & Hóa đơn VietQR 1-Chạm',
+          ? 'Multi-Level Approval Dossiers with Real SHA-256 & Printable QR Seal'
+          : 'Trình ký Hồ sơ Đa cấp kèm Mã băm SHA-256 & Tem QR Chống giả mạo',
         desc: isEn
-          ? 'Enter line items, select 0/8/10% VAT, auto-convert totals into Vietnamese words, and embed a scannable VietQR payment code pre-filled with the exact amount and invoice reference.'
-          : 'Nhập danh mục hàng hóa, chọn VAT 0/8/10%, tự động đọc tổng tiền bằng chữ tiếng Việt và gắn ngay mã VietQR điền sẵn số tiền, nội dung chuyển khoản — xuất thẳng ra VinaDoc hoặc VinaSheet.',
-        meta: isEn ? 'Saves 20 min per invoice · Zero formatting errors' : 'Tiết kiệm 20 phút/hóa đơn · Không sai lệch tiền chữ',
+          ? 'Route proposals, budgets, and contracts across 4 approval stages, verify document integrity with real browser SHA-256 hashing, print A4 approval cover sheets, and stamp QR seals straight onto your VinaDoc.'
+          : 'Trình duyệt trọn bộ Tờ trình, Bảng giá và Hợp đồng qua 4 cấp phê duyệt, kiểm tra toàn vẹn bằng SHA-256 thật chống sửa lén, in Phiếu trình ký A4 và đóng tem QR xác thực trực tiếp lên văn bản.',
+        meta: isEn ? 'Zero tampered files · Full audit trail' : 'Phát hiện chỉnh sửa tức thì · Nhật ký duyệt minh bạch',
+      },
+      {
+        span: 'lg:col-span-1',
+        icon: FolderKanban,
+        accent: 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50',
+        kicker: isEn ? 'VINAHUB · CROSS-APP SYNC' : 'VINAHUB · ĐỒNG BỘ SỐ LIỆU SỐNG',
+        title: isEn ? 'Live Sync from VinaSheet to VinaDoc & VinaSlide' : 'Đồng bộ Sống VinaSheet → VinaDoc & VinaSlide',
+        desc: isEn
+          ? 'Bind spreadsheet formula cells directly to contract totals and slide KPI cards. Update once in VinaSheet and refresh every report in 1 click.'
+          : 'Gắn ô công thức VinaSheet vào báo cáo VinaDoc và thẻ KPI trên VinaSlide. Sửa 1 lần ở bảng tính, toàn bộ tài liệu dự án tự cập nhật khớp tuyệt đối.',
+        meta: isEn ? 'Eliminates manual copy-paste errors' : 'Xóa bỏ 100% lỗi lệch số liệu khi chốt báo cáo',
+      },
+      {
+        span: 'lg:col-span-1',
+        icon: ScanLine,
+        accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50',
+        kicker: isEn ? 'VINADATA · INVOICE OCR & MEETINGS' : 'VINADATA · QUÉT HÓA ĐƠN & HỌP',
+        title: isEn ? 'VAT Invoice OCR & Smart Meeting Minutes' : 'Quét Hóa đơn VAT & Tách Giao việc Sau họp',
+        desc: isEn
+          ? 'Extract receipts/VAT invoices into a formula-ready VinaSheet with duplicate alerts, and turn meeting notes into Decree 30 minutes + an action tracker.'
+          : 'Tự bóc tách ảnh/PDF hóa đơn VAT vào bảng kê có hàm =SUM() kèm cảnh báo trùng, đồng thời tạo Biên bản họp chuẩn NĐ 30 và bảng giao việc.',
+        meta: isEn ? 'Cuts accounting & admin entry by 75%' : 'Giảm 75% thời gian nhập liệu chứng từ & biên bản',
+      },
+      {
+        span: 'lg:col-span-1',
+        icon: QrCode,
+        accent: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50',
+        kicker: isEn ? 'FINANCE & BILLING · 0Đ LOCAL' : 'TÀI CHÍNH & BÁO GIÁ · 0Đ TẠI MÁY',
+        title: isEn ? 'VinaInvoice VietQR & Legal Risk Radar' : 'Hóa đơn VietQR 1-Chạm & Radar Pháp lý',
+        desc: isEn
+          ? 'Auto-convert totals into Vietnamese/English words with scannable VietQR payment codes, and audit Tax IDs, CCCDs, and contract risk clauses before signing.'
+          : 'Tự đọc tiền bằng chữ song ngữ Việt-Anh, gắn mã VietQR điền sẵn số tiền và rà soát rủi ro pháp lý, MST, CCCD trước khi phát hành hợp đồng.',
+        meta: isEn ? 'Ready for Vietnamese accounting standards' : 'Chuẩn mực kế toán & pháp chế doanh nghiệp Việt',
       },
       {
         span: 'lg:col-span-1',
         icon: Stamp,
         accent: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50',
-        kicker: isEn ? 'PDF AUTOMATION · 0Đ' : 'ĐÓNG DẤU PDF · 0Đ',
-        title: isEn ? 'Batch Red Stamp & Cross-Page Seal' : 'Đóng dấu Mộc đỏ & Giáp lai Hàng loạt',
+        kicker: isEn ? 'VINAPDF PRO MAX · 100% LOCAL' : 'VINAPDF PRO MAX · 100% TẠI MÁY',
+        title: isEn ? 'PDF Form Filler, Anti-Leak Seal & Portal <2MB' : 'Điền Form PDF, Dấu Chống rò rỉ & Nén <2MB',
         desc: isEn
-          ? 'Upload multi-page PDFs, engrave a 3.6cm circular company seal, sign by hand, and auto-slice the cross-page seal along the right margin of all pages.'
-          : 'Tải lên PDF nhiều trang, khắc mộc tròn chuẩn 3.6cm, ký tay trực tiếp và tự động cắt lát đóng dấu giáp lai dọc mép phải xuyên suốt toàn bộ hồ sơ.',
-        meta: isEn ? '100% browser-local PDF processing' : 'Xử lý PDF 100% cục bộ tại trình duyệt',
-      },
-      {
-        span: 'lg:col-span-1',
-        icon: PenTool,
-        accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50',
-        kicker: isEn ? 'SECURE SIGNING · SHA-256' : 'KÝ SỐ HỢP ĐỒNG · SHA-256',
-        title: isEn ? 'PIN-Protected Client eSign Portal' : 'Cổng Ký Hợp đồng Bảo mật Mã PIN',
-        desc: isEn
-          ? 'Send a PIN-gated review link so clients verify identity, draw their handwritten signature, and attach an immutable SHA-256 timestamp certificate.'
-          : 'Tạo đường dẫn kèm mã PIN gửi đối tác mở xem, ký tay trực tiếp trên điện thoại/máy tính và gắn chứng thư mã băm SHA-256 chống sửa đổi.',
-        meta: isEn ? 'Instant legal audit trail' : 'Lưu dấu thời gian & biên bản xác thực',
-      },
-      {
-        span: 'lg:col-span-1',
-        icon: Scale,
-        accent: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50',
-        kicker: isEn ? 'LEGAL QUALITY CONTROL' : 'PHÁP CHẾ VIỆT NAM',
-        title: isEn ? 'Vietnamese Contract Cross-Check' : 'Kiểm tra Chéo Hợp đồng Tự động',
-        desc: isEn
-          ? 'Cross-verify numeric vs written amounts, date chronology, 10/13-digit Tax IDs & 12-digit Citizen IDs, plus mandatory legal clauses before signing.'
-          : 'Rà soát tức thì độ khớp giữa tiền số và tiền bằng chữ, trình tự ngày hiệu lực, độ dài MST/CCCD và kiểm đủ điều khoản phạt, bảo mật, tranh chấp.',
-        meta: isEn ? 'Export formal inspection report' : 'Xuất Biên bản Rà soát Pháp lý 1-chạm',
-      },
-      {
-        span: 'lg:col-span-1',
-        icon: FileStack,
-        accent: 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50',
-        kicker: isEn ? 'BATCH FILES & PUBLISHING' : 'XỬ LÝ TỆP & XUẤT BẢN',
-        title: isEn ? 'Batch PDF Lab & Standalone Mini Wiki' : 'Xử lý Tệp Hàng loạt & Xuất bản Mini Wiki',
-        desc: isEn
-          ? 'Merge PDFs/images, split page ranges, apply security watermarks locally at 0đ — and publish multi-tab handbooks into searchable standalone HTML pages.'
-          : 'Ghép nhiều PDF/ảnh, tách trang theo phạm vi, đóng Watermark bảo mật tại máy — đồng thời xuất bản VinaDoc đa Tab thành trang Web Mini Wiki độc lập.',
-        meta: isEn ? 'No cloud upload needed for local files' : 'Không cần tải tệp mật lên máy chủ ngoài',
+          ? 'Fill PDF forms from your company profile, stamp circular 3.6cm seals & recipient anti-leak watermarks, and compress PDFs under 2MB for public portals.'
+          : 'Điền trực tiếp biểu mẫu PDF từ hồ sơ công ty, đóng mộc tròn giáp lai, gắn Watermark tên người nhận và nén gọn dưới 2MB nộp Cổng Dịch vụ công.',
+        meta: isEn ? 'Confidential files never leave your device' : 'Tệp mật không bao giờ tải lên máy chủ ngoài',
       },
     ],
     [isEn]
@@ -491,21 +593,21 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       label: isEn ? 'HR & Admin' : 'Hành chính & Nhân sự',
       icon: Building2,
       title: isEn
-        ? 'Standardize official dispatches, SOP handbooks & payroll in minutes'
+        ? 'Standardize Decree 30 dispatches, SOP handbooks & PIT payroll in minutes'
         : 'Chuẩn hóa công văn Nghị định 30, Sổ tay SOP & Bảng chấm công tăng ca',
       summary: isEn
-        ? 'Eliminate manual spacing fixes on official decrees, merge batch labor contracts with live variables, and publish searchable internal SOP wikis.'
-        : 'Chấm dứt cảnh căn chỉnh lề Quốc hiệu thủ công, trộn hàng loạt hợp đồng lao động bằng Biến sống SSoT và xuất bản Sổ tay quy trình nội bộ cho nhân sự mới.',
+        ? 'Eliminate manual margin fixes on official decrees, route internal approvals via VinaFlow with QR seals, merge batch labor contracts, and publish searchable internal SOP wikis.'
+        : 'Chấm dứt cảnh căn chỉnh lề Quốc hiệu thủ công, trình ký nội bộ đa cấp qua VinaFlow có tem QR, trộn hàng loạt hợp đồng lao động và xuất bản Sổ tay quy trình nội bộ.',
       outcomes: isEn
         ? [
             '1-click Decree 30/2020 official header, margins & signature blocks',
             'Automated attendance, OT calculation & PIT (=THUETNCN) payroll sheet',
-            'Standalone Mini Wiki publishing for onboarding handbooks',
+            '4-stage VinaFlow approval packets with SHA-256 verification',
           ]
         : [
             'Tự động dàn Quốc hiệu, Tiêu ngữ, số ký hiệu và khối ký chuẩn Nghị định 30',
             'Bảng chấm công, tính tăng ca (OT) và thuế TNCN tự động 100% công thức sống',
-            'Xuất bản Sổ tay SOP nhiều Tab thành trang Web nội bộ tra cứu tức thì',
+            'Trình ký điện tử nội bộ 4 cấp VinaFlow kèm kiểm định mã băm SHA-256',
           ],
       templateId: 'ws_word_sop_handbook',
       templateLabel: isEn ? 'Open SOP Handbook Template' : 'Mở mẫu Sổ tay Quy trình SOP',
@@ -514,21 +616,21 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       label: isEn ? 'Finance & Sales' : 'Kế toán & Kinh doanh',
       icon: Calculator,
       title: isEn
-        ? 'Close deals faster with VietQR quotes, VAT ledgers & live ROI sheets'
-        : 'Chốt đơn nhanh hơn với Báo giá VietQR, Sổ VAT & Mô hình Dòng tiền ROI',
+        ? 'Scan VAT invoices, run 3-scenario ROI models & sync KPIs to slides'
+        : 'Quét hóa đơn VAT, phân tích 3 kịch bản ROI & đồng bộ KPI sang Slide',
       summary: isEn
-        ? 'Draft polished proposals, issue VietQR-ready invoices with Vietnamese amount-in-words, and track cashflow & break-even points in VinaSheet.'
-        : 'Tạo đề xuất B2B thuyết phục, xuất hóa đơn/báo giá tích hợp mã VietQR chuẩn xác từng đồng và theo dõi điểm hòa vốn, dòng tiền dự án trực quan.',
+        ? 'Extract VAT receipts into VinaSheet with VinaData, model -15%/Base/+20% scenarios with Goal Seek, issue VietQR invoices, and live-sync KPIs straight into board decks.'
+        : 'Quét OCR hóa đơn VAT vào sổ VinaSheet bằng VinaData, chạy 3 kịch bản và Goal Seek, phát hành báo giá VietQR và đồng bộ sống số liệu tài chính sang Slide họp ban giám đốc.',
       outcomes: isEn
         ? [
-            'VinaInvoice Studio with VAT 0/8/10% and auto-filled VietQR codes',
-            'Cashflow, Payback Period & Project ROI spreadsheet with live formulas',
-            'Executive B2B Sales Proposal deck ready for client presentations',
+            'VinaData batch VAT invoice OCR with duplicate detection & =SUM() export',
+            '3-Scenario Manager, Goal Seek & Formula Anomaly Audit in VinaSheet',
+            'Live VinaHub sync from financial sheets directly into VinaSlide KPI cards',
           ]
         : [
-            'VinaInvoice Studio tính VAT 0/8/10%, đọc tiền chữ và sinh mã VietQR 1-chạm',
-            'Bảng tính Dòng tiền, Điểm hòa vốn & ROI dự án tự động cập nhật chỉ số',
-            'Bộ Slide Chào thầu B2B chuyên nghiệp trình bày trực tiếp trước khách hàng',
+            'Quét OCR hóa đơn VAT hàng loạt tự cảnh báo trùng & xuất sổ công thức sống',
+            'Quản lý 3 Kịch bản, Goal Seek & Kiểm toán lỗi công thức trên VinaSheet',
+            'Đồng bộ sống chỉ số từ VinaSheet vào báo cáo VinaDoc & VinaSlide 1 chạm',
           ],
       templateId: 'ws_excel_project_roi',
       templateLabel: isEn ? 'Open Project ROI Model' : 'Mở mẫu Dòng tiền & ROI',
@@ -537,21 +639,21 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       label: isEn ? 'Legal & Contracts' : 'Pháp chế & Hợp đồng',
       icon: ShieldCheck,
       title: isEn
-        ? 'Audit clauses, seal multi-page PDFs & collect PIN-verified signatures'
-        : 'Rà soát rủi ro hợp đồng, Đóng dấu giáp lai PDF & Ký số bảo mật',
+        ? 'Audit legal risk clauses, compare redlines & seal PDFs 100% locally'
+        : 'Rà soát rủi ro pháp lý, So sánh Redline & Đóng dấu PDF 100% tại máy',
       summary: isEn
-        ? 'Catch mismatched numeric vs written totals before printing, apply cross-page seals across 30-page PDFs in 3 seconds, and lock final approvals.'
-        : 'Phát hiện sớm sai lệch số tiền giữa số và chữ, đóng mộc tròn & giáp lai hồ sơ PDF nhiều trang trong vài giây và gửi Cổng Ký xác thực mã PIN.',
+        ? 'Run Legal Risk Radar against Vietnamese Civil & Commercial law, merge redline edits side-by-side, fill & seal multi-page PDFs locally, and lock approvals with SHA-256 QR codes.'
+        : 'Bật Radar Pháp lý kiểm tra điều khoản theo Bộ luật Dân sự & Luật Thương mại, so sánh Redline 2 cột, điền form & đóng dấu giáp lai PDF tại máy và niêm phong mã QR SHA-256.',
       outcomes: isEn
         ? [
-            'Automated Vietnamese Contract Cross-Check (Tax ID, Citizen ID, dates, amounts)',
-            'Batch PDF Red Stamp & Cross-Page Seal processed 100% locally',
-            'Bilingual Vietnamese–English SLA Service Contract template ready to customize',
+            'Legal Risk Radar + Vietnamese Contract Cross-Check (Tax ID, CCCD, money-to-words)',
+            'Side-by-Side Redline Diff, Clause Library & Anti-Leak Recipient Watermark',
+            'PIN-Protected Client eSign Portal + Batch Circular Red Stamp & Cross-Page Seal',
           ]
         : [
-            'Kiểm tra chéo tự động tiền số ↔ chữ, MST 10/13 số, CCCD 12 số và ngày hiệu lực',
-            'Đóng dấu mộc đỏ & cắt giáp lai dọc mép phải PDF hoàn toàn tại máy',
-            'Mẫu Hợp đồng Dịch vụ & Phụ lục SLA Song ngữ Việt–Anh chuẩn pháp lý',
+            'Radar Rủi ro Pháp lý + Kiểm tra chéo tiền số ↔ chữ, MST 10/13 số & CCCD 12 số',
+            'So sánh Redline 2 cột, Kho điều khoản chuẩn & Watermark chống rò rỉ',
+            'Cổng Ký Hợp đồng mã PIN + Đóng mộc tròn 3.6cm & dấu giáp lai tại máy',
           ],
       templateId: 'ws_word_sla_contract',
       templateLabel: isEn ? 'Open Bilingual SLA Contract' : 'Mở mẫu Hợp đồng SLA Song ngữ',
@@ -560,21 +662,21 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       label: isEn ? 'Students & Research' : 'Sinh viên & Học thuật',
       icon: GraduationCap,
       title: isEn
-        ? 'Write theses, format citations & rehearse defense decks completely free'
-        : 'Làm khóa luận, trích dẫn tài liệu & trình bày Slide bảo vệ miễn phí 0đ',
+        ? 'Write theses, dictate lectures, listen with Studio voices & present free'
+        : 'Làm khóa luận, nói viết bài giảng, nghe đọc Studio & thuyết trình 0đ',
       summary: isEn
-        ? 'Focus on research instead of layout glitches: automatic numbering, APA/IEEE bibliography, voice note capture, and crisp academic defense slides.'
-        : 'Tập trung toàn bộ vào nội dung nghiên cứu: đánh số đề mục tự động, quản lý trích dẫn chuẩn, đọc giọng nói ghi chép bài giảng và bộ Slide bảo vệ ấn tượng.',
+        ? 'Focus on research instead of layout glitches: automatic A4 pagination, APA/IEEE bibliography, voice dictation, customizable Read Aloud voices, and Agency Auto-Layout defense slides.'
+        : 'Tập trung toàn bộ vào nội dung học thuật: phân trang A4 chuẩn quy chế, trích dẫn tài liệu, nói viết chữ ghi chép bài giảng, nghe đọc to tùy biến giọng và tự dàn trang Slide bảo vệ.',
       outcomes: isEn
         ? [
             '100% Free forever plan for students & individual learners',
-            'Academic thesis layouts with clean A4 pagination and bibliography manager',
-            'Thesis defense slide templates with KPI highlights and presenter notes',
+            'Customizable Studio Read Aloud voices + Voice Dictation for fast notes',
+            '1-click Agency Auto-Layout & Presenter Laser Studio for thesis defenses',
           ]
         : [
-            'Gói Sinh viên & Cá nhân miễn phí 0đ trọn đời, không giới hạn tệp mở cục bộ',
-            'Đánh số mục lục tự động, phân trang A4 chuẩn quy chế in ấn đại học',
-            'Bộ Slide Bảo vệ Khóa luận có sẵn thẻ kết quả nghiên cứu & ghi chú thuyết trình',
+            'Gói Sinh viên & Cá nhân miễn phí 0đ trọn đời, mở không giới hạn tệp cục bộ',
+            'Đọc to tùy biến nhiều giọng Nam/Nữ + Nói viết chữ ghi chép bài giảng nhanh',
+            'Tự dàn trang Slide bảo vệ khóa luận 1 chạm kèm Tia Laser & kịch bản nói',
           ],
       templateId: 'ws_ppt_thesis',
       templateLabel: isEn ? 'Open Thesis Defense Deck' : 'Mở mẫu Slide Bảo vệ Khóa luận',
@@ -598,16 +700,16 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         cta: isEn ? 'Start Free Now' : 'Dùng miễn phí ngay',
         features: isEn
           ? [
-              'Full VinaDoc, VinaSheet & VinaSlide editors',
+              'Full VinaDoc, VinaSheet, VinaSlide & local VinaPDF',
               'Export .DOCX, .XLSX, .PPTX & Print A4 PDF',
-              '55+ on-device 0đ office & PDF utilities',
-              'Core Vietnamese templates & thesis layouts',
+              '60+ on-device 0đ office, PDF & calculator tools',
+              'Voice dictation, Read Aloud & student templates',
             ]
           : [
-              'Đầy đủ trình soạn VinaDoc, VinaSheet, VinaSlide',
+              'Đầy đủ trình soạn VinaDoc, VinaSheet, VinaSlide & VinaPDF',
               'Xuất nhập chuẩn .DOCX, .XLSX, .PPTX & In PDF A4',
-              '55+ tiện ích văn phòng & xử lý PDF 0đ tại máy',
-              'Kho mẫu sinh viên, hành chính cơ bản & sao lưu cục bộ',
+              '60+ tiện ích văn phòng & xử lý PDF 0đ tại máy',
+              'Nói viết chữ, Đọc to tùy biến giọng & kho mẫu học thuật',
             ],
       },
       {
@@ -622,13 +724,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
           ? [
               'Everything in Free + Cloud Sync across devices',
               'VinaInvoice Studio with VietQR & VAT 0/8/10%',
-              'Batch PDF Seal, Merge, Split & Watermark Lab',
-              'Full Executive & Finance Template Library',
+              'VinaPDF Form Filler, Red Stamp & Portal <2MB',
+              'Full Business & Accounting Template Library',
             ]
           : [
               'Mọi tính năng miễn phí + Đồng bộ Đám mây đa thiết bị',
               'VinaInvoice Studio tạo báo giá, hóa đơn kèm mã VietQR',
-              'Đóng dấu Mộc đỏ, Giáp lai PDF & Xử lý tệp hàng loạt',
+              'VinaPDF Điền Form, Mộc đỏ giáp lai & Nén Cổng DVC <2MB',
               'Mở khóa trọn bộ Kho mẫu Doanh nghiệp & Tài chính',
             ],
       },
@@ -642,16 +744,16 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         cta: isEn ? 'Start Pro Trial' : 'Chọn VinaOffice Pro',
         features: isEn
           ? [
-              'Everything in Standard + AI Drafting & OCR',
-              'PIN-Protected Client eSign Portal + SHA-256',
-              'Contract Legal Cross-Check & Live SSoT Variables',
-              'Mini Wiki HTML Publishing + Priority Support',
+              'All 7 Subsystems: VinaFlow, VinaHub & VinaData',
+              'VAT Invoice OCR, Meeting Minutes & Legal Risk Radar',
+              '3-Scenario Goal Seek, Cross-App Live Sync & QR Seal',
+              'Studio AI Read Aloud Voices + Priority 1-1 Support',
             ]
           : [
-              'Mọi tính năng Cơ bản + Trợ lý soạn thảo & OCR thông minh',
-              'Cổng Ký Hợp đồng Bảo mật Mã PIN & Chứng thư SHA-256',
-              'Kiểm tra chéo Pháp lý Hợp đồng & Biến sống SSoT',
-              'Xuất bản Mini Wiki độc lập + Hỗ trợ ưu tiên 1-1',
+              'Trọn bộ 7 phân hệ: gồm VinaFlow, VinaHub & VinaData',
+              'OCR Hóa đơn VAT, Biên bản Họp & Radar Rủi ro Pháp lý',
+              '3 Kịch bản Goal Seek, Sync sống liên ứng dụng & Tem QR',
+              'Giọng đọc Studio AI đa nhân vật + Hỗ trợ ưu tiên 1-1',
             ],
       },
       {
@@ -691,15 +793,23 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       },
       {
         q: isEn
-          ? 'Do the PDF sealing, merging and VietQR invoice tools upload my confidential files?'
-          : 'Công cụ Đóng dấu Giáp lai PDF, Ghép tệp và Hóa đơn VietQR có tải tệp mật lên máy chủ không?',
+          ? 'Do VinaPDF form filling, sealing, redaction and VietQR tools upload my confidential files?'
+          : 'Các công cụ VinaPDF (điền Form, đóng dấu giáp lai, che mật, nén <2MB) có tải tệp mật lên máy chủ không?',
         a: isEn
-          ? 'No. All PDF stamping, cross-page sealing, merging, splitting, watermarking, contract cross-checking, and VietQR generation run 100% locally inside your browser at 0đ cost.'
-          : 'Không. Toàn bộ tác vụ đóng mộc đỏ, cắt giáp lai PDF, ghép/tách tệp, đóng Watermark, kiểm tra chéo hợp đồng và tạo mã VietQR đều chạy 100% cục bộ trên trình duyệt máy bạn với chi phí 0đ.',
+          ? 'No. All VinaPDF form filling, red stamping, cross-page sealing, anti-leak watermarking, merging, splitting, and VietQR generation run 100% locally inside your browser at 0đ cost.'
+          : 'Không. Toàn bộ tác vụ điền Form PDF, đóng mộc đỏ, cắt giáp lai, Watermark chống rò rỉ, nén file nộp Dịch vụ công, kiểm tra chéo hợp đồng và tạo mã VietQR đều chạy 100% cục bộ trên trình duyệt máy bạn.',
       },
       {
         q: isEn
-          ? 'How fast can our company switch and get a VAT invoice?'
+          ? 'How does VinaHub Cross-App Live Sync work between VinaSheet, VinaDoc and VinaSlide?'
+          : 'Tính năng Sync sống VinaHub giữa VinaSheet, VinaDoc và VinaSlide hoạt động ra sao?',
+        a: isEn
+          ? 'Select any calculated cell in VinaSheet and link it to a target placeholder in VinaDoc or KPI card in VinaSlide. Whenever financial numbers change, press Sync once to update every linked document simultaneously.'
+          : 'Bạn chỉ cần chọn ô kết quả trên VinaSheet và gắn đích sang VinaDoc hoặc thẻ KPI trên VinaSlide. Mỗi khi số liệu bảng tính thay đổi, bấm Đồng bộ 1 lần là toàn bộ văn bản và slide liên quan tự cập nhật chuẩn xác.',
+      },
+      {
+        q: isEn
+          ? 'How fast can our company switch and get an electronic VAT invoice?'
           : 'Doanh nghiệp triển khai cho 20–200 nhân sự mất bao lâu và có xuất hóa đơn VAT không?',
         a: isEn
           ? 'Teams start working in under 5 minutes straight from the browser—no installation needed. We issue full Vietnamese electronic VAT invoices and provide dedicated onboarding sessions.'
@@ -710,16 +820,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
           ? 'Can we try VinaOffice without registering a credit card?'
           : 'Có thể dùng thử ngay mà không cần thẻ tín dụng hay cài đặt không?',
         a: isEn
-          ? 'Yes. Enter your email at the top of the page to open the full workspace immediately. Students and individual users also have permanent access to the 0đ plan.'
-          : 'Có. Chỉ cần nhập địa chỉ email ở đầu trang là bạn mở ngay không gian làm việc đầy đủ tính năng. Sinh viên và cá nhân còn được sử dụng gói miễn phí 0đ lâu dài.',
-      },
-      {
-        q: isEn
-          ? 'How does the PIN-protected Client eSign Portal work?'
-          : 'Cổng Ký Hợp đồng Bảo mật Mã PIN hoạt động như thế nào?',
-        a: isEn
-          ? 'From the Utility Hub, load your contract text, generate a unique PIN + shareable review mode, let your partner verify the PIN and draw their signature, then download the signed document stamped with a SHA-256 integrity hash and timestamp.'
-          : 'Bạn đưa nội dung hợp đồng vào Cổng Ký, hệ thống sinh mã PIN bảo mật. Đối tác nhập đúng mã PIN để rà soát điều khoản, ký tay trực tiếp và nhận bản hợp đồng hoàn chỉnh kèm dấu thời gian và mã băm SHA-256 xác thực toàn vẹn.',
+          ? 'Yes. Enter your email at the top of the page to open the full 7-subsystem workspace immediately. Students and individual users also have permanent access to the 0đ plan.'
+          : 'Có. Chỉ cần nhập địa chỉ email ở đầu trang là bạn mở ngay không gian làm việc đầy đủ 7 phân hệ. Sinh viên và cá nhân còn được sử dụng gói miễn phí 0đ lâu dài.',
       },
     ],
     [isEn]
@@ -728,11 +830,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   const currentRole = rolePlaybooks[activeRole];
 
   return (
-    <div className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen w-full overflow-x-hidden bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
       {/* Optional CMS Top Notice Strip */}
       {cmsConfig.announcementEnabled && cmsConfig.announcementText && (
         <div
-          className={`px-4 py-2 text-center text-xs font-medium border-b ${
+          className={`px-3 sm:px-4 py-2 text-center text-[11px] sm:text-xs font-medium border-b leading-snug ${
             cmsConfig.announcementType === 'warning'
               ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-900'
               : cmsConfig.announcementType === 'promo'
@@ -744,74 +846,104 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         </div>
       )}
 
-      {/* Clean 3-Zone Header Navigation */}
-      <header className="sticky top-0 z-40 h-16 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          {/* Left: Brand Wordmark */}
-          <a href="#top" className="flex items-center gap-2.5 shrink-0">
+      {/* Clean 3-Zone Top Bar (Mobile Overflow-Proof with Always-Accessible VI/EN Switch) */}
+      <header className="sticky top-0 z-40 h-14 sm:h-16 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-6">
+          {/* Zone 1: Single-line Brand Wordmark */}
+          <a href="#top" className="flex items-center gap-2 shrink-0 whitespace-nowrap">
             <img
               src={BRAND_LOGO_URL}
               alt="VinaOffice AI"
-              className="w-8 h-8 rounded-lg object-contain"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-contain shrink-0"
             />
-            <div className="flex flex-col leading-none">
-              <span className="text-[15px] font-extrabold tracking-tight text-slate-950 dark:text-white">
-                VinaOffice<span className="text-blue-600 dark:text-blue-400"> AI</span>
-              </span>
-              <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                {isEn ? 'Vietnamese Office Suite' : 'Bộ Văn Phòng Doanh Nghiệp Việt'}
-              </span>
-            </div>
+            <span className="text-[15px] sm:text-base font-extrabold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
+              VinaOffice<span className="text-blue-600 dark:text-blue-400"> AI</span>
+            </span>
           </a>
 
-          {/* Center: 4 Concise Single-Line Nav Links */}
-          <nav className="hidden md:flex items-center gap-7 text-[13px] font-semibold text-slate-600 dark:text-slate-300">
-            <a href="#showcase" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap">
-              {isEn ? 'Product' : 'Sản phẩm'}
+          {/* Zone 2: 4 Concise Single-Line Nav Links */}
+          <nav className="hidden lg:flex items-center gap-7 text-[13px] font-semibold text-slate-600 dark:text-slate-300">
+            <a href="#showcase" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+              {isEn ? 'Suite' : 'Phân hệ'}
             </a>
-            <a href="#features" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap">
+            <a href="#features" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
               {isEn ? 'Capabilities' : 'Tính năng'}
             </a>
-            <a href="#roi" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap">
+            <a href="#roi" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
               {isEn ? 'Savings' : 'Tiết kiệm'}
             </a>
-            <a href="#pricing" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap">
+            <a href="#pricing" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
               {isEn ? 'Pricing' : 'Bảng giá'}
             </a>
           </nav>
 
-          {/* Right: Minimal Utility + 1 Primary CTA */}
-          <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton lang={lang} />
-            <button
-              type="button"
-              onClick={() => onChangeLang(isEn ? 'vi' : 'en')}
-              className="hidden sm:inline-flex items-center justify-center px-2.5 h-9 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-              title={isEn ? 'Chuyển sang Tiếng Việt' : 'Switch to English'}
+          {/* Zone 3: Compact VI/EN + Theme + 1 Primary CTA + Mobile Menu */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden xl:block">
+              <PWAInstallButton lang={lang} />
+            </div>
+
+            {/* Always-Visible VI / EN Language Switcher (Mobile + Desktop) */}
+            <div
+              role="group"
+              aria-label={isEn ? 'Language switcher' : 'Chuyển đổi ngôn ngữ'}
+              className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
             >
-              {isEn ? 'VI' : 'EN'}
-            </button>
+              <button
+                type="button"
+                onClick={() => onChangeLang('vi')}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  !isEn
+                    ? 'bg-white dark:bg-slate-950 text-blue-600 dark:text-blue-400 shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                VI
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeLang('en')}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  isEn
+                    ? 'bg-white dark:bg-slate-950 text-blue-600 dark:text-blue-400 shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={onToggleDarkMode}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              aria-label="Toggle theme"
+              className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              aria-label={isEn ? 'Toggle theme' : 'Đổi giao diện sáng/tối'}
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
+
             <button
               type="button"
               onClick={() => requestOneTapTrial()}
-              className="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
             >
-              <span>{isSignedIn ? (isEn ? 'Open Workspace' : 'Vào Không gian') : isEn ? 'Try Free' : 'Dùng thử ngay'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>
+                {isSignedIn
+                  ? isEn
+                    ? 'Workspace'
+                    : 'Vào App'
+                  : isEn
+                  ? 'Try Free'
+                  : 'Dùng thử'}
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
             </button>
+
             <button
               type="button"
               onClick={() => setMobileNavOpen((v) => !v)}
-              className="md:hidden w-9 h-9 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-              aria-label="Menu"
+              className="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              aria-label={isEn ? 'Toggle navigation menu' : 'Mở menu điều hướng'}
             >
               {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -820,63 +952,87 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 
         {/* Mobile Nav Drawer */}
         {mobileNavOpen && (
-          <div className="md:hidden bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 px-4 py-3 space-y-2">
-            {[
-              { href: '#showcase', label: isEn ? 'Product' : 'Sản phẩm' },
-              { href: '#features', label: isEn ? 'Capabilities' : 'Tính năng nổi bật' },
-              { href: '#roi', label: isEn ? 'Savings Calculator' : 'Tính mức tiết kiệm' },
-              { href: '#pricing', label: isEn ? 'Pricing' : 'Bảng giá' },
-              { href: '#consultation', label: isEn ? 'Contact Sales' : 'Nhận tư vấn' },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileNavOpen(false)}
-                className="block py-2 text-sm font-semibold text-slate-700 dark:text-slate-200"
+          <div className="lg:hidden bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5 space-y-2 shadow-xl">
+            <div className="space-y-1">
+              {[
+                { href: '#showcase', label: isEn ? '7-Subsystem Suite' : '7 Phân hệ VinaOffice' },
+                { href: '#features', label: isEn ? 'Pro Max Capabilities' : 'Tính năng Pro Max' },
+                { href: '#roi', label: isEn ? 'Cost Savings Calculator' : 'Tính mức tiết kiệm' },
+                { href: '#pricing', label: isEn ? 'Pricing Plans' : 'Bảng giá minh bạch' },
+                { href: '#consultation', label: isEn ? 'Request VAT Quote' : 'Nhận tư vấn & báo giá VAT' },
+              ].map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="block py-2.5 px-2 rounded-lg text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </div>
+            <div className="pt-2.5 mt-1 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
-                {item.label}
-              </a>
-            ))}
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                <span>
+                  {darkMode
+                    ? isEn
+                      ? 'Light Mode'
+                      : 'Giao diện Sáng'
+                    : isEn
+                    ? 'Dark Mode'
+                    : 'Giao diện Tối'}
+                </span>
+              </button>
+              <PWAInstallButton lang={lang} />
+            </div>
           </div>
         )}
       </header>
 
       {/* HERO SECTION — Editorial Split with Immediate 1-Tap Trial & High-Craft Visual */}
-      <section id="top" className="relative overflow-hidden border-b border-slate-200/70 dark:border-slate-800/80 bg-gradient-to-b from-slate-50/90 via-white to-white dark:from-slate-900/50 dark:via-slate-950 dark:to-slate-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-16 lg:pt-16 lg:pb-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+      <section
+        id="top"
+        className="relative overflow-hidden border-b border-slate-200/70 dark:border-slate-800/80 bg-gradient-to-b from-slate-50/90 via-white to-white dark:from-slate-900/50 dark:via-slate-950 dark:to-slate-950"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-12 sm:pb-16 lg:pt-16 lg:pb-20">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
             {/* Left Copy Column */}
-            <div className="lg:col-span-6 space-y-6">
-              <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
+            <div className="lg:col-span-6 space-y-5 sm:space-y-6">
+              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400 leading-relaxed">
                 {isEn
-                  ? 'VINADOC · VINASHEET · VINASLIDE · VINAPDF · 60+ ON-DEVICE TOOLS'
-                  : 'VINADOC · VINASHEET · VINASLIDE · VINAPDF · 60+ TIỆN ÍCH 0Đ'}
+                  ? 'VinaDoc · VinaSheet · VinaSlide · VinaPDF · VinaFlow · VinaHub · VinaData'
+                  : 'VinaDoc · VinaSheet · VinaSlide · VinaPDF · VinaFlow · VinaHub · VinaData'}
               </div>
 
-              <h1 className="text-3xl sm:text-5xl lg:text-[52px] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.08]">
+              <h1 className="text-[30px] sm:text-5xl lg:text-[52px] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.1] [text-wrap:balance]">
                 {isEn ? (
                   <>
-                    4-in-1 Office Suite built for{' '}
+                    7-in-1 Office Suite built for{' '}
                     <span className="text-blue-600 dark:text-blue-400">Vietnamese teams</span>.
                   </>
                 ) : (
                   <>
-                    Bộ Văn phòng 4-trong-1{' '}
+                    Bộ Văn phòng 7-trong-1{' '}
                     <span className="text-blue-600 dark:text-blue-400">vượt trội cho doanh nghiệp Việt</span>.
                   </>
                 )}
               </h1>
 
-              <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+              <p className="text-[15px] sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
                 {isEn
-                  ? 'Replace 5 separate subscriptions with one blazing-fast browser suite: Decree 30 A4 documents, live tax & KPI spreadsheets, Pro pitch decks, and a dedicated local VinaPDF Studio for signing, red stamps, redaction & visual diff.'
-                  : 'Thay thế 5 phần mềm rời rạc bằng 1 nền tảng duy nhất: Soạn thảo A4 chuẩn Nghị định 30, Bảng tính tài chính & KPI, Trình chiếu Pro và Phân hệ VinaPDF ký tay, đóng dấu đỏ, che mật, so sánh phiên bản 100% tại máy.'}
+                  ? 'Replace 6 separate tools in one browser workspace: Decree 30 A4 documents, 3-scenario financial sheets, Agency pitch decks, local VinaPDF form & seal lab, SHA-256 QR approvals, live cross-app sync, and VAT invoice OCR.'
+                  : 'Thay thế 6 phần mềm rời rạc trong một nền tảng duy nhất: Soạn thảo A4 chuẩn Nghị định 30, Bảng tính 3 kịch bản & Goal Seek, Trình chiếu Auto-Layout, VinaPDF ký & điền Form tại máy, Trình ký QR SHA-256, Sync sống liên ứng dụng và Quét hóa đơn VAT.'}
               </p>
 
               {/* 1-Tap Email Trial Bar */}
-              <form onSubmit={handleHeroTrialSubmit} className="space-y-2 max-w-xl">
+              <form onSubmit={handleHeroTrialSubmit} className="space-y-2.5 max-w-xl">
                 <div className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="relative flex-1">
+                  <div className="relative flex-1 min-w-0">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="email"
@@ -895,7 +1051,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   </div>
                   <button
                     type="submit"
-                    className="h-12 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-blue-600/20"
+                    className="h-12 px-5 sm:px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-blue-600/20"
                   >
                     <span>{isEn ? 'Launch Free Workspace' : 'Mở Dùng thử 1-Chạm'}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -906,18 +1062,18 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     {heroEmailError}
                   </p>
                 )}
-                <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-1 text-xs text-slate-500 dark:text-slate-400">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
                   <span className="inline-flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    {isEn ? 'No credit card required' : 'Không cần thẻ tín dụng'}
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    {isEn ? 'No credit card needed' : 'Không cần thẻ tín dụng'}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    {isEn ? 'Opens .DOCX, .XLSX, .PPTX & PDF' : 'Tương thích .DOCX, .XLSX, .PPTX, PDF'}
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    {isEn ? 'Opens .DOCX, .XLSX, .PPTX & PDF' : 'Mở chuẩn .DOCX, .XLSX, .PPTX, PDF'}
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    {isEn ? 'Runs right in your browser' : 'Mở ngay trên trình duyệt, không cần cài'}
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    {isEn ? 'Instant browser launch' : 'Chạy ngay trên trình duyệt'}
                   </span>
                 </div>
               </form>
@@ -928,33 +1084,37 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-2xl shadow-slate-900/10 dark:shadow-black/40">
                 <EditorialImage
                   src={heroBoardroomImg}
-                  alt={isEn ? 'Modern Vietnamese executive office workspace' : 'Không gian làm việc văn phòng hiện đại VinaOffice AI'}
+                  alt={
+                    isEn
+                      ? 'Modern Vietnamese executive office workspace'
+                      : 'Không gian làm việc văn phòng hiện đại VinaOffice AI'
+                  }
                   className="w-full aspect-[16/10] object-cover"
                 />
-                {/* Crisp Bottom Caption Overlay */}
-                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-5 py-4 grid grid-cols-3 gap-4 divide-x divide-slate-200 dark:divide-slate-800">
-                  <div>
-                    <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-slate-950 dark:text-white">
-                      55+
+                {/* Crisp Responsive Bottom Metrics Bar */}
+                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-3.5 sm:py-4 grid grid-cols-3 gap-2 sm:gap-4 divide-x divide-slate-200 dark:divide-slate-800">
+                  <div className="min-w-0">
+                    <div className="text-base sm:text-xl font-extrabold font-mono tabular-nums text-slate-950 dark:text-white">
+                      7-in-1
                     </div>
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                      {isEn ? '0đ local office tools' : 'Tiện ích 0đ chạy tại máy'}
+                    <div className="text-[10.5px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
+                      {isEn ? 'Integrated subsystems' : 'Phân hệ hợp nhất'}
                     </div>
                   </div>
-                  <div className="pl-4">
-                    <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                  <div className="pl-2.5 sm:pl-4 min-w-0">
+                    <div className="text-base sm:text-xl font-extrabold font-mono tabular-nums text-blue-600 dark:text-blue-400">
                       -81%
                     </div>
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                      {isEn ? 'Annual license cost' : 'Chi phí bản quyền mỗi năm'}
+                    <div className="text-[10.5px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
+                      {isEn ? 'Annual software cost' : 'Chi phí bản quyền/năm'}
                     </div>
                   </div>
-                  <div className="pl-4">
-                    <div className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                  <div className="pl-2.5 sm:pl-4 min-w-0">
+                    <div className="text-base sm:text-xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                       100%
                     </div>
-                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                      {isEn ? 'Decree 30 & VietQR ready' : 'Chuẩn Nghị định 30 & VietQR'}
+                    <div className="text-[10.5px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
+                      {isEn ? 'Decree 30 & VietQR' : 'Chuẩn NĐ 30 & VietQR'}
                     </div>
                   </div>
                 </div>
@@ -962,8 +1122,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             </div>
           </div>
 
-          {/* 4-Module Core Architecture Strip */}
-          <div className="mt-10 pt-8 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {/* 7-Subsystem Core Strip (4 Studios + 3 Automation Engines) */}
+          <div className="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {[
               {
                 tab: 'doc' as const,
@@ -971,8 +1131,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 name: 'VinaDoc',
                 color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/50 dark:text-blue-400',
                 desc: isEn
-                  ? 'Full A4 pages, per-page footers, Decree 30 Auto-Fix & Batch Mail Merge'
-                  : 'Phân trang A4 chuẩn từng tờ, Footer mỗi trang, chuẩn hóa NĐ 30 & Trộn thư',
+                  ? 'Decree 30 A4, Legal Radar, Studio Read Aloud & Voice Dictation'
+                  : 'Chuẩn A4 NĐ 30, Radar Pháp lý, Đọc to Studio & Nói viết chữ',
               },
               {
                 tab: 'sheet' as const,
@@ -980,8 +1140,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 name: 'VinaSheet',
                 color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 dark:text-emerald-400',
                 desc: isEn
-                  ? 'Live formulas =THUETNCN(), =DOCSO(), Pivot tables & Executive KPI Dashboard'
-                  : 'Công thức sống =THUETNCN(), =DOCSO(), Pivot & KPI Dashboard điều hành',
+                  ? '=THUETNCN(), 3-Scenario Goal Seek, Formula Audit & Data Cleaning'
+                  : '=THUETNCN(), 3 Kịch bản Goal Seek, Kiểm toán lỗi & Làm sạch DL',
               },
               {
                 tab: 'slide' as const,
@@ -989,8 +1149,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 name: 'VinaSlide',
                 color: 'text-orange-600 bg-orange-50 dark:bg-orange-950/50 dark:text-orange-400',
                 desc: isEn
-                  ? 'Slide Master Brand Kit, Layer Panel, A4 Handout PDF & 1-click to VinaDoc'
-                  : 'Slide Master Brand Kit, quản lý Layer, Handout PDF A4 & xuất VinaDoc',
+                  ? '1-click Agency Auto-Layout, Presenter Laser Pen & A4 Handout'
+                  : 'Tự dàn trang Agency 1 chạm, Phòng Diễn giả Laser & Handout A4',
               },
               {
                 tab: 'pdf' as const,
@@ -998,8 +1158,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 name: 'VinaPDF',
                 color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/50 dark:text-rose-400',
                 desc: isEn
-                  ? 'Handwritten sign, red stamp, redaction, merge/split & visual PDF diff locally'
-                  : 'Ký tay, đóng dấu đỏ, che mật, gộp/tách/xoay & so sánh 2 bản PDF tại máy',
+                  ? 'Local Form Filler, Anti-Leak Seal, Red Stamp & Portal <2MB'
+                  : 'Điền Form PDF, Dấu chống rò rỉ, Mộc đỏ & Nén <2MB tại máy',
               },
             ].map((mod) => {
               const Icon = mod.icon;
@@ -1008,16 +1168,72 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   key={mod.name}
                   href="#showcase"
                   onClick={() => setActiveTab(mod.tab)}
-                  className="group p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-all flex items-start gap-3 shadow-2xs"
+                  className="group p-3.5 sm:p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
                 >
                   <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${mod.color}`}>
-                    <Icon className="w-4.5 h-4.5" />
+                    <Icon className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-extrabold text-slate-950 dark:text-white group-hover:text-blue-600 transition-colors">
                       {mod.name}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">{mod.desc}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                      {mod.desc}
+                    </p>
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+            {[
+              {
+                tab: 'flow' as const,
+                icon: Workflow,
+                name: isEn ? 'VinaFlow · Approval & QR' : 'VinaFlow · Trình ký & QR',
+                color: 'text-violet-600 bg-violet-50 dark:bg-violet-950/50 dark:text-violet-400',
+                desc: isEn
+                  ? '4-stage approval packets, SHA-256 integrity hash & printable QR seal'
+                  : 'Luồng trình ký 4 cấp, mã băm SHA-256 chống sửa đổi & tem QR xác thực',
+              },
+              {
+                tab: 'hub' as const,
+                icon: FolderKanban,
+                name: isEn ? 'VinaHub · Projects & Live Sync' : 'VinaHub · Dự án & Sync sống',
+                color: 'text-cyan-700 bg-cyan-50 dark:bg-cyan-950/50 dark:text-cyan-400',
+                desc: isEn
+                  ? 'Group project files & sync VinaSheet numbers live into VinaDoc/VinaSlide'
+                  : 'Quản lý hồ sơ dự án & đồng bộ số liệu sống từ VinaSheet sang VinaDoc/Slide',
+              },
+              {
+                tab: 'data' as const,
+                icon: ScanLine,
+                name: isEn ? 'VinaData · Invoice OCR & Meet' : 'VinaData · Quét HĐ & Biên bản',
+                color: 'text-amber-700 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-400',
+                desc: isEn
+                  ? 'Batch VAT invoice OCR to VinaSheet & smart meeting minutes to tasks'
+                  : 'Quét hóa đơn VAT ra bảng kê =SUM() & tạo Biên bản họp kèm bảng giao việc',
+              },
+            ].map((mod) => {
+              const Icon = mod.icon;
+              return (
+                <a
+                  key={mod.tab}
+                  href="#showcase"
+                  onClick={() => setActiveTab(mod.tab)}
+                  className="group p-3.5 sm:p-4 rounded-xl bg-slate-50/80 dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
+                >
+                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${mod.color}`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-extrabold text-slate-950 dark:text-white group-hover:text-blue-600 transition-colors">
+                      {mod.name}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                      {mod.desc}
+                    </p>
                   </div>
                 </a>
               );
@@ -1026,27 +1242,27 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         </div>
       </section>
 
-      {/* INTERACTIVE PRODUCT SHOWCASE — 4-Tab Suite Explorer */}
-      <section id="showcase" className="py-16 lg:py-22 bg-white dark:bg-slate-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+      {/* INTERACTIVE PRODUCT SHOWCASE — 7-Subsystem Explorer */}
+      <section id="showcase" className="py-14 sm:py-16 lg:py-22 bg-white dark:bg-slate-950">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7 sm:space-y-9">
           <div className="max-w-2xl space-y-2.5">
-            <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-              {isEn ? 'UNIFIED WORKSPACE' : 'HỆ SINH THÁI ĐỒNG BỘ'}
+            <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+              {isEn ? 'Unified Architecture · 7 Subsystems' : 'Hệ sinh thái Hợp nhất · 7 Phân hệ'}
             </div>
-            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
               {isEn
-                ? 'Four specialized studios inside one tab.'
-                : 'Bốn phân hệ chuyên sâu trong cùng một không gian.'}
+                ? 'Seven specialized studios inside one browser tab.'
+                : 'Bảy phân hệ chuyên sâu trong cùng một không gian.'}
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400">
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
               {isEn
-                ? 'Switch seamlessly between drafting official documents, running financial models, presenting slides, and closing signed contracts.'
-                : 'Chuyển mượt giữa soạn thảo văn bản, phân tích tài chính, thiết kế Slide và ký số hợp đồng mà không cần rời trình duyệt.'}
+                ? 'Draft Decree 30 documents, analyze financial scenarios, design decks, seal PDFs locally, route SHA-256 approvals, sync live KPIs, and scan VAT invoices without switching apps.'
+                : 'Soạn công văn Nghị định 30, mô phỏng tài chính, trình chiếu, xử lý PDF tại máy, trình ký QR SHA-256, đồng bộ số liệu sống và quét hóa đơn VAT mà không cần đổi phần mềm.'}
             </p>
           </div>
 
-          {/* Tab Switcher */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {/* Mobile-Friendly Scrollable Segmented Tab Bar */}
+          <div className="flex overflow-x-auto pb-1.5 -mx-4 px-4 sm:mx-0 sm:px-0 gap-2 sm:flex-wrap">
             {demoTabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -1055,9 +1271,9 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2.5 px-4 py-3.5 rounded-xl border text-left transition-all ${
+                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[42px] ${
                     active
-                      ? 'bg-slate-950 dark:bg-white text-white dark:text-slate-950 border-slate-950 dark:border-white shadow-sm'
+                      ? 'bg-slate-950 dark:bg-white text-white dark:text-slate-950 border-slate-950 dark:border-white'
                       : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                   }`}
                 >
@@ -1066,7 +1282,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                       active ? 'text-blue-400 dark:text-blue-600' : 'text-blue-600 dark:text-blue-400'
                     }`}
                   />
-                  <span className="text-xs sm:text-[13px] font-bold leading-snug">{tab.label}</span>
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
@@ -1075,12 +1291,12 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
           {/* Active Showcase Card */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 overflow-hidden">
             <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-              <div className="lg:col-span-6 p-6 sm:p-9 flex flex-col justify-between space-y-6">
-                <div className="space-y-4">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                    {activeDemo.badge}
+              <div className="lg:col-span-6 p-5 sm:p-8 lg:p-9 flex flex-col justify-between space-y-6">
+                <div className="space-y-3.5">
+                  <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                    {activeDemo.meta}
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white leading-snug">
+                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white leading-snug [text-wrap:balance]">
                     {activeDemo.headline}
                   </h3>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -1096,25 +1312,25 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   </ul>
                 </div>
 
-                <div className="pt-2 flex flex-wrap items-center gap-3">
+                <div className="pt-2 flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => requestOneTapTrial(activeDemo.templateId)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap min-h-[42px]"
                   >
                     <span>{activeDemo.ctaLabel}</span>
                     <ArrowUpRight className="w-4 h-4" />
                   </button>
                   <a
                     href="#pricing"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[42px]"
                   >
                     <span>{isEn ? 'Compare Plans' : 'Xem bảng giá'}</span>
                   </a>
                 </div>
               </div>
 
-              <div className="lg:col-span-6 relative min-h-[260px] lg:min-h-[400px] border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 bg-slate-900">
+              <div className="lg:col-span-6 relative min-h-[220px] sm:min-h-[300px] lg:min-h-[400px] border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 bg-slate-900">
                 <EditorialImage
                   src={activeDemo.image}
                   alt={activeDemo.headline}
@@ -1126,15 +1342,18 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         </div>
       </section>
 
-      {/* ASYMMETRIC BENTO GRID — Flagship & Newly Shipped Capabilities */}
-      <section id="features" className="py-16 lg:py-22 bg-slate-50/80 dark:bg-slate-900/40 border-y border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+      {/* ASYMMETRIC BENTO GRID — Pro Max Capabilities */}
+      <section
+        id="features"
+        className="py-14 sm:py-16 lg:py-22 bg-slate-50/80 dark:bg-slate-900/40 border-y border-slate-200/80 dark:border-slate-800/80"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="max-w-2xl space-y-2.5">
-              <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-                {isEn ? 'BUILT FOR REAL OPERATIONS' : 'ĐỘT PHÁ NGHIỆP VỤ THỰC CHIẾN'}
+            <div className="max-w-2xl space-y-2">
+              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                {isEn ? 'Built for Real Operations' : 'Đột phá Nghiệp vụ Thực chiến'}
               </div>
-              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 {isEn
                   ? 'Every tedious Vietnamese office task — automated in 1 click.'
                   : 'Mọi nghiệp vụ văn phòng tốn thời gian nhất — nay xử lý trong 1 chạm.'}
@@ -1145,38 +1364,37 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               onClick={() => requestOneTapTrial()}
               className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-600 dark:text-blue-400 hover:underline self-start md:self-auto whitespace-nowrap"
             >
-              <span>{isEn ? 'Explore all 55+ utilities' : 'Trải nghiệm ngay 55+ tiện ích'}</span>
+              <span>{isEn ? 'Explore all 60+ utilities' : 'Trải nghiệm ngay 60+ tiện ích'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
             {featuredCapabilities.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <div
                   key={idx}
-                  className={`${item.span} rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 flex flex-col justify-between space-y-5 hover:border-blue-500/60 transition-colors`}
+                  className={`${item.span} rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col justify-between space-y-4 hover:border-blue-500/60 transition-colors`}
                 >
-                  <div className="space-y-3.5">
+                  <div className="space-y-3">
                     <div className="flex items-center justify-between gap-3">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${item.accent}`}>
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.accent}`}>
                         <Icon className="w-5 h-5" />
                       </div>
-                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 text-right">
                         {item.kicker}
                       </span>
                     </div>
-                    <h3 className="text-lg font-extrabold tracking-tight text-slate-950 dark:text-white leading-snug">
+                    <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-950 dark:text-white leading-snug">
                       {item.title}
                     </h3>
                     <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                       {item.desc}
                     </p>
                   </div>
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                    <span>{item.meta}</span>
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300">
+                    {item.meta}
                   </div>
                 </div>
               );
@@ -1186,19 +1404,19 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       </section>
 
       {/* ROLE-BASED PLAYBOOKS */}
-      <section className="py-16 lg:py-22 bg-white dark:bg-slate-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+      <section className="py-14 sm:py-16 lg:py-22 bg-white dark:bg-slate-950">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7 sm:space-y-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
             <div className="max-w-xl space-y-2">
-              <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-                {isEn ? 'BY DEPARTMENT' : 'TỐI ƯU THEO PHÒNG BAN'}
+              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                {isEn ? 'Department Playbooks' : 'Tối ưu theo Phòng ban'}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 {isEn ? 'Ready-made workflows for every team.' : 'Quy trình sẵn sàng cho từng bộ phận.'}
               </h2>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="flex overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 gap-2 sm:flex-wrap">
               {(Object.keys(rolePlaybooks) as RoleTabId[]).map((rk) => {
                 const r = rolePlaybooks[rk];
                 const RIcon = r.icon;
@@ -1208,13 +1426,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     key={rk}
                     type="button"
                     onClick={() => setActiveRole(rk)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
                       active
                         ? 'bg-blue-600 text-white'
                         : 'bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
                     }`}
                   >
-                    <RIcon className="w-3.5 h-3.5" />
+                    <RIcon className="w-3.5 h-3.5 shrink-0" />
                     <span>{r.label}</span>
                   </button>
                 );
@@ -1222,9 +1440,9 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
             <div className="lg:col-span-7 space-y-4">
-              <h3 className="text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug">
+              <h3 className="text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug [text-wrap:balance]">
                 {currentRole.title}
               </h3>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -1240,8 +1458,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </ul>
             </div>
             <div className="lg:col-span-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                {isEn ? 'INSTANT TEMPLATE START' : 'MỞ MẪU THỰC TẾ NGAY'}
+              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {isEn ? 'Instant Template Start' : 'Mở mẫu thực tế ngay'}
               </div>
               <div className="text-base font-bold text-slate-950 dark:text-white">
                 {currentRole.templateLabel}
@@ -1254,7 +1472,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => requestOneTapTrial(currentRole.templateId)}
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-950 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 text-xs font-bold inline-flex items-center justify-center gap-2 transition-opacity"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-950 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 text-xs font-bold inline-flex items-center justify-center gap-2 transition-opacity min-h-[42px]"
               >
                 <span>{currentRole.templateLabel}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1265,16 +1483,16 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       </section>
 
       {/* INTERACTIVE ROI COST-SAVING CALCULATOR */}
-      <section id="roi" className="py-16 lg:py-22 bg-slate-950 text-white border-y border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <section id="roi" className="py-14 sm:py-16 lg:py-22 bg-slate-950 text-white border-y border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-center">
           <div className="lg:col-span-5 space-y-4">
-            <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-400">
-              {isEn ? 'COST EFFICIENCY CALCULATOR' : 'BÀI TOÁN TIẾT KIỆM CHI PHÍ'}
+            <div className="text-xs font-semibold text-blue-400">
+              {isEn ? 'Cost Efficiency Calculator' : 'Bài toán Tiết kiệm Chi phí'}
             </div>
-            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight [text-wrap:balance]">
               {isEn
                 ? 'Cut annual software spend by over 80% while gaining local automation.'
-                : 'Giảm hơn 80% chi phí bản quyền mỗi năm, tăng thêm 55+ tiện ích tự động.'}
+                : 'Giảm hơn 80% chi phí bản quyền mỗi năm, tặng kèm 60+ tiện ích tự động.'}
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
               {isEn
@@ -1283,12 +1501,12 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             </p>
           </div>
 
-          <div className="lg:col-span-7 rounded-2xl bg-slate-900 border border-slate-800 p-6 sm:p-8 space-y-6">
+          <div className="lg:col-span-7 rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between gap-4">
-              <label htmlFor="roi-seats-slider" className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              <label htmlFor="roi-seats-slider" className="text-xs font-semibold text-slate-300">
                 {isEn ? 'Team Size (Seats)' : 'Quy mô nhân sự sử dụng'}
               </label>
-              <span className="text-2xl font-extrabold font-mono tabular-nums text-white">
+              <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-white whitespace-nowrap">
                 {roiTeamSeats} {isEn ? 'seats' : 'nhân sự'}
               </span>
             </div>
@@ -1303,7 +1521,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               onChange={(e) => setRoiTeamSeats(Number(e.target.value))}
               className="w-full accent-blue-500 cursor-pointer"
             />
-            <div className="flex justify-between text-[11px] font-mono text-slate-500">
+            <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-400">
               <span>5</span>
               <span>50</span>
               <span>150</span>
@@ -1311,7 +1529,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               <span>500</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-slate-800">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-800">
               <div>
                 <div className="text-xs text-slate-400">
                   {isEn ? 'Annual Savings' : 'Tiết kiệm mỗi năm'}
@@ -1351,14 +1569,14 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       </section>
 
       {/* TRANSPARENT PRICING MATRIX */}
-      <section id="pricing" className="py-16 lg:py-22 bg-white dark:bg-slate-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
+      <section id="pricing" className="py-14 sm:py-16 lg:py-22 bg-white dark:bg-slate-950">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
             <div className="max-w-xl space-y-2">
-              <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-                {isEn ? 'SIMPLE PRICING' : 'BẢNG GIÁ MINH BẠCH'}
+              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                {isEn ? 'Transparent Pricing' : 'Bảng giá Minh bạch'}
               </div>
-              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 {isEn ? 'Start free. Scale when your team grows.' : 'Bắt đầu miễn phí 0đ. Mở rộng theo quy mô.'}
               </h2>
             </div>
@@ -1368,7 +1586,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setBillingCycle('monthly')}
-                className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                   billingCycle === 'monthly'
                     ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400'
@@ -1379,7 +1597,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setBillingCycle('annual')}
-                className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                   billingCycle === 'annual'
                     ? 'bg-blue-600 text-white shadow-2xs'
                     : 'text-slate-600 dark:text-slate-400'
@@ -1392,11 +1610,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
             {pricingPlans.map((plan) => (
               <div
                 key={plan.code}
-                className={`rounded-2xl p-6 flex flex-col justify-between border transition-colors ${
+                className={`rounded-2xl p-5 sm:p-6 flex flex-col justify-between border transition-colors ${
                   plan.highlight
                     ? 'bg-slate-950 dark:bg-slate-900 text-white border-blue-600 ring-1 ring-blue-600'
                     : 'bg-white dark:bg-slate-900/60 text-slate-900 dark:text-white border-slate-200 dark:border-slate-800'
@@ -1407,8 +1625,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-base font-extrabold">{plan.name}</h3>
                       {plan.highlight && (
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-400">
-                          {isEn ? 'RECOMMENDED' : 'ĐỀ XUẤT'}
+                        <span className="text-[11px] font-bold text-blue-400">
+                          {isEn ? 'Recommended' : 'Đề xuất'}
                         </span>
                       )}
                     </div>
@@ -1453,7 +1671,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSelectPlan(plan.code)}
-                  className={`mt-6 w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-colors ${
+                  className={`mt-6 w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-colors min-h-[42px] ${
                     plan.highlight
                       ? 'bg-blue-600 hover:bg-blue-500 text-white'
                       : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
@@ -1468,20 +1686,23 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       </section>
 
       {/* FAQ + ENTERPRISE CONSULTATION FORM */}
-      <section id="consultation" className="py-16 lg:py-22 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10">
+      <section
+        id="consultation"
+        className="py-14 sm:py-16 lg:py-22 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200/80 dark:border-slate-800/80"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10">
           {/* Left: Compact FAQ Accordion */}
           <div className="lg:col-span-6 space-y-6">
             <div className="space-y-2">
-              <div className="text-xs font-bold uppercase tracking-[0.14em] text-blue-600 dark:text-blue-400">
-                {isEn ? 'COMMON QUESTIONS' : 'CÂU HỎI THƯỜNG GẶP'}
+              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
+                {isEn ? 'Common Questions' : 'Câu hỏi Thường gặp'}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 {isEn ? 'Everything you need before switching.' : 'Giải đáp nhanh trước khi triển khai.'}
               </h2>
             </div>
 
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-5">
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 sm:px-5">
               {faqs.map((item, idx) => {
                 const open = openFaqIndex === idx;
                 return (
@@ -1491,7 +1712,9 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                       onClick={() => setOpenFaqIndex(open ? -1 : idx)}
                       className="w-full flex items-center justify-between gap-3 text-left"
                     >
-                      <span className="text-sm font-bold text-slate-900 dark:text-white">{item.q}</span>
+                      <span className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                        {item.q}
+                      </span>
                       <ChevronDown
                         className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
                       />
@@ -1507,13 +1730,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             </div>
 
             {/* Direct Contact Strip */}
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-400 pt-1">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600 dark:text-slate-400 pt-1">
               <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                <Phone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <Phone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 {cmsConfig.supportHotline || '1900 8868 24'}
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <Headphones className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <Headphones className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                 {isEn ? 'Mon–Sat · 08:00–18:00 (GMT+7)' : 'Tư vấn triển khai T2–T7 · 08:00–18:00'}
               </span>
               <button
@@ -1537,7 +1760,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 
           {/* Right: Validated Lead & VAT Quote Form */}
           <div className="lg:col-span-6">
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm">
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-8 shadow-sm">
               <div className="space-y-1.5 mb-6">
                 <h3 className="text-xl font-extrabold text-slate-950 dark:text-white">
                   {isEn ? 'Request Demo & Official VAT Quote' : 'Đăng ký Demo & Nhận Báo giá VAT'}
@@ -1579,7 +1802,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder={isEn ? 'Nguyen Minh Tuan' : 'Nguyễn Minh Tuấn'}
-                        className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                        className="w-full h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                       />
                     </div>
                     <div>
@@ -1591,7 +1814,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                         value={contact}
                         onChange={(e) => setContact(e.target.value)}
                         placeholder={isEn ? '090x xxx xxx / email' : '090x xxx xxx hoặc email'}
-                        className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                        className="w-full h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                       />
                     </div>
                   </div>
@@ -1605,7 +1828,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                         value={company}
                         onChange={(e) => setCompany(e.target.value)}
                         placeholder={isEn ? 'ABC Corporation' : 'Công ty Cổ phần...'}
-                        className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                        className="w-full h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                       />
                     </div>
                     <div>
@@ -1616,7 +1839,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                         <select
                           value={selectedPlan}
                           onChange={(e) => setSelectedPlan(e.target.value as PlanCode)}
-                          className="h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                          className="h-11 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                         >
                           <option value="basic">{isEn ? 'Standard' : 'Cơ bản'}</option>
                           <option value="pro">VinaOffice Pro</option>
@@ -1625,7 +1848,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                         <select
                           value={teamSize}
                           onChange={(e) => setTeamSize(e.target.value)}
-                          className="h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                          className="h-11 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                         >
                           <option value="1 - 10">1 - 10</option>
                           <option value="10 - 50">10 - 50</option>
@@ -1680,26 +1903,26 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         </div>
       </section>
 
-      {/* QUIET FOOTER */}
+      {/* QUIET FOOTER — Mobile Flex-Wrap Safe */}
       <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2.5">
-            <img src={BRAND_LOGO_URL} alt="VinaOffice AI" className="w-6 h-6 rounded object-contain" />
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-center sm:text-left">
+            <img src={BRAND_LOGO_URL} alt="VinaOffice AI" className="w-6 h-6 rounded object-contain shrink-0" />
             <span className="font-bold text-slate-900 dark:text-white">VinaOffice AI</span>
-            <span>·</span>
-            <span>{isEn ? 'All-in-One Vietnamese Office Suite' : 'Bộ Văn Phòng Toàn Diện Cho Người Việt'}</span>
+            <span aria-hidden="true">·</span>
+            <span>{isEn ? '7-in-1 Vietnamese Office Suite' : 'Bộ Văn Phòng 7-Trong-1 Cho Người Việt'}</span>
           </div>
-          <div className="flex items-center gap-5">
-            <a href="#showcase" className="hover:text-slate-900 dark:hover:text-white">
-              {isEn ? 'Product' : 'Sản phẩm'}
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            <a href="#showcase" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
+              {isEn ? 'Suite' : 'Phân hệ'}
             </a>
-            <a href="#features" className="hover:text-slate-900 dark:hover:text-white">
-              {isEn ? 'Features' : 'Tính năng'}
+            <a href="#features" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
+              {isEn ? 'Capabilities' : 'Tính năng'}
             </a>
-            <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white">
+            <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
               {isEn ? 'Pricing' : 'Bảng giá'}
             </a>
-            <span className="inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
               <Lock className="w-3 h-3" />
               <span>{isEn ? 'Local-first privacy' : 'Bảo mật tại máy'}</span>
             </span>

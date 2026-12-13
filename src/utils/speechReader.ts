@@ -428,7 +428,9 @@ export interface SmartSpeechOptions {
   langMode?: SpeechLangMode;
   fallbackLang?: SpeechLangCode;
   rate?: number;
+  pitch?: number;
   voiceId?: StudioVoiceId;
+  deviceVoiceURI?: string;
   studioStyle?: StudioStyleId;
   preferAiVoice?: boolean;
   blocks?: { blockIndex: number; text: string }[];
@@ -491,6 +493,7 @@ export class SmartSpeechPlayer {
   private activeAbort: AbortController | null = null;
   private activeBlobUrls = new Set<string>();
   private currentRate = 1;
+  private currentPitch = 1;
   private isRunning = false;
 
   private ensureSharedAudio(): HTMLAudioElement {
@@ -564,6 +567,10 @@ export class SmartSpeechPlayer {
         // ignore
       }
     }
+  }
+
+  public setPitch(pitch: number): void {
+    this.currentPitch = Math.max(0.65, Math.min(1.5, pitch || 1));
   }
 
   private buildStreamUrl(
@@ -835,6 +842,7 @@ export class SmartSpeechPlayer {
         utter.lang = langCode;
       }
       utter.rate = Math.max(0.5, Math.min(2.5, this.currentRate));
+      utter.pitch = Math.max(0.65, Math.min(1.5, this.currentPitch));
       let finished = false;
       // Chrome speechSynthesis 15s stall workaround: periodically call resume() while speaking
       const keepAlive = window.setInterval(() => {
@@ -872,8 +880,10 @@ export class SmartSpeechPlayer {
     const abortController = new AbortController();
     this.activeAbort = abortController;
     this.currentRate = Math.max(0.6, Math.min(3, options.rate || 1));
+    this.currentPitch = Math.max(0.65, Math.min(1.5, options.pitch || 1));
 
     const selectedVoice: StudioVoiceId = options.voiceId || (options.preferAiVoice === false ? 'device' : 'Kore');
+    const customDeviceVoiceURI = (options.deviceVoiceURI || '').trim();
     const studioStyle: StudioStyleId = options.studioStyle || 'studio_anchor';
     const wantCloudVoice = selectedVoice !== 'device';
     const aiVoiceName: Exclude<StudioVoiceId, 'device'> =
@@ -1034,7 +1044,10 @@ export class SmartSpeechPlayer {
             // Guaranteed Device TTS Fallback (works offline)
             if (this.runId === myRunId && this.isRunning) {
               if (!browserVoices.length) browserVoices = await getBrowserVoicesAsync(500);
-              const strictVoice = pickBestNativeVoice(browserVoices, step.chunkLang);
+              const strictVoice =
+                (customDeviceVoiceURI
+                  ? browserVoices.find((v) => v.voiceURI === customDeviceVoiceURI || v.name === customDeviceVoiceURI) || null
+                  : null) || pickBestNativeVoice(browserVoices, step.chunkLang);
               const fallbackLabel = strictVoice
                 ? `${strictVoice.name} (${meta.shortLabel})`
                 : step.chunkLang === 'vi-VN'
@@ -1054,7 +1067,10 @@ export class SmartSpeechPlayer {
             }
           } else {
             if (!browserVoices.length) browserVoices = await getBrowserVoicesAsync(500);
-            const strictVoice = pickBestNativeVoice(browserVoices, step.chunkLang);
+            const strictVoice =
+              (customDeviceVoiceURI
+                ? browserVoices.find((v) => v.voiceURI === customDeviceVoiceURI || v.name === customDeviceVoiceURI) || null
+                : null) || pickBestNativeVoice(browserVoices, step.chunkLang);
             const fallbackLabel = strictVoice
               ? strictVoice.name
               : step.chunkLang === 'vi-VN'

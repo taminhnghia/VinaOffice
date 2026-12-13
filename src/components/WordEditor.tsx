@@ -301,8 +301,16 @@ import {
 import { WordHelpCenterModal, type WordHelpActionItem } from './WordHelpCenterModal';
 import {
   detectSpeechLanguage,
+  downloadSpeechAudioMp3,
+  getBrowserVoicesAsync,
   getSpeechLangMeta,
   SmartSpeechPlayer,
+  STUDIO_STYLE_OPTIONS,
+  STUDIO_VOICE_OPTIONS,
+  SUPPORTED_SPEECH_LANGS,
+  type SpeechLangMode,
+  type StudioStyleId,
+  type StudioVoiceId,
 } from '../utils/speechReader';
 import {
   computeActiveTableMetrics,
@@ -492,6 +500,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     topPx: number;
   }>({ leftPx: null, widthPx: 794, topPx: 24 });
   const [readSpeed, setReadSpeed] = useState<number>(1);
+  const [readVoice, setReadVoice] = useState<StudioVoiceId>('Kore');
+  const [readStyle, setReadStyle] = useState<StudioStyleId>('studio_anchor');
+  const [readLangMode, setReadLangMode] = useState<SpeechLangMode>('auto');
+  const [readPitch, setReadPitch] = useState<number>(1);
+  const [readDeviceVoiceURI, setReadDeviceVoiceURI] = useState<string>('');
+  const [deviceVoicesList, setDeviceVoicesList] = useState<SpeechSynthesisVoice[]>([]);
+  const [activeVoiceLabel, setActiveVoiceLabel] = useState<string>('');
+  const [showReadAloudBar, setShowReadAloudBar] = useState<boolean>(false);
+  const [downloadingAudioMp3, setDownloadingAudioMp3] = useState<boolean>(false);
   const [activeSpeechLang, setActiveSpeechLang] = useState<string>('VI');
   const [speechLoading, setSpeechLoading] = useState<boolean>(false);
   const [showMeetingModal, setShowMeetingModal] = useState(false);
@@ -3882,6 +3899,79 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     speechPlayerRef.current = new SmartSpeechPlayer();
   }
 
+  useEffect(() => {
+    if (!showReadAloudBar) return;
+    let mounted = true;
+    const loadVoices = async () => {
+      const voices = await getBrowserVoicesAsync(900);
+      if (mounted) setDeviceVoicesList(voices);
+    };
+    void loadVoices();
+    const onChanged = () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        setDeviceVoicesList(window.speechSynthesis.getVoices() || []);
+      }
+    };
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.('voiceschanged', onChanged);
+    }
+    return () => {
+      mounted = false;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', onChanged);
+      }
+    };
+  }, [showReadAloudBar]);
+
+  const startReadAloudWithConfig = (overrides?: {
+    voice?: StudioVoiceId;
+    style?: StudioStyleId;
+    langMode?: SpeechLangMode;
+    speed?: number;
+    pitch?: number;
+    deviceVoiceURI?: string;
+  }) => {
+    const text = editorRef.current?.innerText?.trim();
+    if (!text) {
+      notify(lang === 'vi' ? 'Tài liệu đang trống — hãy nhập văn bản trước khi Đọc to.' : 'Document is empty.');
+      return;
+    }
+    const nextVoice = overrides?.voice ?? readVoice;
+    const nextStyle = overrides?.style ?? readStyle;
+    const nextLangMode = overrides?.langMode ?? readLangMode;
+    const nextSpeed = overrides?.speed ?? readSpeed;
+    const nextPitch = overrides?.pitch ?? readPitch;
+    const nextDeviceURI = overrides?.deviceVoiceURI ?? readDeviceVoiceURI;
+
+    const detected =
+      nextLangMode === 'auto'
+        ? detectSpeechLanguage(text, lang === 'en' ? 'en-US' : 'vi-VN')
+        : nextLangMode;
+    const meta = getSpeechLangMeta(detected);
+    const voiceMeta = STUDIO_VOICE_OPTIONS.find((v) => v.id === nextVoice) || STUDIO_VOICE_OPTIONS[0];
+    setShowReadAloudBar(true);
+    setIsSpeaking(true);
+    setSpeechLoading(nextVoice !== 'device');
+    setActiveSpeechLang(meta.shortLabel);
+    setActiveVoiceLabel(lang === 'vi' ? voiceMeta.labelVi : voiceMeta.labelEn);
+
+    void speechPlayerRef.current?.start(text, {
+      langMode: nextLangMode,
+      fallbackLang: detected,
+      voiceId: nextVoice,
+      deviceVoiceURI: nextVoice === 'device' ? nextDeviceURI : undefined,
+      studioStyle: nextStyle,
+      rate: nextSpeed,
+      pitch: nextPitch,
+      onStatus: (st) => {
+        setIsSpeaking(st.speaking);
+        setSpeechLoading(st.loading);
+        setActiveSpeechLang(getSpeechLangMeta(st.activeLang).shortLabel);
+        if (st.voiceLabel) setActiveVoiceLabel(st.voiceLabel);
+      },
+    });
+  };
+
   const toggleReadAloud = () => {
     if (isSpeaking) {
       speechPlayerRef.current?.stop();
@@ -3889,30 +3979,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       setSpeechLoading(false);
       return;
     }
-    const text = editorRef.current?.innerText?.trim();
-    if (!text) return;
-    const detected = detectSpeechLanguage(text, lang === 'en' ? 'en-US' : 'vi-VN');
-    const meta = getSpeechLangMeta(detected);
-    setIsSpeaking(true);
-    setSpeechLoading(true);
-    setActiveSpeechLang(meta.shortLabel);
-    notify(
-      lang === 'vi'
-        ? `Đang đọc giọng Cloud tự động · Đã nhận diện: ${meta.labelVi}`
-        : `Reading in Cloud voice · Auto-detected: ${meta.labelEn}`
-    );
-    void speechPlayerRef.current?.start(text, {
-      langMode: 'auto',
-      fallbackLang: detected,
-      voiceId: 'Kore',
-      studioStyle: 'studio_anchor',
-      rate: readSpeed,
-      onStatus: (st) => {
-        setIsSpeaking(st.speaking);
-        setSpeechLoading(st.loading);
-        setActiveSpeechLang(getSpeechLangMeta(st.activeLang).shortLabel);
-      },
-    });
+    setShowReadAloudBar(true);
+    startReadAloudWithConfig();
   };
 
   const stats = useMemo(() => {
@@ -8203,6 +8271,226 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           }}
           onClose={() => setShowVoiceBar(false)}
         />
+      )}
+
+      {/* Customizable Read Aloud Studio Bar */}
+      {showReadAloudBar && (
+        <div className="no-print px-2.5 sm:px-4 py-2 bg-indigo-50/95 dark:bg-indigo-950/60 border-b border-indigo-200 dark:border-indigo-900 flex flex-col gap-1.5 text-xs">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={toggleReadAloud}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold text-white transition-colors whitespace-nowrap ${
+                  isSpeaking ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
+              >
+                {speechLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : isSpeaking ? (
+                  <VolumeX className="w-3.5 h-3.5" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {speechLoading
+                    ? lang === 'vi'
+                      ? 'Đang tạo giọng...'
+                      : 'Preparing...'
+                    : isSpeaking
+                    ? `${lang === 'vi' ? 'Dừng đọc' : 'Stop'} (${activeSpeechLang})`
+                    : lang === 'vi'
+                    ? 'Đọc văn bản'
+                    : 'Read Aloud'}
+                </span>
+              </button>
+
+              {/* Voice Persona Selector */}
+              <select
+                value={readVoice}
+                onChange={(e) => {
+                  const next = e.target.value as StudioVoiceId;
+                  setReadVoice(next);
+                  if (isSpeaking) startReadAloudWithConfig({ voice: next });
+                }}
+                className="px-2 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] font-semibold max-w-[210px]"
+                title={lang === 'vi' ? 'Chọn giọng đọc Studio AI hoặc Giọng thiết bị 0đ' : 'Choose Studio AI or Device voice'}
+              >
+                {STUDIO_VOICE_OPTIONS.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {lang === 'vi' ? v.labelVi : v.labelEn}
+                  </option>
+                ))}
+              </select>
+
+              {/* Installed Device Voice Sub-selector when Device Voice chosen */}
+              {readVoice === 'device' ? (
+                <>
+                  <select
+                    value={readDeviceVoiceURI}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setReadDeviceVoiceURI(next);
+                      if (isSpeaking) startReadAloudWithConfig({ voice: 'device', deviceVoiceURI: next });
+                    }}
+                    className="px-2 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] font-medium max-w-[220px]"
+                    title={lang === 'vi' ? 'Chọn giọng cụ thể đã cài trên máy tính/điện thoại' : 'Pick specific installed system voice'}
+                  >
+                    <option value="">
+                      {lang === 'vi'
+                        ? `Tự động chọn giọng máy (${deviceVoicesList.length})`
+                        : `Auto device voice (${deviceVoicesList.length})`}
+                    </option>
+                    {deviceVoicesList
+                      .slice()
+                      .sort((a, b) => {
+                        const aVi = a.lang.toLowerCase().startsWith('vi') ? 0 : 1;
+                        const bVi = b.lang.toLowerCase().startsWith('vi') ? 0 : 1;
+                        if (aVi !== bVi) return aVi - bVi;
+                        return a.name.localeCompare(b.name);
+                      })
+                      .map((v) => (
+                        <option key={`${v.voiceURI}_${v.name}`} value={v.voiceURI}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                  </select>
+                  <select
+                    value={readPitch}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      setReadPitch(next);
+                      speechPlayerRef.current?.setPitch(next);
+                      if (isSpeaking) startReadAloudWithConfig({ pitch: next });
+                    }}
+                    className="px-2 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] font-medium"
+                    title={lang === 'vi' ? 'Cao độ giọng đọc' : 'Voice pitch'}
+                  >
+                    <option value={0.8}>{lang === 'vi' ? 'Tông trầm (0.8)' : 'Deep (0.8)'}</option>
+                    <option value={0.92}>{lang === 'vi' ? 'Hơi trầm (0.92)' : 'Warm (0.92)'}</option>
+                    <option value={1}>{lang === 'vi' ? 'Cao độ chuẩn (1.0)' : 'Normal (1.0)'}</option>
+                    <option value={1.12}>{lang === 'vi' ? 'Tông sáng (1.12)' : 'Bright (1.12)'}</option>
+                    <option value={1.25}>{lang === 'vi' ? 'Tông cao (1.25)' : 'High (1.25)'}</option>
+                  </select>
+                </>
+              ) : (
+                <select
+                  value={readStyle}
+                  onChange={(e) => {
+                    const next = e.target.value as StudioStyleId;
+                    setReadStyle(next);
+                    if (isSpeaking) startReadAloudWithConfig({ style: next });
+                  }}
+                  className="px-2 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] font-medium max-w-[175px]"
+                  title={lang === 'vi' ? 'Phong cách đọc Studio AI' : 'Studio AI reading style'}
+                >
+                  {STUDIO_STYLE_OPTIONS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {lang === 'vi' ? s.labelVi : s.labelEn}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {/* Language Selector */}
+              <select
+                value={readLangMode}
+                onChange={(e) => {
+                  const next = e.target.value as SpeechLangMode;
+                  setReadLangMode(next);
+                  if (isSpeaking) startReadAloudWithConfig({ langMode: next });
+                }}
+                className="px-2 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] font-medium max-w-[140px]"
+                title={lang === 'vi' ? 'Ngôn ngữ giọng đọc' : 'Reading language'}
+              >
+                <option value="auto">{lang === 'vi' ? 'Tự động ngôn ngữ' : 'Auto Language'}</option>
+                {SUPPORTED_SPEECH_LANGS.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {lang === 'vi' ? l.labelVi : l.labelEn}
+                  </option>
+                ))}
+              </select>
+
+              {/* Speed Selector */}
+              <select
+                value={readSpeed}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setReadSpeed(next);
+                  speechPlayerRef.current?.setRate(next);
+                }}
+                className="px-2 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 text-[11px] font-semibold"
+                title={lang === 'vi' ? 'Tốc độ đọc (0.75x – 3.0x)' : 'Reading speed'}
+              >
+                <option value={0.75}>0.75x</option>
+                <option value={0.9}>0.9x</option>
+                <option value={1}>1.0x</option>
+                <option value={1.25}>1.25x</option>
+                <option value={1.5}>1.5x</option>
+                <option value={1.75}>1.75x</option>
+                <option value={2}>2.0x</option>
+                <option value={2.5}>2.5x</option>
+                <option value={3}>3.0x</option>
+              </select>
+
+              {/* Export Audio MP3 */}
+              <button
+                type="button"
+                disabled={downloadingAudioMp3}
+                onClick={async () => {
+                  const text = editorRef.current?.innerText?.trim();
+                  if (!text) return;
+                  setDownloadingAudioMp3(true);
+                  try {
+                    const ok = await downloadSpeechAudioMp3(
+                      text,
+                      readLangMode,
+                      readVoice,
+                      `${sanitizeFilename(title || 'tai-lieu')}.mp3`
+                    );
+                    notify(
+                      ok
+                        ? lang === 'vi'
+                          ? 'Đã tải xuống tệp âm thanh đọc văn bản!'
+                          : 'Downloaded audio file!'
+                        : lang === 'vi'
+                        ? 'Không thể xuất tệp âm thanh lúc này.'
+                        : 'Could not export audio right now.'
+                    );
+                  } finally {
+                    setDownloadingAudioMp3(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-900 hover:bg-indigo-100/60 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50"
+                title={lang === 'vi' ? 'Xuất bản thu âm văn bản thành tệp âm thanh' : 'Export spoken document as audio'}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{downloadingAudioMp3 ? '...' : lang === 'vi' ? 'Tải Audio' : 'Save Audio'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {activeVoiceLabel && (
+                <span className="hidden md:inline text-[11px] text-indigo-700 dark:text-indigo-300 font-medium truncate max-w-[220px]">
+                  {activeVoiceLabel}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  speechPlayerRef.current?.stop();
+                  setIsSpeaking(false);
+                  setSpeechLoading(false);
+                  setShowReadAloudBar(false);
+                }}
+                className="p-1.5 rounded-lg hover:bg-indigo-100 dark:hover:bg-indigo-900 text-indigo-700 dark:text-indigo-300"
+                title={lang === 'vi' ? 'Đóng thanh Đọc to' : 'Close Read Aloud bar'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Inline Image Alignment & Resize Bar (when user clicks any inline image) */}

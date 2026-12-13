@@ -3,7 +3,7 @@
  *
  * Transcribes recorded voice audio (WebM/MP4/WAV/MP3/OGG) into clean
  * Vietnamese/English text on Vercel production (e.g. https://www.vinaoffice.asia/)
- * using the @google/genai SDK with automatic model fallback.
+ * using the @google/genai SDK with active models and v1beta client routing.
  */
 import { GoogleGenAI } from '@google/genai';
 
@@ -38,7 +38,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64 : '';
     if (!audioBase64.trim()) {
-      return jsonResp({ error: 'Thiếu dữ liệu âm thanh để chép lời.' }, 400);
+      return jsonResp({ error: 'Thiếu dữ liệu âm thanh để chép lời.', errorCode: 'EMPTY_AUDIO' }, 400);
     }
 
     const apiKey = (
@@ -53,18 +53,33 @@ export async function POST(request: Request): Promise<Response> {
         {
           error:
             'Máy chủ chưa cấu hình khóa GEMINI_API_KEY cho Ghi âm AI. Hãy dùng chế độ "Trực tiếp (0đ)" ngay bên cạnh (không cần API key).',
+          errorCode: 'MISSING_KEY',
         },
         503
       );
     }
 
     const cleanedBase64 = audioBase64.replace(/^data:[^;]+;base64,/, '').trim();
+    if (cleanedBase64.length > 6_000_000) {
+      return jsonResp(
+        {
+          error: 'Đoạn ghi âm quá dài cho một lần gửi. Hãy dừng mỗi 1–2 phút để chép nhanh hơn.',
+          errorCode: 'PAYLOAD_TOO_LARGE',
+        },
+        413
+      );
+    }
+
     const rawMime = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
     let safeMime = 'audio/webm';
     if (rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4') {
       safeMime = 'audio/mp4';
     } else if (rawMime === 'audio/mp3' || rawMime === 'audio/mpeg') {
       safeMime = 'audio/mpeg';
+    } else if (rawMime === 'audio/ogg' || rawMime === 'audio/opus') {
+      safeMime = 'audio/ogg';
+    } else if (rawMime === 'audio/wav' || rawMime === 'audio/x-wav') {
+      safeMime = 'audio/wav';
     } else if (rawMime.startsWith('audio/')) {
       safeMime = rawMime;
     }
@@ -89,22 +104,25 @@ export async function POST(request: Request): Promise<Response> {
       ],
     };
 
-    const ai = new GoogleGenAI({ apiKey });
-    const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.5-transcribe'];
+    const httpOptions = { headers: { 'User-Agent': 'aistudio-build' } };
+    const betaAi = new GoogleGenAI({ apiKey, apiVersion: 'v1beta', httpOptions });
+    const stdAi = new GoogleGenAI({ apiKey, httpOptions });
+
+    const attempts: { model: string; client: GoogleGenAI }[] = [
+      { model: 'gemini-3.5-transcribe', client: betaAi },
+      { model: 'gemini-4-hydrogen', client: stdAi },
+      { model: 'gemini-2.5-flash', client: betaAi },
+    ];
 
     let lastErr: unknown = null;
-    for (const modelName of candidateModels) {
+    for (const { model, client } of attempts) {
       try {
-        const client =
-          modelName === 'gemini-3.5-transcribe'
-            ? new GoogleGenAI({ apiKey, apiVersion: 'v1beta' })
-            : ai;
         const response = await client.models.generateContent({
-          model: modelName,
+          model,
           contents: audioContents,
         });
         const textOut = (response.text || '').trim();
-        return jsonResp({ text: textOut, model: modelName }, 200);
+        return jsonResp({ text: textOut, model }, 200);
       } catch (err) {
         lastErr = err;
         continue;
@@ -112,9 +130,9 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const errMsg = lastErr instanceof Error ? lastErr.message : 'Lỗi chép lời AI.';
-    return jsonResp({ error: errMsg }, 502);
+    return jsonResp({ error: errMsg, errorCode: 'UPSTREAM_ERROR' }, 502);
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : 'Voice transcription failed';
-    return jsonResp({ error: errMsg }, 500);
+    return jsonResp({ error: errMsg, errorCode: 'SERVER_ERROR' }, 500);
   }
 }

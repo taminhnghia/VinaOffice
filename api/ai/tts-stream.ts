@@ -1,3 +1,13 @@
+/**
+ * Vercel Serverless Function: GET /api/ai/tts-stream
+ *
+ * Streams customizable Gemini Studio Neural TTS audio (Kore, Zephyr, Puck, Charon, Fenrir)
+ * honoring voice & style query params, with seamless fallback to cloud_native TTS.
+ */
+import { GoogleGenAI } from '@google/genai';
+
+const VALID_STUDIO_VOICES = new Set(['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir']);
+
 const VI_EXCLUSIVE_RE =
   /[ăâđêôơưĂÂĐÊÔƠƯạảãằắẳẵặầấẩẫậẹẻẽềếểễệỉĩịọỏõồốổỗộờớởỡợụủũừứửữựỳỷỹỵẠẢÃẰẮẲẴẶẦẤẨẪẬẸẺẼỀẾỂỄỆỈĨỊỌỎÕỒỐỔỖỘỜỚỞỠỢỤỦŨỪỨỬỮỰỲỶỸỴ]/;
 
@@ -22,6 +32,69 @@ function mapLang(langCode: string, text: string): { tl: string; bcp47: string } 
   if (raw.startsWith('th')) return { tl: 'th', bcp47: 'th-TH' };
   if (raw.startsWith('ru')) return { tl: 'ru', bcp47: 'ru-RU' };
   return { tl: 'vi', bcp47: 'vi-VN' };
+}
+
+let cachedTtsAi: GoogleGenAI | null = null;
+let cachedApiKey = '';
+
+function getTtsClient(): GoogleGenAI | null {
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    ''
+  ).trim();
+  if (!apiKey) return null;
+  if (!cachedTtsAi || cachedApiKey !== apiKey) {
+    cachedApiKey = apiKey;
+    cachedTtsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedTtsAi;
+}
+
+async function generateGeminiStudioWavBytes(
+  text: string,
+  voiceName: string,
+  styleHint: string
+): Promise<Uint8Array | null> {
+  const ttsAi = getTtsClient();
+  if (!ttsAi) return null;
+  const safeVoice = VALID_STUDIO_VOICES.has(voiceName) ? voiceName : 'Kore';
+  try {
+    const response = await ttsAi.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text,
+              speechMetadata: {
+                style: styleHint || 'Clear, natural studio narrator',
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: safeVoice },
+          },
+        },
+      },
+    });
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    if (!base64Audio || base64Audio.length < 200) return null;
+    return Uint8Array.from(Buffer.from(base64Audio, 'base64'));
+  } catch {
+    return null;
+  }
 }
 
 function splitSegments(input: string, maxLen = 170): string[] {
@@ -104,11 +177,33 @@ export async function GET(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const text = (url.searchParams.get('text') || '').trim().slice(0, 600);
     const langParam = url.searchParams.get('lang') || 'auto';
+    const voiceParam = url.searchParams.get('voice') || 'Kore';
+    const styleParam = (url.searchParams.get('style') || '').trim().slice(0, 260);
+
     if (!text) {
       return new Response('Missing text', { status: 400 });
     }
 
     const { tl, bcp47 } = mapLang(langParam, text);
+    const safeVoice = VALID_STUDIO_VOICES.has(voiceParam) ? voiceParam : 'Kore';
+
+    // 1. Primary: Gemini Studio Neural TTS honoring selected voice & style
+    const studioWav = await generateGeminiStudioWavBytes(text, safeVoice, styleParam);
+    if (studioWav && studioWav.byteLength > 200) {
+      return new Response(studioWav.buffer as ArrayBuffer, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/wav',
+          'Cache-Control': 'public, max-age=86400, s-maxage=86400',
+          'Access-Control-Allow-Origin': '*',
+          'X-TTS-Lang': bcp47,
+          'X-TTS-Engine': 'gemini_studio',
+          'X-TTS-Voice': safeVoice,
+        },
+      });
+    }
+
+    // 2. Fallback: Cloud Native multi-language TTS
     const segments = splitSegments(text, 170);
     const audioParts: Uint8Array[] = [];
 
@@ -131,6 +226,7 @@ export async function GET(request: Request): Promise<Response> {
         'Access-Control-Allow-Origin': '*',
         'X-TTS-Lang': bcp47,
         'X-TTS-Engine': 'cloud_native',
+        'X-TTS-Voice': safeVoice,
       },
     });
   } catch {

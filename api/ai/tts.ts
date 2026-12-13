@@ -1,3 +1,15 @@
+/**
+ * Vercel Serverless Function: POST /api/ai/tts
+ *
+ * Dual-engine Read Aloud TTS with full voice & style customization:
+ * 1. Primary: Gemini Studio Neural TTS (gemini-3.8-flash-lite-tts on v1beta)
+ *    supporting custom voices (Kore, Zephyr, Puck, Charon, Fenrir) & reading styles.
+ * 2. Fallback: Multi-language Cloud Native TTS when GEMINI_API_KEY is not configured.
+ */
+import { GoogleGenAI } from '@google/genai';
+
+const VALID_STUDIO_VOICES = new Set(['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir']);
+
 const VI_EXCLUSIVE_RE =
   /[ăâđêôơưĂÂĐÊÔƠƯạảãằắẳẵặầấẩẫậẹẻẽềếểễệỉĩịọỏõồốổỗộờớởỡợụủũừứửữựỳỷỹỵẠẢÃẰẮẲẴẶẦẤẨẪẬẸẺẼỀẾỂỄỆỈĨỊỌỎÕỒỐỔỖỘỜỚỞỠỢỤỦŨỪỨỬỮỰỲỶỸỴ]/;
 
@@ -22,6 +34,68 @@ function mapLang(langCode: string, text: string): { tl: string; bcp47: string } 
   if (raw.startsWith('th')) return { tl: 'th', bcp47: 'th-TH' };
   if (raw.startsWith('ru')) return { tl: 'ru', bcp47: 'ru-RU' };
   return { tl: 'vi', bcp47: 'vi-VN' };
+}
+
+let cachedTtsAi: GoogleGenAI | null = null;
+let cachedApiKey = '';
+
+function getTtsClient(): GoogleGenAI | null {
+  const apiKey = (
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.VITE_GEMINI_API_KEY ||
+    ''
+  ).trim();
+  if (!apiKey) return null;
+  if (!cachedTtsAi || cachedApiKey !== apiKey) {
+    cachedApiKey = apiKey;
+    cachedTtsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedTtsAi;
+}
+
+async function generateGeminiStudioWavBase64(
+  text: string,
+  voiceName: string,
+  styleHint: string
+): Promise<string | null> {
+  const ttsAi = getTtsClient();
+  if (!ttsAi) return null;
+  const safeVoice = VALID_STUDIO_VOICES.has(voiceName) ? voiceName : 'Kore';
+  try {
+    const response = await ttsAi.models.generateContent({
+      model: 'gemini-3.8-flash-lite-tts',
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text,
+              speechMetadata: {
+                style: styleHint || 'Clear, natural studio narrator',
+              },
+            },
+          ],
+        },
+      ],
+      config: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: safeVoice },
+          },
+        },
+      },
+    });
+    const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+    return base64Audio && base64Audio.length > 200 ? base64Audio : null;
+  } catch {
+    return null;
+  }
 }
 
 function splitSegments(input: string, maxLen = 170): string[] {
@@ -99,6 +173,8 @@ export async function POST(request: Request): Promise<Response> {
     const body = (await request.json().catch(() => ({}))) as {
       text?: string;
       langCode?: string;
+      voiceName?: string;
+      styleHint?: string;
     };
     const text = (body.text || '').trim().slice(0, 600);
     if (!text) {
@@ -106,6 +182,33 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const { tl, bcp47 } = mapLang(body.langCode || 'auto', text);
+    const requestedVoice = VALID_STUDIO_VOICES.has(String(body.voiceName || ''))
+      ? String(body.voiceName)
+      : 'Kore';
+    const styleHint = String(body.styleHint || '').trim();
+
+    // 1. Primary: Gemini Studio Neural TTS honoring custom voice & style
+    const geminiWavB64 = await generateGeminiStudioWavBase64(text, requestedVoice, styleHint);
+    if (geminiWavB64) {
+      return Response.json(
+        {
+          audioBase64: geminiWavB64,
+          mimeType: 'audio/wav',
+          engine: 'gemini_studio',
+          voice: requestedVoice,
+          lang: bcp47,
+        },
+        {
+          status: 200,
+          headers: {
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store',
+          },
+        }
+      );
+    }
+
+    // 2. Fallback: Cloud Native multi-language TTS
     const segments = splitSegments(text, 170);
     const parts: Uint8Array[] = [];
     for (const seg of segments) {
@@ -130,6 +233,7 @@ export async function POST(request: Request): Promise<Response> {
         audioBase64: bytesToBase64(merged),
         mimeType: 'audio/mpeg',
         engine: 'cloud_native',
+        voice: requestedVoice,
         lang: bcp47,
       },
       {
