@@ -445,6 +445,8 @@ function VinaOfficeApp() {
   // Role-based Quick Start, Pinned Top-5 Tools, 3-Step Quick Tour & 30-Day Local Trial Expiry
   const [rolePreset, setRolePreset] = useState<UserRolePreset>(() => getSavedRolePreset());
   const [pinnedToolIds, setPinnedToolIds] = useState<string[]>(() => getPinnedUtilityIds());
+  const [mobileQuickModeOpen, setMobileQuickModeOpen] = useState<boolean>(false);
+  const [mobilePinnedOpen, setMobilePinnedOpen] = useState<boolean>(false);
   const [showQuickTour, setShowQuickTour] = useState<boolean>(false);
   const [showRenewalModal, setShowRenewalModal] = useState<boolean>(false);
   const [reminderDismissed, setReminderDismissed] = useState<boolean>(false);
@@ -3733,6 +3735,19 @@ function VinaOfficeApp() {
               <Share2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t(lang, 'share')}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                flushPendingCloudSave();
+                handleCloseTab(activeDoc.id);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900 hover:bg-rose-600 hover:text-white text-xs font-semibold whitespace-nowrap transition-colors"
+              title={lang === 'vi' ? 'Đóng tài liệu đang mở (giữ nguyên cửa sổ làm việc)' : 'Close current document tab'}
+            >
+              <X className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{lang === 'vi' ? 'Đóng tài liệu' : 'Close Doc'}</span>
+            </button>
           </div>
         </header>
 
@@ -3791,7 +3806,10 @@ function VinaOfficeApp() {
               onCloseAiPanel={() => setShowAiPanel(false)}
               eyeCareOn={eyeCare.eyeCareOn}
               onOpenVinaUltra={openVinaUltra}
-              onClose={() => setActiveDocId(null)}
+              onClose={() => {
+                flushPendingCloudSave();
+                handleCloseTab(activeDoc.id);
+              }}
               onShareLink={() =>
                 void handleShareDeepLink({ section: 'word', doc: activeDoc.id }, activeDoc.title)
               }
@@ -3815,7 +3833,10 @@ function VinaOfficeApp() {
               showAiPanel={showAiPanel}
               onCloseAiPanel={() => setShowAiPanel(false)}
               onOpenVinaUltra={openVinaUltra}
-              onClose={() => setActiveDocId(null)}
+              onClose={() => {
+                flushPendingCloudSave();
+                handleCloseTab(activeDoc.id);
+              }}
               onShareLink={() =>
                 void handleShareDeepLink({ section: 'excel', doc: activeDoc.id }, activeDoc.title)
               }
@@ -3838,7 +3859,10 @@ function VinaOfficeApp() {
               showAiPanel={showAiPanel}
               onCloseAiPanel={() => setShowAiPanel(false)}
               onOpenVinaUltra={openVinaUltra}
-              onClose={() => setActiveDocId(null)}
+              onClose={() => {
+                flushPendingCloudSave();
+                handleCloseTab(activeDoc.id);
+              }}
               onShareLink={() =>
                 void handleShareDeepLink({ section: 'ppt', doc: activeDoc.id }, activeDoc.title)
               }
@@ -5313,9 +5337,74 @@ function VinaOfficeApp() {
                     </div>
                   </section>
 
-                  {/* Role-Based Quick Start Bar + Pinned Top-5 Favorite Tools */}
-                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Role-Based Quick Start Bar + Pinned Top-5 Favorite Tools (Compact Collapsible on Mobile) */}
+                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-3.5 py-2 sm:py-2.5 space-y-2">
+                    {/* Mobile Compact Accordion Trigger Row (< md) */}
+                    <div className="flex md:hidden items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileQuickModeOpen((prev) => !prev);
+                          setMobilePinnedOpen(false);
+                        }}
+                        aria-expanded={mobileQuickModeOpen}
+                        className={`flex-1 min-w-0 inline-flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                          mobileQuickModeOpen
+                            ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                            : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        <span className="truncate flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+                          <span className="truncate">
+                            Chế độ:{' '}
+                            {rolePreset === 'student'
+                              ? 'HS – SV'
+                              : rolePreset === 'accounting'
+                              ? 'Kế toán'
+                              : 'Văn phòng'}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                            mobileQuickModeOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {pinnedToolIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobilePinnedOpen((prev) => !prev);
+                            setMobileQuickModeOpen(false);
+                          }}
+                          aria-expanded={mobilePinnedOpen}
+                          className={`flex-1 min-w-0 inline-flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                            mobilePinnedOpen
+                              ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                              : 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/60 text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          <span className="truncate inline-flex items-center gap-1">
+                            <Star className="w-3 h-3 fill-current shrink-0" />
+                            <span className="truncate">Top {pinnedToolIds.length} Đã ghim</span>
+                          </span>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                              mobilePinnedOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Quick Mode Content (Always visible on md+, Collapsible on Mobile) */}
+                    <div
+                      className={`${
+                        mobileQuickModeOpen ? 'flex pt-1 border-t border-slate-100 dark:border-slate-800 md:pt-0 md:border-t-0' : 'hidden md:flex'
+                      } flex-wrap items-center justify-between gap-2`}
+                    >
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
                           Chế độ dùng nhanh:
@@ -5366,7 +5455,10 @@ function VinaOfficeApp() {
                           <button
                             key={qa.label}
                             type="button"
-                            onClick={qa.action}
+                            onClick={() => {
+                              setMobileQuickModeOpen(false);
+                              qa.action();
+                            }}
                             className="px-2.5 py-1 rounded-lg border border-blue-200/80 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/30 hover:bg-blue-100 text-[11px] font-semibold text-blue-700 dark:text-blue-300 transition-colors"
                           >
                             {qa.label}
@@ -5375,9 +5467,14 @@ function VinaOfficeApp() {
                       </div>
                     </div>
 
+                    {/* Pinned Top 5 Tools (Always visible on md+, Collapsible on Mobile) */}
                     {pinnedToolIds.length > 0 && (
-                      <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800">
-                        <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
+                      <div
+                        className={`${
+                          mobilePinnedOpen ? 'flex' : 'hidden md:flex'
+                        } items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800`}
+                      >
+                        <span className="hidden md:inline-flex text-[11px] font-bold text-amber-600 dark:text-amber-400 items-center gap-1">
                           <Star className="w-3 h-3 fill-current" />
                           <span>Top {pinnedToolIds.length} Đã ghim:</span>
                         </span>
@@ -5391,8 +5488,11 @@ function VinaOfficeApp() {
                             >
                               <button
                                 type="button"
-                                onClick={() => handleLaunchUnifiedTool(meta.id)}
-                                className="hover:text-blue-600 dark:hover:text-blue-400"
+                                onClick={() => {
+                                  setMobilePinnedOpen(false);
+                                  handleLaunchUnifiedTool(meta.id);
+                                }}
+                                className="hover:text-blue-600 dark:hover:text-blue-400 text-left"
                               >
                                 {meta.titleVi}
                               </button>

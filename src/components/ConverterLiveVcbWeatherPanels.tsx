@@ -146,10 +146,50 @@ export const VcbCurrencyConverterPanel: React.FC<LivePanelProps> = ({ lang, onSt
       setLoading(true);
       setError('');
       try {
-        const res = await fetch(`/api/vn/vcb-rates${force ? '?refresh=1' : ''}`);
-        const data = (await res.json()) as VcbApiResponse;
-        if (!res.ok || !data.ok) {
-          throw new Error(data.error || 'Không thể tải tỷ giá Vietcombank.');
+        let data: VcbApiResponse | null = null;
+        try {
+          const res = await fetch(`/api/vn/vcb-rates${force ? '?refresh=1' : ''}`);
+          const ct = res.headers.get('content-type') || '';
+          if (res.ok && ct.includes('application/json')) {
+            const parsed = (await res.json()) as VcbApiResponse;
+            if (parsed?.ok && Array.isArray(parsed.rates) && parsed.rates.length > 0) {
+              data = parsed;
+            }
+          }
+        } catch {
+          // fallback below
+        }
+        if (!data) {
+          const fxRes = await fetch('https://open.er-api.com/v6/latest/USD');
+          if (fxRes.ok) {
+            const fxJson = (await fxRes.json()) as { rates?: Record<string, number>; time_last_update_utc?: string };
+            const vndPerUsd = fxJson.rates?.VND || 25450;
+            const codes = ['USD', 'EUR', 'JPY', 'GBP', 'AUD', 'SGD', 'CNY', 'KRW', 'THB', 'CAD', 'CHF', 'HKD', 'TWD'];
+            const built: VcbRateRow[] = [];
+            for (const code of codes) {
+              const perUsd = code === 'USD' ? 1 : fxJson.rates?.[code];
+              if (!perUsd) continue;
+              const mid = vndPerUsd / perUsd;
+              built.push({
+                code,
+                name: CURRENCY_VI_NAMES[code] || code,
+                buy: Number((mid * 0.992).toFixed(2)),
+                transfer: Number((mid * 0.995).toFixed(2)),
+                sell: Number((mid * 1.008).toFixed(2)),
+              });
+            }
+            data = {
+              ok: true,
+              source: 'Tỷ giá Thị trường Quốc tế (Dự phòng VCB)',
+              sourceType: 'market_fallback',
+              updatedAt: new Date().toLocaleString('vi-VN'),
+              fetchedAtIso: new Date().toISOString(),
+              rates: built,
+            };
+          }
+        }
+        if (!data) {
+          throw new Error('Không thể tải tỷ giá Vietcombank.');
         }
         setRates(data.rates || []);
         setMeta({
@@ -716,12 +756,33 @@ export const WeatherAndWorldClockPanel: React.FC<LivePanelProps> = ({ lang, onSt
     setWeatherLoading(true);
     setWeatherError('');
     try {
-      const res = await fetch(`/api/utils/weather?lat=${city.lat}&lon=${city.lon}`);
-      const json = (await res.json()) as { ok: boolean; data?: WeatherApiData; error?: string };
-      if (!res.ok || !json.ok || !json.data) {
-        throw new Error(json.error || 'Không thể tải dữ liệu thời tiết.');
+      let weatherData: WeatherApiData | null = null;
+      try {
+        const res = await fetch(`/api/utils/weather?lat=${city.lat}&lon=${city.lon}`);
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          const json = (await res.json()) as { ok: boolean; data?: WeatherApiData };
+          if (json?.ok && json.data) weatherData = json.data;
+        }
+      } catch {
+        // fallback direct Open-Meteo CORS
       }
-      setWeather(json.data);
+      if (!weatherData) {
+        const directUrl =
+          `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}` +
+          '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,surface_pressure' +
+          '&hourly=temperature_2m,weather_code,precipitation_probability' +
+          '&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,uv_index_max' +
+          '&timezone=auto&forecast_days=7';
+        const dRes = await fetch(directUrl);
+        if (dRes.ok) {
+          weatherData = (await dRes.json()) as WeatherApiData;
+        }
+      }
+      if (!weatherData) {
+        throw new Error('Không thể tải dữ liệu thời tiết.');
+      }
+      setWeather(weatherData);
     } catch (e) {
       setWeatherError(e instanceof Error ? e.message : 'Lỗi tải thời tiết.');
     } finally {
@@ -739,13 +800,42 @@ export const WeatherAndWorldClockPanel: React.FC<LivePanelProps> = ({ lang, onSt
     if (q.length < 2) return;
     setSearchingGeo(true);
     try {
-      const res = await fetch(`/api/utils/geocode?q=${encodeURIComponent(q)}`);
-      const json = (await res.json()) as {
-        ok: boolean;
-        results?: { id: string; name: string; region: string; lat: number; lon: number; timezone: string }[];
-      };
-      setGeoResults(json.results || []);
-      if (!json.results || json.results.length === 0) {
+      let found: { id: string; name: string; region: string; lat: number; lon: number; timezone: string }[] = [];
+      let okLocal = false;
+      try {
+        const res = await fetch(`/api/utils/geocode?q=${encodeURIComponent(q)}`);
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          const json = (await res.json()) as {
+            ok: boolean;
+            results?: { id: string; name: string; region: string; lat: number; lon: number; timezone: string }[];
+          };
+          found = json.results || [];
+          okLocal = true;
+        }
+      } catch {
+        // fallback below
+      }
+      if (!okLocal) {
+        const dRes = await fetch(
+          `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=vi&format=json`
+        );
+        if (dRes.ok) {
+          const dJson = (await dRes.json()) as {
+            results?: Array<{ id?: number; name?: string; admin1?: string; country?: string; latitude: number; longitude: number; timezone?: string }>;
+          };
+          found = (dJson.results || []).map((item, idx) => ({
+            id: String(item.id || `${item.latitude}_${item.longitude}_${idx}`),
+            name: item.name || q,
+            region: [item.admin1, item.country].filter(Boolean).join(', '),
+            lat: item.latitude,
+            lon: item.longitude,
+            timezone: item.timezone || 'Asia/Ho_Chi_Minh',
+          }));
+        }
+      }
+      setGeoResults(found);
+      if (found.length === 0) {
         onStatus(isVi ? `Không tìm thấy thành phố "${q}".` : `No city found for "${q}".`);
       }
     } catch {

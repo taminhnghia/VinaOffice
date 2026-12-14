@@ -419,6 +419,37 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "ownerEmail", "label", "docCount", "sizeBytes", "snapshotJson", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Mutual friend connection request between two VinaBook/VinaChat accounts enabling persistent offline 1-on-1 messaging.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "fromPhoto": { "type": "string", "maxLength": 500 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "toPhoto": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromName", "fromPhoto", "toUid", "toName", "toPhoto", "status", "createdAt", "updatedAt"]
+    },
+    "SocialReaction": {
+      "title": "SocialReaction",
+      "description": "Per-user reaction (like, love, haha, wow, sad, angry) on a VinaBook post or comment.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reactionType": { "type": "string", "enum": ["like", "love", "haha", "wow", "sad", "angry"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "targetId", "userId", "userName", "reactionType", "updatedAt"]
     }
   },
   "firestore": {
@@ -485,6 +516,14 @@
     "/socialPosts/{postId}/comments/{commentId}": {
       "schema": { "$ref": "#/entities/SocialComment" },
       "description": "Comments scoped to a parent VinaBook social post."
+    },
+    "/socialPosts/{postId}/reactions/{reactionId}": {
+      "schema": { "$ref": "#/entities/SocialReaction" },
+      "description": "Facebook-style reactions scoped to a VinaBook social post or its comments."
+    },
+    "/friendRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Mutual friend connection requests between VinaBook/VinaChat members enabling offline 1-on-1 chat."
     },
     "/chatMessages/{msgId}": {
       "schema": { "$ref": "#/entities/VinaChatMessage" },

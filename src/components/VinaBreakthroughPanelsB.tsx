@@ -388,20 +388,55 @@ export const VietnamTaxLookupPanel: React.FC<{
     setError('');
     setLoading(true);
     try {
-      const res = await fetch(`/api/vn/tax-lookup?mst=${encodeURIComponent(code)}`);
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Không tìm thấy thông tin mã số thuế.');
+      let data: Record<string, unknown> | null = null;
+      try {
+        const res = await fetch(`/api/vn/tax-lookup?mst=${encodeURIComponent(code)}`);
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const parsed = (await res.json()) as Record<string, unknown>;
+          if (res.ok && parsed?.ok) {
+            data = parsed;
+          } else if (parsed?.error) {
+            throw new Error(String(parsed.error));
+          }
+        }
+      } catch (localErr) {
+        if (localErr instanceof Error && localErr.message && !localErr.message.includes('JSON')) {
+          // try direct fallback next
+        }
+      }
+      if (!data) {
+        const directRes = await fetch(`https://api.vietqr.io/v2/business/${encodeURIComponent(code)}`);
+        const directJson = (await directRes.json()) as {
+          code?: string;
+          desc?: string;
+          data?: { id?: string; name?: string; internationalName?: string; shortName?: string; address?: string };
+        };
+        if (directRes.ok && directJson?.code === '00' && directJson.data) {
+          data = {
+            ok: true,
+            taxCode: directJson.data.id || code,
+            name: directJson.data.name || '',
+            internationalName: directJson.data.internationalName || '',
+            shortName: directJson.data.shortName || '',
+            address: directJson.data.address || '',
+            status: 'Đang hoạt động',
+            source: 'Cổng Dữ liệu Doanh nghiệp VN (VietQR)',
+            checkedAt: new Date().toISOString(),
+          };
+        } else {
+          throw new Error(directJson?.desc || 'Không tìm thấy thông tin mã số thuế.');
+        }
       }
       const record: TaxPartnerRecord = {
-        taxCode: data.taxCode,
-        name: data.name,
-        internationalName: data.internationalName || '',
-        shortName: data.shortName || '',
-        address: data.address || '',
-        status: data.status || 'Đang hoạt động',
-        source: data.source || 'Cổng Dữ liệu Doanh nghiệp VN',
-        checkedAt: data.checkedAt || new Date().toISOString(),
+        taxCode: String(data.taxCode || code),
+        name: String(data.name || ''),
+        internationalName: String(data.internationalName || ''),
+        shortName: String(data.shortName || ''),
+        address: String(data.address || ''),
+        status: String(data.status || 'Đang hoạt động'),
+        source: String(data.source || 'Cổng Dữ liệu Doanh nghiệp VN'),
+        checkedAt: String(data.checkedAt || new Date().toISOString()),
       };
       setResult(record);
       setSavedPartners((prev) => {

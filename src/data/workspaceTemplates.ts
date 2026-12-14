@@ -16,6 +16,16 @@ import {
 } from '../utils/automationEngine';
 import tplCompanyProfileImg from '../assets/images/vina_template_profile_1797106058013.jpg';
 import tplFinanceDeskImg from '../assets/images/vina_template_finance_1797106056958.jpg';
+import {
+  buildBoardStrategyDeck8,
+  buildPitchDeck8,
+  buildProductLaunchObsidianDeck8,
+  buildQuarterlyDeck8,
+  buildSalesProposalDeck8,
+  buildSeriesADarkDeck9,
+  buildThesisDeck8,
+  RICH_SLIDE_IMAGES,
+} from './richSlideTemplates';
 
 export interface WorkspaceTemplateItem {
   id: string;
@@ -502,166 +512,39 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
     buildPayload: () => buildExcelFromCatalog('vn_kpi_sales'),
   },
 
-  // ---- POWERPOINT (Upgraded with Editorial Photography + Visual KPI Cards) ----
+  // ---- POWERPOINT (7 Flagship 8–9 Slide Decorated & Animated Decks) ----
   {
     id: 'ws_ppt_pitch',
     docType: 'ppt',
     category: 'marketing',
-    categoryLabel: 'Startup · Ảnh + KPI',
-    title: 'Pitch Deck Startup Gọi vốn (4 Slide Full Ảnh)',
-    subtitle: 'Trang bìa ảnh kiến trúc, Bài toán thị trường, Chỉ số KPI & Lộ trình tăng trưởng',
-    previewImage: TEMPLATE_VISUAL_ASSETS.techRoadmap,
-    visualHighlights: '4 Slide · Ảnh minh họa · KPI',
-    buildPayload: () =>
-      buildPptDeck('navy', [
-        {
-          id: 'p1',
-          title: 'Trang bìa Pitch Deck',
-          layout: 'title',
-          speakerNotes: 'Giới thiệu sứ mệnh sản phẩm và lý do thị trường cần giải pháp ngay lúc này.',
-          elements: [
-            { id: 'p1_img', type: 'image', x: 56, y: 12, w: 38, h: 76, content: 'Kiến trúc công nghệ đám mây', imageUrl: TEMPLATE_VISUAL_ASSETS.techRoadmap, borderRadius: 14 },
-            { id: 'p1_h', type: 'heading', x: 6, y: 22, w: 46, h: 28, content: 'PITCH DECK GỌI VỐN SEED / SERIES A', fontSize: 34, bold: true, align: 'left' },
-            { id: 'p1_s', type: 'text', x: 6, y: 54, w: 46, h: 24, content: 'Nền tảng tự động hóa văn phòng Word · Excel · Slides chuẩn Việt Nam cho 900.000+ doanh nghiệp.', fontSize: 16, align: 'left' },
-          ],
-        },
-        {
-          id: 'p2',
-          title: 'Vấn đề & Giải pháp',
-          layout: 'two-column',
-          speakerNotes: 'So sánh nỗi đau hiện tại và lợi thế cạnh tranh vượt trội của sản phẩm.',
-          elements: [
-            { id: 'p2_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Vấn đề thị trường & Giải pháp đột phá', fontSize: 30, bold: true, align: 'left' },
-            { id: 'p2_l', type: 'bullets', x: 6, y: 26, w: 42, h: 60, content: 'Chi phí bản quyền bộ công cụ ngoại còn cao.\nThiếu mẫu hành chính NĐ 30, kế toán VN.\nKhó cộng tác nhanh giữa Desktop và Mobile.', fontSize: 16, align: 'left' },
-            { id: 'p2_r', type: 'bullets', x: 52, y: 26, w: 42, h: 60, content: 'Hợp nhất VinaDoc · VinaSheet Pro · VinaSlide trên Web.\nKho 80+ mẫu chuẩn Việt Nam điền tự động.\nTrợ lý AI bóc băng họp, OCR hóa đơn & Đọc to Studio.', fontSize: 16, align: 'left' },
-          ],
-        },
-        {
-          id: 'p3',
-          title: 'Chỉ số Tăng trưởng KPI',
-          layout: 'kpi',
-          speakerNotes: 'Trình bày traction thực tế chứng minh Product-Market Fit.',
-          elements: [
-            { id: 'p3_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Kết quả tăng trưởng nổi bật (Traction)', fontSize: 30, bold: true, align: 'left' },
-            { id: 'p3_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '45.000+', subContent: 'Người dùng hoạt động hàng tháng (MAU)', bg: '#1e3a8a', color: '#ffffff', borderRadius: 12 },
-            { id: 'p3_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '+180%', subContent: 'Tăng trưởng doanh thu ARR theo năm', bg: '#065f46', color: '#ffffff', borderRadius: 12 },
-            { id: 'p3_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '94%', subContent: 'Tỷ lệ gia hạn gói khách hàng doanh nghiệp', bg: '#9a3412', color: '#ffffff', borderRadius: 12 },
-          ],
-        },
-        {
-          id: 'p4',
-          title: 'Lộ trình & Đề xuất đầu tư',
-          layout: 'bullets',
-          speakerNotes: 'Kêu gọi vốn và phân bổ nguồn lực trong 18 tháng tới.',
-          elements: [
-            { id: 'p4_img', type: 'image', x: 62, y: 24, w: 32, h: 60, content: 'Phòng họp chiến lược điều hành', imageUrl: TEMPLATE_VISUAL_ASSETS.strategyMeeting, borderRadius: 12 },
-            { id: 'p4_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Lộ trình 18 tháng & Sử dụng vốn', fontSize: 28, bold: true, align: 'left' },
-            { id: 'p4_b', type: 'bullets', x: 6, y: 26, w: 52, h: 58, content: '45% R&D sản phẩm và tự động hóa AI đa nền tảng.\n35% Mở rộng kênh B2B SME & khối trường đại học.\n20% Hạ tầng Cloud, bảo mật & hỗ trợ 24/7.', fontSize: 17, align: 'left' },
-          ],
-        },
-      ]),
+    categoryLabel: 'Startup · 8 Slide Pro',
+    title: 'Pitch Deck Startup Gọi vốn Cao cấp (8 Slide Full Hiệu ứng)',
+    subtitle: 'Trang bìa Gradient, Vấn đề, Giải pháp, TAM/SAM/SOM, Traction + Bảng Quý, Mô hình SaaS, Đội ngũ & Kêu gọi vốn',
+    previewImage: RICH_SLIDE_IMAGES.techRoadmap,
+    visualHighlights: '8 Slide · Chuyển cảnh Morph · Hiệu ứng Đầy đủ',
+    buildPayload: () => buildPitchDeck8(),
   },
   {
     id: 'ws_ppt_quarterly',
     docType: 'ppt',
     category: 'enterprise',
-    categoryLabel: 'Doanh nghiệp · Full Ảnh',
-    title: 'Báo cáo Tổng kết Kinh doanh Quý (4 Slide)',
-    subtitle: 'Ảnh bìa tòa nhà doanh nghiệp, Điểm nhấn Tài chính KPI & Kế hoạch Quý tới',
-    previewImage: TEMPLATE_VISUAL_ASSETS.executiveReport,
-    visualHighlights: 'Ảnh bìa doanh nghiệp · KPI',
-    buildPayload: () =>
-      buildPptDeck('emerald', [
-        {
-          id: 'q1',
-          title: 'Báo cáo Tổng kết Quý',
-          layout: 'title',
-          speakerNotes: 'Mở đầu cuộc họp giao ban tổng kết quý với Ban Giám đốc.',
-          elements: [
-            { id: 'q1_img', type: 'image', x: 54, y: 12, w: 40, h: 76, content: 'Toàn cảnh trung tâm tài chính', imageUrl: TEMPLATE_VISUAL_ASSETS.executiveReport, borderRadius: 14 },
-            { id: 'q1_h', type: 'heading', x: 6, y: 24, w: 45, h: 28, content: 'BÁO CÁO TỔNG KẾT KINH DOANH QUÝ', fontSize: 32, bold: true, align: 'left' },
-            { id: 'q1_s', type: 'text', x: 6, y: 56, w: 45, h: 20, content: 'Đánh giá chỉ tiêu doanh thu, biên lợi nhuận & kế hoạch hành động Quý tới.', fontSize: 16, align: 'left' },
-          ],
-        },
-        {
-          id: 'q2',
-          title: 'KPI Doanh thu & Lợi nhuận',
-          layout: 'kpi',
-          speakerNotes: 'Các chỉ số tài chính trọng yếu đạt và vượt kế hoạch đề ra.',
-          elements: [
-            { id: 'q2_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Điểm nhấn Tài chính Nổi bật', fontSize: 30, bold: true, align: 'left' },
-            { id: 'q2_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '24,8 Tỷ', subContent: 'Doanh thu thuần (112% kế hoạch)', bg: '#065f46', color: '#ffffff', borderRadius: 12 },
-            { id: 'q2_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '24,5%', subContent: 'Biên lợi nhuận ròng sau tối ưu chi phí', bg: '#0f766e', color: '#ffffff', borderRadius: 12 },
-            { id: 'q2_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '412+', subContent: 'Khách hàng doanh nghiệp ký mới', bg: '#1e40af', color: '#ffffff', borderRadius: 12 },
-          ],
-        },
-        {
-          id: 'q3',
-          title: 'Trọng tâm Quý tới',
-          layout: 'bullets',
-          speakerNotes: 'Ba mục tiêu ưu tiên cho quý tiếp theo.',
-          elements: [
-            { id: 'q3_img', type: 'image', x: 62, y: 24, w: 32, h: 60, content: 'Minh họa tăng trưởng tài chính', imageUrl: TEMPLATE_VISUAL_ASSETS.financeAnalytics, borderRadius: 12 },
-            { id: 'q3_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Kế hoạch Hành động Trọng tâm', fontSize: 28, bold: true, align: 'left' },
-            { id: 'q3_b', type: 'bullets', x: 6, y: 26, w: 52, h: 58, content: 'Đẩy mạnh gói doanh nghiệp mở rộng và chăm sóc khách hàng cũ.\nChuẩn hóa quy trình SOP giao nhận & đối soát tự động.\nMở rộng đội ngũ Kinh doanh & Chăm sóc Khách hàng.', fontSize: 17, align: 'left' },
-          ],
-        },
-      ]),
+    categoryLabel: 'Doanh nghiệp · 8 Slide Pro',
+    title: 'Báo cáo Tổng kết Kinh doanh Quý Cao cấp (8 Slide)',
+    subtitle: 'Điểm nhấn Tài chính KPI, Bảng Doanh thu theo Khối, Marketing, Tối ưu Vận hành, Điểm nghẽn & Kế hoạch OKR Quý tới',
+    previewImage: RICH_SLIDE_IMAGES.executiveReport,
+    visualHighlights: '8 Slide · Bảng Số liệu · Thẻ KPI & Hoạt ảnh',
+    buildPayload: () => buildQuarterlyDeck8(),
   },
   {
     id: 'ws_ppt_thesis',
     docType: 'ppt',
     category: 'student',
-    categoryLabel: 'Sinh viên · Bảo vệ',
-    title: 'Slide Bảo vệ Khóa luận / Tiểu luận (4 Slide)',
-    subtitle: 'Bố cục học thuật trang trọng kèm hình ảnh minh họa, số liệu KPI & kết luận',
-    previewImage: TEMPLATE_VISUAL_ASSETS.strategyMeeting,
-    visualHighlights: '4 Slide học thuật · KPI',
-    buildPayload: () =>
-      buildPptDeck('minimal', [
-        {
-          id: 't1',
-          title: 'Trang bìa Bảo vệ Khóa luận',
-          layout: 'title',
-          speakerNotes: 'Kính chào Hội đồng chấm khóa luận, giới thiệu họ tên và đề tài nghiên cứu.',
-          elements: [
-            { id: 't1_h', type: 'heading', x: 8, y: 24, w: 84, h: 28, content: 'BẢO VỆ KHÓA LUẬN TỐT NGHIỆP ĐẠI HỌC', fontSize: 36, bold: true, align: 'center' },
-            { id: 't1_s', type: 'text', x: 10, y: 56, w: 80, h: 20, content: 'Đề tài: Chuyển đổi số quy trình quản trị tại Doanh nghiệp Việt Nam\nSinh viên thực hiện: Trần Minh Anh · GVHD: TS. Nguyễn Minh Tuấn', fontSize: 17, align: 'center' },
-          ],
-        },
-        {
-          id: 't2',
-          title: 'Mục tiêu & Phương pháp',
-          layout: 'bullets',
-          speakerNotes: 'Trình bày 3 mục tiêu nghiên cứu và phương pháp thu thập mẫu khảo sát.',
-          elements: [
-            { id: 't2_h', type: 'heading', x: 6, y: 10, w: 88, h: 14, content: '1. Mục tiêu & Phương pháp Nghiên cứu', fontSize: 28, bold: true, align: 'left' },
-            { id: 't2_b', type: 'bullets', x: 6, y: 28, w: 88, h: 58, content: 'Hệ thống hóa cơ sở lý thuyết về năng suất số trong tổ chức.\nKhảo sát định lượng N = 250 nhân sự văn phòng & sinh viên.\nPhân tích dữ liệu bằng mô hình hồi quy và đề xuất giải pháp thực tiễn.', fontSize: 18, align: 'left' },
-          ],
-        },
-        {
-          id: 't3',
-          title: 'Kết quả chính',
-          layout: 'kpi',
-          speakerNotes: 'Nhấn mạnh 3 phát hiện số liệu quan trọng nhất từ nghiên cứu.',
-          elements: [
-            { id: 't3_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '2. Kết quả Khảo sát Thực nghiệm', fontSize: 28, bold: true, align: 'left' },
-            { id: 't3_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '86%', subContent: 'Mẫu khảo sát ưu tiên công cụ web đa nền tảng', bg: '#1d4ed8', color: '#ffffff', borderRadius: 12 },
-            { id: 't3_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '3.2x', subContent: 'Tốc độ hoàn thiện văn bản khi có kho mẫu chuẩn', bg: '#047857', color: '#ffffff', borderRadius: 12 },
-            { id: 't3_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: 'p < 0.01', subContent: 'Mức ý nghĩa thống kê kiểm định giả thuyết', bg: '#4338ca', color: '#ffffff', borderRadius: 12 },
-          ],
-        },
-        {
-          id: 't4',
-          title: 'Kết luận & Cảm ơn',
-          layout: 'title',
-          speakerNotes: 'Tổng kết đóng góp của đề tài và kính mời Hội đồng đặt câu hỏi.',
-          elements: [
-            { id: 't4_h', type: 'heading', x: 8, y: 32, w: 84, h: 20, content: 'TRÂN TRỌNG CẢM ƠN QUÝ HỘI ĐỒNG!', fontSize: 34, bold: true, align: 'center' },
-            { id: 't4_s', type: 'text', x: 12, y: 56, w: 76, h: 16, content: 'Kính mong nhận được ý kiến đóng góp và câu hỏi phản biện từ Quý Thầy/Cô.', fontSize: 17, align: 'center' },
-          ],
-        },
-      ]),
+    categoryLabel: 'Sinh viên · 8 Slide Học thuật',
+    title: 'Slide Bảo vệ Khóa luận / Tiểu luận Chuẩn Học thuật (8 Slide)',
+    subtitle: 'Bìa trang trọng, Mục lục 4 phần, Mục tiêu, Mẫu khảo sát, Kết quả thực nghiệm, Bảng kiểm định Beta & Hàm ý quản trị',
+    previewImage: RICH_SLIDE_IMAGES.strategyMeeting,
+    visualHighlights: '8 Slide · Bảng Kiểm định · Chuyển cảnh Mượt',
+    buildPayload: () => buildThesisDeck8(),
   },
   // =========================================================================
   // BỘ 8 MẪU CAO CẤP MỚI BỔ SUNG (VINADOC · VINASHEET · VINASLIDE)
@@ -1092,134 +975,23 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
     id: 'ws_ppt_board_review',
     docType: 'ppt',
     category: 'enterprise',
-    categoryLabel: 'Lãnh đạo · HĐQT',
-    title: 'Slide Báo cáo Hội đồng Quản trị & Chiến lược (5 Slide)',
-    subtitle: 'Bố cục điều hành sắc nét: Trang bìa kiến trúc, Điểm nhấn tài chính KPI, Tăng trưởng, Rủi ro & Quyết nghị',
+    categoryLabel: 'Lãnh đạo · 8 Slide HĐQT',
+    title: 'Slide Báo cáo Hội đồng Quản trị & Chiến lược (8 Slide Royal)',
+    subtitle: 'Bố cục Royal Violet cao cấp: Tài chính KPI, Bảng P&L, Sáng kiến, Thị phần, Ma trận Rủi ro, Ngân sách & Tờ trình HĐQT',
     previewImage: tplCompanyProfileImg,
-    visualHighlights: '5 Slide 16:9 · Thẻ KPI · Đề xuất Quyết nghị HĐQT',
-    buildPayload: () =>
-      buildPptDeck('navy', [
-        {
-          id: 'b1',
-          title: 'Trang bìa Báo cáo HĐQT',
-          layout: 'title',
-          speakerNotes: 'Chào mừng Quý Thành viên Hội đồng Quản trị tới phiên họp đánh giá kết quả kinh doanh và định hướng chiến lược.',
-          elements: [
-            { id: 'b1_img', type: 'image', x: 54, y: 12, w: 41, h: 76, content: 'Trụ sở điều hành doanh nghiệp', imageUrl: tplCompanyProfileImg, borderRadius: 14 },
-            { id: 'b1_h', type: 'heading', x: 6, y: 22, w: 44, h: 30, content: 'BÁO CÁO HỘI ĐỒNG QUẢN TRỊ & CHIẾN LƯỢC', fontSize: 32, bold: true, align: 'left' },
-            { id: 'b1_s', type: 'text', x: 6, y: 56, w: 44, h: 22, content: 'Tổng kết hiệu quả tài chính, tiến độ các dự án trọng điểm và đề xuất phân bổ ngân sách Quý tới.', fontSize: 16, align: 'left' },
-          ],
-        },
-        {
-          id: 'b2',
-          title: 'Kết quả Tài chính Trọng yếu',
-          layout: 'kpi',
-          speakerNotes: 'Nhấn mạnh 3 chỉ số vượt kế hoạch: Doanh thu thuần, Biên EBITDA và Dòng tiền dương.',
-          elements: [
-            { id: 'b2_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '01 · Điểm nhấn Tài chính & Tăng trưởng', fontSize: 28, bold: true, align: 'left' },
-            { id: 'b2_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '42,6 Tỷ', subContent: 'Doanh thu lũy kế (+31% so với cùng kỳ)', bg: '#1e3a8a', color: '#ffffff', borderRadius: 12 },
-            { id: 'b2_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '26,2%', subContent: 'Biên lợi nhuận EBITDA sau tối ưu vận hành', bg: '#047857', color: '#ffffff', borderRadius: 12 },
-            { id: 'b2_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '94,5%', subContent: 'Tỷ lệ giữ chân khách hàng doanh nghiệp', bg: '#4338ca', color: '#ffffff', borderRadius: 12 },
-          ],
-        },
-        {
-          id: 'b3',
-          title: 'Tiến độ Dự án Trọng điểm',
-          layout: 'bullets',
-          speakerNotes: 'Điểm qua 3 sáng kiến cốt lõi đang tạo đòn bẩy tăng trưởng chính.',
-          elements: [
-            { id: 'b3_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '02 · Tiến độ Sáng kiến Chiến lược', fontSize: 28, bold: true, align: 'left' },
-            { id: 'b3_b', type: 'bullets', x: 6, y: 26, w: 54, h: 58, content: 'Hoàn tất chuyển đổi số 100% quy trình ký duyệt & hóa đơn VietQR.\nMở rộng mạng lưới 18 đại lý phân phối tại Hà Nội, Đà Nẵng & TP.HCM.\nTối ưu 22% chi phí mua sắm tập trung nhờ quy trình so sánh báo giá.', fontSize: 17, align: 'left' },
-            { id: 'b3_img', type: 'image', x: 63, y: 26, w: 31, h: 56, content: 'Bàn làm việc phân tích tài chính', imageUrl: tplFinanceDeskImg, borderRadius: 12 },
-          ],
-        },
-        {
-          id: 'b4',
-          title: 'Quản trị Rủi ro & Giải pháp',
-          layout: 'bullets',
-          speakerNotes: 'Trình bày thẳng thắn các rủi ro thị trường và phương án phòng ngừa cụ thể.',
-          elements: [
-            { id: 'b4_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '03 · Nhận diện Rủi ro & Biện pháp Kiểm soát', fontSize: 28, bold: true, align: 'left' },
-            { id: 'b4_b', type: 'bullets', x: 6, y: 26, w: 88, h: 58, content: 'Công nợ phải thu kéo dài → Áp dụng nhắc nợ tự động kèm mã VietQR theo hạn mốc.\nBiến động chi phí đầu vào → Khóa hợp đồng khung nguyên tắc 12 tháng với 3 nhà cung cấp.\nAn toàn dữ liệu nội bộ → Mã hóa tệp mật và phân quyền theo từng phòng ban.', fontSize: 18, align: 'left' },
-          ],
-        },
-        {
-          id: 'b5',
-          title: 'Kiến nghị HĐQT Phê duyệt',
-          layout: 'title',
-          speakerNotes: 'Xin ý kiến biểu quyết của HĐQT đối với ngân sách mở rộng quý tới.',
-          elements: [
-            { id: 'b5_h', type: 'heading', x: 8, y: 24, w: 84, h: 20, content: '04 · KIẾN NGHỊ HỘI ĐỒNG QUẢN TRỊ PHÊ DUYỆT', fontSize: 30, bold: true, align: 'center' },
-            { id: 'b5_s', type: 'text', x: 10, y: 50, w: 80, h: 26, content: '1. Phê duyệt ngân sách mở rộng thị trường B2B Quý tới (2,4 Tỷ VNĐ).\n2. Thông qua chính sách thưởng KPI vượt chỉ tiêu cho khối Kinh doanh & Kỹ thuật.', fontSize: 18, align: 'center' },
-          ],
-        },
-      ]),
+    visualHighlights: '8 Slide · Chuyển cảnh 3D Cube · Bảng P&L & Rủi ro',
+    buildPayload: () => buildBoardStrategyDeck8(),
   },
   {
     id: 'ws_ppt_sales_proposal',
     docType: 'ppt',
     category: 'marketing',
-    categoryLabel: 'Kinh doanh · Chào thầu',
-    title: 'Slide Chào thầu & Đề xuất Giải pháp B2B (5 Slide)',
-    subtitle: 'Trình bày bài toán khách hàng, kiến trúc giải pháp, lộ trình triển khai 4 tuần & gói báo giá minh bạch',
-    previewImage: tplFinanceDeskImg,
-    visualHighlights: '5 Slide Chào thầu · Gói giá 3 cấp · Lộ trình triển khai',
-    buildPayload: () =>
-      buildPptDeck('emerald', [
-        {
-          id: 'sp1',
-          title: 'Trang bìa Đề xuất Giải pháp',
-          layout: 'title',
-          speakerNotes: 'Giới thiệu ngắn gọn mục tiêu buổi trình bày giải pháp dành riêng cho Quý Doanh nghiệp.',
-          elements: [
-            { id: 'sp1_img', type: 'image', x: 54, y: 12, w: 41, h: 76, content: 'Đề xuất giải pháp doanh nghiệp', imageUrl: tplFinanceDeskImg, borderRadius: 14 },
-            { id: 'sp1_h', type: 'heading', x: 6, y: 22, w: 44, h: 28, content: 'ĐỀ XUẤT GIẢI PHÁP CHUYỂN ĐỔI SỐ VẬN HÀNH', fontSize: 31, bold: true, align: 'left' },
-            { id: 'sp1_s', type: 'text', x: 6, y: 55, w: 44, h: 22, content: 'Thiết kế riêng cho Quý Công ty — Tối ưu 65% thời gian xử lý văn bản, hợp đồng & tài chính.', fontSize: 16, align: 'left' },
-          ],
-        },
-        {
-          id: 'sp2',
-          title: 'Thách thức Hiện tại & Giá trị Đem lại',
-          layout: 'bullets',
-          speakerNotes: 'Liên hệ trực tiếp với các điểm nghẽn mà đội ngũ khách hàng đang gặp phải.',
-          elements: [
-            { id: 'sp2_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Bài toán Khách hàng & Đề xuất Giải pháp', fontSize: 28, bold: true, align: 'left' },
-            { id: 'sp2_b', type: 'bullets', x: 6, y: 26, w: 88, h: 58, content: 'Văn bản hành chính thiếu đồng bộ → Bộ mẫu chuẩn Nghị định 30 & Biến sống đồng bộ toàn hồ sơ.\nChậm trễ khâu ký duyệt & đóng dấu → Đóng dấu giáp lai PDF & Cổng Ký xác thực mã PIN.\nKhó đối soát báo giá & công nợ → Hóa đơn VietQR tự điền số tiền & bảng dòng tiền tự động.', fontSize: 18, align: 'left' },
-          ],
-        },
-        {
-          id: 'sp3',
-          title: 'Cam kết Hiệu quả Đo lường',
-          layout: 'kpi',
-          speakerNotes: 'Đưa ra các cam kết định lượng rõ ràng sau 30 ngày đưa vào sử dụng.',
-          elements: [
-            { id: 'sp3_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Hiệu quả Cam kết Sau 30 Ngày Triển khai', fontSize: 28, bold: true, align: 'left' },
-            { id: 'sp3_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '-70%', subContent: 'Thời gian soạn & kiểm tra chéo hợp đồng', bg: '#1d4ed8', color: '#ffffff', borderRadius: 12 },
-            { id: 'sp3_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '0đ', subContent: 'Chi phí đầu tư phần cứng & máy chủ riêng', bg: '#047857', color: '#ffffff', borderRadius: 12 },
-            { id: 'sp3_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '5 Phút', subContent: 'Nhân sự làm quen và vận hành ngay trên web', bg: '#0f172a', color: '#ffffff', borderRadius: 12 },
-          ],
-        },
-        {
-          id: 'sp4',
-          title: 'Lộ trình Triển khai 4 Tuần',
-          layout: 'bullets',
-          speakerNotes: 'Nhấn mạnh tính gọn nhẹ, không làm gián đoạn công việc hiện tại của khách hàng.',
-          elements: [
-            { id: 'sp4_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Lộ trình Triển khai Tinh gọn (4 Tuần)', fontSize: 28, bold: true, align: 'left' },
-            { id: 'sp4_b', type: 'bullets', x: 6, y: 26, w: 88, h: 58, content: 'Tuần 1: Khảo sát biểu mẫu hiện hữu & chuẩn hóa bộ mẫu thương hiệu Công ty.\nTuần 2: Thiết lập tài khoản phòng ban, phân quyền & cấu hình hồ sơ pháp nhân.\nTuần 3: Đào tạo thực hành 90 phút cho Hành chính, Kế toán & Kinh doanh.\nTuần 4: Vận hành chính thức, nghiệm thu & đồng hành hỗ trợ SLA 1-1.', fontSize: 18, align: 'left' },
-          ],
-        },
-        {
-          id: 'sp5',
-          title: 'Bước tiếp theo & Liên hệ',
-          layout: 'title',
-          speakerNotes: 'Mời khách hàng xác nhận phạm vi dùng thử 14 ngày để ký hợp đồng chính thức.',
-          elements: [
-            { id: 'sp5_h', type: 'heading', x: 8, y: 26, w: 84, h: 20, content: 'SẴN SÀNG ĐỒNG HÀNH CÙNG QUÝ DOANH NGHIỆP', fontSize: 32, bold: true, align: 'center' },
-            { id: 'sp5_s', type: 'text', x: 12, y: 52, w: 76, h: 20, content: 'Đề xuất bước tiếp theo: Kích hoạt dùng thử thực tế cho nhóm 10 nhân sự trong 7 ngày · Xuất hóa đơn VAT đầy đủ.', fontSize: 17, align: 'center' },
-          ],
-        },
-      ]),
+    categoryLabel: 'Kinh doanh · 8 Slide B2B',
+    title: 'Slide Chào thầu & Đề xuất Giải pháp B2B (8 Slide Studio)',
+    subtitle: 'Thấu hiểu bài toán, Kiến trúc giải pháp, Cam kết 30 ngày, Lộ trình 4 tuần, Báo giá 3 gói, SLA & Kích hoạt dùng thử',
+    previewImage: RICH_SLIDE_IMAGES.salesHero,
+    visualHighlights: '8 Slide · Báo giá 3 cấp · Lộ trình 4 Tuần',
+    buildPayload: () => buildSalesProposalDeck8(),
   },
   // =========================================================================
   // BỘ 4 MẪU CAO CẤP HẠNG SANG — CHUẨN IN ẤN ĐA TRANG A4 & THUYẾT TRÌNH PRO
@@ -1449,77 +1221,22 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
     id: 'ws_ppt_investor_pitch_pro',
     docType: 'ppt',
     category: 'finance',
-    categoryLabel: 'Gọi vốn · Series A',
-    title: 'Bộ Slide Gọi vốn & Tăng trưởng Doanh nghiệp Cao cấp (6 Slide)',
-    subtitle: 'Trọn bộ 6 slide chuẩn quỹ đầu tư: Tầm nhìn, Bài toán & Giải pháp, Dung lượng Thị trường TAM/SAM/SOM, Traction & Đề nghị gọi vốn',
-    previewImage: TEMPLATE_VISUAL_ASSETS.strategyMeeting,
-    visualHighlights: '6 Slide 16:9 · Thẻ KPI Quỹ đầu tư · Speaker Notes chi tiết',
-    buildPayload: () =>
-      buildPptDeck('midnight', [
-        {
-          id: 'ip1',
-          title: 'Trang bìa Pitch Deck',
-          layout: 'title',
-          speakerNotes: 'Mở đầu ấn tượng trong 30 giây về sứ mệnh sản phẩm và đà tăng trưởng hiện tại.',
-          elements: [
-            { id: 'ip1_h', type: 'heading', x: 7, y: 24, w: 86, h: 24, content: 'HỒ SƠ GỌI VỐN TĂNG TRƯỞNG SERIES A', fontSize: 36, bold: true, align: 'left' },
-            { id: 'ip1_s', type: 'text', x: 7, y: 52, w: 68, h: 20, content: 'Xây dựng hạ tầng vận hành văn phòng số thông minh cho 800.000+ doanh nghiệp Việt Nam và khu vực Đông Nam Á.', fontSize: 18, align: 'left' },
-          ],
-        },
-        {
-          id: 'ip2',
-          title: 'Vấn đề & Khoảng trống Thị trường',
-          layout: 'bullets',
-          speakerNotes: 'Làm rõ 3 nỗi đau tốn kém nhất của SME khi dùng các bộ công cụ rời rạc.',
-          elements: [
-            { id: 'ip2_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '01 · Bài toán Thị trường Đang Bỏ Ngỏ', fontSize: 28, bold: true, align: 'left' },
-            { id: 'ip2_b', type: 'bullets', x: 6, y: 26, w: 88, h: 58, content: 'Chi phí bản quyền phân mảnh 5–7 công cụ rời rạc tiêu tốn 35–60 triệu/năm/doanh nghiệp.\nThiếu chuẩn bản địa: Thể thức Nghị định 30, đọc số tiền Việt, thuế TNCN & hóa đơn VietQR.\nQuy trình ký duyệt, đóng dấu giáp lai và bảo mật PDF rời rạc gây chậm trễ 3–5 ngày/hồ sơ.', fontSize: 18, align: 'left' },
-          ],
-        },
-        {
-          id: 'ip3',
-          title: 'Dung lượng Thị trường (TAM / SAM / SOM)',
-          layout: 'kpi',
-          speakerNotes: 'Thuyết phục nhà đầu tư về quy mô thị trường đủ lớn và phân khúc mục tiêu rõ ràng.',
-          elements: [
-            { id: 'ip3_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '02 · Dung lượng Thị trường Mục tiêu', fontSize: 28, bold: true, align: 'left' },
-            { id: 'ip3_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '$2.4B', subContent: 'TAM · Phần mềm năng suất SME Đông Nam Á', bg: '#1e1b4b', color: '#ffffff', borderRadius: 12 },
-            { id: 'ip3_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '$380M', subContent: 'SAM · Doanh nghiệp vừa & nhỏ tại Việt Nam', bg: '#3730a3', color: '#ffffff', borderRadius: 12 },
-            { id: 'ip3_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '$28M', subContent: 'SOM · Mục tiêu thị phần 36 tháng tới', bg: '#047857', color: '#ffffff', borderRadius: 12 },
-          ],
-        },
-        {
-          id: 'ip4',
-          title: 'Tăng trưởng Thực tế (Traction)',
-          layout: 'kpi',
-          speakerNotes: 'Nhấn mạnh tỷ lệ giữ chân doanh thu ròng NRR và tốc độ tăng trưởng ARR.',
-          elements: [
-            { id: 'ip4_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '03 · Đà Tăng trưởng & Chỉ số Vận hành', fontSize: 28, bold: true, align: 'left' },
-            { id: 'ip4_k1', type: 'kpi', x: 6, y: 30, w: 27, h: 46, content: '3.8x YoY', subContent: 'Tăng trưởng doanh thu định kỳ hàng năm (ARR)', bg: '#1d4ed8', color: '#ffffff', borderRadius: 12 },
-            { id: 'ip4_k2', type: 'kpi', x: 36.5, y: 30, w: 27, h: 46, content: '124% NRR', subContent: 'Tỷ lệ duy trì và mở rộng doanh thu trên mỗi DN', bg: '#059669', color: '#ffffff', borderRadius: 12 },
-            { id: 'ip4_k3', type: 'kpi', x: 67, y: 30, w: 27, h: 46, content: '4.2 Tháng', subContent: 'Thời gian hoàn vốn chi phí thu hút khách hàng (CAC)', bg: '#7c3aed', color: '#ffffff', borderRadius: 12 },
-          ],
-        },
-        {
-          id: 'ip5',
-          title: 'Mô hình Kinh doanh & Lợi thế Cạnh tranh',
-          layout: 'bullets',
-          speakerNotes: 'Trình bày biên lợi nhuận gộp SaaS 84% và rào cản chuyển đổi nhờ kho dữ liệu tập trung.',
-          elements: [
-            { id: 'ip5_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: '04 · Mô hình Kinh doanh & Lợi thế Bền vững', fontSize: 28, bold: true, align: 'left' },
-            { id: 'ip5_b', type: 'bullets', x: 6, y: 26, w: 88, h: 58, content: '4 phân hệ hợp nhất (VinaDoc · VinaSheet · VinaSlide · VinaPDF) trên một tài khoản duy nhất.\nMô hình SaaS linh hoạt theo nhân sự & gói Doanh nghiệp trọn gói xuất hóa đơn VAT.\nBiên lợi nhuận gộp 84% với tỷ lệ chuyển đổi từ dùng thử sang trả phí đạt 21,5%.', fontSize: 18, align: 'left' },
-          ],
-        },
-        {
-          id: 'ip6',
-          title: 'Đề nghị Gọi vốn & Phân bổ Sử dụng',
-          layout: 'title',
-          speakerNotes: 'Chốt rõ quy mô vòng gọi vốn, 18 tháng runway và các mốc cột mốc đạt được trước Series B.',
-          elements: [
-            { id: 'ip6_h', type: 'heading', x: 8, y: 24, w: 84, h: 20, content: '05 · ĐỀ NGHỊ GỌI VỐN $2.5M (RUNWAY 18 THÁNG)', fontSize: 30, bold: true, align: 'center' },
-            { id: 'ip6_s', type: 'text', x: 10, y: 50, w: 80, h: 26, content: '45% Mở rộng Kinh doanh B2B & Kênh Đại lý · 35% Nghiên cứu & Phát triển Sản phẩm · 20% Hạ tầng Bảo mật & CSKH.', fontSize: 18, align: 'center' },
-          ],
-        },
-      ]),
+    categoryLabel: 'Gọi vốn · 9 Slide Series A',
+    title: 'Bộ Slide Gọi vốn Series A Dark Mode Cao cấp (9 Slide)',
+    subtitle: 'Trọn bộ 9 slide chuẩn Quỹ Đầu tư: Khoảng trống thị trường, Kiến trúc 5-in-1, TAM/SAM/SOM, Unit Economics, GTM, Bảng Cạnh tranh & Dự phóng 3 năm',
+    previewImage: RICH_SLIDE_IMAGES.skyline,
+    visualHighlights: '9 Slide Dark Mode · Blur Transition · Dự phóng 3 Năm',
+    buildPayload: () => buildSeriesADarkDeck9(),
+  },
+  {
+    id: 'ws_ppt_product_launch_pro',
+    docType: 'ppt',
+    category: 'marketing',
+    categoryLabel: 'Keynote · 8 Slide Obsidian',
+    title: 'Sự kiện Ra mắt Sản phẩm Keynote Obsidian Gold (8 Slide)',
+    subtitle: 'Phong cách Keynote sân khấu tối giản sang trọng: Tầm nhìn, Hiệu năng 60fps, Demo Sản phẩm, Bảng Nâng cấp & Call-to-Action',
+    previewImage: RICH_SLIDE_IMAGES.workspaceHero,
+    visualHighlights: '8 Slide Obsidian Gold · Zoom Transition · Hoạt ảnh Sân khấu',
+    buildPayload: () => buildProductLaunchObsidianDeck8(),
   },
 ];

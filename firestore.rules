@@ -462,6 +462,31 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidFriendRequest(data) {
+      return data.keys().hasAll(['fromUid', 'fromName', 'fromPhoto', 'toUid', 'toName', 'toPhoto', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['fromUid', 'fromName', 'fromPhoto', 'toUid', 'toName', 'toPhoto', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.fromUid)
+        && isValidId(data.toUid)
+        && data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 100
+        && data.fromPhoto is string && data.fromPhoto.size() <= 500
+        && data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 100
+        && data.toPhoto is string && data.toPhoto.size() <= 500
+        && data.status in ['pending', 'accepted', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSocialReaction(data, parentPostId) {
+      return data.keys().hasAll(['postId', 'targetId', 'userId', 'userName', 'reactionType', 'updatedAt'])
+        && data.keys().hasOnly(['postId', 'targetId', 'userId', 'userName', 'reactionType', 'updatedAt'])
+        && data.postId == parentPostId
+        && isValidId(data.targetId)
+        && isValidId(data.userId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.reactionType in ['like', 'love', 'haha', 'wow', 'sad', 'angry']
+        && data.updatedAt is timestamp;
+    }
+
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
@@ -1005,6 +1030,81 @@ service cloud.firestore {
         allow delete: if isVerified() && isValidId(postId) && isValidId(commentId)
           && (existing().authorId == request.auth.uid || isAdmin());
       }
+
+      match /reactions/{reactionId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(reactionId)
+          && exists(/databases/$(database)/documents/socialPosts/$(postId));
+        allow list: if isSignedIn() && isValidId(postId)
+          && exists(/databases/$(database)/documents/socialPosts/$(postId));
+        allow create: if isVerified()
+          && isValidId(postId)
+          && isValidId(reactionId)
+          && isValidSocialReaction(incoming(), postId)
+          && incoming().userId == request.auth.uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/socialPosts/$(postId));
+        allow update: if isVerified()
+          && isValidId(postId)
+          && isValidId(reactionId)
+          && isValidSocialReaction(incoming(), postId)
+          && existing().userId == request.auth.uid
+          && incoming().postId == existing().postId
+          && incoming().targetId == existing().targetId
+          && incoming().userId == existing().userId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['reactionType', 'userName', 'updatedAt'])
+          && exists(/databases/$(database)/documents/socialPosts/$(postId));
+        allow delete: if isVerified() && isValidId(postId) && isValidId(reactionId)
+          && (existing().userId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // --- Collection: /friendRequests/{reqId} (VinaBook & VinaChat Mutual Friend Requests) ---
+    match /friendRequests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) && (
+        existing().fromUid == request.auth.uid
+        || existing().toUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().fromUid == request.auth.uid
+        || existing().toUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(reqId)
+        && isValidFriendRequest(incoming())
+        && incoming().fromUid == request.auth.uid
+        && incoming().toUid != request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(reqId)
+        && isValidFriendRequest(incoming())
+        && incoming().fromUid == existing().fromUid
+        && incoming().toUid == existing().toUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (
+            existing().toUid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status in ['accepted', 'rejected']
+          )
+          || (
+            existing().fromUid == request.auth.uid
+            && existing().status == 'rejected'
+            && incoming().status == 'pending'
+          )
+          || isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(reqId) && (
+        existing().fromUid == request.auth.uid
+        || existing().toUid == request.auth.uid
+        || isAdmin()
+      );
     }
 
     // --- Collection: /chatMessages/{msgId} (VinaChat Real-Time Community & Direct Messages) ---

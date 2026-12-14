@@ -333,4 +333,24 @@ Truy cập trực tiếp từ thanh điều hướng bên trái (**6 Công ngh�
 - Trước khi hết hạn **7 ngày** (cả tài khoản cục bộ lẫn gói trả phí), thanh nhắc nhẹ sẽ xuất hiện trên giao diện. Khi hết hạn, hộp thoại gia hạn vẫn luôn cho phép **tải xuống toàn bộ dữ liệu `.vinaoffice-backup.json`**, đăng nhập tài khoản Google hoặc gửi biên lai VietQR để tiếp tục sử dụng không mất bất kỳ tài liệu nào.
 
 ---
+
+## 13. Nâng cấp Mới nhất: Ribbon Rê chuột · Đóng Tài liệu · Phân trang VinaDoc · VinaSlide Pro · VinaBook & Mobile Gọn gàng
+
+- **Ribbon Siêu gọn Rê chuột & Ghim Neo (`Ctrl + F1`) + Nút `Đóng tài liệu`**:
+  - Trên **VinaDoc, VinaSheet, VinaSlide**, toàn bộ nội dung Ribbon hiển thị đầy đủ trên thanh gọn gàng. Bấm nút **Thu gọn** (hoặc khi gõ chữ) thanh công cụ sẽ ẩn đi cho khung soạn thảo rộng tối đa; **rê chuột** lên thanh menu sẽ tự sổ nổi để thao tác, bấm biểu tượng **Ghim (Neo)** để giữ cố định khi cần dùng liên tục.
+  - Nút đóng chuyển thành **`Đóng tài liệu`** rõ ràng (đóng đúng tài liệu/tab hiện hành thay vì đóng cả cửa sổ trình duyệt).
+- **VinaDoc Chống tràn Header / Footer khi Dán văn bản**:
+  - Tự động chuẩn hóa đoạn văn khi dán (`Paste`) và ngắt dòng chính xác theo vùng nội dung an toàn của trang A4/A5/Letter, không bao giờ đè lên Tiêu đề đầu trang (Header), Chân trang (Footer) hay ranh giới ngắt trang.
+- **VinaSlide Pro & 7 Bộ mẫu 8–9 Trang Trang trí Đầy đủ Hiệu ứng**:
+  - 8 hiệu ứng chuyển trang mượt 60fps, 8 hoạt ảnh xuất hiện đối tượng + nút **Tự gán hiệu ứng 1 chạm**, 5 điểm kéo co giãn trực tiếp trên sân khấu, thanh thao tác nhanh nổi & phim thu nhỏ sống động.
+  - 7 bộ mẫu 8–9 trang thiết kế hoàn chỉnh (Pitch Deck, Báo cáo Quý, Khóa luận, Chiến lược HĐQT, Proposal Bán hàng, Series A Dark & Ra mắt Sản phẩm Obsidian).
+- **VinaBook & VinaChat Nâng cấp Toàn diện**:
+  - Soạn bài đa định dạng (Đậm, Nghiêng, Gạch chân, Tô sáng, Tiêu đề, Danh sách, Trích dẫn, Mã, 3 phông chữ, 7 nền thẻ màu), bộ chọn **Emoji 4 nhóm** và tối ưu **khoảng cách dòng đơn gọn mắt** (loại bỏ cách dòng đúp).
+  - Quyền riêng tư từng bài (**Công khai · Bạn bè · Chỉ mình tôi**), bấm ảnh mở **trình xem ảnh toàn màn hình có Phóng to/Tải xuống**.
+  - **6 biểu tượng cảm xúc** (`Thích, Yêu thích, Haha, Wow, Buồn, Phẫn nộ`) cho cả **Bài viết lẫn Bình luận**, hỗ trợ **Trả lời bình luận phân luồng (`@Tên`)**.
+  - Hệ thống **Kết bạn 2 chiều** (`Kết bạn → Đồng ý / Từ chối → Bạn bè`) giúp nhắn tin **VinaChat 1-1 lưu trữ cả khi đối phương ngoại tuyến (Offline)**.
+- **Giao diện Mobile Tối ưu**:
+  - Mục **Chế độ dùng nhanh** và **Top 5 Đã ghim** trên điện thoại được thu gọn thành thanh 2 nút bấm gọn gàng, bấm vào mới sổ xuống để ưu tiên hiển thị Tài liệu & VinaDrive ngay tầm mắt.
+
+---
 *Tài liệu hướng dẫn chính thức của hệ sinh thái **VinaOffice AI**.*

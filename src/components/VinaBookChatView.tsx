@@ -1,39 +1,57 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlignCenter,
+  AlignLeft,
+  Bold,
   Check,
   CheckCircle2,
+  Clock,
   Cloud,
   CloudDownload,
   CloudUpload,
+  Code,
+  CornerDownRight,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Film,
   Globe,
   HardDrive,
-  Heart,
+  Heading2,
+  Highlighter,
   Image as ImageIcon,
+  Italic,
   Link2,
+  List,
   Lock,
   MessageCircle,
   MessageSquare,
   Music,
+  Quote,
   RefreshCw,
   Send,
   Share2,
   ShieldCheck,
   Trash2,
+  Underline,
   Upload,
+  UserCheck,
+  UserPlus,
   Users,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import type {
   AppLanguage,
+  FriendRequestItem,
   OfficeDocument,
   PersonalBackupItem,
   SocialCommentItem,
   SocialPostItem,
+  SocialReactionItem,
+  SocialReactionType,
   UserAccountProfile,
   VinaChatMessage,
 } from '../types';
@@ -44,17 +62,44 @@ import {
   deletePersonalAccountBackup,
   deleteSocialPost,
   listPersonalAccountBackups,
+  removeFriendRequest,
+  removeSocialReaction,
+  respondFriendRequest,
   savePersonalAccountBackup,
+  sendFriendRequest,
   sendVinaChatMessage,
+  setSocialReaction,
   subscribeCommunityChatMessages,
   subscribeDirectChatMessages,
+  subscribeFriendRequests,
+  subscribePostReactions,
   subscribeSocialComments,
   subscribeSocialPosts,
   toggleLikeSocialPost,
+  updateSocialPostContent,
 } from '../services/officeStore';
 import { formatFriendlyCloudError } from '../firebase';
 import { buildToolShareUrl, copyToolShareUrl } from '../utils/licenseTrialEngine';
 import { downloadBlob } from '../utils/officeIO';
+import {
+  AUDIENCE_OPTIONS,
+  DEFAULT_VINABOOK_META,
+  encodeCommentReply,
+  encodeVinaBookContent,
+  FacebookReactionButton,
+  normalizeCompactLines,
+  parseCommentReply,
+  parseVinaBookContent,
+  ReactionSummaryBadges,
+  STATUS_CARD_BACKGROUNDS,
+  VinaBookEmojiButton,
+  VinaBookPhotoLightbox,
+  VinaBookRichText,
+  type LightboxPhotoPayload,
+  type VinaBookAlign,
+  type VinaBookAudience,
+  type VinaBookFont,
+} from './VinaBookRichHelpers';
 
 interface OnlinePresenceUser {
   clientId: string;
@@ -92,6 +137,27 @@ const POST_CATEGORIES: { id: SocialPostItem['category']; labelVi: string }[] = [
   { id: 'announcement', labelVi: 'Thông báo' },
 ];
 
+const PRIVATE_POSTS_STORAGE_PREFIX = 'vinaoffice_private_posts_';
+
+function loadPrivatePosts(uid: string): SocialPostItem[] {
+  try {
+    const raw = localStorage.getItem(`${PRIVATE_POSTS_STORAGE_PREFIX}${uid}`);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SocialPostItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function savePrivatePosts(uid: string, list: SocialPostItem[]): void {
+  try {
+    localStorage.setItem(`${PRIVATE_POSTS_STORAGE_PREFIX}${uid}`, JSON.stringify(list.slice(0, 60)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 async function compressUploadImage(file: File, maxBytes = 280_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -100,7 +166,7 @@ async function compressUploadImage(file: File, maxBytes = 280_000): Promise<stri
       const img = new Image();
       img.onerror = () => reject(new Error('Định dạng ảnh không hợp lệ.'));
       img.onload = () => {
-        const maxDim = 1080;
+        const maxDim = 1280;
         let w = img.width;
         let h = img.height;
         if (w > maxDim || h > maxDim) {
@@ -117,7 +183,7 @@ async function compressUploadImage(file: File, maxBytes = 280_000): Promise<stri
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        let q = 0.8;
+        let q = 0.82;
         let dataUrl = canvas.toDataURL('image/jpeg', q);
         while (dataUrl.length > maxBytes && q > 0.35) {
           q -= 0.1;
@@ -146,91 +212,639 @@ function getYoutubeEmbedUrl(rawUrl: string): string | null {
   return null;
 }
 
+/* ============================================================================
+ * Post Comments Box: Threaded Replies + Facebook 6 Reactions on Every Comment
+ * ========================================================================== */
+
 const PostCommentsBox: React.FC<{
   post: SocialPostItem;
   user: User | null;
+  reactions: SocialReactionItem[];
+  onReactComment: (commentId: string, type: SocialReactionType | null) => Promise<void>;
   onSignIn: () => void;
-}> = ({ post, user, onSignIn }) => {
+}> = ({ post, user, reactions, onReactComment, onSignIn }) => {
   const [comments, setComments] = useState<SocialCommentItem[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<{ rootId: string; authorName: string } | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const unsub = subscribeSocialComments(post.id, setComments);
     return () => unsub();
   }, [post.id]);
 
+  // Group comments into roots + nested replies
+  const { rootComments, repliesByRoot } = useMemo(() => {
+    const parsedList = comments.map((c) => ({
+      item: c,
+      parsed: parseCommentReply(c.text),
+    }));
+    const idSet = new Set(comments.map((c) => c.id));
+    const roots: typeof parsedList = [];
+    const repliesMap = new Map<string, typeof parsedList>();
+
+    for (const entry of parsedList) {
+      const pid = entry.parsed.parentId;
+      if (pid && idSet.has(pid)) {
+        const arr = repliesMap.get(pid) || [];
+        arr.push(entry);
+        repliesMap.set(pid, arr);
+      } else {
+        roots.push(entry);
+      }
+    }
+    return { rootComments: roots, repliesByRoot: repliesMap };
+  }, [comments]);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !draft.trim()) return;
     setSending(true);
     try {
-      await addSocialComment(user, post, draft.trim());
+      const payload = replyTarget
+        ? encodeCommentReply(replyTarget.rootId, replyTarget.authorName, draft.trim())
+        : draft.trim();
+      await addSocialComment(user, post, payload);
       setDraft('');
+      setReplyTarget(null);
     } finally {
       setSending(false);
     }
   };
 
+  const renderSingleComment = (
+    c: SocialCommentItem,
+    parsedText: string,
+    replyAuthorTag: string | null,
+    rootIdForReply: string,
+    isReply: boolean
+  ) => {
+    const cReactions = reactions.filter((r) => r.targetId === c.id);
+    const myReaction = user
+      ? cReactions.find((r) => r.userId === user.uid)?.reactionType || null
+      : null;
+
+    return (
+      <div key={c.id} className="flex items-start gap-2 text-xs">
+        {c.authorPhoto ? (
+          <img
+            src={c.authorPhoto}
+            alt={c.authorName}
+            className={`${isReply ? 'w-5 h-5' : 'w-6 h-6'} rounded-full object-cover shrink-0 mt-0.5`}
+          />
+        ) : (
+          <div
+            className={`${
+              isReply ? 'w-5 h-5 text-[9px]' : 'w-6 h-6 text-[10px]'
+            } rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold flex items-center justify-center shrink-0 mt-0.5`}
+          >
+            {c.authorName.slice(0, 1).toUpperCase()}
+          </div>
+        )}
+        <div className="flex-1 min-w-0">
+          <div className="relative inline-block max-w-full rounded-2xl bg-slate-100 dark:bg-slate-800/85 px-3 py-1.5">
+            <div className="font-bold text-slate-900 dark:text-slate-100 text-[11px] leading-snug">
+              {c.authorName}
+            </div>
+            <p className="text-slate-700 dark:text-slate-200 leading-[1.38] whitespace-pre-wrap break-words mt-0.5">
+              {replyAuthorTag && (
+                <span className="inline-block mr-1 px-1.5 py-0 rounded bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 font-semibold text-[11px]">
+                  @{replyAuthorTag}
+                </span>
+              )}
+              {parsedText}
+            </p>
+            {cReactions.length > 0 && (
+              <div className="absolute -bottom-2.5 right-2">
+                <ReactionSummaryBadges reactions={cReactions} compact />
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 mt-1 pl-2 text-[11px] text-slate-500 dark:text-slate-400">
+            <FacebookReactionButton
+              size="xs"
+              currentReaction={myReaction}
+              onSelect={(type) => {
+                if (!user) {
+                  onSignIn();
+                  return;
+                }
+                void onReactComment(c.id, type);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  onSignIn();
+                  return;
+                }
+                setReplyTarget({ rootId: rootIdForReply, authorName: c.authorName });
+                window.setTimeout(() => inputRef.current?.focus(), 40);
+              }}
+              className="font-bold hover:underline hover:text-blue-600 dark:hover:text-blue-400"
+            >
+              Trả lời
+            </button>
+            <span className="text-[10px] text-slate-400">
+              {new Date(c.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-      {comments.length === 0 ? (
+    <div className="pt-3 mt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+      {rootComments.length === 0 ? (
         <div className="text-[11px] text-slate-400">Chưa có bình luận nào. Hãy là người đầu tiên trao đổi!</div>
       ) : (
-        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-          {comments.map((c) => (
-            <div key={c.id} className="flex items-start gap-2 text-xs">
-              {c.authorPhoto ? (
-                <img src={c.authorPhoto} alt={c.authorName} className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5" />
-              ) : (
-                <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
-                  {c.authorName.slice(0, 1).toUpperCase()}
-                </div>
-              )}
-              <div className="flex-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-slate-800 dark:text-slate-100 text-[11px]">{c.authorName}</span>
-                  <span className="text-[10px] text-slate-400">
-                    {new Date(c.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-                <p className="text-slate-700 dark:text-slate-300 mt-0.5 whitespace-pre-wrap break-words">{c.text}</p>
+        <div className="space-y-3 max-h-72 overflow-y-auto pr-1 pt-1">
+          {rootComments.map(({ item, parsed }) => {
+            const replies = repliesByRoot.get(item.id) || [];
+            return (
+              <div key={item.id} className="space-y-2">
+                {renderSingleComment(item, parsed.text, parsed.parentAuthor, item.id, false)}
+                {replies.length > 0 && (
+                  <div className="ml-6 pl-3 border-l-2 border-slate-200 dark:border-slate-700 space-y-2">
+                    {replies.map((rep) =>
+                      renderSingleComment(
+                        rep.item,
+                        rep.parsed.text,
+                        rep.parsed.parentAuthor,
+                        item.id,
+                        true
+                      )
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {user ? (
-        <form onSubmit={(e) => void handleSend(e)} className="flex items-center gap-2">
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            maxLength={1500}
-            placeholder="Viết bình luận..."
-            className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
-          />
-          <button
-            type="submit"
-            disabled={sending || !draft.trim()}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>Gửi</span>
-          </button>
-        </form>
+        <div className="space-y-1.5 pt-1">
+          {replyTarget && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-900 text-[11px] text-blue-700 dark:text-blue-300">
+              <span className="inline-flex items-center gap-1 truncate">
+                <CornerDownRight className="w-3 h-3 shrink-0" />
+                <span>
+                  Đang trả lời <strong>@{replyTarget.authorName}</strong>
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setReplyTarget(null)}
+                className="p-0.5 rounded hover:bg-blue-100 dark:hover:bg-blue-900"
+                title="Hủy trả lời"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          <form onSubmit={(e) => void handleSend(e)} className="flex items-center gap-1.5">
+            <input
+              ref={inputRef}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              maxLength={1400}
+              placeholder={
+                replyTarget
+                  ? `Trả lời @${replyTarget.authorName}...`
+                  : 'Viết bình luận...'
+              }
+              className="flex-1 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+            <VinaBookEmojiButton
+              size="xs"
+              position="top"
+              align="right"
+              title="Chèn Emoji bình luận"
+              onSelect={(em) => setDraft((prev) => `${prev}${em}`)}
+            />
+            <button
+              type="submit"
+              disabled={sending || !draft.trim()}
+              className="px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1"
+            >
+              <Send className="w-3 h-3" />
+              <span>Gửi</span>
+            </button>
+          </form>
+        </div>
       ) : (
         <button
           type="button"
           onClick={onSignIn}
           className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
         >
-          Đăng nhập Google để bình luận →
+          Đăng nhập Google để thả cảm xúc & bình luận →
         </button>
       )}
     </div>
   );
 };
+
+/* ============================================================================
+ * Single Post Card (Subscribes to Reactions for Post + All Its Comments)
+ * ========================================================================== */
+
+type FriendRelStatus = 'friends' | 'pending_out' | 'pending_in' | 'none';
+
+const VinaBookPostCard: React.FC<{
+  post: SocialPostItem;
+  isPrivateLocal: boolean;
+  user: User | null;
+  highlighted: boolean;
+  commentsOpen: boolean;
+  friendStatus: FriendRelStatus;
+  friendReqId?: string;
+  onToggleComments: () => void;
+  onOpenLightbox: (payload: LightboxPhotoPayload) => void;
+  onStartDm: (target: { uid: string; name: string; avatar?: string }) => void;
+  onSendFriendReq: (target: { uid: string; name: string; photo?: string }) => void;
+  onRespondFriendReq: (reqId: string, status: 'accepted' | 'rejected') => void;
+  onCancelFriendReq: (reqId: string) => void;
+  onChangeAudience: (post: SocialPostItem, isPrivateLocal: boolean, nextAudience: VinaBookAudience) => void;
+  onDeletePost: (post: SocialPostItem, isPrivateLocal: boolean) => void;
+  onSharePost: (postId: string) => void;
+  onSignIn: () => void;
+  onNotify: (msg: string) => void;
+}> = ({
+  post,
+  isPrivateLocal,
+  user,
+  highlighted,
+  commentsOpen,
+  friendStatus,
+  friendReqId,
+  onToggleComments,
+  onOpenLightbox,
+  onStartDm,
+  onSendFriendReq,
+  onRespondFriendReq,
+  onCancelFriendReq,
+  onChangeAudience,
+  onDeletePost,
+  onSharePost,
+  onSignIn,
+  onNotify,
+}) => {
+  const { meta, body } = useMemo(() => parseVinaBookContent(post.content), [post.content]);
+  const [reactions, setReactions] = useState<SocialReactionItem[]>([]);
+  const [localPrivateReaction, setLocalPrivateReaction] = useState<SocialReactionType | null>(null);
+
+  useEffect(() => {
+    if (isPrivateLocal) return;
+    const unsub = subscribePostReactions(post.id, setReactions);
+    return () => unsub();
+  }, [post.id, isPrivateLocal]);
+
+  const postReactions = useMemo(
+    () => reactions.filter((r) => r.targetId === 'post'),
+    [reactions]
+  );
+
+  const myPostReaction: SocialReactionType | null = useMemo(() => {
+    if (isPrivateLocal) return localPrivateReaction;
+    if (!user) return null;
+    const found = postReactions.find((r) => r.userId === user.uid);
+    if (found) return found.reactionType;
+    return post.likedByUids.includes(user.uid) ? 'like' : null;
+  }, [isPrivateLocal, localPrivateReaction, user, postReactions, post.likedByUids]);
+
+  const handleReactTarget = async (targetId: string, nextType: SocialReactionType | null) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    if (isPrivateLocal) {
+      if (targetId === 'post') setLocalPrivateReaction(nextType);
+      return;
+    }
+    try {
+      if (nextType) {
+        await setSocialReaction(user, post.id, targetId, nextType);
+        if (targetId === 'post' && !post.likedByUids.includes(user.uid)) {
+          await toggleLikeSocialPost(user, post).catch(() => {});
+        }
+      } else {
+        await removeSocialReaction(user, post.id, targetId);
+        if (targetId === 'post' && post.likedByUids.includes(user.uid)) {
+          await toggleLikeSocialPost(user, post).catch(() => {});
+        }
+      }
+    } catch (err) {
+      onNotify(formatFriendlyCloudError(err, 'vi'));
+    }
+  };
+
+  const isMine = user?.uid === post.authorId || isPrivateLocal;
+  const ytEmbed = post.mediaType === 'video_link' && post.mediaUrl ? getYoutubeEmbedUrl(post.mediaUrl) : null;
+  const imgSrc = post.mediaDataUrl || post.mediaUrl;
+  const effectiveAudience: VinaBookAudience = isPrivateLocal ? 'private' : meta.audience;
+  const AudienceMeta = AUDIENCE_OPTIONS.find((a) => a.id === effectiveAudience) || AUDIENCE_OPTIONS[0];
+  const AudienceIcon = AudienceMeta.Icon;
+
+  const syntheticPrivateReactions: SocialReactionItem[] =
+    isPrivateLocal && localPrivateReaction
+      ? [
+          {
+            id: 'local_me',
+            postId: post.id,
+            targetId: 'post',
+            userId: user?.uid || 'me',
+            userName: user?.displayName || 'Bạn',
+            reactionType: localPrivateReaction,
+            updatedAt: Date.now(),
+          },
+        ]
+      : postReactions;
+
+  return (
+    <article
+      className={`rounded-2xl bg-white dark:bg-slate-900 border p-4 space-y-2.5 ${
+        highlighted
+          ? 'border-blue-400 ring-2 ring-blue-500/20'
+          : 'border-slate-200 dark:border-slate-800'
+      }`}
+    >
+      {/* Author + Audience + Friend/DM Controls */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {post.authorPhoto ? (
+            <img
+              src={post.authorPhoto}
+              alt={post.authorName}
+              className="w-9 h-9 rounded-full object-cover shrink-0"
+            />
+          ) : (
+            <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0">
+              {post.authorName.slice(0, 1).toUpperCase()}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                {post.authorName}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                {POST_CATEGORIES.find((c) => c.id === post.category)?.labelVi || 'Chia sẻ'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5 flex-wrap">
+              <span>{new Date(post.createdAt).toLocaleString('vi-VN')}</span>
+              <span>·</span>
+              {isMine ? (
+                <select
+                  value={effectiveAudience}
+                  onChange={(e) =>
+                    onChangeAudience(post, isPrivateLocal, e.target.value as VinaBookAudience)
+                  }
+                  className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded px-1.5 py-0.5 text-[10px] font-semibold border border-slate-200 dark:border-slate-700 cursor-pointer"
+                  title="Đổi quyền riêng tư bài viết"
+                >
+                  <option value="public">🌐 Công khai</option>
+                  <option value="friends">👥 Bạn bè</option>
+                  <option value="private">🔒 Chỉ mình tôi</option>
+                </select>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400 font-medium">
+                  <AudienceIcon className="w-3 h-3" />
+                  <span>{AudienceMeta.label}</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+          {!isMine && (
+            <>
+              {friendStatus === 'none' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSendFriendReq({
+                      uid: post.authorId,
+                      name: post.authorName,
+                      photo: post.authorPhoto,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold hover:bg-blue-100"
+                  title="Gửi lời mời kết bạn để nhắn tin kể cả khi offline"
+                >
+                  <UserPlus className="w-3 h-3" />
+                  <span>Kết bạn</span>
+                </button>
+              )}
+              {friendStatus === 'pending_out' && friendReqId && (
+                <button
+                  type="button"
+                  onClick={() => onCancelFriendReq(friendReqId)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[11px] font-semibold hover:bg-amber-100"
+                  title="Nhấn để hủy lời mời kết bạn"
+                >
+                  <Clock className="w-3 h-3" />
+                  <span>Đã gửi</span>
+                </button>
+              )}
+              {friendStatus === 'pending_in' && friendReqId && (
+                <button
+                  type="button"
+                  onClick={() => onRespondFriendReq(friendReqId, 'accepted')}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold"
+                >
+                  <Check className="w-3 h-3" />
+                  <span>Đồng ý KB</span>
+                </button>
+              )}
+              {friendStatus === 'friends' && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                  <UserCheck className="w-3 h-3" />
+                  <span>Bạn bè</span>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  onStartDm({
+                    uid: post.authorId,
+                    name: post.authorName,
+                    avatar: post.authorPhoto,
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:text-blue-700"
+              >
+                <MessageCircle className="w-3 h-3" />
+                <span>Nhắn tin</span>
+              </button>
+            </>
+          )}
+          {isMine && (
+            <button
+              type="button"
+              onClick={() => onDeletePost(post, isPrivateLocal)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+              title="Xóa bài đăng"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Rich Post Content — Tight Single-Line Rhythm (No Double Spacing) */}
+      {body && <VinaBookRichText body={body} meta={meta} />}
+
+      {/* Clickable Facebook-Style Photo Viewer */}
+      {post.mediaType === 'image' && imgSrc && (
+        <button
+          type="button"
+          onClick={() =>
+            onOpenLightbox({
+              src: imgSrc,
+              caption: post.mediaCaption || body.slice(0, 180),
+              authorName: post.authorName,
+              authorPhoto: post.authorPhoto,
+              createdAt: post.createdAt,
+            })
+          }
+          className="group relative block w-full rounded-xl overflow-hidden border border-slate-100 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 text-left focus:outline-none focus:ring-2 focus:ring-blue-500"
+          title="Nhấn để xem ảnh phóng to"
+        >
+          <img
+            src={imgSrc}
+            alt={post.mediaCaption || 'Ảnh VinaBook'}
+            className="max-h-[420px] w-full object-contain transition-transform duration-200 group-hover:scale-[1.01]"
+          />
+          <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold">
+            <ZoomIn className="w-3.5 h-3.5" />
+            <span>Xem ảnh lớn</span>
+          </span>
+        </button>
+      )}
+
+      {post.mediaType === 'video_link' && post.mediaUrl && (
+        ytEmbed ? (
+          <div className="aspect-video rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
+            <iframe
+              src={ytEmbed}
+              title={post.mediaCaption || 'Video VinaBook'}
+              className="w-full h-full"
+              allowFullScreen
+            />
+          </div>
+        ) : (
+          <video
+            controls
+            src={post.mediaUrl}
+            className="w-full max-h-96 rounded-xl border border-slate-200 dark:border-slate-800 bg-black"
+          />
+        )
+      )}
+
+      {post.mediaType === 'audio_link' && post.mediaUrl && (
+        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+          {post.mediaCaption && (
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{post.mediaCaption}</div>
+          )}
+          <audio controls src={post.mediaUrl} className="w-full" />
+        </div>
+      )}
+
+      {post.mediaType === 'doc_link' && post.mediaUrl && (
+        <a
+          href={post.mediaUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <FileText className="w-4 h-4 shrink-0" />
+            <span className="truncate">{post.mediaCaption || post.mediaUrl}</span>
+          </span>
+          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+        </a>
+      )}
+
+      {/* Reaction Summary Strip */}
+      {(syntheticPrivateReactions.length > 0 || post.likesCount > 0 || post.commentsCount > 0) && (
+        <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+          <div>
+            <ReactionSummaryBadges
+              reactions={syntheticPrivateReactions}
+              legacyLikeCount={isPrivateLocal ? 0 : post.likesCount}
+            />
+          </div>
+          {!isPrivateLocal && post.commentsCount > 0 && (
+            <button
+              type="button"
+              onClick={onToggleComments}
+              className="hover:underline"
+            >
+              {post.commentsCount} bình luận
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Actions Row */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+        <div className="flex items-center gap-1.5">
+          <FacebookReactionButton
+            currentReaction={myPostReaction}
+            onSelect={(type) => void handleReactTarget('post', type)}
+          />
+          {!isPrivateLocal && (
+            <button
+              type="button"
+              onClick={onToggleComments}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>Bình luận</span>
+            </button>
+          )}
+        </div>
+        {!isPrivateLocal ? (
+          <button
+            type="button"
+            onClick={() => onSharePost(post.id)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Chia sẻ</span>
+          </button>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-medium">
+            <Lock className="w-3 h-3" />
+            <span>Chỉ mình tôi</span>
+          </span>
+        )}
+      </div>
+
+      {!isPrivateLocal && commentsOpen && (
+        <PostCommentsBox
+          post={post}
+          user={user}
+          reactions={reactions}
+          onReactComment={(cid, type) => handleReactTarget(cid, type)}
+          onSignIn={onSignIn}
+        />
+      )}
+    </article>
+  );
+};
+
+/* ============================================================================
+ * Main VinaBook & VinaChat View
+ * ========================================================================== */
 
 export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   user,
@@ -247,12 +861,22 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   const isVi = lang === 'vi';
   const [activeTab, setActiveTab] = useState<'feed' | 'chat' | 'backup'>(initialTab);
   const [toast, setToast] = useState('');
+  const [lightboxPhoto, setLightboxPhoto] = useState<LightboxPhotoPayload | null>(null);
 
-  // ---- TAB 1: VINABOOK SOCIAL FEED ----
+  // ---- TAB 1: VINABOOK SOCIAL FEED + RICH COMPOSER ----
   const [posts, setPosts] = useState<SocialPostItem[]>([]);
+  const [privatePosts, setPrivatePosts] = useState<SocialPostItem[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<'all' | SocialPostItem['category']>('all');
+  const [audienceFilter, setAudienceFilter] = useState<'all' | VinaBookAudience>('all');
+
   const [postContent, setPostContent] = useState('');
   const [postCategory, setPostCategory] = useState<SocialPostItem['category']>('general');
+  const [postAudience, setPostAudience] = useState<VinaBookAudience>('public');
+  const [postBg, setPostBg] = useState<string>('none');
+  const [postFont, setPostFont] = useState<VinaBookFont>('sans');
+  const [postAlign, setPostAlign] = useState<VinaBookAlign>('left');
+  const [showPreview, setShowPreview] = useState(false);
+
   const [mediaType, setMediaType] = useState<SocialPostItem['mediaType']>('none');
   const [mediaUrl, setMediaUrl] = useState('');
   const [mediaDataUrl, setMediaDataUrl] = useState('');
@@ -262,8 +886,12 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     initialPostId ? { [initialPostId]: true } : {}
   );
   const postImageInputRef = useRef<HTMLInputElement | null>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // ---- TAB 2: VINACHAT REALTIME ----
+  // ---- MUTUAL FRIEND REQUESTS (/friendRequests) ----
+  const [friendRequests, setFriendRequests] = useState<FriendRequestItem[]>([]);
+
+  // ---- TAB 2: VINACHAT REALTIME + OFFLINE FRIEND DM ----
   const [chatRoomMode, setChatRoomMode] = useState<'community' | 'dm'>('community');
   const [communityRoomId, setCommunityRoomId] = useState<string>('community_general');
   const [dmTarget, setDmTarget] = useState<{ uid: string; name: string; avatar?: string } | null>(null);
@@ -290,6 +918,15 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     setActiveTab(initialTab);
   }, [initialTab]);
 
+  // Load owner-isolated private local posts
+  useEffect(() => {
+    if (!user) {
+      setPrivatePosts([]);
+      return;
+    }
+    setPrivatePosts(loadPrivatePosts(user.uid));
+  }, [user]);
+
   // Subscribe to VinaBook posts in real time
   useEffect(() => {
     const unsub = subscribeSocialPosts(
@@ -298,6 +935,20 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     );
     return () => unsub();
   }, [lang]);
+
+  // Subscribe to Mutual Friend Requests in real time
+  useEffect(() => {
+    if (!user) {
+      setFriendRequests([]);
+      return;
+    }
+    const unsub = subscribeFriendRequests(
+      user.uid,
+      (items) => setFriendRequests(items),
+      (err) => notify(formatFriendlyCloudError(err, lang))
+    );
+    return () => unsub();
+  }, [user, lang]);
 
   // Real-time WebSocket online presence for VinaChat (/ws/collab room: vinachat:global)
   useEffect(() => {
@@ -348,7 +999,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     };
   }, [user]);
 
-  // Subscribe to active VinaChat room (Community OR Direct 1-1 DM)
+  // Subscribe to active VinaChat room (Community OR Direct 1-1 DM — works offline too!)
   useEffect(() => {
     if (chatRoomMode === 'dm') {
       if (!user || !dmTarget) {
@@ -400,7 +1051,54 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     }
   }, [activeTab, user]);
 
-  // Known directory of real users seen in posts or online presence (for starting 1-1 DM)
+  // ---- FRIEND RELATIONSHIP COMPUTATIONS ----
+  const onlineUidSet = useMemo(() => new Set(onlineUsers.map((u) => u.userId)), [onlineUsers]);
+
+  const incomingFriendRequests = useMemo(() => {
+    if (!user) return [];
+    return friendRequests.filter((r) => r.status === 'pending' && r.toUid === user.uid);
+  }, [friendRequests, user]);
+
+  const acceptedFriends = useMemo(() => {
+    if (!user) return [];
+    return friendRequests
+      .filter((r) => r.status === 'accepted')
+      .map((r) => {
+        const isSender = r.fromUid === user.uid;
+        const uid = isSender ? r.toUid : r.fromUid;
+        const name = isSender ? r.toName : r.fromName;
+        const avatar = isSender ? r.toPhoto : r.fromPhoto;
+        return {
+          reqId: r.id,
+          uid,
+          name,
+          avatar,
+          online: onlineUidSet.has(uid),
+        };
+      });
+  }, [friendRequests, user, onlineUidSet]);
+
+  const acceptedFriendUidSet = useMemo(
+    () => new Set(acceptedFriends.map((f) => f.uid)),
+    [acceptedFriends]
+  );
+
+  const getFriendRelation = (
+    targetUid: string
+  ): { status: FriendRelStatus; reqId?: string } => {
+    if (!user || !targetUid || targetUid === user.uid) return { status: 'none' };
+    const found = friendRequests.find(
+      (r) =>
+        (r.fromUid === user.uid && r.toUid === targetUid) ||
+        (r.toUid === user.uid && r.fromUid === targetUid)
+    );
+    if (!found || found.status === 'rejected') return { status: 'none' };
+    if (found.status === 'accepted') return { status: 'friends', reqId: found.id };
+    if (found.fromUid === user.uid) return { status: 'pending_out', reqId: found.id };
+    return { status: 'pending_in', reqId: found.id };
+  };
+
+  // Known directory of real users (excluding already-accepted friends so lists stay crisp)
   const knownMembers = useMemo(() => {
     const map = new Map<string, { uid: string; name: string; avatar?: string; online: boolean }>();
     onlineUsers.forEach((u) => {
@@ -416,16 +1114,96 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     return Array.from(map.values());
   }, [onlineUsers, posts, user]);
 
-  const visiblePosts = useMemo(() => {
-    const list = categoryFilter === 'all' ? posts : posts.filter((p) => p.category === categoryFilter);
+  // Combined visible posts with audience privacy enforcement
+  const visibleFeedEntries = useMemo(() => {
+    const cloudEntries = posts
+      .map((p) => ({ post: p, isPrivateLocal: false, meta: parseVinaBookContent(p.content).meta }))
+      .filter(({ post, meta }) => {
+        if (meta.audience === 'public') return true;
+        if (meta.audience === 'friends') {
+          if (!user) return false;
+          return post.authorId === user.uid || acceptedFriendUidSet.has(post.authorId);
+        }
+        // Private posts stored in cloud (legacy/edge) only visible to owner
+        return user?.uid === post.authorId;
+      });
+
+    const localEntries = privatePosts.map((p) => ({
+      post: p,
+      isPrivateLocal: true,
+      meta: { ...parseVinaBookContent(p.content).meta, audience: 'private' as VinaBookAudience },
+    }));
+
+    let merged = [...localEntries, ...cloudEntries].sort(
+      (a, b) => b.post.createdAt - a.post.createdAt
+    );
+
+    if (audienceFilter !== 'all') {
+      merged = merged.filter((e) => e.meta.audience === audienceFilter);
+    }
+    if (categoryFilter !== 'all') {
+      merged = merged.filter((e) => e.post.category === categoryFilter);
+    }
     if (initialPostId) {
-      const highlighted = list.find((p) => p.id === initialPostId);
-      if (highlighted) {
-        return [highlighted, ...list.filter((p) => p.id !== initialPostId)];
+      const idx = merged.findIndex((e) => e.post.id === initialPostId);
+      if (idx > 0) {
+        const [hl] = merged.splice(idx, 1);
+        merged.unshift(hl);
       }
     }
-    return list;
-  }, [posts, categoryFilter, initialPostId]);
+    return merged;
+  }, [posts, privatePosts, user, acceptedFriendUidSet, audienceFilter, categoryFilter, initialPostId]);
+
+  // ---- COMPOSER FORMATTING HELPERS ----
+  const applyTextFormat = (prefix: string, suffix = '', linePrefix = false) => {
+    const ta = composerTextareaRef.current;
+    if (!ta) {
+      setPostContent((prev) => `${prev}${prefix}${suffix}`);
+      return;
+    }
+    const start = ta.selectionStart ?? postContent.length;
+    const end = ta.selectionEnd ?? postContent.length;
+    const selected = postContent.slice(start, end);
+    let nextValue = '';
+    let nextCursor = start;
+
+    if (linePrefix) {
+      const target = selected || 'Nội dung';
+      const formatted = target
+        .split('\n')
+        .map((ln) => (ln.startsWith(prefix) ? ln : `${prefix}${ln}`))
+        .join('\n');
+      nextValue = postContent.slice(0, start) + formatted + postContent.slice(end);
+      nextCursor = start + formatted.length;
+    } else {
+      const inner = selected || 'chữ nổi bật';
+      nextValue = postContent.slice(0, start) + prefix + inner + suffix + postContent.slice(end);
+      nextCursor = start + prefix.length + inner.length;
+    }
+
+    setPostContent(nextValue);
+    window.setTimeout(() => {
+      ta.focus();
+      ta.setSelectionRange(nextCursor, nextCursor);
+    }, 10);
+  };
+
+  const insertComposerEmoji = (emoji: string) => {
+    const ta = composerTextareaRef.current;
+    if (!ta) {
+      setPostContent((prev) => `${prev}${emoji}`);
+      return;
+    }
+    const start = ta.selectionStart ?? postContent.length;
+    const end = ta.selectionEnd ?? postContent.length;
+    const nextValue = postContent.slice(0, start) + emoji + postContent.slice(end);
+    setPostContent(nextValue);
+    window.setTimeout(() => {
+      ta.focus();
+      const pos = start + emoji.length;
+      ta.setSelectionRange(pos, pos);
+    }, 10);
+  };
 
   // ---- HANDLERS ----
   const handlePostImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -437,6 +1215,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       setMediaDataUrl(compressed);
       setMediaUrl('');
       setMediaCaption(file.name);
+      setPostBg('none');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Không thể nén ảnh.');
     }
@@ -450,26 +1229,69 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       return;
     }
     const hasMedia = mediaType === 'image' ? Boolean(mediaDataUrl) : Boolean(mediaUrl.trim());
-    if (!postContent.trim() && !hasMedia) {
+    const cleanText = normalizeCompactLines(postContent);
+    if (!cleanText && !hasMedia) {
       notify('Vui lòng nhập nội dung hoặc đính kèm ảnh/media.');
       return;
     }
+
+    const encodedContent = encodeVinaBookContent(
+      {
+        audience: postAudience,
+        bg: hasMedia ? 'none' : postBg,
+        font: postFont,
+        align: postAlign,
+      },
+      cleanText
+    );
+
     setPosting(true);
     try {
-      await createSocialPost(user, {
-        content: postContent.trim(),
-        category: postCategory,
-        mediaType: hasMedia ? mediaType : 'none',
-        mediaUrl: mediaType !== 'image' ? mediaUrl.trim() : '',
-        mediaDataUrl: mediaType === 'image' ? mediaDataUrl : '',
-        mediaCaption: mediaCaption.trim(),
-      });
+      if (postAudience === 'private') {
+        const localItem: SocialPostItem = {
+          id: `priv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          authorId: user.uid,
+          authorName: user.displayName || user.email || 'Bạn',
+          authorPhoto: user.photoURL || '',
+          category: postCategory,
+          content: encodedContent,
+          mediaType: hasMedia ? mediaType : 'none',
+          mediaUrl: mediaType !== 'image' ? mediaUrl.trim() : '',
+          mediaDataUrl: mediaType === 'image' ? mediaDataUrl : '',
+          mediaCaption: mediaCaption.trim(),
+          likesCount: 0,
+          likedByUids: [],
+          commentsCount: 0,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+        const nextList = [localItem, ...privatePosts];
+        setPrivatePosts(nextList);
+        savePrivatePosts(user.uid, nextList);
+        notify('Đã lưu bài viết ở chế độ riêng tư (Chỉ mình tôi)!');
+      } else {
+        await createSocialPost(user, {
+          content: encodedContent,
+          category: postCategory,
+          mediaType: hasMedia ? mediaType : 'none',
+          mediaUrl: mediaType !== 'image' ? mediaUrl.trim() : '',
+          mediaDataUrl: mediaType === 'image' ? mediaDataUrl : '',
+          mediaCaption: mediaCaption.trim(),
+        });
+        notify(
+          postAudience === 'friends'
+            ? 'Đã đăng bài viết dành riêng cho Bạn bè trên VinaBook!'
+            : 'Đã đăng bài Công khai lên cộng đồng VinaBook!'
+        );
+      }
+
       setPostContent('');
       setMediaType('none');
       setMediaUrl('');
       setMediaDataUrl('');
       setMediaCaption('');
-      notify('Đã đăng bài lên cộng đồng VinaBook!');
+      setPostBg('none');
+      setShowPreview(false);
     } catch (err) {
       notify(formatFriendlyCloudError(err, lang));
     } finally {
@@ -477,21 +1299,60 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     }
   };
 
-  const handleLikePost = async (post: SocialPostItem) => {
-    if (!user) {
-      onSignIn();
-      return;
-    }
+  const handleChangePostAudience = async (
+    post: SocialPostItem,
+    isPrivateLocal: boolean,
+    nextAudience: VinaBookAudience
+  ) => {
+    if (!user) return;
+    const { meta, body } = parseVinaBookContent(post.content);
+    const updatedContent = encodeVinaBookContent({ ...meta, audience: nextAudience }, body);
+
     try {
-      await toggleLikeSocialPost(user, post);
+      if (isPrivateLocal && nextAudience !== 'private') {
+        await createSocialPost(user, {
+          content: updatedContent,
+          category: post.category,
+          mediaType: post.mediaType,
+          mediaUrl: post.mediaUrl,
+          mediaDataUrl: post.mediaDataUrl,
+          mediaCaption: post.mediaCaption,
+        });
+        const remaining = privatePosts.filter((p) => p.id !== post.id);
+        setPrivatePosts(remaining);
+        savePrivatePosts(user.uid, remaining);
+        notify(`Đã chuyển bài viết sang chế độ ${nextAudience === 'friends' ? 'Bạn bè' : 'Công khai'}!`);
+      } else if (!isPrivateLocal && nextAudience === 'private') {
+        const localCopy: SocialPostItem = {
+          ...post,
+          id: `priv_${Date.now()}`,
+          content: updatedContent,
+          updatedAt: Date.now(),
+        };
+        const nextPrivate = [localCopy, ...privatePosts];
+        setPrivatePosts(nextPrivate);
+        savePrivatePosts(user.uid, nextPrivate);
+        await deleteSocialPost(post.id);
+        notify('Đã chuyển bài viết sang chế độ riêng tư (Chỉ mình tôi)!');
+      } else if (!isPrivateLocal) {
+        await updateSocialPostContent(post.id, updatedContent);
+        notify(`Đã cập nhật quyền riêng tư: ${nextAudience === 'friends' ? 'Bạn bè' : 'Công khai'}!`);
+      }
     } catch (err) {
       notify(formatFriendlyCloudError(err, lang));
     }
   };
 
-  const handleDeletePost = async (postId: string) => {
+  const handleDeletePost = async (post: SocialPostItem, isPrivateLocal: boolean) => {
+    if (isPrivateLocal && user) {
+      const remaining = privatePosts.filter((p) => p.id !== post.id);
+      setPrivatePosts(remaining);
+      savePrivatePosts(user.uid, remaining);
+      notify('Đã xóa bài viết riêng tư.');
+      return;
+    }
     try {
-      await deleteSocialPost(postId);
+      await deleteSocialPost(post.id);
       notify('Đã xóa bài đăng.');
     } catch (err) {
       notify(formatFriendlyCloudError(err, lang));
@@ -501,6 +1362,45 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   const handleSharePost = async (postId: string) => {
     await copyToolShareUrl({ section: 'vinabook', tab: 'feed', post: postId });
     notify('Đã sao chép đường dẫn bài viết VinaBook!');
+  };
+
+  const handleSendFriendRequest = async (target: { uid: string; name: string; photo?: string }) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    try {
+      const res = await sendFriendRequest(user, target);
+      if (res?.status === 'accepted') {
+        notify(`Bạn và ${target.name} đã trở thành bạn bè! Có thể nhắn tin kể cả khi offline.`);
+      } else {
+        notify(`Đã gửi lời mời kết bạn tới ${target.name}!`);
+      }
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    }
+  };
+
+  const handleRespondFriendRequest = async (reqId: string, status: 'accepted' | 'rejected') => {
+    try {
+      await respondFriendRequest(reqId, status);
+      notify(
+        status === 'accepted'
+          ? 'Đã đồng ý kết bạn! Giờ 2 bạn có thể nhắn tin offline bất cứ lúc nào.'
+          : 'Đã từ chối lời mời kết bạn.'
+      );
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    }
+  };
+
+  const handleCancelFriendRequest = async (reqId: string) => {
+    try {
+      await removeFriendRequest(reqId);
+      notify('Đã hủy lời mời kết bạn.');
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    }
   };
 
   const handleStartDm = (target: { uid: string; name: string; avatar?: string }) => {
@@ -659,6 +1559,10 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     }
   };
 
+  const composerHasMedia = mediaType === 'image' ? Boolean(mediaDataUrl) : Boolean(mediaUrl.trim());
+  const activeDmIsFriend = dmTarget ? acceptedFriendUidSet.has(dmTarget.uid) : false;
+  const activeDmIsOnline = dmTarget ? onlineUidSet.has(dmTarget.uid) : false;
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
       {/* Header */}
@@ -668,14 +1572,14 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
             <Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />
             <span>
               {isVi
-                ? 'VinaBook & VinaChat — Cộng đồng Media, Chat Trực tiếp & Sao lưu Google Riêng'
-                : 'VinaBook & VinaChat — Social Media, Live Chat & Personal Google Backup'}
+                ? 'VinaBook & VinaChat — Mạng xã hội, Kết bạn & Nhắn tin Offline'
+                : 'VinaBook & VinaChat — Social Feed, Friends & Offline Chat'}
             </span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {isVi
-              ? 'Đăng bài chia sẻ ảnh/video/biểu mẫu như mạng xã hội, nhắn tin trực tiếp với thành viên đang online và sao lưu riêng biệt theo từng tài khoản Google.'
-              : 'Share media posts, message members in real time, and manage owner-isolated personal Google account backups.'}
+              ? 'Soạn bài đa định dạng + Emoji, chọn quyền riêng tư, thả 6 cảm xúc cho bài viết & bình luận, kết bạn để nhắn tin kể cả khi offline.'
+              : 'Rich-text & emoji posts, audience privacy, 6 reactions on posts & replies, mutual friends, and offline 1-on-1 chat.'}
           </p>
         </div>
 
@@ -692,6 +1596,11 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
             >
               <Globe className="w-3.5 h-3.5" />
               <span>VinaBook</span>
+              {incomingFriendRequests.length > 0 && (
+                <span className="px-1.5 py-0 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                  {incomingFriendRequests.length}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -703,7 +1612,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
-              <span>VinaChat ({onlineUsers.length})</span>
+              <span>VinaChat ({acceptedFriends.length > 0 ? `${acceptedFriends.length} bạn` : onlineUsers.length})</span>
             </button>
             <button
               type="button"
@@ -715,7 +1624,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               }`}
             >
               <Cloud className="w-3.5 h-3.5" />
-              <span>Sao lưu Google Riêng</span>
+              <span>Sao lưu Google</span>
             </button>
           </div>
 
@@ -754,32 +1663,223 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Feed Column */}
           <div className="lg:col-span-8 space-y-4">
-            {/* Composer */}
+            {/* Rich Text Composer */}
             <form
               onSubmit={(e) => void handlePublishPost(e)}
               className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3"
             >
-              <div className="flex items-start gap-3">
-                {user?.photoURL ? (
-                  <img src={user.photoURL} alt={user.displayName || ''} className="w-9 h-9 rounded-full object-cover shrink-0" />
-                ) : (
-                  <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-sm flex items-center justify-center shrink-0">
-                    {(user?.displayName || 'V').slice(0, 1).toUpperCase()}
+              {/* Top Row: User + Audience Selector */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2.5">
+                  {user?.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt={user.displayName || ''}
+                      className="w-9 h-9 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-sm flex items-center justify-center shrink-0">
+                      {(user?.displayName || 'V').slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      {user?.displayName || user?.email?.split('@')[0] || 'Thành viên VinaBook'}
+                    </div>
+                    <div className="flex items-center gap-1 mt-0.5">
+                      {AUDIENCE_OPTIONS.map((opt) => {
+                        const Icon = opt.Icon;
+                        const active = postAudience === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPostAudience(opt.id)}
+                            title={opt.desc}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold transition-colors ${
+                              active
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            <Icon className="w-2.5 h-2.5" />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPreview((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                    showPreview
+                      ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{showPreview ? 'Đang xem trước' : 'Xem trước'}</span>
+                </button>
+              </div>
+
+              {/* Rich Formatting Toolbar */}
+              <div className="flex flex-wrap items-center gap-1 p-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('**', '**')}
+                  title="Chữ đậm (**text**)"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <Bold className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('*', '*')}
+                  title="Chữ nghiêng (*text*)"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <Italic className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('__', '__')}
+                  title="Gạch chân (__text__)"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <Underline className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('==', '==')}
+                  title="Tô sáng (==text==)"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-amber-600 dark:text-amber-400"
+                >
+                  <Highlighter className="w-3.5 h-3.5" />
+                </button>
+                <span className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('## ', '', true)}
+                  title="Tiêu đề (## )"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <Heading2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('- ', '', true)}
+                  title="Danh sách gạch đầu dòng"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <List className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('> ', '', true)}
+                  title="Trích dẫn"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <Quote className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTextFormat('`', '`')}
+                  title="Đoạn mã / công thức (`code`)"
+                  className="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200"
+                >
+                  <Code className="w-3.5 h-3.5" />
+                </button>
+                <span className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+                <select
+                  value={postFont}
+                  onChange={(e) => setPostFont(e.target.value as VinaBookFont)}
+                  className="px-1.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                  title="Kiểu chữ bài đăng"
+                >
+                  <option value="sans">Chữ Hiện đại</option>
+                  <option value="serif">Chữ Báo chí</option>
+                  <option value="mono">Chữ Kỹ thuật</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setPostAlign((a) => (a === 'left' ? 'center' : 'left'))}
+                  title={postAlign === 'left' ? 'Đang căn trái — bấm để căn giữa' : 'Đang căn giữa — bấm để căn trái'}
+                  className={`p-1.5 rounded-lg ${
+                    postAlign === 'center'
+                      ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300'
+                      : 'hover:bg-white dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {postAlign === 'center' ? <AlignCenter className="w-3.5 h-3.5" /> : <AlignLeft className="w-3.5 h-3.5" />}
+                </button>
+                <span className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
+                <VinaBookEmojiButton
+                  size="sm"
+                  position="bottom"
+                  align="left"
+                  onSelect={insertComposerEmoji}
+                />
+              </div>
+
+              {/* Textarea OR Live Rich Preview */}
+              {showPreview ? (
+                <div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 min-h-[88px]">
+                  {postContent.trim() ? (
+                    <VinaBookRichText
+                      body={postContent}
+                      meta={{
+                        audience: postAudience,
+                        bg: composerHasMedia ? 'none' : postBg,
+                        font: postFont,
+                        align: postAlign,
+                      }}
+                    />
+                  ) : (
+                    <div className="text-xs text-slate-400">Nhập nội dung để xem trước kiểu hiển thị...</div>
+                  )}
+                </div>
+              ) : (
                 <textarea
+                  ref={composerTextareaRef}
                   value={postContent}
                   onChange={(e) => setPostContent(e.target.value)}
                   rows={3}
                   maxLength={4000}
                   placeholder={
                     user
-                      ? `${user.displayName || 'Bạn'} ơi, chia sẻ mẫu văn bản, mẹo Excel, hình ảnh hoặc câu hỏi cùng cộng đồng VinaBook...`
+                      ? `${user.displayName || 'Bạn'} ơi, chia sẻ mẫu văn bản, mẹo Excel, cảm xúc hoặc hình ảnh cùng VinaBook... (hỗ trợ **đậm**, *nghiêng*, ## tiêu đề, Emoji)`
                       : 'Đăng nhập Google để đăng bài chia sẻ ảnh, video, tài liệu lên VinaBook...'
                   }
-                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none"
+                  className={`w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-[13.5px] leading-[1.42] focus:outline-none focus:ring-1 focus:ring-blue-500 resize-y ${
+                    postFont === 'serif' ? 'font-serif' : postFont === 'mono' ? 'font-mono' : 'font-sans'
+                  } ${postAlign === 'center' ? 'text-center' : 'text-left'}`}
                 />
-              </div>
+              )}
+
+              {/* Colored Status Card Background Picker (when no media attached) */}
+              {!composerHasMedia && (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                    Nền bài viết:
+                  </span>
+                  {STATUS_CARD_BACKGROUNDS.map((bg) => (
+                    <button
+                      key={bg.id}
+                      type="button"
+                      onClick={() => setPostBg(bg.id)}
+                      title={bg.label}
+                      className={`w-6 h-6 rounded-lg transition-transform ${bg.previewClass} ${
+                        postBg === bg.id
+                          ? 'ring-2 ring-blue-600 ring-offset-1 scale-110'
+                          : 'hover:scale-105 opacity-85'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
 
               {/* Media Attachment Preview / Link Input */}
               {mediaType === 'image' && mediaDataUrl && (
@@ -833,7 +1933,8 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+              {/* Bottom Media & Publish Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <input
                     ref={postImageInputRef}
@@ -852,7 +1953,10 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setMediaType('video_link')}
+                    onClick={() => {
+                      setMediaType('video_link');
+                      setPostBg('none');
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200"
                   >
                     <Film className="w-3.5 h-3.5 text-rose-600" />
@@ -860,7 +1964,10 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setMediaType('audio_link')}
+                    onClick={() => {
+                      setMediaType('audio_link');
+                      setPostBg('none');
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200"
                   >
                     <Music className="w-3.5 h-3.5 text-indigo-600" />
@@ -868,7 +1975,10 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setMediaType('doc_link')}
+                    onClick={() => {
+                      setMediaType('doc_link');
+                      setPostBg('none');
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200"
                   >
                     <FileText className="w-3.5 h-3.5 text-blue-600" />
@@ -898,225 +2008,159 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               </div>
             </form>
 
-            {/* Category Filter */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCategoryFilter('all')}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold ${
-                  categoryFilter === 'all'
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                Tất cả ({posts.length})
-              </button>
-              {POST_CATEGORIES.map((cat) => (
+            {/* Audience + Category Filter Strip */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Mọi quyền xem' },
+                    { id: 'public', label: '🌐 Công khai' },
+                    { id: 'friends', label: '👥 Bạn bè' },
+                    { id: 'private', label: `🔒 Riêng tư (${privatePosts.length})` },
+                  ] as const
+                ).map((af) => (
+                  <button
+                    key={af.id}
+                    type="button"
+                    onClick={() => setAudienceFilter(af.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                      audienceFilter === af.id
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {af.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
-                  key={cat.id}
                   type="button"
-                  onClick={() => setCategoryFilter(cat.id)}
+                  onClick={() => setCategoryFilter('all')}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold ${
-                    categoryFilter === cat.id
+                    categoryFilter === 'all'
                       ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                       : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                   }`}
                 >
-                  {cat.labelVi}
+                  Tất cả ({visibleFeedEntries.length})
                 </button>
-              ))}
+                {POST_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                      categoryFilter === cat.id
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {cat.labelVi}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Posts Stream */}
-            {visiblePosts.length === 0 ? (
+            {visibleFeedEntries.length === 0 ? (
               <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2">
                 <Globe className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
                 <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                  Chưa có bài đăng nào trên VinaBook
+                  Chưa có bài đăng nào trong mục này
                 </div>
                 <p className="text-xs text-slate-500">
-                  Hãy đăng bài chia sẻ hình ảnh, biểu mẫu, mẹo văn phòng hoặc câu hỏi đầu tiên của cộng đồng!
+                  Hãy đăng bài chia sẻ hình ảnh, biểu mẫu, mẹo văn phòng hoặc chuyển bộ lọc để xem thêm!
                 </p>
               </div>
             ) : (
-              visiblePosts.map((post) => {
-                const liked = user ? post.likedByUids.includes(user.uid) : false;
-                const isMine = user?.uid === post.authorId;
-                const ytEmbed = post.mediaType === 'video_link' && post.mediaUrl ? getYoutubeEmbedUrl(post.mediaUrl) : null;
-                const imgSrc = post.mediaDataUrl || post.mediaUrl;
+              visibleFeedEntries.map(({ post, isPrivateLocal }) => {
+                const rel = getFriendRelation(post.authorId);
                 return (
-                  <article
+                  <VinaBookPostCard
                     key={post.id}
-                    className={`rounded-2xl bg-white dark:bg-slate-900 border p-4 space-y-3 ${
-                      initialPostId === post.id
-                        ? 'border-blue-400 ring-2 ring-blue-500/20'
-                        : 'border-slate-200 dark:border-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {post.authorPhoto ? (
-                          <img
-                            src={post.authorPhoto}
-                            alt={post.authorName}
-                            className="w-9 h-9 rounded-full object-cover shrink-0"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0">
-                            {post.authorName.slice(0, 1).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                              {post.authorName}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
-                              {POST_CATEGORIES.find((c) => c.id === post.category)?.labelVi || 'Chia sẻ'}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {new Date(post.createdAt).toLocaleString('vi-VN')}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1 shrink-0">
-                        {!isMine && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleStartDm({
-                                uid: post.authorId,
-                                name: post.authorName,
-                                avatar: post.authorPhoto,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-100"
-                          >
-                            <MessageCircle className="w-3 h-3" />
-                            <span>Nhắn tin</span>
-                          </button>
-                        )}
-                        {isMine && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDeletePost(post.id)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                            title="Xóa bài đăng"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {post.content && (
-                      <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words leading-relaxed">
-                        {post.content}
-                      </p>
-                    )}
-
-                    {/* Media Render */}
-                    {post.mediaType === 'image' && imgSrc && (
-                      <div className="rounded-xl overflow-hidden border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
-                        <img src={imgSrc} alt={post.mediaCaption || 'Ảnh VinaBook'} className="max-h-96 w-full object-contain" />
-                      </div>
-                    )}
-
-                    {post.mediaType === 'video_link' && post.mediaUrl && (
-                      ytEmbed ? (
-                        <div className="aspect-video rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
-                          <iframe
-                            src={ytEmbed}
-                            title={post.mediaCaption || 'Video VinaBook'}
-                            className="w-full h-full"
-                            allowFullScreen
-                          />
-                        </div>
-                      ) : (
-                        <video
-                          controls
-                          src={post.mediaUrl}
-                          className="w-full max-h-96 rounded-xl border border-slate-200 dark:border-slate-800 bg-black"
-                        />
-                      )
-                    )}
-
-                    {post.mediaType === 'audio_link' && post.mediaUrl && (
-                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
-                        {post.mediaCaption && <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{post.mediaCaption}</div>}
-                        <audio controls src={post.mediaUrl} className="w-full" />
-                      </div>
-                    )}
-
-                    {post.mediaType === 'doc_link' && post.mediaUrl && (
-                      <a
-                        href={post.mediaUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70"
-                      >
-                        <span className="flex items-center gap-2 truncate">
-                          <FileText className="w-4 h-4 shrink-0" />
-                          <span className="truncate">{post.mediaCaption || post.mediaUrl}</span>
-                        </span>
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                      </a>
-                    )}
-
-                    {/* Actions Row */}
-                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleLikePost(post)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold transition-colors ${
-                            liked
-                              ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
-                          <span>{post.likesCount || post.likedByUids.length} Thích</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
-                          }
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>{post.commentsCount || 0} Bình luận</span>
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleSharePost(post.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        <span>Chia sẻ link</span>
-                      </button>
-                    </div>
-
-                    {expandedComments[post.id] && (
-                      <PostCommentsBox post={post} user={user} onSignIn={onSignIn} />
-                    )}
-                  </article>
+                    post={post}
+                    isPrivateLocal={isPrivateLocal}
+                    user={user}
+                    highlighted={initialPostId === post.id}
+                    commentsOpen={Boolean(expandedComments[post.id])}
+                    friendStatus={rel.status}
+                    friendReqId={rel.reqId}
+                    onToggleComments={() =>
+                      setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                    }
+                    onOpenLightbox={setLightboxPhoto}
+                    onStartDm={handleStartDm}
+                    onSendFriendReq={(t) => void handleSendFriendRequest(t)}
+                    onRespondFriendReq={(id, st) => void handleRespondFriendRequest(id, st)}
+                    onCancelFriendReq={(id) => void handleCancelFriendRequest(id)}
+                    onChangeAudience={(p, priv, next) => void handleChangePostAudience(p, priv, next)}
+                    onDeletePost={(p, priv) => void handleDeletePost(p, priv)}
+                    onSharePost={(id) => void handleSharePost(id)}
+                    onSignIn={onSignIn}
+                    onNotify={notify}
+                  />
                 );
               })
             )}
           </div>
 
-          {/* Right Sidebar: Online Members & Quick Backup Card */}
+          {/* Right Sidebar: Incoming Friend Requests, Friends (Offline Chat), Members & Backup */}
           <aside className="lg:col-span-4 space-y-4">
+            {/* Incoming Friend Requests */}
+            {incomingFriendRequests.length > 0 && (
+              <div className="rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900 p-4 space-y-2.5">
+                <h2 className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                  <UserPlus className="w-4 h-4 text-amber-600" />
+                  <span>Lời mời kết bạn ({incomingFriendRequests.length})</span>
+                </h2>
+                <div className="space-y-2">
+                  {incomingFriendRequests.map((req) => (
+                    <div
+                      key={req.id}
+                      className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/70 dark:border-amber-900/60"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        {req.fromPhoto ? (
+                          <img src={req.fromPhoto} alt={req.fromName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-amber-100 text-amber-700 font-bold text-[10px] flex items-center justify-center shrink-0">
+                            {req.fromName.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                        <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                          {req.fromName}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void handleRespondFriendRequest(req.id, 'accepted')}
+                          className="px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                        >
+                          Đồng ý
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRespondFriendRequest(req.id, 'rejected')}
+                          className="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] font-semibold hover:bg-slate-200"
+                        >
+                          Từ chối
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Accepted Friends List (Persistent Offline Chat) */}
             <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Thành viên đang trực tuyến ({onlineUsers.length})</span>
+                  <UserCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Bạn bè VinaBook ({acceptedFriends.length})</span>
                 </h2>
                 <button
                   type="button"
@@ -1126,40 +2170,127 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   Mở VinaChat →
                 </button>
               </div>
-              {knownMembers.length === 0 ? (
-                <p className="text-xs text-slate-400">
-                  Mời đồng nghiệp hoặc bạn bè truy cập VinaOffice để nhắn tin 1-1 thời gian thực ngay tại đây.
+              {acceptedFriends.length === 0 ? (
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Kết bạn với đồng nghiệp trên VinaBook để nhắn tin riêng tư 1-1 kể cả khi đối phương đang offline.
                 </p>
               ) : (
-                <div className="space-y-2">
-                  {knownMembers.slice(0, 8).map((m) => (
-                    <div key={m.uid} className="flex items-center justify-between gap-2">
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {acceptedFriends.map((f) => (
+                    <div key={f.uid} className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <div className="relative shrink-0">
-                          {m.avatar ? (
-                            <img src={m.avatar} alt={m.name} className="w-7 h-7 rounded-full object-cover" />
+                          {f.avatar ? (
+                            <img src={f.avatar} alt={f.name} className="w-7 h-7 rounded-full object-cover" />
                           ) : (
-                            <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center">
-                              {m.name.slice(0, 1).toUpperCase()}
+                            <div className="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] flex items-center justify-center">
+                              {f.name.slice(0, 1).toUpperCase()}
                             </div>
                           )}
-                          {m.online && (
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5" />
-                          )}
+                          <span
+                            className={`w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5 ${
+                              f.online ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
                         </div>
-                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                          {m.name}
-                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                            {f.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {f.online ? 'Đang trực tuyến' : 'Offline · Nhận tin lưu trữ'}
+                          </div>
+                        </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleStartDm(m)}
-                        className="px-2 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold hover:bg-blue-100"
+                        onClick={() => handleStartDm({ uid: f.uid, name: f.name, avatar: f.avatar })}
+                        className="px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-100 shrink-0"
                       >
                         Chat
                       </button>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+
+            {/* Community Members Directory */}
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>Thành viên cộng đồng ({knownMembers.length})</span>
+                </h2>
+              </div>
+              {knownMembers.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Mời đồng nghiệp hoặc bạn bè truy cập VinaOffice để kết bạn và nhắn tin ngay tại đây.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {knownMembers.slice(0, 10).map((m) => {
+                    const rel = getFriendRelation(m.uid);
+                    return (
+                      <div key={m.uid} className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="relative shrink-0">
+                            {m.avatar ? (
+                              <img src={m.avatar} alt={m.name} className="w-7 h-7 rounded-full object-cover" />
+                            ) : (
+                              <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center">
+                                {m.name.slice(0, 1).toUpperCase()}
+                              </div>
+                            )}
+                            {m.online && (
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5" />
+                            )}
+                          </div>
+                          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {m.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {rel.status === 'none' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleSendFriendRequest({ uid: m.uid, name: m.name, photo: m.avatar })
+                              }
+                              className="px-2 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold hover:bg-blue-100"
+                            >
+                              Kết bạn
+                            </button>
+                          )}
+                          {rel.status === 'pending_out' && rel.reqId && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelFriendRequest(rel.reqId!)}
+                              className="px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-semibold"
+                            >
+                              Đã gửi
+                            </button>
+                          )}
+                          {rel.status === 'pending_in' && rel.reqId && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRespondFriendRequest(rel.reqId!, 'accepted')}
+                              className="px-2 py-1 rounded-md bg-emerald-600 text-white text-[10px] font-bold"
+                            >
+                              Đồng ý
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleStartDm(m)}
+                            className="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold hover:bg-slate-200 dark:hover:bg-slate-700"
+                          >
+                            Chat
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1184,11 +2315,11 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
         </div>
       )}
 
-      {/* ===================== TAB 2: VINACHAT REALTIME ===================== */}
+      {/* ===================== TAB 2: VINACHAT REALTIME & OFFLINE DM ===================== */}
       {activeTab === 'chat' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[540px]">
-          {/* Left Rooms & Contacts */}
-          <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[560px]">
+          {/* Left Rooms, Friends (Offline DM) & Requests */}
+          <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-4 overflow-y-auto max-h-[600px]">
             <div className="space-y-1.5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2">
                 Phòng Chat Cộng đồng
@@ -1216,24 +2347,62 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               })}
             </div>
 
+            {/* Incoming Friend Requests in VinaChat */}
+            {incomingFriendRequests.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-600 px-2">
+                  Lời mời kết bạn ({incomingFriendRequests.length})
+                </div>
+                {incomingFriendRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900"
+                  >
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                      {req.fromName}
+                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleRespondFriendRequest(req.id, 'accepted')}
+                        className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold"
+                      >
+                        Đồng ý
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRespondFriendRequest(req.id, 'rejected')}
+                        className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-semibold"
+                      >
+                        Bỏ qua
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Accepted Friends — Persistent Offline 1-on-1 Chat */}
             <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 flex items-center justify-between">
-                <span>Nhắn tin 1-1 ({knownMembers.length})</span>
-                <span className="text-emerald-600">{onlineUsers.length} online</span>
+                <span>Bạn bè · Chat 1-1 & Offline ({acceptedFriends.length})</span>
+                <span className="text-emerald-600">
+                  {acceptedFriends.filter((f) => f.online).length} online
+                </span>
               </div>
-              {knownMembers.length === 0 ? (
-                <div className="px-2 py-3 text-[11px] text-slate-400">
-                  Khi có thành viên khác online hoặc đăng bài trên VinaBook, bạn có thể nhấn vào tên để nhắn tin riêng tư 1-1.
+              {acceptedFriends.length === 0 ? (
+                <div className="px-2 py-2 text-[11px] text-slate-400">
+                  Khi đồng ý kết bạn, danh sách bạn bè sẽ lưu vĩnh viễn tại đây để bạn nhắn tin bất cứ lúc nào (kể cả khi đối phương offline).
                 </div>
               ) : (
-                <div className="space-y-1 max-h-64 overflow-y-auto">
-                  {knownMembers.map((m) => {
-                    const active = chatRoomMode === 'dm' && dmTarget?.uid === m.uid;
+                <div className="space-y-1">
+                  {acceptedFriends.map((f) => {
+                    const active = chatRoomMode === 'dm' && dmTarget?.uid === f.uid;
                     return (
                       <button
-                        key={m.uid}
+                        key={f.uid}
                         type="button"
-                        onClick={() => handleStartDm(m)}
+                        onClick={() => handleStartDm({ uid: f.uid, name: f.name, avatar: f.avatar })}
                         className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
                           active
                             ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
@@ -1241,23 +2410,25 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                         }`}
                       >
                         <div className="relative shrink-0">
-                          {m.avatar ? (
-                            <img src={m.avatar} alt={m.name} className="w-7 h-7 rounded-full object-cover" />
+                          {f.avatar ? (
+                            <img src={f.avatar} alt={f.name} className="w-7 h-7 rounded-full object-cover" />
                           ) : (
                             <div className="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] flex items-center justify-center">
-                              {m.name.slice(0, 1).toUpperCase()}
+                              {f.name.slice(0, 1).toUpperCase()}
                             </div>
                           )}
-                          {m.online && (
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5" />
-                          )}
+                          <span
+                            className={`w-2 h-2 rounded-full ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5 ${
+                              f.online ? 'bg-emerald-500' : 'bg-slate-400'
+                            }`}
+                          />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                            {m.name}
+                            {f.name}
                           </div>
                           <div className="text-[10px] text-slate-400">
-                            {m.online ? 'Đang hoạt động' : 'Nhắn tin riêng tư'}
+                            {f.online ? 'Đang hoạt động' : 'Đang offline · Nhắn tin lưu trữ'}
                           </div>
                         </div>
                       </button>
@@ -1266,36 +2437,141 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Other Members */}
+            <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 flex items-center justify-between">
+                <span>Thành viên khác ({knownMembers.filter((m) => !acceptedFriendUidSet.has(m.uid)).length})</span>
+              </div>
+              {knownMembers.filter((m) => !acceptedFriendUidSet.has(m.uid)).length === 0 ? (
+                <div className="px-2 py-2 text-[11px] text-slate-400">
+                  Khi có thành viên khác online hoặc đăng bài trên VinaBook, bạn có thể gửi kết bạn hoặc nhắn tin ngay.
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {knownMembers
+                    .filter((m) => !acceptedFriendUidSet.has(m.uid))
+                    .map((m) => {
+                      const active = chatRoomMode === 'dm' && dmTarget?.uid === m.uid;
+                      const rel = getFriendRelation(m.uid);
+                      return (
+                        <div
+                          key={m.uid}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl transition-colors ${
+                            active
+                              ? 'bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleStartDm(m)}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                          >
+                            <div className="relative shrink-0">
+                              {m.avatar ? (
+                                <img src={m.avatar} alt={m.name} className="w-7 h-7 rounded-full object-cover" />
+                              ) : (
+                                <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10px] flex items-center justify-center">
+                                  {m.name.slice(0, 1).toUpperCase()}
+                                </div>
+                              )}
+                              {m.online && (
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                                {m.name}
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                {m.online ? 'Đang hoạt động' : 'Thành viên VinaBook'}
+                              </div>
+                            </div>
+                          </button>
+                          {rel.status === 'none' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleSendFriendRequest({ uid: m.uid, name: m.name, photo: m.avatar })
+                              }
+                              className="px-2 py-1 rounded-md bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 text-[10px] font-bold shrink-0"
+                            >
+                              + KB
+                            </button>
+                          )}
+                          {rel.status === 'pending_out' && (
+                            <span className="text-[10px] text-amber-600 font-semibold shrink-0">Chờ duyệt</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Right Message Stream */}
-          <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden h-[560px]">
+          <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden h-[580px]">
             {/* Chat Header */}
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-900">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {chatRoomMode === 'dm' && dmTarget
-                    ? `Nhắn tin riêng với ${dmTarget.name}`
-                    : `# ${COMMUNITY_CHANNELS.find((c) => c.id === communityRoomId)?.labelVi || 'Cộng đồng'}`}
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate flex items-center gap-2">
+                  <span>
+                    {chatRoomMode === 'dm' && dmTarget
+                      ? dmTarget.name
+                      : `# ${COMMUNITY_CHANNELS.find((c) => c.id === communityRoomId)?.labelVi || 'Cộng đồng'}`}
+                  </span>
+                  {chatRoomMode === 'dm' && dmTarget && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        activeDmIsOnline
+                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {activeDmIsOnline ? 'Đang online' : 'Offline · Nhận tin lưu trữ'}
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {chatRoomMode === 'dm'
-                    ? 'Hội thoại riêng tư 2 chiều (bảo vệ bởi Firestore Security Rules)'
+                  {chatRoomMode === 'dm' && dmTarget
+                    ? activeDmIsFriend
+                      ? 'Bạn bè VinaBook · Tin nhắn được lưu an toàn kể cả khi đối phương ngoại tuyến'
+                      : 'Hội thoại riêng tư 2 chiều (kết bạn để giữ danh bạ chat offline lâu dài)'
                     : 'Tin nhắn đồng bộ thời gian thực cho toàn bộ thành viên VinaOffice'}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  const url = buildToolShareUrl({ section: 'vinabook', tab: 'chat' });
-                  await navigator.clipboard?.writeText(url).catch(() => {});
-                  notify('Đã sao chép link mời vào VinaChat!');
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-              >
-                <Share2 className="w-3 h-3" />
-                <span>Mời vào chat</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {chatRoomMode === 'dm' && dmTarget && !activeDmIsFriend && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSendFriendRequest({
+                        uid: dmTarget.uid,
+                        name: dmTarget.name,
+                        photo: dmTarget.avatar,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold"
+                  >
+                    <UserPlus className="w-3 h-3" />
+                    <span>Kết bạn</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const url = buildToolShareUrl({ section: 'vinabook', tab: 'chat' });
+                    await navigator.clipboard?.writeText(url).catch(() => {});
+                    notify('Đã sao chép link mời vào VinaChat!');
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <Share2 className="w-3 h-3" />
+                  <span>Mời chat</span>
+                </button>
+              </div>
             </div>
 
             {/* Messages */}
@@ -1303,39 +2579,61 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               {chatMessages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center text-xs text-slate-400 space-y-1.5">
                   <MessageSquare className="w-7 h-7 opacity-40" />
-                  <p>Chưa có tin nhắn nào trong phòng này. Hãy gửi lời chào đầu tiên!</p>
+                  <p>
+                    {chatRoomMode === 'dm' && dmTarget
+                      ? `Hãy gửi tin nhắn đầu tiên tới ${dmTarget.name} (lưu lại kể cả khi đang offline)!`
+                      : 'Chưa có tin nhắn nào trong phòng này. Hãy gửi lời chào đầu tiên!'}
+                  </p>
                 </div>
               ) : (
                 chatMessages.map((msg) => {
                   const isMe = user?.uid === msg.senderId;
                   return (
                     <div key={msg.id} className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}>
-                      {!isMe && (
-                        msg.senderPhoto ? (
-                          <img src={msg.senderPhoto} alt={msg.senderName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                      {!isMe &&
+                        (msg.senderPhoto ? (
+                          <img
+                            src={msg.senderPhoto}
+                            alt={msg.senderName}
+                            className="w-7 h-7 rounded-full object-cover shrink-0"
+                          />
                         ) : (
                           <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10px] flex items-center justify-center shrink-0">
                             {msg.senderName.slice(0, 1).toUpperCase()}
                           </div>
-                        )
-                      )}
+                        ))}
                       <div className={`max-w-[78%] space-y-1 ${isMe ? 'items-end flex flex-col' : ''}`}>
                         {!isMe && (
                           <div className="text-[10px] font-semibold text-slate-500 px-1">{msg.senderName}</div>
                         )}
                         <div
-                          className={`rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-2xs ${
+                          className={`rounded-2xl px-3.5 py-2 text-xs leading-[1.42] shadow-2xs ${
                             isMe
                               ? 'bg-blue-600 text-white rounded-br-sm'
                               : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-bl-sm'
                           }`}
                         >
                           {msg.mediaDataUrl && (
-                            <img
-                              src={msg.mediaDataUrl}
-                              alt="Ảnh chat"
-                              className="max-h-56 rounded-lg mb-1.5 object-contain bg-black/5"
-                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxPhoto({
+                                  src: msg.mediaDataUrl,
+                                  caption: msg.text || 'Ảnh VinaChat',
+                                  authorName: msg.senderName,
+                                  authorPhoto: msg.senderPhoto,
+                                  createdAt: msg.createdAt,
+                                })
+                              }
+                              className="block mb-1.5 rounded-lg overflow-hidden focus:outline-none"
+                              title="Nhấn để phóng to ảnh"
+                            >
+                              <img
+                                src={msg.mediaDataUrl}
+                                alt="Ảnh chat"
+                                className="max-h-56 rounded-lg object-contain bg-black/5 hover:opacity-95 transition-opacity"
+                              />
+                            </button>
                           )}
                           {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text}</p>}
                         </div>
@@ -1349,14 +2647,18 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               )}
             </div>
 
-            {/* Chat Input */}
+            {/* Chat Input with Image + Emoji */}
             <form
               onSubmit={(e) => void handleSendChat(e)}
               className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2"
             >
               {chatMediaUrl && (
                 <div className="relative inline-block">
-                  <img src={chatMediaUrl} alt="Ảnh gửi" className="h-16 rounded-lg border border-slate-200 dark:border-slate-700" />
+                  <img
+                    src={chatMediaUrl}
+                    alt="Ảnh gửi"
+                    className="h-16 rounded-lg border border-slate-200 dark:border-slate-700"
+                  />
                   <button
                     type="button"
                     onClick={() => setChatMediaUrl('')}
@@ -1379,7 +2681,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <input
                     ref={chatImgInputRef}
                     type="file"
@@ -1395,11 +2697,22 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   >
                     <ImageIcon className="w-4 h-4" />
                   </button>
+                  <VinaBookEmojiButton
+                    size="sm"
+                    position="top"
+                    align="left"
+                    title="Chèn Emoji vào tin nhắn"
+                    onSelect={(em) => setChatDraft((prev) => `${prev}${em}`)}
+                  />
                   <input
                     value={chatDraft}
                     onChange={(e) => setChatDraft(e.target.value)}
                     maxLength={2000}
-                    placeholder="Nhập tin nhắn VinaChat..."
+                    placeholder={
+                      chatRoomMode === 'dm' && dmTarget
+                        ? `Nhắn tin tới ${dmTarget.name}...`
+                        : 'Nhập tin nhắn VinaChat...'
+                    }
                     className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
                   />
                   <button
@@ -1434,7 +2747,8 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     {user ? (
                       <>
-                        Đang gắn bảo mật riêng cho tài khoản: <strong className="text-slate-800 dark:text-slate-200">{user.email}</strong> (UID riêng, cô lập hoàn toàn khỏi người dùng khác).
+                        Đang gắn bảo mật riêng cho tài khoản:{' '}
+                        <strong className="text-slate-800 dark:text-slate-200">{user.email}</strong> (UID riêng, cô lập hoàn toàn khỏi người dùng khác).
                       </>
                     ) : (
                       'Đăng nhập tài khoản Google để tạo bản sao lưu Cloud riêng tư & đồng bộ mọi thiết bị.'
@@ -1473,7 +2787,8 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
             {!user ? (
               <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs text-amber-900 dark:text-amber-200">
-                  <strong>Đang ở chế độ Máy cục bộ (Local):</strong> Bạn vẫn có thể tải tệp <code>.vinaoffice-backup.json</code> ở trên, hoặc đăng nhập Google để lưu trực tiếp các bản chụp Cloud riêng theo tài khoản.
+                  <strong>Đang ở chế độ Máy cục bộ (Local):</strong> Bạn vẫn có thể tải tệp{' '}
+                  <code>.vinaoffice-backup.json</code> ở trên, hoặc đăng nhập Google để lưu trực tiếp các bản chụp Cloud riêng theo tài khoản.
                 </div>
                 <button
                   type="button"
@@ -1590,6 +2905,9 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
           )}
         </div>
       )}
+
+      {/* Facebook-Style Full-Screen Photo Lightbox */}
+      <VinaBookPhotoLightbox photo={lightboxPhoto} onClose={() => setLightboxPhoto(null)} />
     </div>
   );
 };

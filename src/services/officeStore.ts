@@ -36,6 +36,8 @@ import type {
   FeedbackModuleArea,
   FeedbackPriority,
   FeedbackStatus,
+  FriendRequestItem,
+  FriendRequestStatus,
   MemberFeedbackItem,
   OfficeDocument,
   PartnerVoucherItem,
@@ -45,6 +47,8 @@ import type {
   SocialPostCategory,
   SocialPostItem,
   SocialPostMediaType,
+  SocialReactionItem,
+  SocialReactionType,
   SubscriptionPlanId,
   SupportTicketItem,
   TrialLeadItem,
@@ -2313,12 +2317,265 @@ export async function toggleLikeSocialPost(
   }
 }
 
+export async function updateSocialPostContent(
+  postId: string,
+  content: string
+): Promise<void> {
+  const safeId = sanitizeId(postId);
+  const path = `socialPosts/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'socialPosts', safeId), {
+      content: clampString(content, 5000, 'Chia sẻ trên VinaBook'),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteSocialPost(postId: string): Promise<void> {
   const safeId = sanitizeId(postId);
   try {
     await deleteDoc(doc(db, 'socialPosts', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `socialPosts/${safeId}`);
+  }
+}
+
+/* ============================================================================
+ * VinaBook Post & Comment Reactions (/socialPosts/{postId}/reactions/{reactionId})
+ * ========================================================================== */
+
+const VALID_REACTIONS: SocialReactionType[] = ['like', 'love', 'haha', 'wow', 'sad', 'angry'];
+
+export function subscribePostReactions(
+  postId: string,
+  onReactions: (reactions: SocialReactionItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safePostId = sanitizeId(postId);
+  const q = query(collection(db, 'socialPosts', safePostId, 'reactions'), limit(250));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: SocialReactionItem[] = [];
+      snap.forEach((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        const rType = VALID_REACTIONS.includes(raw.reactionType as SocialReactionType)
+          ? (raw.reactionType as SocialReactionType)
+          : 'like';
+        list.push({
+          id: d.id,
+          postId: safePostId,
+          targetId: String(raw.targetId || 'post'),
+          userId: String(raw.userId || ''),
+          userName: String(raw.userName || 'Thành viên'),
+          reactionType: rType,
+          updatedAt: toMillis(raw.updatedAt),
+        });
+      });
+      onReactions(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribePostReactions error:', err);
+    }
+  );
+}
+
+export async function setSocialReaction(
+  user: User,
+  postId: string,
+  targetId: string,
+  reactionType: SocialReactionType
+): Promise<void> {
+  const safePostId = sanitizeId(postId);
+  const safeTargetId = sanitizeId(targetId || 'post');
+  const safeUid = sanitizeId(user.uid);
+  const reactionId = sanitizeId(`${safeTargetId}__${safeUid}`).slice(0, 128);
+  const path = `socialPosts/${safePostId}/reactions/${reactionId}`;
+  try {
+    await setDoc(doc(db, 'socialPosts', safePostId, 'reactions', reactionId), {
+      postId: safePostId,
+      targetId: safeTargetId,
+      userId: safeUid,
+      userName: clampString(user.displayName || user.email || 'Thành viên', 100),
+      reactionType: VALID_REACTIONS.includes(reactionType) ? reactionType : 'like',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function removeSocialReaction(
+  user: User,
+  postId: string,
+  targetId: string
+): Promise<void> {
+  const safePostId = sanitizeId(postId);
+  const safeTargetId = sanitizeId(targetId || 'post');
+  const safeUid = sanitizeId(user.uid);
+  const reactionId = sanitizeId(`${safeTargetId}__${safeUid}`).slice(0, 128);
+  const path = `socialPosts/${safePostId}/reactions/${reactionId}`;
+  try {
+    await deleteDoc(doc(db, 'socialPosts', safePostId, 'reactions', reactionId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ============================================================================
+ * VinaBook & VinaChat Mutual Friend Requests (/friendRequests/{reqId})
+ * ========================================================================== */
+
+export function buildFriendRequestId(uidA: string, uidB: string): string {
+  const sorted = [sanitizeId(uidA), sanitizeId(uidB)].sort();
+  return sanitizeId(`fr_${sorted[0]}__${sorted[1]}`).slice(0, 128);
+}
+
+function mapFriendRequest(id: string, raw: Record<string, unknown>): FriendRequestItem {
+  const validStatuses: FriendRequestStatus[] = ['pending', 'accepted', 'rejected'];
+  return {
+    id,
+    fromUid: String(raw.fromUid || ''),
+    fromName: String(raw.fromName || 'Thành viên'),
+    fromPhoto: String(raw.fromPhoto || ''),
+    toUid: String(raw.toUid || ''),
+    toName: String(raw.toName || 'Thành viên'),
+    toPhoto: String(raw.toPhoto || ''),
+    status: validStatuses.includes(raw.status as FriendRequestStatus)
+      ? (raw.status as FriendRequestStatus)
+      : 'pending',
+    createdAt: toMillis(raw.createdAt),
+    updatedAt: toMillis(raw.updatedAt),
+  };
+}
+
+export function subscribeFriendRequests(
+  currentUid: string,
+  onRequests: (items: FriendRequestItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(currentUid);
+  const sentMap = new Map<string, FriendRequestItem>();
+  const recvMap = new Map<string, FriendRequestItem>();
+
+  const emit = () => {
+    const merged = new Map<string, FriendRequestItem>();
+    for (const [k, v] of sentMap) merged.set(k, v);
+    for (const [k, v] of recvMap) merged.set(k, v);
+    const list = Array.from(merged.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+    onRequests(list);
+  };
+
+  const qSent = query(collection(db, 'friendRequests'), where('fromUid', '==', safeUid), limit(100));
+  const qRecv = query(collection(db, 'friendRequests'), where('toUid', '==', safeUid), limit(100));
+
+  const unsubSent = onSnapshot(
+    qSent,
+    (snap) => {
+      sentMap.clear();
+      snap.forEach((d) => sentMap.set(d.id, mapFriendRequest(d.id, d.data() as Record<string, unknown>)));
+      emit();
+    },
+    (err) => (onError ? onError(err) : console.warn('subscribeFriendRequests sent error:', err))
+  );
+
+  const unsubRecv = onSnapshot(
+    qRecv,
+    (snap) => {
+      recvMap.clear();
+      snap.forEach((d) => recvMap.set(d.id, mapFriendRequest(d.id, d.data() as Record<string, unknown>)));
+      emit();
+    },
+    (err) => (onError ? onError(err) : console.warn('subscribeFriendRequests recv error:', err))
+  );
+
+  return () => {
+    unsubSent();
+    unsubRecv();
+  };
+}
+
+export async function sendFriendRequest(
+  user: User,
+  target: { uid: string; name: string; photo?: string }
+): Promise<FriendRequestItem | null> {
+  const safeFrom = sanitizeId(user.uid);
+  const safeTo = sanitizeId(target.uid);
+  if (!safeTo || safeFrom === safeTo) return null;
+  const reqId = buildFriendRequestId(safeFrom, safeTo);
+  const ref = doc(db, 'friendRequests', reqId);
+  const path = `friendRequests/${reqId}`;
+
+  try {
+    const existingSnap = await getDoc(ref).catch(() => null);
+    if (existingSnap && existingSnap.exists()) {
+      const ex = mapFriendRequest(existingSnap.id, existingSnap.data() as Record<string, unknown>);
+      if (ex.status === 'accepted') return ex;
+      if (ex.status === 'pending') {
+        if (ex.toUid === safeFrom) {
+          await updateDoc(ref, { status: 'accepted', updatedAt: serverTimestamp() });
+          return { ...ex, status: 'accepted', updatedAt: Date.now() };
+        }
+        return ex;
+      }
+      if (ex.status === 'rejected') {
+        if (ex.fromUid === safeFrom) {
+          await updateDoc(ref, { status: 'pending', updatedAt: serverTimestamp() });
+          return { ...ex, status: 'pending', updatedAt: Date.now() };
+        }
+        await deleteDoc(ref);
+      }
+    }
+
+    const payload = {
+      fromUid: safeFrom,
+      fromName: clampString(user.displayName || user.email || 'Thành viên', 100),
+      fromPhoto: (user.photoURL || '').slice(0, 500),
+      toUid: safeTo,
+      toName: clampString(target.name || 'Thành viên', 100),
+      toPhoto: (target.photo || '').slice(0, 500),
+      status: 'pending' as FriendRequestStatus,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(ref, payload);
+    return {
+      id: reqId,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function respondFriendRequest(
+  reqId: string,
+  status: 'accepted' | 'rejected'
+): Promise<void> {
+  const safeId = sanitizeId(reqId);
+  const path = `friendRequests/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'friendRequests', safeId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeFriendRequest(reqId: string): Promise<void> {
+  const safeId = sanitizeId(reqId);
+  const path = `friendRequests/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'friendRequests', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

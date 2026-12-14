@@ -444,7 +444,15 @@ export interface ExcelPayload {
 
 export type SlideElementType = 'text' | 'heading' | 'bullets' | 'shape' | 'kpi' | 'image' | 'table' | 'chart' | 'embed';
 
-export type SlideAnimationEffect = 'none' | 'fade' | 'fly_up' | 'fly_left' | 'zoom';
+export type SlideAnimationEffect =
+  | 'none'
+  | 'fade'
+  | 'fly_up'
+  | 'fly_left'
+  | 'fly_right'
+  | 'zoom'
+  | 'pop'
+  | 'blur_reveal';
 
 export interface SlideLinkedChartData {
   sourceDocId: string;
@@ -472,6 +480,8 @@ export interface SlideElement {
   subContent?: string;
   fontSize?: number;
   bold?: boolean;
+  italic?: boolean;
+  shadow?: boolean;
   align?: 'left' | 'center' | 'right';
   color?: string;
   bg?: string;
@@ -488,8 +498,23 @@ export interface SlideElement {
   };
 }
 
-export type SlideThemeId = 'navy' | 'minimal' | 'emerald' | 'midnight' | 'terracotta';
-export type SlideTransition = 'fade' | 'slide' | 'zoom' | 'morph' | 'none';
+export type SlideThemeId =
+  | 'navy'
+  | 'minimal'
+  | 'emerald'
+  | 'midnight'
+  | 'terracotta'
+  | 'royal'
+  | 'obsidian';
+export type SlideTransition =
+  | 'fade'
+  | 'slide'
+  | 'slide_up'
+  | 'zoom'
+  | 'morph'
+  | 'cube'
+  | 'blur_in'
+  | 'none';
 
 export interface SlideMasterConfig {
   brandName?: string;
@@ -514,6 +539,7 @@ export interface SlideItem {
   title: string;
   layout: 'title' | 'bullets' | 'two-column' | 'kpi' | 'quote' | 'blank';
   bgOverride?: string;
+  bgGradient?: string;
   speakerNotes: string;
   elements: SlideElement[];
   skipped?: boolean;
@@ -910,6 +936,34 @@ export interface PersonalBackupItem {
   snapshotJson: string;
   createdAt: number;
 }
+
+export type SocialReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'angry';
+
+export type FriendRequestStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface FriendRequestItem {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  fromPhoto: string;
+  toUid: string;
+  toName: string;
+  toPhoto: string;
+  status: FriendRequestStatus;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SocialReactionItem {
+  id: string;
+  postId: string;
+  targetId: string; // 'post' or commentId
+  userId: string;
+  userName: string;
+  reactionType: SocialReactionType;
+  updatedAt: number;
+}
+
 
 
 

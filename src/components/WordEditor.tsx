@@ -40,6 +40,8 @@ import {
   Paintbrush,
   PenTool,
   Pilcrow,
+  Pin,
+  PinOff,
   Play,
   Printer,
   QrCode,
@@ -457,18 +459,30 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const selectedTableCellRef = useRef<HTMLTableCellElement | null>(null);
 
   const [ribbonTab, setRibbonTab] = useState<RibbonTab>('home');
-  const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(() => {
+  const [ribbonPinned, setRibbonPinned] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('vinadoc_ribbon_collapsed') === '1';
+      return localStorage.getItem('vinadoc_ribbon_pinned') === '1';
     } catch {
       return false;
     }
   });
-  const [autoCollapseRibbon, setAutoCollapseRibbon] = useState<boolean>(() => {
+  const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('vinadoc_ribbon_autocollapse') === '1';
+      const saved = localStorage.getItem('vinadoc_ribbon_collapsed');
+      if (saved !== null) return saved === '1';
+      return false;
     } catch {
       return false;
+    }
+  });
+  const [ribbonHoverOpen, setRibbonHoverOpen] = useState<boolean>(false);
+  const hoverCloseTimerRef = useRef<number | null>(null);
+  const [autoCollapseRibbon, setAutoCollapseRibbon] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('vinadoc_ribbon_autocollapse');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
     }
   });
   const [floatingSelBar, setFloatingSelBar] = useState<{
@@ -477,9 +491,39 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     text: string;
   } | null>(null);
 
+  const toggleRibbonPin = () => {
+    setRibbonPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinadoc_ribbon_pinned', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      if (next) {
+        setRibbonCollapsed(false);
+        setRibbonHoverOpen(false);
+        try {
+          localStorage.setItem('vinadoc_ribbon_collapsed', '0');
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
+
   const toggleManualRibbonCollapse = () => {
     setRibbonCollapsed((prev) => {
       const next = !prev;
+      if (next) {
+        setRibbonPinned(false);
+        setRibbonHoverOpen(false);
+        try {
+          localStorage.setItem('vinadoc_ribbon_pinned', '0');
+        } catch {
+          // ignore
+        }
+      }
       try {
         localStorage.setItem('vinadoc_ribbon_collapsed', next ? '1' : '0');
       } catch {
@@ -500,6 +544,43 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       return next;
     });
   };
+
+  const handleRibbonZoneEnter = () => {
+    if (hoverCloseTimerRef.current) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    if (ribbonCollapsed && !ribbonPinned) {
+      setRibbonHoverOpen(true);
+    }
+  };
+
+  const handleRibbonZoneLeave = () => {
+    if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current);
+    if (!ribbonPinned && ribbonCollapsed) {
+      hoverCloseTimerRef.current = window.setTimeout(() => {
+        setRibbonHoverOpen(false);
+      }, 220);
+    }
+  };
+
+  useEffect(() => {
+    const onRibbonShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'F1') {
+        e.preventDefault();
+        toggleManualRibbonCollapse();
+      }
+    };
+    window.addEventListener('keydown', onRibbonShortcut);
+    return () => {
+      window.removeEventListener('keydown', onRibbonShortcut);
+      if (hoverCloseTimerRef.current) window.clearTimeout(hoverCloseTimerRef.current);
+    };
+  }, []);
+
+  const [deepFocusMode, setDeepFocusMode] = useState(false);
+  const isRibbonFloatingPreview = ribbonCollapsed && ribbonHoverOpen && !ribbonPinned;
+  const isRibbonVisible = !deepFocusMode && (!ribbonCollapsed || ribbonPinned || ribbonHoverOpen);
 
   const updateFloatingSelectionToolbar = () => {
     const sel = window.getSelection();
@@ -543,7 +624,6 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showSideCompareModal, setShowSideCompareModal] = useState(false);
   const [showStickyNotes, setShowStickyNotes] = useState(false);
   const [showPomodoroBar, setShowPomodoroBar] = useState(false);
-  const [deepFocusMode, setDeepFocusMode] = useState(false);
   const [showShapesModal, setShowShapesModal] = useState(false);
   const [showDiagramModal, setShowDiagramModal] = useState(false);
   const [showPdfStudioModal, setShowPdfStudioModal] = useState(false);
@@ -1122,6 +1202,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       cell.removeAttribute('data-auto-cell-push');
       cell.removeAttribute('data-orig-pt');
     });
+    clone.querySelectorAll('[data-auto-line-push="1"]').forEach((node) => {
+      node.remove();
+    });
+    clone.normalize();
     return clone.innerHTML;
   };
 
@@ -4385,8 +4469,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         const showNums = payload.showPageNumbers ?? true;
         const hasPrintHeader = Boolean(payload.headerText) || (showNums && pos.startsWith('header_'));
         const hasPrintFooter = Boolean(payload.footerText) || (showNums && pos.startsWith('footer_'));
-        const minHeaderReserve = isPrintLayout && hasPrintHeader ? 58 : 24;
-        const minFooterReserve = isPrintLayout && hasPrintFooter ? 64 : 28;
+        const minHeaderReserve = isPrintLayout && hasPrintHeader ? 64 : 28;
+        const minFooterReserve = isPrintLayout && hasPrintFooter ? 76 : 36;
         const edStyle = window.getComputedStyle(editor);
         const topMarginPx = Math.max(
           minHeaderReserve,
@@ -4397,6 +4481,27 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           Math.round(parseFloat(edStyle.paddingBottom) || marginsCm.bottom * CM_TO_PX)
         );
         const usablePageH = Math.max(260, pageHeightPx - topMarginPx - bottomMarginPx);
+
+        // Save plain-text caret offset if user is actively typing inside editor
+        let savedCaretOffset: number | null = null;
+        let didMutateLineSpacers = false;
+        const activeSel = window.getSelection();
+        if (
+          document.activeElement === editor &&
+          activeSel &&
+          activeSel.rangeCount > 0 &&
+          activeSel.anchorNode &&
+          editor.contains(activeSel.anchorNode)
+        ) {
+          try {
+            const preRange = document.createRange();
+            preRange.selectNodeContents(editor);
+            preRange.setEnd(activeSel.anchorNode, activeSel.anchorOffset);
+            savedCaretOffset = preRange.toString().length;
+          } catch {
+            savedCaretOffset = null;
+          }
+        }
 
         // Step 1: Reset ALL previous runtime screen-only pagination spacers (top-level & nested)
         editor.querySelectorAll('.word-page-break, .word-section-break').forEach((node) => {
@@ -4420,6 +4525,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           cell.removeAttribute('data-auto-cell-push');
           cell.removeAttribute('data-orig-pt');
         });
+        const existingLineSpacers = editor.querySelectorAll('[data-auto-line-push="1"]');
+        if (existingLineSpacers.length > 0) {
+          didMutateLineSpacers = true;
+          existingLineSpacers.forEach((node) => node.remove());
+          editor.normalize();
+        }
 
         const paperTop = paper.getBoundingClientRect().top;
         const occupiedSeams: number[] = [];
@@ -4432,6 +4543,106 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             el.setAttribute('data-orig-mt', origInlineMt);
             el.setAttribute('data-auto-page-push', '1');
             el.style.marginTop = `${Math.round(computedMt + delta)}px`;
+          }
+        };
+
+        // Line-level pagination inside any long paragraph / pasted block / bare text node
+        // so text NEVER overlaps per-page Footer, Desk-Gap divider, or next page's Header!
+        const paginateTallTextBlock = (containerEl: HTMLElement) => {
+          if (!isPrintLayout) return;
+          for (let pass = 0; pass < 10; pass++) {
+            const walker = document.createTreeWalker(containerEl, NodeFilter.SHOW_TEXT, {
+              acceptNode: (n) => {
+                if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+                const p = n.parentElement;
+                if (p && p.closest('[data-auto-line-push="1"], .word-page-break, .word-section-break, table, svg')) {
+                  return NodeFilter.FILTER_REJECT;
+                }
+                return NodeFilter.FILTER_ACCEPT;
+              },
+            });
+
+            let inserted = false;
+            let textNode: Text | null = walker.nextNode() as Text | null;
+            while (textNode) {
+              const len = textNode.nodeValue?.length || 0;
+              if (len > 0) {
+                const fullRange = document.createRange();
+                fullRange.selectNodeContents(textNode);
+                const fullRect = fullRange.getBoundingClientRect();
+                if (fullRect.height > 0) {
+                  const fullTop = (fullRect.top - paperTop) / zoomFactor;
+                  const fullBottom = (fullRect.bottom - paperTop) / zoomFactor;
+                  const startPageIdx = Math.max(0, Math.floor(Math.max(0, fullTop) / sheetStride));
+                  const sheetContentEnd = startPageIdx * sheetStride + pageHeightPx - bottomMarginPx;
+
+                  if (fullBottom > sheetContentEnd + 1) {
+                    // Binary search for the first character whose bottom crosses sheetContentEnd
+                    let lo = 0;
+                    let hi = len - 1;
+                    let breakIdx = -1;
+                    const probe = document.createRange();
+                    while (lo <= hi) {
+                      const mid = (lo + hi) >> 1;
+                      probe.setStart(textNode, mid);
+                      probe.setEnd(textNode, Math.min(len, mid + 1));
+                      const r = probe.getBoundingClientRect();
+                      const charBottom = r.height > 0 ? (r.bottom - paperTop) / zoomFactor : fullTop;
+                      if (charBottom > sheetContentEnd + 1) {
+                        breakIdx = mid;
+                        hi = mid - 1;
+                      } else {
+                        lo = mid + 1;
+                      }
+                    }
+
+                    if (breakIdx >= 0) {
+                      const val = textNode.nodeValue || '';
+                      // Snap backward to word boundary so we don't split a word mid-character
+                      let splitAt = breakIdx;
+                      while (splitAt > 0 && !/\s/.test(val[splitAt - 1])) {
+                        splitAt -= 1;
+                      }
+                      if (splitAt === 0 && breakIdx > 0) {
+                        splitAt = breakIdx;
+                      }
+                      probe.setStart(textNode, Math.min(len - 1, splitAt));
+                      probe.setEnd(textNode, Math.min(len, splitAt + 1));
+                      const splitRect = probe.getBoundingClientRect();
+                      const lineTop = (splitRect.top - paperTop) / zoomFactor;
+                      const targetPageIdx = Math.max(
+                        startPageIdx,
+                        Math.floor(Math.max(0, lineTop) / sheetStride)
+                      );
+                      const nextSheetContentStart = (targetPageIdx + 1) * sheetStride + topMarginPx;
+                      const pushPx = Math.round(nextSheetContentStart - lineTop);
+
+                      if (pushPx > 8 && pushPx < pageHeightPx + SHEET_GAP_PX) {
+                        const spacer = document.createElement('span');
+                        spacer.setAttribute('data-auto-line-push', '1');
+                        spacer.setAttribute('contenteditable', 'false');
+                        spacer.style.display = 'block';
+                        spacer.style.height = `${pushPx}px`;
+                        spacer.style.lineHeight = '0';
+                        spacer.style.pointerEvents = 'none';
+                        spacer.style.userSelect = 'none';
+                        if (splitAt > 0 && splitAt < len) {
+                          const afterNode = textNode.splitText(splitAt);
+                          afterNode.parentNode?.insertBefore(spacer, afterNode);
+                        } else {
+                          textNode.parentNode?.insertBefore(spacer, textNode);
+                        }
+                        didMutateLineSpacers = true;
+                        inserted = true;
+                        break;
+                      }
+                    }
+                  }
+                }
+              }
+              textNode = walker.nextNode() as Text | null;
+            }
+            if (!inserted) break;
           }
         };
 
@@ -4496,12 +4707,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         };
 
         // Step 2: Recursive walk that respects manual breaks, atomic visual/signature blocks,
-        // nested container wrappers (like approval cards/sections), lists, and multi-page tables.
+        // nested container wrappers (like approval cards/sections), lists, long pasted paragraphs, and multi-page tables.
         const walkBlocks = (parentEl: HTMLElement, depth = 0) => {
           if (depth > 5) return;
           const nodes = Array.from(parentEl.children) as HTMLElement[];
           for (let i = 0; i < nodes.length; i++) {
             const el = nodes[i];
+            if (el.getAttribute('data-auto-line-push') === '1') continue;
             const isManualBreak =
               el.classList.contains('word-page-break') || el.classList.contains('word-section-break');
 
@@ -4542,7 +4754,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             const alreadyNearTop = elTop <= sheetContentStart + 44;
 
             // If a container wrapper (e.g., approval sheet card, section wrapper, long list) spans past the seam,
-            // descend inside it so individual inner blocks (headings, tables, signature+stamp+QR rows) break cleanly!
+            // descend inside it so individual inner blocks break cleanly!
             if (crossesSeam && isExpandableContainer(el)) {
               const styleAttr = (el.getAttribute('style') || '').toLowerCase();
               const wantsKeepTogether =
@@ -4551,8 +4763,6 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 styleAttr.includes('page-break-inside:avoid') ||
                 styleAttr.includes('page-break-inside: avoid');
 
-              // If the wrapper explicitly wants to stay intact AND fits on one page AND isn't already near the top, push it whole;
-              // otherwise descend inside it so nothing inside gets sliced by the page seam!
               if (wantsKeepTogether && !alreadyNearTop && elH <= usablePageH * 0.85) {
                 pushElementToNextPage(el, elTop, nextSheetContentStart);
                 continue;
@@ -4566,9 +4776,6 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               paginateTableRows(el);
               continue;
             }
-
-            // Never push an atomic leaf element that is already near the top of its page
-            if (alreadyNearTop) continue;
 
             const isHeading = /^H[1-4]$/.test(el.tagName);
             const hasVisualChild = Boolean(el.querySelector('svg, img, canvas'));
@@ -4596,6 +4803,16 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               el.classList.contains('word-exec-summary') ||
               el.classList.contains('word-cover-page');
 
+            // If a non-atomic text block (e.g., long pasted <p>/<div>/<li>) crosses the footer/header seam
+            // AND is either tall (>260px) or already near the top of its page, paginate it cleanly LINE-BY-LINE!
+            if (crossesSeam && !isAtomic && !isHeading && (alreadyNearTop || elH > 260)) {
+              paginateTallTextBlock(el);
+              continue;
+            }
+
+            // Never push an atomic leaf element that is already near the top of its page
+            if (alreadyNearTop) continue;
+
             let shouldPush = false;
             if (isHeading) {
               // Keep heading with at least 110px of following content (prevents orphan headings)
@@ -4606,8 +4823,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                 shouldPush = true;
               }
             } else {
-              // Keep paragraphs & list items up to 360px intact so page seam NEVER slices across text
-              if (elTop >= sheetContentEnd - 4 || (elH <= 360 && elTop + elH > sheetContentEnd + 2)) {
+              // Keep short/medium paragraphs intact so page seam NEVER slices across text
+              if (elTop >= sheetContentEnd - 4 || (elH <= 260 && elTop + elH > sheetContentEnd + 2)) {
                 shouldPush = true;
               }
             }
@@ -4620,6 +4837,48 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
         walkBlocks(editor, 0);
 
+        // Also protect bare direct text nodes inside editor (e.g. raw text pasted without <p> wrappers)
+        if (isPrintLayout) {
+          const hasBareText = Array.from(editor.childNodes).some(
+            (n) => n.nodeType === Node.TEXT_NODE && Boolean(n.nodeValue?.trim())
+          );
+          if (hasBareText) {
+            paginateTallTextBlock(editor);
+          }
+        }
+
+        // Restore caret seamlessly if line-level spacers mutated any text node
+        if (didMutateLineSpacers && savedCaretOffset !== null && document.activeElement === editor) {
+          try {
+            const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+            let remaining = savedCaretOffset;
+            let node: Text | null = walker.nextNode() as Text | null;
+            let targetNode: Text | null = null;
+            let targetOffset = 0;
+            while (node) {
+              const len = node.nodeValue?.length || 0;
+              if (remaining <= len) {
+                targetNode = node;
+                targetOffset = remaining;
+                break;
+              }
+              remaining -= len;
+              targetNode = node;
+              targetOffset = len;
+              node = walker.nextNode() as Text | null;
+            }
+            if (targetNode && activeSel) {
+              const restored = document.createRange();
+              restored.setStart(targetNode, targetOffset);
+              restored.collapse(true);
+              activeSel.removeAllRanges();
+              activeSel.addRange(restored);
+            }
+          } catch {
+            // ignore caret restore edge cases
+          }
+        }
+
         // Step 3: Measure exact bottom across all visible blocks so totalPages never clips pushed content
         let maxContentBottom = pageHeightPx;
         const allCandidates = Array.from(editor.querySelectorAll('*')) as HTMLElement[];
@@ -4628,6 +4887,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         } else {
           for (let i = allCandidates.length - 1; i >= 0; i--) {
             const c = allCandidates[i];
+            if (c.getAttribute('data-auto-line-push') === '1') continue;
             const r = c.getBoundingClientRect();
             if (r.height <= 0 && !c.classList.contains('word-page-break')) continue;
             const bottomRel = (r.bottom - paperTop) / zoomFactor + bottomMarginPx;
@@ -4703,11 +4963,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const effectiveTopPadPx =
     payload.viewMode === 'draft'
       ? 24
-      : Math.max(isPrintLayoutView && hasPerPageHeader ? 58 : 24, Math.round(marginsCm.top * CM_TO_PX));
+      : Math.max(isPrintLayoutView && hasPerPageHeader ? 64 : 28, Math.round(marginsCm.top * CM_TO_PX));
   const effectiveBottomPadPx =
     payload.viewMode === 'draft'
       ? 24
-      : Math.max(isPrintLayoutView && hasPerPageFooter ? 64 : 28, Math.round(marginsCm.bottom * CM_TO_PX));
+      : Math.max(isPrintLayoutView && hasPerPageFooter ? 76 : 36, Math.round(marginsCm.bottom * CM_TO_PX));
 
   const sheetStridePx = pageHeightPx + SHEET_GAP_PX;
   const heightBasedPages = Math.max(1, Math.ceil(Math.max(1, measuredPaperHeight - 28) / sheetStridePx));
@@ -4969,8 +5229,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         </button>
       )}
 
-      {/* Authentic Microsoft Word Blue Ribbon Tab Bar — Single-Row Clean & Scrollable on Mobile */}
-      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center justify-between gap-1.5 px-2 sm:px-3 pt-1.5 bg-[#2B579A] text-white shrink-0 relative z-[45]`}>
+      {/* Compact Smart Ribbon Wrapper: Hover-to-Reveal + Pin (Neo) + Auto-Hide on Type */}
+      <div
+        className="no-print relative shrink-0 z-[45]"
+        onMouseEnter={handleRibbonZoneEnter}
+        onMouseLeave={handleRibbonZoneLeave}
+      >
+      {/* Authentic VinaDoc Blue Ribbon Tab Bar — Compact & Hover-Triggered */}
+      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center justify-between gap-1.5 px-2 sm:px-3 pt-1 bg-[#2B579A] text-white shrink-0 relative z-[45]`}>
         <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
           {/* Quick Access Toolbar (Undo / Redo / Page Break — always accessible on every Ribbon tab!) */}
           <div
@@ -5028,19 +5294,26 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             <button
               key={tab.id}
               type="button"
+              onMouseEnter={() => {
+                if (ribbonCollapsed && !ribbonPinned) {
+                  setRibbonTab(tab.id);
+                  setRibbonHoverOpen(true);
+                }
+              }}
               onClick={() => {
-                if (ribbonTab === tab.id && !ribbonCollapsed) {
+                if (ribbonTab === tab.id && !ribbonCollapsed && ribbonPinned) {
                   setMobileToolsOpen((v) => !v);
                 } else {
                   setRibbonTab(tab.id);
                   setMobileToolsOpen(true);
                   setRibbonCollapsed(false);
+                  setRibbonHoverOpen(false);
                 }
               }}
               onDoubleClick={toggleManualRibbonCollapse}
-              title={lang === 'vi' ? 'Bấm để mở tab · Nhấp đúp để thu gọn/hiện thanh công cụ' : 'Click to open · Double-click to collapse ribbon'}
-              className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap shrink-0 ${
-                ribbonTab === tab.id && !ribbonCollapsed
+              title={lang === 'vi' ? 'Rê chuột để xem nhanh · Bấm để mở · Nhấp đúp hoặc Ctrl+F1 để thu gọn' : 'Hover to preview · Click to open · Double-click or Ctrl+F1 to collapse'}
+              className={`px-2 py-1 text-[11.5px] font-semibold rounded-t-md transition-colors whitespace-nowrap shrink-0 ${
+                ribbonTab === tab.id && isRibbonVisible
                   ? 'bg-slate-50 dark:bg-slate-900 text-[#2B579A] dark:text-blue-400'
                   : 'text-blue-100 hover:bg-white/10 hover:text-white'
               }`}
@@ -5447,20 +5720,42 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
           <button
             type="button"
+            onClick={toggleRibbonPin}
+            title={
+              ribbonPinned
+                ? lang === 'vi'
+                  ? 'Đang neo thanh công cụ cố định (bấm để bỏ neo và cho phép tự ẩn khi gõ)'
+                  : 'Ribbon pinned (click to unpin)'
+                : lang === 'vi'
+                ? 'Neo / Ghim thanh công cụ cố định khi sử dụng liên tục'
+                : 'Pin ribbon open while formatting'
+            }
+            className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
+              ribbonPinned
+                ? 'bg-amber-400 text-slate-950 shadow-xs'
+                : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+          >
+            {ribbonPinned ? <Pin className="w-3 h-3 shrink-0" /> : <PinOff className="w-3 h-3 shrink-0" />}
+            <span className="hidden lg:inline">{ribbonPinned ? (lang === 'vi' ? 'Đã neo' : 'Pinned') : (lang === 'vi' ? 'Neo' : 'Pin')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={toggleAutoCollapseRibbon}
             title={
               lang === 'vi'
-                ? 'Tự động thu gọn thanh công cụ khi bắt đầu gõ văn bản (bấm tab bất kỳ để mở lại)'
-                : 'Auto-collapse ribbon while typing'
+                ? 'Tự động ẩn thanh công cụ khi gõ văn bản — rê chuột lên thanh tab để hiện lại'
+                : 'Auto-hide ribbon while typing (hover tab bar to reveal)'
             }
-            className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
-              autoCollapseRibbon
+            className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
+              autoCollapseRibbon && !ribbonPinned
                 ? 'bg-emerald-500 text-white'
                 : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
           >
-            <Focus className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
+            <Focus className="w-3 h-3 shrink-0" />
+            <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
           </button>
 
           <button
@@ -5469,20 +5764,20 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             title={
               ribbonCollapsed
                 ? lang === 'vi'
-                  ? 'Mở rộng thanh công cụ Ribbon'
-                  : 'Expand Ribbon'
+                  ? 'Mở cố định thanh Ribbon (Ctrl+F1) · Hoặc rê chuột vào tab để xem nhanh'
+                  : 'Expand Ribbon (Ctrl+F1)'
                 : lang === 'vi'
-                ? 'Thu gọn thanh công cụ Ribbon để viết rộng hơn'
-                : 'Collapse Ribbon'
+                ? 'Thu gọn thanh Ribbon (Ctrl+F1)'
+                : 'Collapse Ribbon (Ctrl+F1)'
             }
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
-              ribbonCollapsed
-                ? 'bg-amber-400 text-slate-950'
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
+              ribbonCollapsed && !ribbonHoverOpen
+                ? 'bg-sky-400 text-slate-950'
                 : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
           >
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${ribbonCollapsed ? '' : 'rotate-180'}`} />
-            <span className="hidden lg:inline">{ribbonCollapsed ? (lang === 'vi' ? 'Hiện Ribbon' : 'Show') : (lang === 'vi' ? 'Thu gọn' : 'Collapse')}</span>
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isRibbonVisible ? 'rotate-180' : ''}`} />
+            <span className="hidden xl:inline">{isRibbonVisible ? (lang === 'vi' ? 'Thu gọn' : 'Hide') : (lang === 'vi' ? 'Hiện' : 'Show')}</span>
           </button>
 
           {onShareLink && (
@@ -5490,7 +5785,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               type="button"
               onClick={onShareLink}
               title={lang === 'vi' ? 'Sao chép đường dẫn chia sẻ VinaDoc' : 'Copy share link'}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap"
             >
               <Link2 className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden 2xl:inline">{lang === 'vi' ? 'Chia sẻ' : 'Share'}</span>
@@ -5501,23 +5796,33 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             <button
               type="button"
               onClick={onClose}
-              title={lang === 'vi' ? 'Đóng VinaDoc về Trang chủ' : 'Close VinaDoc'}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/90 hover:bg-rose-600 text-white text-[11px] font-bold whitespace-nowrap"
+              title={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/90 hover:bg-rose-600 text-white text-[11px] font-bold whitespace-nowrap"
             >
               <X className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng' : 'Close'}</span>
+              <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng tài liệu' : 'Close Doc'}</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* 1-Tap Contextual Quick Action Strip (Always reachable without digging through nested ribbons) */}
+      {/* Ribbon Collapsible/Floating Drawer Container (Shows ALL contents compactly; floats on hover without shifting document!) */}
+      <div
+        className={`${
+          !isRibbonVisible
+            ? 'hidden'
+            : isRibbonFloatingPreview
+            ? 'md:absolute md:top-full md:left-0 md:right-0 md:z-50 md:shadow-2xl md:border-b-2 md:border-blue-500/40 bg-white dark:bg-slate-900'
+            : 'relative'
+        }`}
+      >
+      {/* 1-Tap Contextual Quick Action Strip (Compact single-row) */}
       <div
         onMouseDown={(e) => e.preventDefault()}
-        className={`no-print ${deepFocusMode || ribbonCollapsed ? 'hidden' : 'flex'} items-center gap-1.5 px-2.5 sm:px-3 py-1 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0`}
+        className="no-print flex items-center gap-1 px-2 sm:px-3 py-0.5 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0"
       >
-        <span className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 pr-1">
-          {lang === 'vi' ? 'Thao tác nhanh:' : 'Quick:'}
+        <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 pr-0.5">
+          {lang === 'vi' ? 'Nhanh:' : 'Quick:'}
         </span>
         {onCreatePptDoc && (
           <button
@@ -5624,7 +5929,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         )}
       </div>
 
-      {/* Classic Microsoft Word Grouped Ribbon Toolbar — Collapsible & Clean on Mobile, Always Open on Desktop */}
+      {/* Compact Grouped Ribbon Toolbar — Full Content Visible (md:flex-wrap md:overflow-visible), Ultra-Compact Density */}
       <div
         onMouseDown={(e) => {
           const tag = ((e.target as HTMLElement)?.tagName || '').toUpperCase();
@@ -5633,14 +5938,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           }
         }}
         className={`word-ribbon-tray no-print ${
-          deepFocusMode || ribbonCollapsed ? 'hidden' : mobileToolsOpen ? 'flex' : 'hidden md:flex'
-        } flex-nowrap items-stretch gap-x-2 px-2.5 sm:px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-40 overflow-x-auto no-scrollbar`}
+          mobileToolsOpen ? 'flex' : 'hidden md:flex'
+        } flex-nowrap md:flex-wrap items-stretch gap-x-1.5 gap-y-1 px-2 sm:px-2.5 py-1 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-40 overflow-x-auto md:overflow-visible no-scrollbar`}
       >
         {ribbonTab === 'home' && (
           <>
-            {/* Group 1: Clipboard */}
-            <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
-              <div className="flex items-center gap-1">
+            {/* Group 1: Clipboard (Compact) */}
+            <div className="flex flex-col justify-between pr-2 border-r border-slate-200 dark:border-slate-700 shrink-0">
+              <div className="flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={async () => {
@@ -5651,11 +5956,11 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       exec('paste');
                     }
                   }}
-                  className="flex flex-col items-center justify-center px-2 py-1 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                  className="flex flex-col items-center justify-center px-1.5 py-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
                   title="Paste (Ctrl+V)"
                 >
-                  <Clipboard className="w-4 h-4 text-amber-600" />
-                  <span className="text-[10px] mt-0.5">{lang === 'vi' ? 'Dán' : 'Paste'}</span>
+                  <Clipboard className="w-3.5 h-3.5 text-amber-600" />
+                  <span className="text-[9.5px] leading-tight">{lang === 'vi' ? 'Dán' : 'Paste'}</span>
                 </button>
                 <div className="flex flex-col gap-0.5">
                   <div className="flex items-center gap-0.5">
@@ -5875,25 +6180,25 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <div className="text-[10px] text-center text-slate-400 mt-1">Paragraph</div>
             </div>
 
-            {/* Group 4: Visual Styles Gallery (Matches Screenshot!) */}
-            <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
+            {/* Group 4: Visual Styles Gallery (Compact) */}
+            <div className="flex flex-col justify-between pr-2 border-r border-slate-200 dark:border-slate-700 shrink-0">
               <div className="flex items-center gap-1">
                 {[
-                  { label: 'Normal', preview: 'AaBbCc', cls: 'text-slate-800 dark:text-slate-200 text-xs', action: () => exec('formatBlock', 'p') },
-                  { label: 'Heading 1', preview: 'AaBbCc', cls: 'text-blue-700 dark:text-blue-400 text-sm font-bold', action: () => exec('formatBlock', 'h1') },
-                  { label: 'Heading 2', preview: 'AaBbCc', cls: 'text-blue-600 dark:text-blue-300 text-xs font-semibold', action: () => exec('formatBlock', 'h2') },
-                  { label: 'Emphasis', preview: 'AaBbCc', cls: 'text-slate-700 dark:text-slate-300 text-xs italic', action: () => exec('italic') },
-                  { label: 'Strong', preview: 'AaBbCc', cls: 'text-slate-900 dark:text-white text-xs font-extrabold', action: () => exec('bold') },
-                  { label: 'Quote', preview: '“AaBb”', cls: 'text-slate-500 text-xs italic', action: () => exec('formatBlock', 'blockquote') },
+                  { label: 'Normal', preview: 'AaBb', cls: 'text-slate-800 dark:text-slate-200 text-[11px] leading-tight', action: () => exec('formatBlock', 'p') },
+                  { label: 'H1', preview: 'AaBb', cls: 'text-blue-700 dark:text-blue-400 text-xs font-bold leading-tight', action: () => exec('formatBlock', 'h1') },
+                  { label: 'H2', preview: 'AaBb', cls: 'text-blue-600 dark:text-blue-300 text-[11px] font-semibold leading-tight', action: () => exec('formatBlock', 'h2') },
+                  { label: 'Italic', preview: 'AaBb', cls: 'text-slate-700 dark:text-slate-300 text-[11px] italic leading-tight', action: () => exec('italic') },
+                  { label: 'Strong', preview: 'AaBb', cls: 'text-slate-900 dark:text-white text-[11px] font-extrabold leading-tight', action: () => exec('bold') },
+                  { label: 'Quote', preview: '“Aa”', cls: 'text-slate-500 text-[11px] italic leading-tight', action: () => exec('formatBlock', 'blockquote') },
                 ].map((st) => (
                   <button
                     key={st.label}
                     type="button"
                     onClick={st.action}
-                    className="flex flex-col items-center justify-center px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 min-w-[66px]"
+                    className="flex flex-col items-center justify-center px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/30 min-w-[46px]"
                   >
                     <span className={st.cls}>{st.preview}</span>
-                    <span className="text-[10px] text-slate-500 mt-0.5">{st.label}</span>
+                    <span className="text-[9px] text-slate-500 leading-none mt-0.5">{st.label}</span>
                   </button>
                 ))}
                 <select
@@ -5913,7 +6218,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     notify(lang === 'vi' ? 'Đã áp dụng Bộ Style chuẩn toàn tài liệu!' : 'Applied Style Set preset!');
                   }}
                   title={lang === 'vi' ? 'Bộ Style Preset 1 chạm (NĐ 30, Hợp đồng, Báo cáo, Luận văn)' : '1-Click Style Set Presets'}
-                  className="h-11 px-2 text-[11px] font-semibold rounded border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
+                  className="h-8 px-1.5 text-[10.5px] font-semibold rounded border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300"
                 >
                   <option value="default">Style: Chuẩn</option>
                   <option value="nd30_official">NĐ 30 Hành chính</option>
@@ -5923,129 +6228,127 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   <option value="editorial_press">Ấn phẩm Biên tập</option>
                 </select>
               </div>
-              <div className="text-[10px] text-center text-slate-400 mt-1">Styles &amp; Presets</div>
+              <div className="text-[9px] text-center text-slate-400 mt-0.5 leading-none">Styles &amp; Presets</div>
             </div>
 
-            {/* Group 5: Editing & AutoCorrect */}
-            <div className="flex flex-col justify-between shrink-0">
-              <div className="flex flex-col gap-0.5">
+            {/* Group 5: Editing & AutoCorrect (Compact) */}
+            <div className="flex flex-col justify-between pr-2 border-r border-slate-200 dark:border-slate-700 shrink-0">
+              <div className="flex items-center gap-1 flex-wrap">
                 <button
                   type="button"
                   onClick={() => setShowFindReplace((v) => !v)}
-                  className="flex items-center gap-1.5 px-2 py-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[11px] text-slate-700 dark:text-slate-200 whitespace-nowrap"
                 >
-                  <Search className="w-3.5 h-3.5 text-blue-600" />
-                  <span>{lang === 'vi' ? 'Tìm & Thay thế' : 'Find & Replace'}</span>
+                  <Search className="w-3 h-3 text-blue-600" />
+                  <span>{lang === 'vi' ? 'Tìm & Thay' : 'Find'}</span>
                 </button>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => exec('selectAll')}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap"
-                  >
-                    <Square className="w-3 h-3 text-slate-500" />
-                    <span>{lang === 'vi' ? 'Chọn hết' : 'Select All'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowAutoCorrectModal(true)}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap"
-                    title="Gõ tắt AutoCorrect (VD: /chxh + Space)"
-                  >
-                    <Zap className="w-3 h-3" />
-                    <span>Gõ tắt</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => exec('selectAll')}
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-[11px] text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                >
+                  <Square className="w-3 h-3 text-slate-500" />
+                  <span>{lang === 'vi' ? 'Chọn hết' : 'All'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAutoCorrectModal(true)}
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 hover:bg-amber-100 text-[11px] font-semibold whitespace-nowrap"
+                  title="Gõ tắt AutoCorrect (VD: /chxh + Space)"
+                >
+                  <Zap className="w-3 h-3" />
+                  <span>Gõ tắt</span>
+                </button>
               </div>
-              <div className="text-[10px] text-center text-slate-400 mt-1">Editing</div>
+              <div className="text-[9px] text-center text-slate-400 mt-0.5 leading-none">Editing</div>
             </div>
 
-            {/* Group 6: Vietnamese Office & Smart Text Utilities */}
+            {/* Group 6: Vietnamese Office & Smart Text Utilities (Compact Wrap — All Visible!) */}
             <div className="flex flex-col justify-between shrink-0">
-              <div className="flex items-center gap-1">
+              <div className="flex items-center flex-wrap gap-1">
                 <button
                   type="button"
                   onClick={() => setVnUtilityTab('number_words')}
-                  className="flex items-center gap-1 px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[10.5px] font-semibold whitespace-nowrap"
                   title="Đọc số tiền thành chữ, Đổi mã Font TCVN3/VNI, Bỏ dấu, Chuẩn hóa văn bản, Trích xuất Email/SĐT"
                 >
-                  <Wand2 className="w-3.5 h-3.5" />
+                  <Wand2 className="w-3 h-3" />
                   <span>Tiện ích Văn bản</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowTemplateLib50(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-semibold whitespace-nowrap"
                   title="Kho 52 Biểu mẫu Hành chính – Kế toán – Nhân sự – Hợp đồng"
                 >
-                  <FolderOpen className="w-3.5 h-3.5" />
+                  <FolderOpen className="w-3 h-3" />
                   <span>52 Biểu mẫu</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowOcrModal(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-xs font-semibold whitespace-nowrap"
-                  title="OCR nội bộ trích xuất chữ & bảng từ Ảnh / PDF vào Word (Không cần API Key)"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-indigo-300 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-[10.5px] font-semibold whitespace-nowrap"
+                  title="OCR nội bộ trích xuất chữ & bảng từ Ảnh / PDF vào Word"
                 >
-                  <ScanText className="w-3.5 h-3.5" />
+                  <ScanText className="w-3 h-3" />
                   <span>OCR Ảnh/PDF</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowPdfStudioModal(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-xs font-semibold whitespace-nowrap"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 text-[10.5px] font-semibold whitespace-nowrap"
                   title="PDF Studio: Gộp, Tách, Xoay, Watermark & PDF sang Ảnh"
                 >
-                  <FileStack className="w-3.5 h-3.5" />
+                  <FileStack className="w-3 h-3" />
                   <span>PDF Studio</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowVnCalcModal(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-[10.5px] font-semibold whitespace-nowrap"
                   title="Tính Lương Gross-Net, Ngày công, Lãi vay & Khấu hao"
                 >
-                  <Calculator className="w-3.5 h-3.5" />
+                  <Calculator className="w-3 h-3" />
                   <span>Tính Lương/Vay</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowCrmModal(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 text-xs font-semibold whitespace-nowrap"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 hover:bg-sky-100 text-[10.5px] font-semibold whitespace-nowrap"
                   title="Sổ Danh bạ Đối tác CRM & Tự động điền Hợp đồng"
                 >
-                  <Building2 className="w-3.5 h-3.5" />
+                  <Building2 className="w-3 h-3" />
                   <span>Danh bạ CRM</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowInvoiceModal(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-xs font-semibold whitespace-nowrap"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 text-[10.5px] font-semibold whitespace-nowrap"
                   title="Tạo Báo giá / Hóa đơn / Phiếu thu-chi tự động (+ Đọc số tiền & VietQR)"
                 >
-                  <Receipt className="w-3.5 h-3.5" />
+                  <Receipt className="w-3 h-3" />
                   <span>Báo giá/HĐ</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowVnEncodingModal(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-xs font-semibold whitespace-nowrap"
-                  title="Chuyển mã TCVN3 / VNI ↔ Unicode & Chuẩn hóa dấu thanh oà/òa, uý/úy"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 text-[10.5px] font-semibold whitespace-nowrap"
+                  title="Chuyển mã TCVN3 / VNI ↔ Unicode & Chuẩn hóa dấu thanh"
                 >
-                  <Languages className="w-3.5 h-3.5" />
+                  <Languages className="w-3 h-3" />
                   <span>Chuyển mã</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowSnippetsModal(true)}
-                  className="flex items-center gap-1 px-2 py-1 rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-xs font-semibold whitespace-nowrap"
-                  title="Gõ tắt nhanh /quochieu, /chuky, /stk... (Text Expander)"
+                  className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 text-[10.5px] font-semibold whitespace-nowrap"
+                  title="Gõ tắt nhanh /quochieu, /chuky, /stk..."
                 >
-                  <Zap className="w-3.5 h-3.5" />
+                  <Zap className="w-3 h-3" />
                   <span>Gõ tắt /</span>
                 </button>
               </div>
-              <div className="text-[10px] text-center text-slate-400 mt-1">Tiện ích VP</div>
+              <div className="text-[9px] text-center text-slate-400 mt-0.5 leading-none">Tiện ích VP</div>
             </div>
           </>
         )}
@@ -8483,6 +8786,32 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             )}
           </div>
         )}
+        {/* Bottom-right Compact Pin / Collapse Controls */}
+        <div className="hidden md:flex items-center gap-1 ml-auto pl-2 self-end">
+          <button
+            type="button"
+            onClick={toggleRibbonPin}
+            title={ribbonPinned ? 'Bỏ neo (cho phép tự ẩn khi gõ)' : 'Neo thanh công cụ cố định'}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+              ribbonPinned
+                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                : 'text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+            }`}
+          >
+            {ribbonPinned ? <Pin className="w-3 h-3" /> : <PinOff className="w-3 h-3" />}
+            <span>{ribbonPinned ? (lang === 'vi' ? 'Đang neo' : 'Pinned') : (lang === 'vi' ? 'Neo lại' : 'Pin')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={toggleManualRibbonCollapse}
+            title={lang === 'vi' ? 'Thu gọn thanh Ribbon (Ctrl+F1)' : 'Collapse Ribbon (Ctrl+F1)'}
+            className="p-0.5 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+          >
+            <ChevronDown className="w-3.5 h-3.5 rotate-180" />
+          </button>
+        </div>
+      </div>
+      </div>
       </div>
 
       {/* Document Protection Lock Banner */}
@@ -9633,18 +9962,97 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       setIsEditorEmpty(isBlankOrPlaceholderWordHtml(editorRef.current.innerHTML));
                     }
                   }}
-                  onPaste={() => setIsEditorEmpty(false)}
+                  onPaste={(e) => {
+                    setIsEditorEmpty(false);
+                    const cd = e.clipboardData;
+                    if (!cd) return;
+                    // Let image file pastes pass through naturally
+                    if (cd.files && cd.files.length > 0) return;
+                    const plain = cd.getData('text/plain') || '';
+                    const htmlData = cd.getData('text/html') || '';
+                    if (!plain && !htmlData) return;
+
+                    e.preventDefault();
+                    const escapeHtml = (s: string) =>
+                      s
+                        .replace(/&/g, '&amp;')
+                        .replace(/</g, '&lt;')
+                        .replace(/>/g, '&gt;');
+
+                    let insertHtml = '';
+                    const hasRichStructure =
+                      Boolean(htmlData) && /<(table|h[1-6]|ul|ol|img|strong|b|em|i|blockquote)\b/i.test(htmlData);
+
+                    if (hasRichStructure) {
+                      try {
+                        const doc = new DOMParser().parseFromString(htmlData, 'text/html');
+                        doc.querySelectorAll('script, style, meta, link, iframe, object').forEach((n) => n.remove());
+                        doc.querySelectorAll('*').forEach((node) => {
+                          const el = node as HTMLElement;
+                          Array.from(el.attributes).forEach((attr) => {
+                            if (/^on/i.test(attr.name)) el.removeAttribute(attr.name);
+                          });
+                          if (el.style) {
+                            el.style.removeProperty('position');
+                            el.style.removeProperty('height');
+                            el.style.removeProperty('max-height');
+                            el.style.removeProperty('overflow');
+                            el.style.removeProperty('background');
+                            el.style.removeProperty('background-color');
+                          }
+                        });
+                        // Split <br> sequences inside paragraphs/divs into discrete paragraphs so pagination respects header/footer
+                        doc.querySelectorAll('p, div').forEach((blk) => {
+                          if (blk.querySelector('table, ul, ol, img, div, p, h1, h2, h3, h4')) return;
+                          if (blk.querySelectorAll('br').length >= 1) {
+                            const parts = blk.innerHTML
+                              .split(/<br\s*\/?>/gi)
+                              .map((part) => part.trim())
+                              .filter(Boolean);
+                            if (parts.length > 1) {
+                              const frag = doc.createDocumentFragment();
+                              parts.forEach((part) => {
+                                const p = doc.createElement('p');
+                                p.innerHTML = part;
+                                frag.appendChild(p);
+                              });
+                              blk.replaceWith(frag);
+                            }
+                          }
+                        });
+                        insertHtml = doc.body.innerHTML.trim();
+                      } catch {
+                        insertHtml = '';
+                      }
+                    }
+
+                    if (!insertHtml && plain) {
+                      const lines = plain.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+                      insertHtml = lines
+                        .map((line) => (line.trim() ? `<p>${escapeHtml(line)}</p>` : '<p><br></p>'))
+                        .join('');
+                    }
+
+                    if (insertHtml) {
+                      document.execCommand('insertHTML', false, insertHtml);
+                      syncFromDom();
+                    }
+                  }}
                   onInput={() => {
                     syncFromDom();
                     detectSlashCommandAtCaret();
                     detectInlineAtMenuAtCaret();
                     updateWpsParagraphAnchor();
-                    if (autoCollapseRibbon && !ribbonCollapsed) {
+                    if (autoCollapseRibbon && !ribbonPinned) {
                       setRibbonCollapsed(true);
+                      setRibbonHoverOpen(false);
                     }
                   }}
                   onClick={(e) => {
                     handleCanvasClick(e);
+                    if (autoCollapseRibbon && !ribbonPinned && ribbonHoverOpen) {
+                      setRibbonHoverOpen(false);
+                    }
                     window.setTimeout(updateWpsParagraphAnchor, 15);
                     window.setTimeout(updateFloatingSelectionToolbar, 20);
                   }}
@@ -9665,13 +10073,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     }
                     if (
                       autoCollapseRibbon &&
-                      !ribbonCollapsed &&
+                      !ribbonPinned &&
                       !e.ctrlKey &&
                       !e.metaKey &&
                       !e.altKey &&
                       (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace')
                     ) {
                       setRibbonCollapsed(true);
+                      setRibbonHoverOpen(false);
                     }
                     if (
                       e.key === ' ' &&

@@ -90,6 +90,8 @@ const THEME_PALETTES: Record<SlideThemeId, { label: string; bg: string; accent: 
   emerald: { label: 'Emerald Growth', bg: '#064e3b', accent: '#34d399', text: '#ffffff', muted: '#d1fae5', cardBg: '#065f46' },
   midnight: { label: 'Midnight Slate', bg: '#111827', accent: '#818cf8', text: '#f9fafb', muted: '#9ca3af', cardBg: '#1f2937' },
   terracotta: { label: 'Warm Studio', bg: '#fffbeb', accent: '#c2410c', text: '#1c1917', muted: '#57534e', cardBg: '#fef3c7' },
+  royal: { label: 'Royal Violet', bg: '#1e1b4b', accent: '#a78bfa', text: '#f8fafc', muted: '#c7d2fe', cardBg: '#312e81' },
+  obsidian: { label: 'Obsidian Gold', bg: '#09090b', accent: '#f59e0b', text: '#fafafa', muted: '#a1a1aa', cardBg: '#18181b' },
 };
 
 function convertDraftsToPptPayload(drafts: GeneratedSlideDraft[], theme: SlideThemeId): PptPayload {

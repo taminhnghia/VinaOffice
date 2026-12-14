@@ -744,3 +744,92 @@
     transform: none !important;
   }
 }
+
+/* =====================================================================
+   VINASLIDE PRO — 60FPS GPU TRANSITIONS & ELEMENT ENTRANCE ANIMATIONS
+   ===================================================================== */
+@keyframes vsFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes vsSlideLeft {
+  from { opacity: 0; transform: translate3d(48px, 0, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes vsSlideUp {
+  from { opacity: 0; transform: translate3d(0, 42px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes vsZoomIn {
+  from { opacity: 0; transform: scale(0.91); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes vsMorphIn {
+  from { opacity: 0.15; transform: scale(1.04) translate3d(0, 8px, 0); filter: blur(4px); }
+  to { opacity: 1; transform: scale(1) translate3d(0, 0, 0); filter: blur(0); }
+}
+@keyframes vsCubeIn {
+  from { opacity: 0; transform: perspective(1200px) rotateY(-18deg) translate3d(36px, 0, 0) scale(0.96); }
+  to { opacity: 1; transform: perspective(1200px) rotateY(0deg) translate3d(0, 0, 0) scale(1); }
+}
+@keyframes vsBlurIn {
+  from { opacity: 0; filter: blur(12px); transform: scale(0.97); }
+  to { opacity: 1; filter: blur(0); transform: scale(1); }
+}
+
+.vs-trans-fade { animation: vsFadeIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: opacity; }
+.vs-trans-slide { animation: vsSlideLeft 480ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; }
+.vs-trans-slide_up { animation: vsSlideUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; }
+.vs-trans-zoom { animation: vsZoomIn 460ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; }
+.vs-trans-morph { animation: vsMorphIn 540ms cubic-bezier(0.16, 1, 0.3, 1) both; will-change: transform, opacity, filter; }
+.vs-trans-cube { animation: vsCubeIn 560ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; }
+.vs-trans-blur_in { animation: vsBlurIn 500ms cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity, filter; }
+.vs-trans-none { animation: none; }
+
+@keyframes vsElFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes vsElFlyUp {
+  from { opacity: 0; transform: translate3d(0, 26px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes vsElFlyLeft {
+  from { opacity: 0; transform: translate3d(-32px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes vsElFlyRight {
+  from { opacity: 0; transform: translate3d(32px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes vsElZoom {
+  from { opacity: 0; transform: scale(0.84); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes vsElPop {
+  0% { opacity: 0; transform: scale(0.76); }
+  65% { opacity: 1; transform: scale(1.045); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes vsElBlurReveal {
+  from { opacity: 0; filter: blur(10px); transform: translate3d(0, 10px, 0) scale(0.97); }
+  to { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0) scale(1); }
+}
+
+.vs-anim-preview-fade { animation: vsElFade 460ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vs-anim-preview-fly_up { animation: vsElFlyUp 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vs-anim-preview-fly_left { animation: vsElFlyLeft 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vs-anim-preview-fly_right { animation: vsElFlyRight 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vs-anim-preview-zoom { animation: vsElZoom 500ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vs-anim-preview-pop { animation: vsElPop 540ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.vs-anim-preview-blur_reveal { animation: vsElBlurReveal 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.vs-anim-preview-none { animation: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="vs-trans-"],
+  [class*="vs-anim-preview-"] {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

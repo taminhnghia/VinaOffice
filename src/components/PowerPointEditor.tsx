@@ -17,6 +17,7 @@ import {
   Grid2x2,
   Hash,
   Image as ImageIcon,
+  Italic,
   Layers,
   LayoutGrid,
   Link2,
@@ -26,6 +27,8 @@ import {
   MessageCircleQuestion,
   Mic,
   Minimize2,
+  Pin,
+  PinOff,
   Play,
   Plus,
   Printer,
@@ -39,6 +42,7 @@ import {
   Video,
   Wand2,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -149,13 +153,41 @@ const THEMES: Record<
   terracotta: {
     nameVi: 'Sáng tạo Đỏ Son',
     nameEn: 'Editorial Vermilion',
-    bg: '#ffffff',
+    bg: '#fffbeb',
     headingColor: '#1c1917',
     textColor: '#44403c',
     accent: '#ea580c',
     cardBg: '#9a3412',
   },
+  royal: {
+    nameVi: 'Hoàng gia Tím',
+    nameEn: 'Royal Violet',
+    bg: '#1e1b4b',
+    headingColor: '#f8fafc',
+    textColor: '#c7d2fe',
+    accent: '#a78bfa',
+    cardBg: '#312e81',
+  },
+  obsidian: {
+    nameVi: 'Đen Vàng Keynote',
+    nameEn: 'Obsidian Gold',
+    bg: '#09090b',
+    headingColor: '#fafafa',
+    textColor: '#d4d4d8',
+    accent: '#f59e0b',
+    cardBg: '#18181b',
+  },
 };
+
+const SLIDE_BG_GRADIENTS: { id: string; label: string; value: string }[] = [
+  { id: 'none', label: 'Mặc định Theme', value: '' },
+  { id: 'navy_glass', label: 'Navy Đêm', value: 'linear-gradient(135deg, #0b132b 0%, #172554 55%, #0f172a 100%)' },
+  { id: 'emerald_pro', label: 'Ngọc Lục Bảo', value: 'linear-gradient(135deg, #022c22 0%, #064e3b 55%, #065f46 100%)' },
+  { id: 'royal_glow', label: 'Hoàng Gia Tím', value: 'linear-gradient(135deg, #13112c 0%, #1e1b4b 55%, #312e81 100%)' },
+  { id: 'obsidian_gold', label: 'Obsidian Vàng', value: 'linear-gradient(135deg, #09090b 0%, #18181b 55%, #27272a 100%)' },
+  { id: 'warm_studio', label: 'Kem Ấm Studio', value: 'linear-gradient(135deg, #fffbeb 0%, #ffedd5 55%, #fef3c7 100%)' },
+  { id: 'clean_ice', label: 'Trắng Băng Sáng', value: 'linear-gradient(135deg, #ffffff 0%, #eff6ff 60%, #f8fafc 100%)' },
+];
 
 export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   title,
@@ -210,18 +242,67 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       return false;
     }
   });
-  const [autoCollapseRibbon, setAutoCollapseRibbon] = useState<boolean>(() => {
+  const [ribbonPinned, setRibbonPinned] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('vinaslide_ribbon_autocollapse') === '1';
+      return localStorage.getItem('vinaslide_ribbon_pinned') === '1';
     } catch {
       return false;
     }
   });
+  const [ribbonHoverOpen, setRibbonHoverOpen] = useState(false);
+  const hoverCloseTimerRef = useRef<number | null>(null);
+  const [autoCollapseRibbon, setAutoCollapseRibbon] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('vinaslide_ribbon_autocollapse');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
   const [showLayoutPicker, setShowLayoutPicker] = useState(false);
+  const [stageAnimKey, setStageAnimKey] = useState(0);
+  const [previewAnimPulse, setPreviewAnimPulse] = useState(false);
+  const [resizing, setResizing] = useState<{
+    id: string;
+    handle: 'se' | 'e' | 's' | 'sw' | 'ne';
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
+
+  const openRibbonOnHover = () => {
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+      hoverCloseTimerRef.current = null;
+    }
+    if (ribbonCollapsed) setRibbonHoverOpen(true);
+  };
+
+  const scheduleCloseRibbonHover = () => {
+    if (ribbonPinned) return;
+    if (hoverCloseTimerRef.current !== null) {
+      window.clearTimeout(hoverCloseTimerRef.current);
+    }
+    hoverCloseTimerRef.current = window.setTimeout(() => {
+      setRibbonHoverOpen(false);
+    }, 180);
+  };
 
   const toggleManualRibbonCollapse = () => {
+    setRibbonHoverOpen(false);
     setRibbonCollapsed((prev) => {
       const next = !prev;
+      if (next) {
+        setRibbonPinned(false);
+        try {
+          localStorage.setItem('vinaslide_ribbon_pinned', '0');
+        } catch {
+          // ignore
+        }
+      }
       try {
         localStorage.setItem('vinaslide_ribbon_collapsed', next ? '1' : '0');
       } catch {
@@ -230,6 +311,24 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       return next;
     });
   };
+
+  const togglePinRibbon = () => {
+    setRibbonPinned((prev) => {
+      const next = !prev;
+      if (next) {
+        setRibbonCollapsed(false);
+        setRibbonHoverOpen(false);
+      }
+      try {
+        localStorage.setItem('vinaslide_ribbon_pinned', next ? '1' : '0');
+        if (next) localStorage.setItem('vinaslide_ribbon_collapsed', '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
   const toggleAutoCollapseRibbon = () => {
     setAutoCollapseRibbon((prev) => {
       const next = !prev;
@@ -241,6 +340,16 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       return next;
     });
   };
+
+  const triggerStagePreview = () => {
+    setStageAnimKey((k) => k + 1);
+    setPreviewAnimPulse(true);
+    window.setTimeout(() => setPreviewAnimPulse(false), 1400);
+  };
+
+  const isRibbonBodyVisible = !ribbonCollapsed || ribbonHoverOpen || ribbonPinned;
+  const isRibbonHoverOverlay = ribbonCollapsed && ribbonHoverOpen && !ribbonPinned;
+
   const [dragging, setDragging] = useState<{
     id: string;
     startX: number;
@@ -291,9 +400,49 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
       const targetTag = ((e.target as HTMLElement)?.tagName || '').toUpperCase();
       const isForm = targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT';
+      if ((e.ctrlKey || e.metaKey) && e.key === 'F1') {
+        e.preventDefault();
+        toggleManualRibbonCollapse();
+        return;
+      }
+      if (!isForm && !presenting && selectedElId && activeSlide) {
+        const curEl = activeSlide.elements.find((item) => item.id === selectedElId);
+        if (curEl) {
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            e.preventDefault();
+            deleteElement(selectedElId);
+            return;
+          }
+          if (e.key === 'Escape') {
+            setSelectedElId(null);
+            return;
+          }
+          const step = e.shiftKey ? 2 : 0.5;
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            updateElement(selectedElId, { x: Math.max(0, Math.round((curEl.x - step) * 10) / 10) });
+            return;
+          }
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            updateElement(selectedElId, { x: Math.min(95, Math.round((curEl.x + step) * 10) / 10) });
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            updateElement(selectedElId, { y: Math.max(0, Math.round((curEl.y - step) * 10) / 10) });
+            return;
+          }
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            updateElement(selectedElId, { y: Math.min(95, Math.round((curEl.y + step) * 10) / 10) });
+            return;
+          }
+        }
+      }
+      if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
       if (k === 'z' && !isForm) {
         e.preventDefault();
@@ -315,7 +464,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, [onSaveNow, payload]);
+  }, [onSaveNow, payload, selectedElId, presenting]);
 
   // AI & Responsive Mobile Stage State
   const [aiPrompt, setAiPrompt] = useState('');
@@ -598,13 +747,56 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     e.target.value = '';
   };
 
-  const deleteSelectedElement = () => {
-    if (!selectedElId) return;
+  const deleteElement = (elId: string) => {
     updateSlide(activeIdx, (s) => ({
       ...s,
-      elements: s.elements.filter((e) => e.id !== selectedElId),
+      elements: s.elements.filter((e) => e.id !== elId),
     }));
-    setSelectedElId(null);
+    if (selectedElId === elId) setSelectedElId(null);
+  };
+
+  const deleteSelectedElement = () => {
+    if (!selectedElId) return;
+    deleteElement(selectedElId);
+  };
+
+  const autoAnimateElements = (elements: SlideElement[]): SlideElement[] => {
+    let step = 1;
+    return elements.map((el) => {
+      if (el.type === 'shape' && !el.content && (el.opacity ?? 1) < 0.35) {
+        return el;
+      }
+      const effect: SlideAnimationEffect =
+        el.type === 'heading'
+          ? 'blur_reveal'
+          : el.type === 'kpi'
+          ? 'pop'
+          : el.type === 'image'
+          ? 'zoom'
+          : el.type === 'bullets'
+          ? 'fly_left'
+          : el.type === 'table'
+          ? 'fly_up'
+          : 'fade';
+      const nextOrder = Math.min(9, step++);
+      return { ...el, animation: { effect, order: nextOrder } };
+    });
+  };
+
+  const autoAnimateCurrentSlide = () => {
+    if (!activeSlide) return;
+    updateSlide(activeIdx, (s) => ({ ...s, elements: autoAnimateElements(s.elements) }));
+    triggerStagePreview();
+  };
+
+  const autoAnimateWholeDeck = () => {
+    const nextSlides = slides.map((s) => ({ ...s, elements: autoAnimateElements(s.elements) }));
+    commitChange({
+      ...payload,
+      transition: payload.transition && payload.transition !== 'none' ? payload.transition : 'morph',
+      slides: nextSlides,
+    });
+    triggerStagePreview();
   };
 
   const addSlide = () => {
@@ -687,6 +879,33 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (resizing && canvasRef.current && activeSlide) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const dxPct = ((e.clientX - resizing.startX) / rect.width) * 100;
+      const dyPct = ((e.clientY - resizing.startY) / rect.height) * 100;
+      let nextX = resizing.origX;
+      let nextY = resizing.origY;
+      let nextW = resizing.origW;
+      let nextH = resizing.origH;
+      if (resizing.handle === 'se' || resizing.handle === 'e' || resizing.handle === 'ne') {
+        nextW = Math.max(6, Math.min(98 - resizing.origX, Math.round((resizing.origW + dxPct) * 10) / 10));
+      }
+      if (resizing.handle === 'se' || resizing.handle === 's' || resizing.handle === 'sw') {
+        nextH = Math.max(5, Math.min(98 - resizing.origY, Math.round((resizing.origH + dyPct) * 10) / 10));
+      }
+      if (resizing.handle === 'sw') {
+        const clampedDx = Math.min(resizing.origW - 6, Math.max(-resizing.origX, dxPct));
+        nextX = Math.round((resizing.origX + clampedDx) * 10) / 10;
+        nextW = Math.round((resizing.origW - clampedDx) * 10) / 10;
+      }
+      if (resizing.handle === 'ne') {
+        const clampedDy = Math.min(resizing.origH - 5, Math.max(-resizing.origY, dyPct));
+        nextY = Math.round((resizing.origY + clampedDy) * 10) / 10;
+        nextH = Math.round((resizing.origH - clampedDy) * 10) / 10;
+      }
+      updateElement(resizing.id, { x: nextX, y: nextY, w: nextW, h: nextH });
+      return;
+    }
     if (!dragging || !canvasRef.current || !activeSlide) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const dxPct = ((e.clientX - dragging.startX) / rect.width) * 100;
@@ -1014,9 +1233,9 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     }
   };
 
-  const duplicateSelectedElement = () => {
-    if (!activeSlide || !selectedElId) return;
-    const target = activeSlide.elements.find((e) => e.id === selectedElId);
+  const duplicateSelectedElement = (explicitEl?: SlideElement) => {
+    if (!activeSlide) return;
+    const target = explicitEl || activeSlide.elements.find((e) => e.id === selectedElId);
     if (!target) return;
     const copyId = `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
     const cloned: SlideElement = {
@@ -1140,9 +1359,13 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     const commonProps = interactive
       ? {
           onPointerDown: (e: React.PointerEvent) => {
+            if ((e.target as HTMLElement).dataset?.resizeHandle) return;
             if ((e.target as HTMLElement).tagName === 'TEXTAREA' || (e.target as HTMLElement).tagName === 'INPUT') {
               setSelectedElId(el.id);
-              if (autoCollapseRibbon && !ribbonCollapsed) setRibbonCollapsed(true);
+              if (autoCollapseRibbon && !ribbonPinned) {
+                setRibbonCollapsed(true);
+                setRibbonHoverOpen(false);
+              }
               return;
             }
             e.stopPropagation();
@@ -1166,25 +1389,98 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       ? animEffect === 'fly_up'
         ? 'opacity-0 translate-y-8 pointer-events-none'
         : animEffect === 'fly_left'
+        ? 'opacity-0 -translate-x-10 pointer-events-none'
+        : animEffect === 'fly_right'
         ? 'opacity-0 translate-x-10 pointer-events-none'
-        : animEffect === 'zoom'
+        : animEffect === 'zoom' || animEffect === 'pop'
         ? 'opacity-0 scale-75 pointer-events-none'
+        : animEffect === 'blur_reveal'
+        ? 'opacity-0 blur-md scale-95 pointer-events-none'
         : 'opacity-0 pointer-events-none'
-      : 'opacity-100 translate-y-0 translate-x-0 scale-100';
+      : 'opacity-100 translate-y-0 translate-x-0 scale-100 blur-0';
+
+    const previewAnimClass =
+      interactive && previewAnimPulse && animEffect !== 'none' ? `vs-anim-preview-${animEffect}` : '';
+
+    const startResize = (handle: 'se' | 'e' | 's' | 'sw' | 'ne') => (e: React.PointerEvent) => {
+      e.stopPropagation();
+      setSelectedElId(el.id);
+      setResizing({
+        id: el.id,
+        handle,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: el.x,
+        origY: el.y,
+        origW: el.w,
+        origH: el.h,
+      });
+    };
 
     return (
       <div
-        key={el.id}
-        style={style}
+        key={`${el.id}_${previewAnimPulse ? stageAnimKey : 0}`}
+        style={{
+          ...style,
+          animationDelay: interactive && previewAnimPulse && animEffect !== 'none' ? `${Math.max(0, animOrder - 1) * 110}ms` : undefined,
+        }}
         {...commonProps}
-        className={`absolute transition-all duration-300 ${animHiddenClass} ${
+        className={`absolute transition-all duration-500 ease-out ${animHiddenClass} ${previewAnimClass} ${
           interactive ? 'cursor-move' : ''
-        } ${isSelected ? 'ring-2 ring-orange-500 ring-offset-1 rounded' : ''}`}
+        } ${isSelected ? 'ring-2 ring-orange-500 ring-offset-1 rounded z-30' : ''}`}
       >
         {interactive && animEffect !== 'none' && (
-          <span className="absolute -top-2.5 -left-2.5 z-20 px-1.5 py-0.5 rounded bg-orange-600 text-white text-[9px] font-bold tabular-nums shadow-xs">
+          <span className="absolute -top-2.5 -left-2.5 z-20 px-1.5 py-0.5 rounded bg-orange-600 text-white text-[9px] font-bold tabular-nums shadow-xs pointer-events-none">
             #{animOrder}
           </span>
+        )}
+        {interactive && isSelected && (
+          <>
+            {/* Floating Quick Action Bar */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute -top-9 right-0 z-40 flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-slate-900/95 text-white shadow-lg border border-slate-700 text-[10px]"
+            >
+              <button
+                type="button"
+                onClick={() => duplicateSelectedElement(el)}
+                className="px-1.5 py-0.5 rounded hover:bg-slate-700 flex items-center gap-0.5"
+                title="Nhân bản (Ctrl+D)"
+              >
+                <Copy className="w-3 h-3 text-orange-400" />
+              </button>
+              <button
+                type="button"
+                onClick={() => reorderSelectedElement('front')}
+                className="px-1 py-0.5 rounded hover:bg-slate-700"
+                title="Lên lớp trên cùng"
+              >
+                <ArrowUp className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => reorderSelectedElement('back')}
+                className="px-1 py-0.5 rounded hover:bg-slate-700"
+                title="Xuống lớp dưới cùng"
+              >
+                <ArrowDown className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteElement(el.id)}
+                className="px-1 py-0.5 rounded hover:bg-rose-600 text-rose-300 hover:text-white"
+                title="Xóa đối tượng (Delete)"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+            {/* 5 Direct Resize Handles */}
+            <div data-resize-handle="se" onPointerDown={startResize('se')} className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nwse-resize z-40 shadow-xs" />
+            <div data-resize-handle="sw" onPointerDown={startResize('sw')} className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nesw-resize z-40 shadow-xs" />
+            <div data-resize-handle="ne" onPointerDown={startResize('ne')} className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nesw-resize z-40 shadow-xs" />
+            <div data-resize-handle="e" onPointerDown={startResize('e')} className="absolute -right-1 top-1/2 -translate-y-1/2 w-2 h-5 rounded-full bg-orange-500 cursor-ew-resize z-40 shadow-xs" />
+            <div data-resize-handle="s" onPointerDown={startResize('s')} className="absolute bottom-[-4px] left-1/2 -translate-x-1/2 h-2 w-5 rounded-full bg-orange-500 cursor-ns-resize z-40 shadow-xs" />
+          </>
         )}
         {el.type === 'table' && el.tableData ? (
           <div className="w-full h-full bg-white/95 rounded-lg border border-slate-300 overflow-hidden shadow-xs">
@@ -1279,15 +1575,22 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           />
         ) : el.type === 'shape' ? (
           <div
-            className="w-full h-full"
+            className={`w-full h-full flex items-center justify-center px-2 ${el.shadow ? 'shadow-lg' : ''}`}
             style={{
               backgroundColor: el.bg || theme.accent,
+              color: el.color || '#ffffff',
+              fontSize: el.fontSize ? `${el.fontSize}px` : undefined,
+              fontWeight: el.bold ? 700 : 500,
+              fontStyle: el.italic ? 'italic' : undefined,
+              textAlign: el.align || 'center',
               borderRadius: el.shapeKind === 'circle' ? '9999px' : `${el.borderRadius ?? 10}px`,
             }}
-          />
+          >
+            {el.content ? <span className="truncate">{el.content}</span> : null}
+          </div>
         ) : el.type === 'kpi' ? (
           <div
-            className="w-full h-full p-4 flex flex-col justify-center"
+            className={`w-full h-full p-4 flex flex-col justify-center ${el.shadow ? 'shadow-xl' : 'shadow-sm'}`}
             style={{
               backgroundColor: el.bg || theme.cardBg,
               color: el.color || '#ffffff',
@@ -1322,6 +1625,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               onChange={(e) => updateElement(el.id, { content: e.target.value })}
               style={{
                 fontSize: `${el.fontSize || 16}px`,
+                fontStyle: el.italic ? 'italic' : undefined,
                 color: el.color || theme.textColor,
               }}
               className="w-full h-full bg-transparent resize-none focus:outline-none leading-relaxed"
@@ -1331,6 +1635,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               className="list-disc pl-5 space-y-2 leading-relaxed overflow-hidden"
               style={{
                 fontSize: `${el.fontSize || 16}px`,
+                fontStyle: el.italic ? 'italic' : undefined,
                 color: el.color || theme.textColor,
               }}
             >
@@ -1349,6 +1654,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             style={{
               fontSize: `${el.fontSize || (el.type === 'heading' ? 32 : 16)}px`,
               fontWeight: el.bold ? 700 : 400,
+              fontStyle: el.italic ? 'italic' : undefined,
               textAlign: el.align || 'left',
               color: el.color || (el.type === 'heading' ? theme.headingColor : theme.textColor),
             }}
@@ -1360,6 +1666,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             style={{
               fontSize: `${el.fontSize || (el.type === 'heading' ? 32 : 16)}px`,
               fontWeight: el.bold ? 700 : 400,
+              fontStyle: el.italic ? 'italic' : undefined,
               textAlign: el.align || 'left',
               color: el.color || (el.type === 'heading' ? theme.headingColor : theme.textColor),
             }}
@@ -1433,19 +1740,21 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         </div>
       </div>
 
-      {/* VinaSlide Office-Style Tabbed Ribbon (Desktop + Responsive Mobile Drawer) */}
+      {/* VinaSlide Compact Hover/Pin/Auto-Hide Office Ribbon */}
       <div
+        onMouseEnter={openRibbonOnHover}
+        onMouseLeave={scheduleCloseRibbonHover}
         className={`${
           mobileToolsOpen ? 'flex' : 'hidden md:flex'
-        } flex-col bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 select-none`}
+        } relative z-30 flex-col bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 select-none`}
       >
         {/* Row 1: Classic Presentation Menu Tabs + Always-On Quick Actions */}
-        <div className="flex items-center justify-between gap-2 px-2.5 sm:px-3 pt-1.5 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-0.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 sm:px-3 pt-1 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60">
+          <div className="flex items-center gap-0.5 flex-wrap">
             <button
               type="button"
               onClick={() => setBackstageTab('new')}
-              className="hidden md:inline-flex items-center px-3 py-1.5 mr-1 mb-1 rounded-md bg-[#B7472A] hover:bg-[#993920] text-white text-xs font-bold whitespace-nowrap transition-colors"
+              className="hidden md:inline-flex items-center px-2.5 py-1 mr-1 mb-1 rounded-md bg-[#B7472A] hover:bg-[#993920] text-white text-[11px] font-bold whitespace-nowrap transition-colors"
             >
               {lang === 'vi' ? 'Tệp' : 'File'}
             </button>
@@ -1460,19 +1769,26 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 { id: 'view_ai', vi: 'Xem & AI', en: 'View & AI' },
               ] as const
             ).map((tab) => {
-              const active = activeRibbonTab === tab.id && !ribbonCollapsed;
+              const active = activeRibbonTab === tab.id && isRibbonBodyVisible;
               return (
                 <button
                   key={tab.id}
                   type="button"
+                  onMouseEnter={() => {
+                    if (ribbonCollapsed) {
+                      setActiveRibbonTab(tab.id);
+                      openRibbonOnHover();
+                    }
+                  }}
                   onClick={() => {
                     if (activeRibbonTab === tab.id && !ribbonCollapsed) {
                       return;
                     }
                     setActiveRibbonTab(tab.id);
                     setRibbonCollapsed(false);
+                    setRibbonHoverOpen(false);
                   }}
-                  className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${
+                  className={`px-2 sm:px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap border-b-2 transition-colors ${
                     active
                       ? 'border-[#C2410C] text-[#B7472A] dark:text-orange-400 bg-white dark:bg-slate-900 rounded-t-md'
                       : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800/60 rounded-t-md'
@@ -1484,13 +1800,13 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             })}
           </div>
 
-          {/* Right Quick Access Strip (Always available across all tabs) */}
+          {/* Right Quick Access Strip */}
           <div className="hidden md:flex items-center gap-1 pb-1 shrink-0">
             <button
               type="button"
               onClick={handleUndo}
               disabled={undoStackRef.current.length === 0}
-              className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+              className="p-1 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
               title={lang === 'vi' ? 'Hoàn tác (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
             >
               <Undo2 className="w-3.5 h-3.5" />
@@ -1499,7 +1815,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               type="button"
               onClick={handleRedo}
               disabled={redoStackRef.current.length === 0}
-              className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+              className="p-1 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
               title={lang === 'vi' ? 'Làm lại (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
             >
               <Redo2 className="w-3.5 h-3.5" />
@@ -1507,21 +1823,34 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
             <button
               type="button"
-              onClick={() => setShowAutoLayoutModal(true)}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-orange-700 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 whitespace-nowrap"
-              title={lang === 'vi' ? 'Tự dàn trang Slide chuyên nghiệp 1 chạm' : 'Auto-Layout 1-click'}
+              onClick={triggerStagePreview}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 whitespace-nowrap"
+              title={lang === 'vi' ? 'Xem thử chuyển tiếp & hiệu ứng ngay trên sân khấu' : 'Live preview transition & animations'}
             >
-              <Wand2 className="w-3.5 h-3.5" />
-              <span>{lang === 'vi' ? 'Dàn trang AI' : 'Auto-Layout'}</span>
+              <Zap className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Xem thử' : 'Preview'}</span>
             </button>
             <button
               type="button"
               onClick={() => setPresenting(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-semibold whitespace-nowrap shadow-2xs"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#C2410C] hover:bg-[#9A3412] text-white text-[11px] font-semibold whitespace-nowrap shadow-2xs"
               title={lang === 'vi' ? 'Bắt đầu trình chiếu toàn màn hình' : 'Start Slide Show'}
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>{t(lang, 'pptPresent')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={togglePinRibbon}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap ${
+                ribbonPinned
+                  ? 'bg-orange-600 text-white border-orange-600'
+                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+              title={ribbonPinned ? 'Đang neo thanh công cụ (bấm để bỏ neo)' : 'Neo cố định thanh công cụ khi sử dụng'}
+            >
+              {ribbonPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              <span className="hidden 2xl:inline">{ribbonPinned ? 'Đang neo' : 'Neo'}</span>
             </button>
             <button
               type="button"
@@ -1531,10 +1860,10 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
               }`}
-              title={lang === 'vi' ? 'Tự động thu gọn Ribbon khi gõ nội dung trên Slide' : 'Auto-collapse ribbon while typing'}
+              title={lang === 'vi' ? 'Tự ẩn thanh công cụ khi gõ nội dung (rê chuột để hiện lại)' : 'Auto-hide ribbon while typing'}
             >
               <Focus className="w-3.5 h-3.5" />
-              <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
+              <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn' : 'Auto'}</span>
             </button>
             <button
               type="button"
@@ -1544,16 +1873,15 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   ? 'bg-amber-400 text-slate-950 border-amber-500'
                   : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
               }`}
-              title={ribbonCollapsed ? 'Mở rộng thanh công cụ' : 'Thu gọn thanh công cụ'}
+              title={ribbonCollapsed ? 'Mở rộng thanh công cụ (Ctrl+F1)' : 'Thu gọn thanh công cụ (Ctrl+F1)'}
             >
               {ribbonCollapsed ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowUp className="w-3.5 h-3.5" />}
-              <span className="hidden xl:inline">{ribbonCollapsed ? (lang === 'vi' ? 'Hiện' : 'Show') : (lang === 'vi' ? 'Thu gọn' : 'Hide')}</span>
             </button>
             {onShareLink && (
               <button
                 type="button"
                 onClick={onShareLink}
-                className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                className="p-1 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
                 title={lang === 'vi' ? 'Sao chép đường dẫn chia sẻ VinaSlide' : 'Copy share link'}
               >
                 <Link2 className="w-3.5 h-3.5 text-[#B7472A]" />
@@ -1564,18 +1892,24 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 type="button"
                 onClick={onClose}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold whitespace-nowrap"
-                title={lang === 'vi' ? 'Đóng VinaSlide về Trang chủ' : 'Close VinaSlide'}
+                title={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
               >
                 <X className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng' : 'Close'}</span>
+                <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng tài liệu' : 'Close Doc'}</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Row 2: Active Ribbon Command Groups (Clean, Grouped, Zero Clutter) */}
-        {!ribbonCollapsed && (
-          <div className="flex items-stretch gap-2 px-2.5 sm:px-3 py-1.5 bg-white dark:bg-slate-900 overflow-x-auto no-scrollbar min-h-[58px]">
+        {/* Row 2: Compact Wrapping Ribbon Tray (All controls visible, floating overlay on hover when collapsed) */}
+        {isRibbonBodyVisible && (
+          <div
+            className={`${
+              isRibbonHoverOverlay
+                ? 'md:absolute md:top-full md:left-0 md:right-0 md:z-40 md:shadow-2xl md:border-b md:border-slate-300 dark:md:border-slate-700'
+                : ''
+            } flex flex-nowrap md:flex-wrap items-stretch gap-2 px-2.5 sm:px-3 py-1 bg-white dark:bg-slate-900 overflow-x-auto md:overflow-visible no-scrollbar min-h-[50px]`}
+          >
             {/* TAB 1: TRANG ĐẦU (HOME) */}
             {activeRibbonTab === 'home' && (
               <>
@@ -1828,11 +2162,11 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               </>
             )}
 
-            {/* TAB 3: THIẾT KẾ (DESIGN — VISUAL THEME SWATCHES) */}
+            {/* TAB 3: THIẾT KẾ (DESIGN — 7 THEMES + GRADIENT BACKGROUNDS) */}
             {activeRibbonTab === 'design' && (
               <>
-                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1">
                     {(Object.keys(THEMES) as SlideThemeId[]).map((tid) => {
                       const th = THEMES[tid];
                       const active = payload.theme === tid;
@@ -1841,17 +2175,17 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                           key={tid}
                           type="button"
                           onClick={() => commitChange({ ...payload, theme: tid })}
-                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap ${
+                          className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold transition-all whitespace-nowrap ${
                             active
                               ? 'border-[#C2410C] ring-1 ring-[#C2410C] bg-orange-50/70 dark:bg-orange-950/40 text-slate-900 dark:text-white'
                               : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
                           }`}
                         >
                           <span
-                            className="w-4 h-4 rounded-sm border border-black/15 shrink-0 flex items-center justify-center"
+                            className="w-3.5 h-3.5 rounded-sm border border-black/15 shrink-0 flex items-center justify-center"
                             style={{ background: th.bg }}
                           >
-                            <span className="w-2 h-2 rounded-full" style={{ background: th.accent }} />
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ background: th.accent }} />
                           </span>
                           <span>{lang === 'vi' ? th.nameVi : th.nameEn}</span>
                         </button>
@@ -1859,47 +2193,73 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                     })}
                   </div>
                   <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
-                    {lang === 'vi' ? 'Chủ đề màu sắc (Theme)' : 'Slide Themes'}
+                    {lang === 'vi' ? '7 Chủ đề màu sắc (Theme)' : '7 Slide Themes'}
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1">
+                    {SLIDE_BG_GRADIENTS.map((gr) => {
+                      const active = (activeSlide?.bgGradient || '') === gr.value;
+                      return (
+                        <button
+                          key={gr.id}
+                          type="button"
+                          onClick={() => updateSlide(activeIdx, (s) => ({ ...s, bgGradient: gr.value || undefined }))}
+                          title={gr.label}
+                          className={`w-6 h-6 rounded-md border transition-transform hover:scale-110 ${
+                            active ? 'ring-2 ring-orange-500 border-white' : 'border-slate-300 dark:border-slate-600'
+                          }`}
+                          style={{ background: gr.value || theme.bg }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Nền Gradient Slide' : 'Slide Gradient'}
                   </div>
                 </div>
 
                 <div className="flex flex-col justify-between shrink-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setShowMasterModal(true)}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap"
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-[11px] font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap"
                     >
-                      <span>{lang === 'vi' ? 'Slide Master (Logo & Brand)' : 'Slide Master'}</span>
+                      <span>{lang === 'vi' ? 'Slide Master' : 'Slide Master'}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowAutoLayoutModal(true)}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      className="flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
                     >
                       <Wand2 className="w-3.5 h-3.5 text-orange-600" />
-                      <span>{lang === 'vi' ? 'Tự dàn trang Pro' : 'Pro Auto-Layout'}</span>
+                      <span>{lang === 'vi' ? 'Dàn trang AI' : 'Auto-Layout'}</span>
                     </button>
                   </div>
                   <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
-                    {lang === 'vi' ? 'Thương hiệu & Dàn trang' : 'Brand & Designer'}
+                    {lang === 'vi' ? 'Thương hiệu & Bố cục' : 'Brand & Layout'}
                   </div>
                 </div>
               </>
             )}
 
-            {/* TAB 4: CHUYỂN TIẾP (TRANSITIONS — VISUAL CARDS) */}
+            {/* TAB 4: CHUYỂN TIẾP (8 GPU 60FPS TRANSITIONS) */}
             {activeRibbonTab === 'transitions' && (
               <>
-                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1">
                     {(
                       [
-                        { id: 'morph', vi: 'Morph Pro (Biến hình)', en: 'Morph Pro' },
-                        { id: 'fade', vi: 'Fade (Mờ dần)', en: 'Fade' },
-                        { id: 'slide', vi: 'Slide (Trượt ngang)', en: 'Slide' },
-                        { id: 'zoom', vi: 'Zoom (Phóng to)', en: 'Zoom' },
-                        { id: 'none', vi: 'Không hiệu ứng', en: 'None' },
+                        { id: 'morph', vi: 'Morph Pro', en: 'Morph Pro' },
+                        { id: 'fade', vi: 'Mờ dần', en: 'Fade' },
+                        { id: 'slide', vi: 'Trượt ngang', en: 'Slide Left' },
+                        { id: 'slide_up', vi: 'Trượt lên', en: 'Slide Up' },
+                        { id: 'zoom', vi: 'Phóng to', en: 'Zoom' },
+                        { id: 'cube', vi: 'Xoay 3D Cube', en: '3D Cube' },
+                        { id: 'blur_in', vi: 'Làm mờ mượt', en: 'Blur In' },
+                        { id: 'none', vi: 'Không', en: 'None' },
                       ] as { id: SlideTransition; vi: string; en: string }[]
                     ).map((tr) => {
                       const active = (payload.transition || 'fade') === tr.id;
@@ -1907,8 +2267,11 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                         <button
                           key={tr.id}
                           type="button"
-                          onClick={() => commitChange({ ...payload, transition: tr.id })}
-                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap ${
+                          onClick={() => {
+                            commitChange({ ...payload, transition: tr.id });
+                            triggerStagePreview();
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-all whitespace-nowrap ${
                             active
                               ? 'border-[#C2410C] bg-[#C2410C] text-white shadow-2xs'
                               : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -1920,18 +2283,28 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                     })}
                   </div>
                   <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
-                    {lang === 'vi' ? 'Chuyển tiếp giữa các Slide' : 'Slide Transition'}
+                    {lang === 'vi' ? '8 Hiệu ứng chuyển cảnh 60fps' : '8 GPU 60fps Transitions'}
                   </div>
                 </div>
                 <div className="flex flex-col justify-between shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setPresenting(true)}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 text-[#B7472A] dark:text-orange-300 text-xs font-semibold whitespace-nowrap"
-                  >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>{lang === 'vi' ? 'Xem thử trình chiếu' : 'Preview'}</span>
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={triggerStagePreview}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold whitespace-nowrap"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Chạy thử tại chỗ' : 'Live Preview'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPresenting(true)}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 text-[#B7472A] dark:text-orange-300 text-[11px] font-semibold whitespace-nowrap"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Trình chiếu' : 'Present'}</span>
+                    </button>
+                  </div>
                   <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
                     {lang === 'vi' ? 'Xem trước' : 'Preview'}
                   </div>
@@ -1939,48 +2312,52 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               </>
             )}
 
-            {/* TAB 5: HIỆU ỨNG (ANIMATIONS) */}
+            {/* TAB 5: HIỆU ỨNG (8 ENTRANCE ANIMATIONS + 1-CLICK AUTO-ANIMATE) */}
             {activeRibbonTab === 'animations' && (
               <>
-                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
-                  <div className="flex items-center gap-1.5">
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1">
                     {selectedEl ? (
                       <>
                         {(
                           [
                             { id: 'none', vi: 'Không', en: 'None' },
-                            { id: 'fade', vi: 'Hiện dần', en: 'Fade In' },
+                            { id: 'fade', vi: 'Hiện dần', en: 'Fade' },
                             { id: 'fly_up', vi: 'Bay lên', en: 'Fly Up' },
-                            { id: 'fly_left', vi: 'Trượt trái', en: 'Fly Left' },
-                            { id: 'zoom', vi: 'Phóng to', en: 'Zoom In' },
+                            { id: 'fly_left', vi: 'Từ trái', en: 'From Left' },
+                            { id: 'fly_right', vi: 'Từ phải', en: 'From Right' },
+                            { id: 'zoom', vi: 'Phóng to', en: 'Zoom' },
+                            { id: 'pop', vi: 'Bật nảy Pop', en: 'Pop Bounce' },
+                            { id: 'blur_reveal', vi: 'Sáng nét dần', en: 'Blur Reveal' },
                           ] as { id: SlideAnimationEffect; vi: string; en: string }[]
-                        ).map((anim) => {
-                          const active = (selectedEl.animation?.effect || 'none') === anim.id;
+                        ).map((animOpt) => {
+                          const active = (selectedEl.animation?.effect || 'none') === animOpt.id;
                           return (
                             <button
-                              key={anim.id}
+                              key={animOpt.id}
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
                                 updateElement(selectedEl.id, {
                                   animation:
-                                    anim.id === 'none'
+                                    animOpt.id === 'none'
                                       ? undefined
-                                      : { effect: anim.id, order: selectedEl.animation?.order || 1 },
-                                })
-                              }
-                              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                                      : { effect: animOpt.id, order: selectedEl.animation?.order || 1 },
+                                });
+                                triggerStagePreview();
+                              }}
+                              className={`px-2 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap ${
                                 active
                                   ? 'border-emerald-600 bg-emerald-600 text-white'
                                   : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
                               }`}
                             >
-                              {lang === 'vi' ? anim.vi : anim.en}
+                              {lang === 'vi' ? animOpt.vi : animOpt.en}
                             </button>
                           );
                         })}
                         {selectedEl.animation && selectedEl.animation.effect !== 'none' && (
-                          <label className="flex items-center gap-1.5 pl-2 text-xs text-slate-600 dark:text-slate-300">
-                            <span>{lang === 'vi' ? 'Thứ tự:' : 'Order:'}</span>
+                          <label className="flex items-center gap-1 pl-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+                            <span>#</span>
                             <input
                               type="number"
                               min={1}
@@ -1994,34 +2371,44 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                                   },
                                 })
                               }
-                              className="w-12 px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs"
+                              className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs"
                             />
                           </label>
                         )}
                       </>
                     ) : (
-                      <span className="text-xs text-slate-500 dark:text-slate-400 px-2 py-1.5">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 px-2 py-1">
                         {lang === 'vi'
-                          ? 'Bấm chọn 1 khối văn bản, hình ảnh hoặc biểu đồ trên Slide để gán hiệu ứng xuất hiện.'
-                          : 'Select an element on the slide to apply entrance animations.'}
+                          ? 'Chọn 1 khối trên Slide để gán hiệu ứng hoặc dùng nút Tự tạo Hiệu ứng 1 chạm bên phải.'
+                          : 'Select an element to animate, or click Auto-Animate on the right.'}
                       </span>
                     )}
                   </div>
                   <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
-                    {lang === 'vi' ? 'Hiệu ứng xuất hiện đối tượng' : 'Object Entrance'}
+                    {lang === 'vi' ? '8 Hiệu ứng xuất hiện đối tượng' : '8 Object Entrance Effects'}
                   </div>
                 </div>
                 <div className="flex flex-col justify-between shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowLayersPanel((v) => !v)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
-                  >
-                    <Layers className="w-3.5 h-3.5 text-orange-600" />
-                    <span>{lang === 'vi' ? 'Quản lý Thứ tự Lớp' : 'Layers Order'}</span>
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={autoAnimateCurrentSlide}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Tự tạo Slide này' : 'Auto-Animate Slide'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={autoAnimateWholeDeck}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-semibold whitespace-nowrap"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Tạo hiệu ứng cả bộ' : 'Animate All Slides'}</span>
+                    </button>
+                  </div>
                   <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
-                    {lang === 'vi' ? 'Lớp hiển thị' : 'Z-Order'}
+                    {lang === 'vi' ? 'Tự động hóa 1 chạm' : '1-Click Automation'}
                   </div>
                 </div>
               </>
@@ -2265,8 +2652,17 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 type="button"
                 onClick={() => updateElement(selectedEl.id, { bold: !selectedEl.bold })}
                 className={`p-1.5 rounded ${selectedEl.bold ? 'bg-orange-100 text-orange-700' : 'hover:bg-slate-200 dark:hover:bg-slate-800'}`}
+                title="In đậm"
               >
                 <Bold className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => updateElement(selectedEl.id, { italic: !selectedEl.italic })}
+                className={`p-1.5 rounded ${selectedEl.italic ? 'bg-orange-100 text-orange-700' : 'hover:bg-slate-200 dark:hover:bg-slate-800'}`}
+                title="In nghiêng"
+              >
+                <Italic className="w-3.5 h-3.5" />
               </button>
               <button type="button" onClick={() => updateElement(selectedEl.id, { align: 'left' })} className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800">
                 <AlignLeft className="w-3.5 h-3.5" />
@@ -2345,7 +2741,10 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               <option value="fade">Fade In</option>
               <option value="fly_up">Fly Up</option>
               <option value="fly_left">Fly Left</option>
+              <option value="fly_right">Fly Right</option>
               <option value="zoom">Zoom In</option>
+              <option value="pop">Pop Bounce</option>
+              <option value="blur_reveal">Blur Reveal</option>
             </select>
             {selectedEl.animation && selectedEl.animation.effect !== 'none' && (
               <input
@@ -2409,7 +2808,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={duplicateSelectedElement}
+              onClick={() => duplicateSelectedElement()}
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 hover:bg-orange-100 font-semibold"
               title="Nhân bản đối tượng (Ctrl+D)"
             >
@@ -2487,15 +2886,55 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   </div>
                 </div>
                 <div
-                  className="w-full aspect-video rounded border border-slate-200 dark:border-slate-700 overflow-hidden p-2 flex flex-col justify-center"
-                  style={{ backgroundColor: s.bgOverride || theme.bg }}
+                  className="relative w-full aspect-video rounded border border-slate-200 dark:border-slate-700 overflow-hidden"
+                  style={{ background: s.bgGradient || s.bgOverride || theme.bg }}
                 >
                   <div
-                    className="text-[10px] font-semibold line-clamp-2"
-                    style={{ color: theme.headingColor }}
-                  >
-                    {s.elements.find((e) => e.type === 'heading')?.content || s.title}
-                  </div>
+                    className="absolute top-0 inset-x-0 h-0.5"
+                    style={{ backgroundColor: payload.master?.accentColor || theme.accent }}
+                  />
+                  {s.elements.slice(0, 7).map((el) => (
+                    <div
+                      key={el.id}
+                      className="absolute overflow-hidden pointer-events-none"
+                      style={{
+                        left: `${el.x}%`,
+                        top: `${el.y}%`,
+                        width: `${el.w}%`,
+                        height: `${el.h}%`,
+                        opacity: el.opacity ?? 1,
+                        backgroundColor:
+                          el.type === 'shape' || el.type === 'kpi'
+                            ? el.bg || theme.cardBg
+                            : el.type === 'table'
+                            ? 'rgba(255,255,255,0.9)'
+                            : undefined,
+                        borderRadius: el.shapeKind === 'circle' ? '9999px' : '2px',
+                      }}
+                    >
+                      {el.type === 'image' && el.imageUrl ? (
+                        <img src={el.imageUrl} alt="" className="w-full h-full object-cover" />
+                      ) : el.type === 'heading' ? (
+                        <div
+                          className="text-[6px] font-bold leading-tight line-clamp-2"
+                          style={{ color: el.color || theme.headingColor }}
+                        >
+                          {el.content}
+                        </div>
+                      ) : el.type === 'kpi' ? (
+                        <div className="p-0.5 text-[6px] font-bold truncate" style={{ color: el.color || '#ffffff' }}>
+                          {el.content}
+                        </div>
+                      ) : el.type === 'text' || el.type === 'bullets' ? (
+                        <div
+                          className="text-[4.5px] leading-tight line-clamp-2 opacity-80"
+                          style={{ color: el.color || theme.textColor }}
+                        >
+                          {el.content}
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
                 </div>
               </div>
             );
@@ -2511,6 +2950,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             onPointerMove={handlePointerMove}
             onPointerUp={() => {
               setDragging(null);
+              setResizing(null);
               setSnapGuideX(null);
               setSnapGuideY(null);
             }}
@@ -2524,13 +2964,14 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 className="relative shrink-0"
               >
                 <div
+                  key={`${activeSlide.id}_${stageAnimKey}`}
                   ref={canvasRef}
-                  className="relative rounded-lg border border-slate-200 dark:border-slate-800 shadow-md overflow-hidden select-none origin-top-left"
+                  className={`relative rounded-lg border border-slate-200 dark:border-slate-800 shadow-lg overflow-hidden select-none origin-top-left vs-trans-${payload.transition || 'fade'}`}
                   style={{
                     width: '920px',
                     height: '517.5px',
                     transform: `scale(${stageScale})`,
-                    backgroundColor: activeSlide.bgOverride || theme.bg,
+                    background: activeSlide.bgGradient || activeSlide.bgOverride || theme.bg,
                     fontFamily: payload.master?.fontFamily || undefined,
                   }}
                 >
@@ -2798,6 +3239,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         <div className="fixed inset-0 z-50 bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-6">
           <div className={`w-full max-w-[1360px] flex-1 min-h-0 flex flex-col ${presenterViewMode ? 'lg:flex-row gap-5 items-center' : 'items-center justify-center'}`}>
             <div
+              key={`present_${activeSlide.id}`}
               onMouseMove={(e) => {
                 if (!laserEnabled) return;
                 const r = e.currentTarget.getBoundingClientRect();
@@ -2807,9 +3249,9 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 });
               }}
               onMouseLeave={() => setLaserPos(null)}
-              className={`relative w-full ${presenterViewMode ? 'lg:flex-1' : 'max-w-[1200px]'} aspect-video rounded-lg shadow-2xl overflow-hidden transition-all duration-300 ${laserEnabled ? 'cursor-none' : ''}`}
+              className={`relative w-full ${presenterViewMode ? 'lg:flex-1' : 'max-w-[1200px]'} aspect-video rounded-lg shadow-2xl overflow-hidden vs-trans-${payload.transition || 'fade'} ${laserEnabled ? 'cursor-none' : ''}`}
               style={{
-                backgroundColor: activeSlide.bgOverride || theme.bg,
+                background: activeSlide.bgGradient || activeSlide.bgOverride || theme.bg,
                 fontFamily: payload.master?.fontFamily || undefined,
               }}
             >

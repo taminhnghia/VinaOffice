@@ -1695,13 +1695,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </div>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 {isEn
-                  ? '9 Breakthrough Upgrades — VinaBook/VinaChat, Auto-Hide Ribbon, 1:1 Print & Admin-Verified Cloud.'
-                  : '9 Đột phá Mới nhất — VinaBook/VinaChat, Ribbon Tự ẩn, In 1:1 & Duyệt QR Quản trị.'}
+                  ? '9 Breakthrough Upgrades — VinaSlide Pro Templates, VinaBook Rich Text & Privacy, Smart Ribbon.'
+                  : '9 Đột phá Mới nhất — VinaSlide 8–9 Trang Hiệu ứng Mượt, VinaBook Đủ Kiểu Chữ & Riêng tư, Ribbon Gọn.'}
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {isEn
-                  ? 'Continuously upgraded from real workflows: collapsible & auto-hide Ribbon while typing, 1:1 WYSIWYG A4 print, 7 VinaSlide layout presets, shareable deep-links for every tool, VinaBook & VinaChat with per-Google-account backup, Admin-verified VietQR Cloud & 30-day local trial.'
-                  : 'Nâng cấp liên tục từ nhu cầu thực tế: Ribbon thu gọn 1 chạm & tự ẩn khi gõ, xem trước & in A4 khớp 1:1, 7 mẫu bố cục VinaSlide, đường dẫn chia sẻ riêng cho mọi tiện ích, mạng xã hội VinaBook/VinaChat kèm sao lưu Google riêng và duyệt thanh toán QR bảo mật.'}
+                  ? 'Continuously upgraded from real workflows: 7 flagship 8–9 slide animated VinaSlide decks with 8 silky transitions, VinaBook rich text + Emoji + Public/Friends/Private posts, unclipped collapsible Ribbon (Ctrl+F1) & Document Close, 1:1 WYSIWYG A4 print, and production-ready VCB FX & Weather.'
+                  : 'Nâng cấp liên tục từ nhu cầu thực tế: 7 bộ mẫu VinaSlide 8–9 trang full hiệu ứng mượt 60fps, mạng xã hội VinaBook soạn thảo đa dạng kiểu chữ + Emoji + bài đăng Công khai/Bạn bè/Riêng tư, Ribbon không cắt nút có Ẩn/Hiện (Ctrl+F1), Đóng tài liệu gọn và tỷ giá VCB/Thời tiết chuẩn Production.'}
               </p>
             </div>
             <button
@@ -1750,11 +1750,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               },
               {
                 num: '05',
-                title: isEn ? 'Live Vietnam Business Tax ID Lookup' : 'Tra cứu Mã số Thuế & Tự điền Hợp đồng',
+                title: isEn ? 'Live Vietnam Tax ID, VCB FX & Weather' : 'Tra cứu MST · Đổi tiền VCB Realtime · Thời tiết',
                 desc: isEn
-                  ? 'Enter any 10-digit Vietnamese Tax ID to auto-fetch legal name, address & fill contracts instantly.'
-                  : 'Nhập MST 10 số tự động lấy tên pháp nhân, địa chỉ trụ sở từ cổng quốc gia và lập hợp đồng Bên B.',
-                meta: isEn ? 'Partner Directory · Zero Typos' : 'Sổ Đối tác tự lưu · Giảm sai sót HĐ',
+                  ? 'Production-ready serverless APIs with instant fallback for Vietnam Business Tax ID, live Vietcombank FX rates, and global weather/clocks.'
+                  : 'Hệ thống API Production ổn định kèm dự phòng tức thì: tra cứu MST tự điền hợp đồng, tỷ giá Vietcombank trực tiếp & giờ thế giới.',
+                meta: isEn ? 'Zero-Error Production API · Auto-Fill' : 'Chuẩn Production · Sổ Đối tác tự lưu',
               },
               {
                 num: '06',
@@ -1766,27 +1766,27 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               },
               {
                 num: '07',
-                title: isEn ? 'VinaBook Social, VinaChat & Private Google Backup' : 'Mạng xã hội VinaBook, VinaChat & Sao lưu Google Riêng',
+                title: isEn ? 'VinaBook Rich Composer, Emoji & Privacy Controls' : 'VinaBook Soạn thảo Đa dạng · Emoji · Riêng tư / Bạn bè / Công khai',
                 desc: isEn
-                  ? 'Publish media posts, chat in community channels or 1-on-1 DMs with live online presence, and back up each Google account privately.'
-                  : 'Đăng bài media đa phương tiện, nhắn tin nhóm & chat riêng 1-1 hiển thị trực tuyến, kèm sao lưu tách biệt theo từng tài khoản Google.',
-                meta: isEn ? 'Media Feed · Real-Time DM · Owner-Isolated Vault' : 'Bài đăng Media · Chat 1-1 · Sao lưu riêng tư',
+                  ? 'Format posts with Bold/Italic/Highlight/Quotes/Fonts & 7 colored status cards, categorized Emoji picker in posts & VinaChat, and Public / Friends / Private audience controls.'
+                  : 'Đăng bài đa dạng kiểu văn bản, 7 nền thẻ màu, bộ Emoji phân loại cho bài đăng/bình luận/VinaChat và chọn quyền Công khai, Bạn bè hoặc Chỉ mình tôi.',
+                meta: isEn ? 'Rich Text · Emoji · Friends & Private Vault' : 'Đủ kiểu chữ · Kết bạn · Sao lưu Google riêng',
               },
               {
                 num: '08',
-                title: isEn ? 'Auto-Collapse Ribbon, 1:1 Print & VinaSlide Presets' : 'Ribbon Tự ẩn khi gõ · In 1:1 Chuẩn A4 · VinaSlide Nâng cao',
+                title: isEn ? 'VinaSlide Pro: 8–9 Slide Decks & 60fps Transitions' : 'VinaSlide Pro: 7 Bộ Mẫu 8–9 Trang · 8 Hiệu ứng Chuyển cảnh Mượt',
                 desc: isEn
-                  ? 'Manual collapse or auto-hide toolbar while typing, floating selection toolbar, 1:1 WYSIWYG print parity, and 7 instant Slide layouts.'
-                  : 'Thu gọn Ribbon 1 chạm hoặc tự ẩn khi gõ chữ, thanh định dạng nổi khi bôi đen, xem trước & in khớp 1:1 và 7 bố cục Slide tức thì.',
-                meta: isEn ? 'Focus Workspace · Layer & Opacity Controls' : 'Không gian rộng tối đa · Sắp lớp & Độ mờ Slide',
+                  ? '7 flagship 8–9 slide templates with charts, tables & full animations, 8 GPU transitions (Morph, 3D Cube, Blur In), corner resize handles & 1-click Auto-Animate.'
+                  : '7 bộ mẫu 8–9 slide trang trí đẹp có sẵn biểu đồ, bảng số liệu & hiệu ứng, 8 kiểu chuyển cảnh mượt (Morph, 3D Cube, Mờ nét), kéo giãn trực tiếp & Tự tạo hiệu ứng 1 chạm.',
+                meta: isEn ? '8–9 Slides/Deck · Live Thumbnails · Auto-Animate' : 'Ảnh thu nhỏ sống · Thanh tác vụ nổi · 60fps',
               },
               {
                 num: '09',
-                title: isEn ? 'Shareable Tool Links, Verified VietQR & 30-Day Local Trial' : 'Chia sẻ Link mọi Công cụ · Duyệt QR Admin · Dùng Local 30 ngày',
+                title: isEn ? 'Unclipped Collapsible Ribbon, Close Doc & Verified VietQR' : 'Ribbon Đầy đủ + Ẩn/Hiện (Ctrl+F1) · Đóng Tài liệu · Duyệt QR Admin',
                 desc: isEn
-                  ? 'Every editor and utility has its own shareable URL & Close button, Pin Top 5 tools, Admin-verified VietQR Cloud, and safe expiry reminders.'
-                  : 'Mọi công cụ đều có nút Đóng & link chia sẻ trực tiếp, Ghim Top 5 yêu thích, đối soát chứng từ QR qua Admin CMS và nhắc gia hạn an toàn.',
-                meta: isEn ? 'Deep-Link URL · 30s Quick Tour · Safe Backup' : 'Link trực tiếp · Hướng dẫn 30 giây · Chống mất dữ liệu',
+                  ? 'Unclipped Ribbon with 1-click Hide/Show (Ctrl+F1) & Auto-Hide while typing, dedicated Close Document button, 1:1 A4 print, shareable tool URLs & Admin-verified VietQR.'
+                  : 'Ribbon hiển thị trọn vẹn không cắt nút, nút Ẩn/Hiện (Ctrl+F1) & Tự ẩn khi gõ giúp khung viết rộng tối đa, nút Đóng đúng tài liệu, in 1:1 và duyệt QR bảo mật.',
+                meta: isEn ? 'Ctrl+F1 Toggle · Close Active Tab · 30-Day Trial' : 'Ghim ^ thu gọn · Đóng đúng Tab · Dùng thử 30 ngày',
               },
             ].map((feat) => (
               <div
