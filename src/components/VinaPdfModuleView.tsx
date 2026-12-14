@@ -812,31 +812,34 @@ export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-4">
-      {/* Header Banner */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs">
-        <div className="flex items-start gap-3.5">
-          <div className="w-11 h-11 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-sm">
-            <FileCheck2 className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-                VinaPDF Studio
-              </h1>
-              <span className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800 text-[10.5px] font-semibold">
-                {isVi ? 'Phân hệ PDF Chuyên nghiệp · 100% Bảo mật tại máy' : 'Dedicated PDF Subsystem · 100% Local'}
-              </span>
+      {/* Compact Balanced Header Banner */}
+      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 py-3 space-y-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+              <FileCheck2 className="w-4.5 h-4.5" />
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              {isVi
-                ? 'Ký tay, đóng dấu đỏ, che thông tin mật (Redaction), gộp/tách/xoay trang, so sánh 2 phiên bản PDF và chuyển ngược sang VinaDoc không cần tải tệp lên máy chủ.'
-                : 'Sign, stamp, redact, merge/split/rotate pages, visually diff PDFs, and convert back to editable VinaDoc locally.'}
-            </p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                  VinaPDF Studio
+                </h1>
+                <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                <span className="text-xs font-medium text-rose-700 dark:text-rose-400">
+                  {isVi ? '100% xử lý bảo mật tại máy' : '100% local privacy'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {isVi
+                  ? 'Ký tay, đóng dấu mộc đỏ, che mật, gộp/tách trang, so sánh 2 bản PDF & chuyển đổi sang VinaDoc.'
+                  : 'Sign, red stamp, redact, merge/split/rotate pages, visually diff PDFs & convert to VinaDoc.'}
+              </p>
+            </div>
           </div>
         </div>
 
-        {/* Sub-module Navigation Tabs */}
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-x-auto shrink-0">
+        {/* Clean Single-Row Segmented Tab Bar */}
+        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/90 rounded-lg overflow-x-auto no-scrollbar">
           {(
             [
               { id: 'studio', icon: PenTool, label: isVi ? 'Ký, Dấu đỏ & Che mật' : 'Sign & Redact' },
@@ -853,13 +856,13 @@ export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                   active
                     ? 'bg-white dark:bg-slate-700 text-rose-700 dark:text-rose-300 shadow-2xs'
                     : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );

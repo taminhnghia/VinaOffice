@@ -596,7 +596,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                     {cloudDocsCount}
                   </div>
                   <div className="text-xs text-slate-500 mt-1">
-                    {lang === 'vi' ? 'Word · Excel · PowerPoint' : 'Word · Excel · Slides'}
+                    {lang === 'vi' ? 'VinaDoc · VinaSheet · VinaSlide' : 'VinaDoc · VinaSheet · VinaSlide'}
                   </div>
                 </div>
 

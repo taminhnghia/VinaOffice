@@ -997,6 +997,6 @@ export function localSupportReply(message: string, lang: 'vi' | 'en' = 'vi'): st
     return 'Vào Tab File → In & Xem trước để canh lề chuẩn A4/NĐ 30 (Trái 3cm, Phải 1.5cm, Trên/Dưới 2cm) và xuất PDF sắc nét không lỗi font tiếng Việt.';
   }
   return lang === 'en'
-    ? 'VinaOffice works 100% locally without requiring any API key: Word (52 templates, ND 30 formatting, local OCR, proofing, e-sign QR PDF), Excel (45+ formulas, Pivot, Charts, local Receipt OCR), and PowerPoint.'
-    : 'VinaOffice hoạt động mượt mà 100% không cần API key: Word (52 biểu mẫu NĐ 30, OCR ảnh/PDF nội bộ, tiện ích văn bản, ký số QR → PDF), Excel (45+ hàm, biểu đồ, Pivot, OCR hóa đơn nội bộ) và PowerPoint. Bro cần hướng dẫn chi tiết tính năng nào cứ hỏi nhé!';
+    ? 'VinaOffice works 100% locally without requiring any API key: VinaDoc (52 templates, ND 30 formatting, local OCR, proofing, e-sign QR PDF), VinaSheet (45+ formulas, Pivot, Charts, local Receipt OCR), and VinaSlide.'
+    : 'VinaOffice hoạt động mượt mà 100% không cần API key: VinaDoc (52 biểu mẫu NĐ 30, OCR ảnh/PDF nội bộ, tiện ích văn bản, ký số QR → PDF), VinaSheet (45+ hàm, biểu đồ, Pivot, OCR hóa đơn nội bộ) và VinaSlide. Bro cần hướng dẫn chi tiết tính năng nào cứ hỏi nhé!';
 }

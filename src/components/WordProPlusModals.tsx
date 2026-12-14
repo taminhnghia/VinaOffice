@@ -1239,7 +1239,7 @@ export const WordToSlidesModal: React.FC<{
       const data = localWordToSlides(docTitle, docHtml, slideCount, lang === 'en' ? 'en' : 'vi');
       setPreview(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Lỗi chuyển đổi sang PowerPoint');
+      setError(e instanceof Error ? e.message : 'Lỗi chuyển đổi sang VinaSlide');
     } finally {
       setLoading(false);
     }
@@ -1251,7 +1251,7 @@ export const WordToSlidesModal: React.FC<{
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold text-sm">
             <Presentation className="w-4 h-4 text-orange-600" />
-            <span>{lang === 'vi' ? 'AI Chuyển Word → Bộ Slide PowerPoint (1-Click)' : 'AI Word to PowerPoint Deck'}</span>
+            <span>{lang === 'vi' ? 'AI Chuyển VinaDoc → Bộ Slide VinaSlide (1-Click)' : 'AI VinaDoc to VinaSlide Deck'}</span>
           </div>
           <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-700">
             <X className="w-4 h-4" />

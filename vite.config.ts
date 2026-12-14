@@ -12,13 +12,13 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['brand-logo.jpg', 'favicon-32x32.png', 'apple-touch-icon.png', 'og-thumbnail.jpg'],
+        includeAssets: ['brand-logo.jpg', 'favicon-32x32.png', 'apple-touch-icon.png', 'og-thumbnail.jpg', 'og-thumbnail-v2.jpg'],
         manifest: {
           id: '/',
           name: 'VinaOffice AI — Bộ Ứng Dụng Văn Phòng Đám Mây',
           short_name: 'VinaOffice',
           description:
-            'Soạn thảo văn bản Word, bảng tính Excel, trình chiếu PowerPoint tích hợp AI song ngữ Việt - Anh và đồng bộ đám mây.',
+            'VinaDoc NĐ 30, VinaSheet, VinaSlide 7 Tab, VinaPDF, VinaDrive Cloud từ 9k và 65+ tiện ích văn phòng 0đ chuẩn Việt Nam.',
           theme_color: '#1d4ed8',
           background_color: '#f8fafc',
           display: 'standalone',

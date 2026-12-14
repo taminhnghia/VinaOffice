@@ -533,7 +533,7 @@ export const WORKSPACE_TEMPLATES: WorkspaceTemplateItem[] = [
           elements: [
             { id: 'p2_h', type: 'heading', x: 6, y: 8, w: 88, h: 14, content: 'Vấn đề thị trường & Giải pháp đột phá', fontSize: 30, bold: true, align: 'left' },
             { id: 'p2_l', type: 'bullets', x: 6, y: 26, w: 42, h: 60, content: 'Chi phí bản quyền bộ công cụ ngoại còn cao.\nThiếu mẫu hành chính NĐ 30, kế toán VN.\nKhó cộng tác nhanh giữa Desktop và Mobile.', fontSize: 16, align: 'left' },
-            { id: 'p2_r', type: 'bullets', x: 52, y: 26, w: 42, h: 60, content: 'Hợp nhất Word · Excel Pro · PowerPoint trên Web.\nKho 80+ mẫu chuẩn Việt Nam điền tự động.\nTrợ lý AI bóc băng họp, OCR hóa đơn & Đọc to 3x.', fontSize: 16, align: 'left' },
+            { id: 'p2_r', type: 'bullets', x: 52, y: 26, w: 42, h: 60, content: 'Hợp nhất VinaDoc · VinaSheet Pro · VinaSlide trên Web.\nKho 80+ mẫu chuẩn Việt Nam điền tự động.\nTrợ lý AI bóc băng họp, OCR hóa đơn & Đọc to Studio.', fontSize: 16, align: 'left' },
           ],
         },
         {

@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 dotenv.config({ path: '.env.local', override: false });
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -2621,6 +2622,425 @@ Hãy đọc chính xác toàn bộ nội dung trong ảnh và trả về JSON th
     }
   });
 
+  // 1. Live Vietnam Enterprise Tax ID Lookup (MST -> Legal Name, Address, Status)
+  app.get('/api/vn/tax-lookup', async (req, res) => {
+    const rawMst = String(req.query.mst || '').trim().replace(/\s+/g, '');
+    if (!/^\d{10}(-\d{3})?$/.test(rawMst)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'Mã số thuế không hợp lệ. Vui lòng nhập 10 chữ số (hoặc 10-3 cho chi nhánh, VD: 0100109106).',
+      });
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      const upstream = await fetch(`https://api.vietqr.io/v2/business/${encodeURIComponent(rawMst)}`, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
+
+      if (!upstream.ok) {
+        return res.status(502).json({
+          ok: false,
+          error: `Cổng tra cứu doanh nghiệp đang tạm bận (HTTP ${upstream.status}). Vui lòng thử lại sau ít giây.`,
+        });
+      }
+
+      const payload = (await upstream.json()) as {
+        code?: string;
+        desc?: string;
+        data?: {
+          id?: string;
+          name?: string;
+          internationalName?: string;
+          shortName?: string;
+          address?: string;
+          status?: string;
+        } | null;
+      };
+
+      if (payload.code !== '00' || !payload.data || !payload.data.name) {
+        return res.status(404).json({
+          ok: false,
+          error: payload.desc || `Không tìm thấy doanh nghiệp mang mã số thuế ${rawMst} trên cổng dữ liệu quốc gia.`,
+        });
+      }
+
+      return res.json({
+        ok: true,
+        taxCode: payload.data.id || rawMst,
+        name: payload.data.name,
+        internationalName: payload.data.internationalName || '',
+        shortName: payload.data.shortName || '',
+        address: payload.data.address || '',
+        status: payload.data.status || 'Đang hoạt động (đã được cấp GCN ĐKT)',
+        source: 'Cổng Dữ liệu Doanh nghiệp Quốc gia (VietQR Registry)',
+        checkedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      const isAbort = error instanceof Error && error.name === 'AbortError';
+      return res.status(504).json({
+        ok: false,
+        error: isAbort
+          ? 'Kết nối tới cổng tra cứu MST bị quá thời gian. Vui lòng kiểm tra mạng và thử lại.'
+          : 'Không thể kết nối cổng tra cứu MST lúc này. Vui lòng thử lại sau.',
+      });
+    }
+  });
+
+  // 2. AI Speaker Diarization Meeting Assistant (Audio WAV or Transcript -> Speakers, Timeline, Decisions, Actions, Email)
+  app.post('/api/ai/meeting-diarize', async (req, res) => {
+    try {
+      const {
+        audioBase64,
+        mimeType = 'audio/wav',
+        transcriptText = '',
+        meetingTitle = 'Cuộc họp Điều hành',
+        attendees = '',
+        language = 'vi',
+      } = req.body || {};
+
+      const ai = getGeminiClient();
+      const isEn = language === 'en';
+      let workingTranscript = String(transcriptText || '').trim();
+
+      if (audioBase64 && String(audioBase64).trim().length > 80) {
+        const normalized = decodeAndNormalizeAudioPayload(String(audioBase64), String(mimeType || 'audio/wav'));
+        if (!normalized) {
+          return res.status(400).json({
+            error: isEn
+              ? 'Recorded audio is too short or invalid. Please try recording again.'
+              : 'Đoạn ghi âm quá ngắn hoặc không có dữ liệu âm thanh hợp lệ.',
+          });
+        }
+        const diarizeAudioPrompt = isEn
+          ? `Transcribe this meeting audio with speaker diarization. Label each speaker turn as "[MM:SS] Speaker 1:", "[MM:SS] Speaker 2:", etc. Known participants (if mentioned): ${attendees || 'not specified'}. Preserve every decision, figure, and deadline accurately.`
+          : `Hãy bóc băng đoạn ghi âm cuộc họp này và PHÂN TÁCH NGƯỜI NÓI rõ ràng. Định dạng mỗi lượt phát biểu theo mẫu "[MM:SS] Người nói 1 (vai trò nếu đoán được): nội dung...". Danh sách người tham dự gợi ý: ${attendees || 'chưa chỉ định'}. Giữ nguyên số liệu, mốc thời hạn (DD/MM/YYYY) và quyết định chốt.`;
+
+        const trRes = await ai.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType: normalized.safeMime,
+                  data: normalized.cleanedBase64,
+                },
+              },
+              { text: diarizeAudioPrompt },
+            ],
+          },
+        });
+        workingTranscript = (trRes.text || '').trim();
+      }
+
+      if (!workingTranscript || workingTranscript.length < 10) {
+        return res.status(400).json({
+          error: isEn
+            ? 'Please record/upload meeting audio or paste meeting notes before analyzing.'
+            : 'Vui lòng ghi âm, tải tệp âm thanh hoặc dán nội dung cuộc họp trước khi phân tách người nói.',
+        });
+      }
+
+      const analysisPrompt = isEn
+        ? `Analyze the following meeting transcript for "${meetingTitle}" (Participants: ${attendees || 'Team'}). Identify distinct speakers, estimate speaking percentage for each speaker (summing to 100), produce chronological speaker segments, list confirmed decisions, extract concrete action items with owner/deadline/priority, and draft a crisp follow-up email.\n\nTranscript:\n${workingTranscript.slice(0, 22000)}`
+        : `Phân tích nội dung cuộc họp "${meetingTitle}" (Thành phần tham dự: ${attendees || 'Nhóm dự án'}). Hãy phân tách rõ từng Người nói (gắn tên hoặc vai trò phù hợp như Chủ tọa/Giám đốc, Kế toán, Kỹ thuật...), ước lượng tỷ lệ % thời lượng phát biểu (tổng = 100), trích xuất dòng thời gian phát biểu, các quyết định đã chốt, bảng giao việc cụ thể (đầu việc, người phụ trách, hạn chót định dạng DD/MM/YYYY, mức ưu tiên), và soạn sẵn 1 email gửi biên bản chuyên nghiệp.\n\nNội dung cuộc họp:\n${workingTranscript.slice(0, 22000)}`;
+
+      const structured = await ai.models.generateContent({
+        model: MODEL,
+        contents: analysisPrompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              speakers: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    role: { type: Type.STRING },
+                    speakingPct: { type: Type.NUMBER },
+                  },
+                },
+              },
+              segments: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    timestamp: { type: Type.STRING },
+                    speaker: { type: Type.STRING },
+                    role: { type: Type.STRING },
+                    text: { type: Type.STRING },
+                  },
+                },
+              },
+              decisions: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              actionItems: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    task: { type: Type.STRING },
+                    owner: { type: Type.STRING },
+                    deadline: { type: Type.STRING },
+                    priority: { type: Type.STRING },
+                  },
+                },
+              },
+              emailSubject: { type: Type.STRING },
+              emailBody: { type: Type.STRING },
+            },
+          },
+        },
+      });
+
+      const parsed = JSON.parse((structured.text || '{}').trim());
+      return res.json({
+        transcript: workingTranscript,
+        summary: String(parsed.summary || ''),
+        speakers: Array.isArray(parsed.speakers) ? parsed.speakers : [],
+        segments: Array.isArray(parsed.segments) ? parsed.segments : [],
+        decisions: Array.isArray(parsed.decisions) ? parsed.decisions : [],
+        actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : [],
+        emailSubject: String(parsed.emailSubject || `Biên bản họp: ${meetingTitle}`),
+        emailBody: String(parsed.emailBody || ''),
+      });
+    } catch (error) {
+      sendAiError(res, 'Meeting Diarization Error', error, 'Không thể bóc băng phân tách người nói lúc này.');
+    }
+  });
+
+  // 3. Realtime Vietcombank (VCB) Official Exchange Rates Proxy (with 3-min cache + mid-market fallback)
+  let vcbCache: { ts: number; payload: Record<string, unknown> } | null = null;
+  const parseVcbNumber = (raw: string | undefined): number | null => {
+    if (!raw) return null;
+    const cleaned = raw.replace(/,/g, '').trim();
+    if (!cleaned || cleaned === '-') return null;
+    const num = Number(cleaned);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  };
+
+  app.get('/api/vn/vcb-rates', async (req, res) => {
+    const forceRefresh = req.query.refresh === '1';
+    if (!forceRefresh && vcbCache && Date.now() - vcbCache.ts < 3 * 60 * 1000) {
+      return res.json({ ...vcbCache.payload, cached: true });
+    }
+
+    const fetchWithTimeout = async (url: string, ms = 8500) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      try {
+        return await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; VinaOfficeAI/1.0)',
+            Accept: 'application/xml, text/xml, application/json, */*',
+          },
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      const vcbResp = await fetchWithTimeout(
+        'https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx?b=10',
+        8500
+      );
+      if (vcbResp.ok) {
+        const xml = await vcbResp.text();
+        const dtMatch = xml.match(/<DateTime>([^<]+)<\/DateTime>/i);
+        const updatedAt = dtMatch ? dtMatch[1].trim() : new Date().toLocaleString('vi-VN');
+        const tagRegex = /<Exrate\s+([^>]+?)\/>/gi;
+        const rates: {
+          code: string;
+          name: string;
+          buy: number | null;
+          transfer: number | null;
+          sell: number | null;
+        }[] = [];
+
+        let m: RegExpExecArray | null;
+        while ((m = tagRegex.exec(xml)) !== null) {
+          const attrs = m[1];
+          const getAttr = (k: string) => {
+            const am = attrs.match(new RegExp(`${k}="([^"]*)"`, 'i'));
+            return am ? am[1].trim() : '';
+          };
+          const code = getAttr('CurrencyCode').toUpperCase();
+          const name = getAttr('CurrencyName').replace(/\s+/g, ' ').trim();
+          const buy = parseVcbNumber(getAttr('Buy'));
+          const transfer = parseVcbNumber(getAttr('Transfer'));
+          const sell = parseVcbNumber(getAttr('Sell'));
+          if (code && (buy || transfer || sell)) {
+            rates.push({ code, name, buy, transfer, sell });
+          }
+        }
+
+        if (rates.length >= 5) {
+          const payload = {
+            ok: true,
+            source: 'Vietcombank (Ngân hàng TMCP Ngoại thương Việt Nam)',
+            sourceType: 'vcb_official',
+            updatedAt,
+            fetchedAtIso: new Date().toISOString(),
+            rates,
+          };
+          vcbCache = { ts: Date.now(), payload };
+          return res.json(payload);
+        }
+      }
+    } catch {
+      // Fall through to live open-market fallback below
+    }
+
+    // Fallback: Live open.er-api.com market feed converted to VND if VCB XML is blocked/unreachable
+    try {
+      const erResp = await fetchWithTimeout('https://open.er-api.com/v6/latest/VND', 7000);
+      if (erResp.ok) {
+        const erJson = (await erResp.json()) as {
+          time_last_update_utc?: string;
+          rates?: Record<string, number>;
+        };
+        const rawRates = erJson.rates || {};
+        const tracked: [string, string][] = [
+          ['USD', 'US DOLLAR'],
+          ['EUR', 'EURO'],
+          ['GBP', 'POUND STERLING'],
+          ['JPY', 'YEN'],
+          ['AUD', 'AUSTRALIAN DOLLAR'],
+          ['SGD', 'SINGAPORE DOLLAR'],
+          ['THB', 'THAILAND BAHT'],
+          ['KRW', 'SOUTH KOREAN WON'],
+          ['CNY', 'YUAN RENMINBI'],
+          ['CAD', 'CANADIAN DOLLAR'],
+          ['CHF', 'SWISS FRANC'],
+          ['HKD', 'HONGKONG DOLLAR'],
+          ['MYR', 'MALAYSIAN RINGGIT'],
+          ['TWD', 'TAIWAN DOLLAR'],
+          ['INR', 'INDIAN RUPEE'],
+          ['RUB', 'RUSSIAN RUBLE'],
+          ['SEK', 'SWEDISH KRONA'],
+          ['NOK', 'NORWEGIAN KRONE'],
+          ['DKK', 'DANISH KRONE'],
+          ['SAR', 'SAUDI RIAL'],
+        ];
+        const rates = tracked
+          .filter(([code]) => typeof rawRates[code] === 'number' && rawRates[code] > 0)
+          .map(([code, name]) => {
+            const midVnd = 1 / rawRates[code];
+            return {
+              code,
+              name,
+              buy: Number((midVnd * 0.992).toFixed(2)),
+              transfer: Number((midVnd * 0.996).toFixed(2)),
+              sell: Number((midVnd * 1.008).toFixed(2)),
+            };
+          });
+        if (rates.length > 0) {
+          const payload = {
+            ok: true,
+            source: 'Tỷ giá Tham chiếu Liên ngân hàng (VCB XML tạm gián đoạn)',
+            sourceType: 'market_fallback',
+            updatedAt: erJson.time_last_update_utc || new Date().toLocaleString('vi-VN'),
+            fetchedAtIso: new Date().toISOString(),
+            rates,
+          };
+          vcbCache = { ts: Date.now(), payload };
+          return res.json(payload);
+        }
+      }
+    } catch {
+      // handled below
+    }
+
+    return res.status(503).json({
+      ok: false,
+      error: 'Không thể tải tỷ giá Vietcombank lúc này. Vui lòng thử bấm Làm mới sau vài giây.',
+    });
+  });
+
+  // 4. Realtime Weather & 7-Day Forecast Proxy (Open-Meteo — Free, Accurate WMO Data)
+  app.get('/api/utils/weather', async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lon = Number(req.query.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return res.status(400).json({ ok: false, error: 'Tọa độ địa lý không hợp lệ.' });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const url =
+        `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
+        `&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,surface_pressure` +
+        `&hourly=temperature_2m,precipitation_probability,weather_code` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset` +
+        `&timezone=auto&forecast_days=7`;
+      const resp = await fetch(url, { signal: controller.signal });
+      if (!resp.ok) {
+        return res.status(502).json({ ok: false, error: 'Không thể lấy dữ liệu thời tiết từ máy chủ khí tượng.' });
+      }
+      const data = await resp.json();
+      return res.json({ ok: true, data });
+    } catch {
+      return res.status(504).json({ ok: false, error: 'Kết nối dữ liệu thời tiết bị quá thời gian.' });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  // 5. Global & Vietnam City Geocoding Search (Open-Meteo Geocoding)
+  app.get('/api/utils/geocode', async (req, res) => {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 2) {
+      return res.json({ ok: true, results: [] });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=vi&format=json`;
+      const resp = await fetch(url, { signal: controller.signal });
+      if (!resp.ok) {
+        return res.json({ ok: true, results: [] });
+      }
+      const json = (await resp.json()) as {
+        results?: {
+          id?: number;
+          name: string;
+          country?: string;
+          country_code?: string;
+          admin1?: string;
+          latitude: number;
+          longitude: number;
+          timezone?: string;
+        }[];
+      };
+      const results = (json.results || []).map((r) => ({
+        id: String(r.id || `${r.latitude}_${r.longitude}`),
+        name: r.name,
+        region: [r.admin1, r.country].filter(Boolean).join(', '),
+        countryCode: r.country_code || '',
+        lat: r.latitude,
+        lon: r.longitude,
+        timezone: r.timezone || 'Asia/Ho_Chi_Minh',
+      }));
+      return res.json({ ok: true, results });
+    } catch {
+      return res.json({ ok: true, results: [] });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   // Ensure /api/* routes always return JSON (never fall through to Vite HTML <!doctype>)
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint không tồn tại hoặc máy chủ đang khởi động lại.' });
@@ -2646,12 +3066,34 @@ Hãy đọc chính xác toàn bộ nội dung trong ảnh và trả về JSON th
       },
       appType: 'spa',
     });
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && !req.path.startsWith('/api') && !req.path.includes('.')) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const indexHtmlPath = path.join(distPath, 'index.html');
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', (req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      try {
+        let html = fs.readFileSync(indexHtmlPath, 'utf-8');
+        const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+        const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+        if (host && !host.includes('localhost') && !host.includes('127.0.0.1') && !host.includes('vinaoffice.asia')) {
+          const origin = `${proto}://${host}`;
+          html = html
+            .replaceAll('https://www.vinaoffice.asia/og-thumbnail-v2.jpg', `${origin}/og-thumbnail-v2.jpg`)
+            .replaceAll('https://www.vinaoffice.asia/', `${origin}/`);
+        }
+        res.type('html').send(html);
+      } catch {
+        res.sendFile(indexHtmlPath);
+      }
     });
   }
 

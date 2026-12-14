@@ -172,8 +172,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   useEffect(() => {
     document.documentElement.lang = lang;
     document.title = isEn
-      ? 'VinaOffice AI — 7-in-1 Vietnamese Office Suite: VinaDoc, VinaSheet, VinaSlide, VinaPDF & Approval Flow'
-      : 'VinaOffice AI — Bộ Văn Phòng 7-Trong-1 Cho Doanh Nghiệp Việt: VinaDoc, VinaSheet, VinaSlide, VinaPDF & VinaFlow';
+      ? 'VinaOffice AI – Cloud Office Suite & 65+ Free Tools'
+      : 'VinaOffice AI – Văn Phòng Đám Mây & 65+ Tiện Ích 0đ';
 
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
     let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -1685,6 +1685,110 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         </div>
       </section>
 
+      {/* NEWLY SHIPPED BREAKTHROUGHS — Always Updated Changelog Showcase */}
+      <section className="py-14 sm:py-16 bg-white dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                {isEn ? 'Latest Release · Newly Shipped' : 'Cập nhật Mới nhất · Vừa ra mắt'}
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
+                {isEn
+                  ? '6 Breakthrough Capabilities + VinaDrive Cloud & Ribbon 7-Tab VinaSlide.'
+                  : '6 Công nghệ Vượt trội vừa tích hợp cùng VinaDrive Cloud & VinaSlide Ribbon 7 Tab.'}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                {isEn
+                  ? 'Continuously upgraded from real user workflows: voice auto-insert, 5 Studio AI voices, live Vietcombank FX converter, 7-day weather & world clock, VinaDrive Cloud from 9,000đ/50GB, and 6 breakthrough capabilities below.'
+                  : 'Nâng cấp liên tục từ nhu cầu thực tế: nhập giọng nói ngưng nói tự chèn, đọc to 5 giọng Studio AI, đổi tiền tệ theo tỷ giá Vietcombank realtime, thời tiết 7 ngày & giờ thế giới, VinaDrive Cloud từ 9.000đ/50GB và 6 công nghệ cốt lõi dưới đây.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => requestOneTapTrial()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity self-start md:self-auto whitespace-nowrap"
+            >
+              <span>{isEn ? 'Try All New Capabilities Now' : 'Dùng thử ngay 6 Công nghệ Mới'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[
+              {
+                num: '01',
+                title: isEn ? 'Live Multi-Cursor Collaboration' : 'Cộng tác Đa con trỏ & Lịch sử Phiên bản',
+                desc: isEn
+                  ? 'Real-time cursor presence, @mention comments, and 1-click version snapshots.'
+                  : 'Sửa đồng thời nhiều phiên, bình luận gắn thẻ @tên và chụp/khôi phục lịch sử phiên bản 1 chạm.',
+                meta: isEn ? 'Real-time Sync · @Mentions' : 'Đồng bộ trực tiếp · Khôi phục mốc lưu',
+              },
+              {
+                num: '02',
+                title: isEn ? 'Vietnam Legal e-Sign (SmartCA & USB)' : 'Ký số Pháp lý VN (SmartCA · MySign · USB Token)',
+                desc: isEn
+                  ? 'Real SHA-256 document hashing with VNPT SmartCA, Viettel MySign, FPT.eSign, MISA eSign & USB Token.'
+                  : 'Tạo mã băm SHA-256 chuẩn, ký qua SmartCA/MySign/FPT.eSign/USB Token và xuất chứng thư xác thực.',
+                meta: isEn ? 'SHA-256 Verified · Legal Stamp' : 'Chuẩn Luật GDĐT · Dấu chứng thư số',
+              },
+              {
+                num: '03',
+                title: isEn ? 'Speaker Diarization Meeting AI' : 'Bóc băng Họp Phân tách Người nói',
+                desc: isEn
+                  ? 'Record 16kHz WAV audio, separate speakers with speaking share %, extract decisions & action items.'
+                  : 'Ghi âm WAV 16kHz rõ nét, tách từng người phát biểu kèm tỷ lệ %, chốt đầu việc và soạn Email 1 chạm.',
+                meta: isEn ? 'Auto-Insert Voice · WAV 16kHz' : 'Biên bản NĐ 30 · Đổ bảng VinaSheet',
+              },
+              {
+                num: '04',
+                title: isEn ? 'Live Data Links (Sheet → Doc & Slide)' : 'Liên kết Dữ liệu Sống VinaSheet → Doc & Slide',
+                desc: isEn
+                  ? 'Bind live spreadsheet KPIs and tables into reports & decks; refresh all figures in one click.'
+                  : 'Cập nhật số liệu trong VinaSheet là toàn bộ bảng và trang Slide KPI liên kết tự nhảy số tức thì.',
+                meta: isEn ? '1-Click Cross-App Refresh' : 'Đồng bộ 1 chạm xuyên 3 phân hệ',
+              },
+              {
+                num: '05',
+                title: isEn ? 'Live Vietnam Business Tax ID Lookup' : 'Tra cứu Mã số Thuế & Tự điền Hợp đồng',
+                desc: isEn
+                  ? 'Enter any 10-digit Vietnamese Tax ID to auto-fetch legal name, address & fill contracts instantly.'
+                  : 'Nhập MST 10 số tự động lấy tên pháp nhân, địa chỉ trụ sở từ cổng quốc gia và lập hợp đồng Bên B.',
+                meta: isEn ? 'Partner Directory · Zero Typos' : 'Sổ Đối tác tự lưu · Giảm sai sót HĐ',
+              },
+              {
+                num: '06',
+                title: isEn ? 'Full Offline-First IndexedDB Vault' : 'Ngoại tuyến Toàn phần — Két IndexedDB',
+                desc: isEn
+                  ? 'Cache documents & heavy PDF/media files natively in browser IndexedDB for zero-internet work.'
+                  : 'Đóng gói tài liệu & tệp PDF/ảnh dung lượng lớn xuống máy để làm việc không cần mạng, tự đồng bộ khi có Internet.',
+                meta: isEn ? 'VinaDrive Cloud from 9k₫ / 50GB' : 'Kèm VinaDrive Cloud từ 9.000đ/50GB',
+              },
+            ].map((feat) => (
+              <div
+                key={feat.num}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/70 p-5 flex flex-col justify-between gap-3 hover:border-blue-500/60 transition-colors"
+              >
+                <div className="space-y-2">
+                  <div className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                    {feat.num}
+                  </div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-950 dark:text-white leading-snug">
+                    {feat.title}
+                  </h3>
+                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {feat.desc}
+                  </p>
+                </div>
+                <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {feat.meta}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* ROLE-BASED PLAYBOOKS */}
       <section className="py-14 sm:py-16 lg:py-22 bg-white dark:bg-slate-950">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7 sm:space-y-8">
@@ -2322,7 +2426,6 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             label: isEn ? 'Offers' : 'Ưu đãi',
             icon: Gift,
             isCenterHero: true,
-            hasAccentDot: true,
             active: trialModalOpen,
             onClick: () => requestOneTapTrial(),
           },

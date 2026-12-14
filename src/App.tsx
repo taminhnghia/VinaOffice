@@ -269,6 +269,11 @@ import { VinaBottomNavBar } from './components/VinaBottomNavBar';
 import { VinaNextSuiteView, type VinaNextTabId } from './components/VinaNextSuiteView';
 import { VinaUltraSuiteView, type VinaUltraTabId } from './components/VinaUltraSuiteView';
 import { VinaDriveCloudView } from './components/VinaDriveCloudView';
+import { FeatureGuideModal } from './components/FeatureGuideModal';
+import {
+  VinaBreakthroughSuiteView,
+  type VinaBreakthroughTabId,
+} from './components/VinaBreakthroughSuiteView';
 
 type MainSection =
   | 'landing'
@@ -284,6 +289,7 @@ type MainSection =
   | 'vinadata'
   | 'vinanext'
   | 'vinaultra'
+  | 'vinapro'
   | 'converters'
   | 'security'
   | 'plans'
@@ -406,7 +412,9 @@ function VinaOfficeApp() {
     return 'vinaform';
   });
   const [vinaUltraTab, setVinaUltraTab] = useState<VinaUltraTabId>('smartcanvas');
+  const [vinaProTab, setVinaProTab] = useState<VinaBreakthroughTabId>('live_collab');
   const [hubShowcaseTab, setHubShowcaseTab] = useState<'docs' | 'cloud' | 'utilities' | 'templates' | 'deadlines'>('docs');
+  const [showFeatureGuideModal, setShowFeatureGuideModal] = useState(false);
   const [collapsedNavGroups, setCollapsedNavGroups] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem('vinaoffice_nav_groups_v1');
@@ -3953,6 +3961,7 @@ function VinaOfficeApp() {
               title: lang === 'vi' ? 'Cloud & Siêu công cụ' : 'Cloud & Pro Tools',
               items: [
                 { id: 'vinadrive', icon: Cloud, label: lang === 'vi' ? 'VinaDrive · Lưu trữ Cloud' : 'VinaDrive Cloud' },
+                { id: 'vinapro', icon: Sparkles, label: lang === 'vi' ? '6 Công nghệ Vượt trội' : '6 Breakthrough Tech' },
                 { id: 'vinaultra', icon: Layers, label: lang === 'vi' ? 'VinaUltra · 9 Siêu Công cụ' : 'VinaUltra · 9 Pro Tools' },
                 { id: 'vinaflow', icon: Stamp, label: lang === 'vi' ? 'VinaFlow · Trình ký & QR' : 'VinaFlow Approvals' },
                 { id: 'vinahub', icon: RefreshCw, label: lang === 'vi' ? 'VinaHub · Dự án & Sync sống' : 'VinaHub Live Sync' },
@@ -4329,6 +4338,10 @@ function VinaOfficeApp() {
                   ? lang === 'vi'
                     ? 'VinaUltra · 9 Siêu Công cụ'
                     : 'VinaUltra · 9 Office Tools'
+                  : section === 'vinapro'
+                  ? lang === 'vi'
+                    ? '6 Công nghệ Vượt trội'
+                    : '6 Breakthrough Modules'
                   : section === 'converters'
                   ? lang === 'vi'
                     ? 'Chuyển đổi & Tiện ích'
@@ -4891,6 +4904,17 @@ function VinaOfficeApp() {
               onCreatePptDoc={(t, p, f) => handleCreateCustomDoc('ppt', t, p, f || 'VinaUltra')}
               onUpdateWordDoc={(id, wp) => handlePatchAnyDocPayload(id, wp)}
             />
+          ) : section === 'vinapro' ? (
+            <VinaBreakthroughSuiteView
+              lang={lang}
+              user={user}
+              initialTab={vinaProTab}
+              allDocs={allDocs}
+              onOpenDoc={(id) => setActiveDocId(id)}
+              onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'Công nghệ Vượt trội')}
+              onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'Công nghệ Vượt trội')}
+              onUpdateDocPayload={handlePatchAnyDocPayload}
+            />
           ) : section === 'converters' ? (
             <AdvancedConverterHubView
               lang={lang}
@@ -4972,6 +4996,26 @@ function VinaOfficeApp() {
                       >
                         <FileCheck2 className="w-3.5 h-3.5" />
                         <span>VinaPDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVinaProTab('live_collab');
+                          setSection('vinapro');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{lang === 'vi' ? '6 Công nghệ Mới' : '6 New Tech'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowFeatureGuideModal(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap transition-colors"
+                        title={lang === 'vi' ? 'Xem & Tải Cẩm nang Tính năng + Hướng dẫn Sử dụng đầy đủ' : 'Features & User Guide'}
+                      >
+                        <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <span>{lang === 'vi' ? 'Hướng dẫn' : 'Guide'}</span>
                       </button>
                       <button
                         type="button"
@@ -5854,6 +5898,16 @@ function VinaOfficeApp() {
               handleCreateCustomDoc('word', item.title, item.payload, item.folder);
             });
           }}
+        />
+      )}
+
+      {showFeatureGuideModal && (
+        <FeatureGuideModal
+          lang={lang}
+          onClose={() => setShowFeatureGuideModal(false)}
+          onOpenInVinaDoc={(docTitle, wordPayload) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, 'Hướng dẫn Sử dụng')
+          }
         />
       )}
 

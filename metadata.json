@@ -1,6 +1,6 @@
 {
   "name": "VinaOffice AI",
-  "description": "Bộ ứng dụng văn phòng đám mây Word, Excel, PowerPoint tích hợp AI song ngữ Việt - Anh, đồng bộ thời gian thực, hỗ trợ ngoại tuyến và bảo mật cấp doanh nghiệp.",
+  "description": "VinaDoc NĐ 30, VinaSheet, VinaSlide 7 Tab, VinaPDF, VinaDrive Cloud từ 9k, Ký số VN, Tra cứu MST, Tỷ giá VCB & Thời tiết. Miễn phí 0đ cho Học sinh - Sinh viên.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

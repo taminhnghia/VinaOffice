@@ -422,7 +422,7 @@ export function getStarterDocuments(ownerId: string, ownerName: string): OfficeD
             title: 'Trang bìa Chiến lược 2027',
             layout: 'title',
             speakerNotes:
-              'Mở đầu buổi họp chiến lược: nhấn mạnh tốc độ chuyển đổi số của khối doanh nghiệp Việt Nam và lợi thế hợp nhất Word, Excel, PowerPoint cùng AI.',
+              'Mở đầu buổi họp chiến lược: nhấn mạnh tốc độ chuyển đổi số của khối doanh nghiệp Việt Nam và lợi thế hợp nhất VinaDoc, VinaSheet, VinaSlide cùng AI.',
             elements: [
               {
                 id: 's1_img',
@@ -545,7 +545,7 @@ export function getStarterDocuments(ownerId: string, ownerName: string): OfficeD
                 w: 44,
                 h: 60,
                 content:
-                  'Hợp nhất soạn thảo Word, bảng tính Excel và trình chiếu PowerPoint trên một không gian duy nhất.\nĐồng bộ thời gian thực qua WebSocket & Firestore, tự động lưu ngoại tuyến.\nPhân quyền RBAC chi tiết theo tài liệu và hỗ trợ kỹ thuật Việt Nam 24/7.',
+                  'Hợp nhất soạn thảo VinaDoc, bảng tính VinaSheet và trình chiếu VinaSlide trên một không gian duy nhất.\nĐồng bộ thời gian thực qua Cloud & Firestore, tự động lưu ngoại tuyến.\nPhân quyền RBAC chi tiết theo tài liệu và hỗ trợ kỹ thuật Việt Nam 24/7.',
                 fontSize: 16,
                 align: 'left',
               },

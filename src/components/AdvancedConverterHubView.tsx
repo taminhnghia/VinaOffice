@@ -6,7 +6,9 @@ import {
   Calculator,
   CheckCircle2,
   Clock,
+  CloudSun,
   Code2,
+  Coins,
   Copy,
   Crop,
   Download,
@@ -41,6 +43,10 @@ import {
   VnFinanceHrCalcPanel,
   ZipArchiveStudioPanel,
 } from './ConverterExtraToolsPanels';
+import {
+  VcbCurrencyConverterPanel,
+  WeatherAndWorldClockPanel,
+} from './ConverterLiveVcbWeatherPanels';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -64,7 +70,9 @@ type HubTab =
   | 'gpa'
   | 'text_lab'
   | 'units'
-  | 'pomodoro';
+  | 'pomodoro'
+  | 'vcb_fx'
+  | 'weather_clock';
 
 interface GpaCourse {
   id: string;
@@ -636,6 +644,8 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
       <div className="flex flex-wrap gap-1.5 p-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         {(
           [
+            { id: 'vcb_fx', icon: Coins, label: 'Đổi tiền VCB Realtime' },
+            { id: 'weather_clock', icon: CloudSun, label: 'Thời tiết & Giờ Thế giới' },
             { id: 'doc_data', icon: FileCode2, label: 'Tài liệu & Dữ liệu' },
             { id: 'pdf_image', icon: ImageIcon, label: 'PDF & Ảnh thẻ 3×4' },
             { id: 'img_batch', icon: Crop, label: 'Nén & Đổi ảnh Hàng loạt' },
@@ -1442,6 +1452,8 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
         </div>
       )}
 
+      {tab === 'vcb_fx' && <VcbCurrencyConverterPanel lang={lang} onStatus={flash} />}
+      {tab === 'weather_clock' && <WeatherAndWorldClockPanel lang={lang} onStatus={flash} />}
       {tab === 'img_batch' && <BatchImageConverterPanel lang={lang} onStatus={setStatusMsg} />}
       {tab === 'qr_studio' && <UniversalQrStudioPanel lang={lang} onStatus={setStatusMsg} />}
       {tab === 'dev_encode' && <DataEncodeDevLabPanel lang={lang} onStatus={setStatusMsg} />}

@@ -532,7 +532,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       const snap = extractExcelSheetSnapshot(payload);
       const pptPayload = buildPptDeckFromExcelSnapshot(title || snap.sheetName, snap);
       onCreatePptDoc(`Slide Báo cáo - ${title || snap.sheetName}`, pptPayload);
-      notify('Đã tạo Bộ Slide PowerPoint 3 trang kèm KPI trực quan từ bảng tính!');
+      notify('Đã tạo Bộ Slide VinaSlide 3 trang kèm KPI trực quan từ bảng tính!');
     } finally {
       setExportingCrossApp(null);
     }
