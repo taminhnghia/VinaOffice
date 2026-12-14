@@ -11,6 +11,7 @@
         "photoURL": { "type": "string", "maxLength": 500 },
         "preferredLang": { "type": "string", "enum": ["vi", "en"] },
         "plan": { "type": "string", "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"] },
+        "driveTier": { "type": "string", "enum": ["free_5gb", "vn_50gb", "vn_200gb", "vn_1tb", "vn_5tb"] },
         "planExpiresAt": { "type": "number", "description": "Subscription expiration epoch milliseconds (0 for lifetime/free)." },
         "expiryReminderDays": { "type": "number", "description": "Days prior to expiry to display renewal reminder banner (1-60)." },
         "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
@@ -308,6 +309,116 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CloudPaymentOrder": {
+      "title": "CloudPaymentOrder",
+      "description": "VietQR transfer verification order for VinaDrive storage upgrade or subscription renewal requiring manual Admin CMS approval.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "orderType": { "type": "string", "enum": ["vinadrive_tier", "plan_renewal"] },
+        "targetTierId": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "targetLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "billingCycle": { "type": "string", "enum": ["monthly", "3m", "6m", "annual"] },
+        "amountVnd": { "type": "number" },
+        "transferCode": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "bankRef": { "type": "string", "maxLength": 120 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "receiptImageData": { "type": "string", "maxLength": 450000 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "reviewedAt": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "userEmail", "userName", "orderType", "targetTierId", "targetLabel",
+        "billingCycle", "amountVnd", "transferCode", "bankRef", "senderName", "phone",
+        "receiptImageData", "note", "status", "adminNote", "reviewedBy", "reviewedAt",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SocialPost": {
+      "title": "SocialPost",
+      "description": "VinaBook community social feed post supporting text, compressed images, video embeds, and shared office links.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "enum": ["general", "template_share", "qa_office", "student_corner", "announcement"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "mediaType": { "type": "string", "enum": ["none", "image", "video_link", "audio_link", "doc_link"] },
+        "mediaUrl": { "type": "string", "maxLength": 800 },
+        "mediaDataUrl": { "type": "string", "maxLength": 450000 },
+        "mediaCaption": { "type": "string", "maxLength": 240 },
+        "likesCount": { "type": "number" },
+        "likedByUids": { "type": "array", "description": "Bounded list (<=200) of UIDs who liked the post." },
+        "commentsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId", "authorName", "authorPhoto", "category", "content",
+        "mediaType", "mediaUrl", "mediaDataUrl", "mediaCaption",
+        "likesCount", "likedByUids", "commentsCount", "createdAt", "updatedAt"
+      ]
+    },
+    "SocialComment": {
+      "title": "SocialComment",
+      "description": "Comment on a VinaBook community social post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "authorPhoto", "text", "createdAt"]
+    },
+    "VinaChatMessage": {
+      "title": "VinaChatMessage",
+      "description": "Real-time VinaChat community or direct user-to-user message with optional image or document share.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "roomType": { "type": "string", "enum": ["community", "dm"] },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderPhoto": { "type": "string", "maxLength": 500 },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 100 },
+        "text": { "type": "string", "maxLength": 3000 },
+        "mediaDataUrl": { "type": "string", "maxLength": 350000 },
+        "sharedUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "roomId", "roomType", "senderId", "senderName", "senderPhoto",
+        "recipientId", "recipientName", "text", "mediaDataUrl", "sharedUrl", "createdAt"
+      ]
+    },
+    "PersonalBackup": {
+      "title": "PersonalBackup",
+      "description": "Per-Google-account private snapshot backing up a user's workspace documents, VinaBook drafts, pinned tools, and preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "docCount": { "type": "number" },
+        "sizeBytes": { "type": "number" },
+        "snapshotJson": { "type": "string", "maxLength": 650000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerEmail", "label", "docCount", "sizeBytes", "snapshotJson", "createdAt"]
     }
   },
   "firestore": {
@@ -362,6 +473,26 @@
     "/cloudFiles/{fileId}": {
       "schema": { "$ref": "#/entities/CloudFile" },
       "description": "VinaDrive Cloud file records with owner isolation, optional link sharing, folder organization, and storage tier tracking."
+    },
+    "/cloudPaymentOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/CloudPaymentOrder" },
+      "description": "VietQR verification orders for VinaDrive upgrades and renewals awaiting manual Admin CMS approval."
+    },
+    "/socialPosts/{postId}": {
+      "schema": { "$ref": "#/entities/SocialPost" },
+      "description": "VinaBook social community media posts."
+    },
+    "/socialPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/SocialComment" },
+      "description": "Comments scoped to a parent VinaBook social post."
+    },
+    "/chatMessages/{msgId}": {
+      "schema": { "$ref": "#/entities/VinaChatMessage" },
+      "description": "VinaChat real-time community and direct user-to-user messages."
+    },
+    "/users/{userId}/personalBackups/{backupId}": {
+      "schema": { "$ref": "#/entities/PersonalBackup" },
+      "description": "Private per-Google-account backup snapshots strictly isolated to the account owner."
     }
   }
 }

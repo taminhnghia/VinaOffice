@@ -115,6 +115,7 @@ interface CollaboratorPresence {
   clientId: string;
   userId: string;
   name: string;
+  avatar?: string;
   color: string;
   docId: string;
   locationLabel?: string;
@@ -196,6 +197,7 @@ async function startServer() {
             clientId: String(msg.clientId || '').slice(0, 64),
             userId: String(msg.userId || 'guest').slice(0, 64),
             name: String(msg.name || 'Thành viên').slice(0, 80),
+            avatar: typeof msg.avatar === 'string' ? msg.avatar.slice(0, 500) : '',
             color: String(msg.color || '#2563EB').slice(0, 20),
             docId,
             locationLabel: String(msg.locationLabel || '').slice(0, 60),

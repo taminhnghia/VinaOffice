@@ -163,8 +163,8 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
       ? 'bg-orange-600 hover:bg-orange-700'
       : 'bg-[#2B579A] hover:bg-[#204275]';
 
-  // Paper dimensions in px at 96 DPI (1 cm ≈ 37.8 px)
-  const CM_TO_PX = 37.8;
+  // Exact CSS physical dimensions at 96 DPI (1 cm = 96 / 2.54 = 37.7952756 px) — 1:1 match with @page print
+  const CM_TO_PX = 96 / 2.54;
   const rawW =
     localSetup.pageSize === 'A5' ? 14.8 : localSetup.pageSize === 'Letter' ? 21.59 : 21.0;
   const rawH =
@@ -219,7 +219,7 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
       pageSize: localSetup.pageSize,
       orientation: localSetup.orientation,
       marginsCm: activeMarginsCm,
-      extraCss: `#vinaoffice-print-mount { font-family: ${printFontCss}; }`,
+      extraCss: `#vinaoffice-print-mount { font-family: ${printFontCss}; font-size: 11.25pt; line-height: 1.65; }`,
     });
 
     if (status === 'printed') {
@@ -929,15 +929,17 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
                   >
                     <div
                       ref={paperPreviewRef}
-                      className="relative bg-white text-slate-900 shadow-xl"
+                      className="relative bg-white text-slate-900 shadow-xl box-border"
                       style={{
                         width: `${paperWpx}px`,
                         minHeight: `${paperHpx}px`,
-                        paddingTop: `${Math.round(activeMarginsCm.top * CM_TO_PX)}px`,
-                        paddingBottom: `${Math.round(activeMarginsCm.bottom * CM_TO_PX)}px`,
-                        paddingLeft: `${Math.round(activeMarginsCm.left * CM_TO_PX)}px`,
-                        paddingRight: `${Math.round(activeMarginsCm.right * CM_TO_PX)}px`,
+                        paddingTop: `${(activeMarginsCm.top * CM_TO_PX).toFixed(2)}px`,
+                        paddingBottom: `${(activeMarginsCm.bottom * CM_TO_PX).toFixed(2)}px`,
+                        paddingLeft: `${(activeMarginsCm.left * CM_TO_PX).toFixed(2)}px`,
+                        paddingRight: `${(activeMarginsCm.right * CM_TO_PX).toFixed(2)}px`,
                         fontFamily: printFontCss,
+                        fontSize: '15px',
+                        lineHeight: 1.65,
                       }}
                     >
                       {/* Visual Margin Guide Box */}
@@ -946,15 +948,15 @@ export const OfficeBackstageModal: React.FC<OfficeBackstageProps> = ({
                           data-no-export="true"
                           className="pointer-events-none absolute border border-dashed border-blue-400/70"
                           style={{
-                            top: `${Math.round(activeMarginsCm.top * CM_TO_PX)}px`,
-                            bottom: `${Math.round(activeMarginsCm.bottom * CM_TO_PX)}px`,
-                            left: `${Math.round(activeMarginsCm.left * CM_TO_PX)}px`,
-                            right: `${Math.round(activeMarginsCm.right * CM_TO_PX)}px`,
+                            top: `${(activeMarginsCm.top * CM_TO_PX).toFixed(2)}px`,
+                            bottom: `${(activeMarginsCm.bottom * CM_TO_PX).toFixed(2)}px`,
+                            left: `${(activeMarginsCm.left * CM_TO_PX).toFixed(2)}px`,
+                            right: `${(activeMarginsCm.right * CM_TO_PX).toFixed(2)}px`,
                           }}
                         />
                       )}
                       <div
-                        className="word-editor-canvas text-[14px]"
+                        className="word-editor-canvas text-[15px] leading-[1.65]"
                         dangerouslySetInnerHTML={{ __html: printHtml }}
                       />
                     </div>

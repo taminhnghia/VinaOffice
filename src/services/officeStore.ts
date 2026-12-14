@@ -24,6 +24,10 @@ import type {
   CloudFileCategory,
   CloudFileItem,
   CloudFileShareMode,
+  CloudPaymentBillingCycle,
+  CloudPaymentOrder,
+  CloudPaymentOrderStatus,
+  CloudPaymentOrderType,
   CloudStorageTierId,
   CmsConfigData,
   DocumentComment,
@@ -35,7 +39,12 @@ import type {
   MemberFeedbackItem,
   OfficeDocument,
   PartnerVoucherItem,
+  PersonalBackupItem,
   ReferralRecordItem,
+  SocialCommentItem,
+  SocialPostCategory,
+  SocialPostItem,
+  SocialPostMediaType,
   SubscriptionPlanId,
   SupportTicketItem,
   TrialLeadItem,
@@ -43,6 +52,7 @@ import type {
   TrialLeadStatus,
   UserAccountProfile,
   UserRole,
+  VinaChatMessage,
   VoucherRedemptionItem,
 } from '../types';
 
@@ -201,6 +211,9 @@ function mapUserProfile(id: string, data: Record<string, unknown>): UserAccountP
     photoURL: data.photoURL ? String(data.photoURL) : undefined,
     preferredLang: data.preferredLang === 'en' ? 'en' : 'vi',
     plan: (data.plan as SubscriptionPlanId) || 'student_free',
+    driveTier: (['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'].includes(String(data.driveTier || ''))
+      ? (data.driveTier as CloudStorageTierId)
+      : 'free_5gb'),
     planExpiresAt: typeof data.planExpiresAt === 'number' ? data.planExpiresAt : 0,
     expiryReminderDays: typeof data.expiryReminderDays === 'number' ? data.expiryReminderDays : 7,
     referralCode: data.referralCode ? String(data.referralCode) : undefined,
@@ -538,6 +551,7 @@ export async function adminUpdateUserAccount(
   targetUser: UserAccountProfile,
   patch: {
     plan?: SubscriptionPlanId;
+    driveTier?: CloudStorageTierId;
     planExpiresAt?: number;
     loyaltyPoints?: number;
     commissionBalance?: number;
@@ -557,6 +571,7 @@ export async function adminUpdateUserAccount(
       updatedAt: serverTimestamp(),
     };
     if (patch.plan !== undefined) updatePayload.plan = patch.plan;
+    if (patch.driveTier !== undefined) updatePayload.driveTier = patch.driveTier;
     if (patch.planExpiresAt !== undefined) {
       updatePayload.planExpiresAt = Math.max(0, Math.round(patch.planExpiresAt));
     }
@@ -1979,4 +1994,614 @@ export async function deleteCloudFile(fileId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, `cloudFiles/${safeId}`);
   }
 }
+
+/* ============================================================================
+ * Cloud Payment Orders (/cloudPaymentOrders/{orderId})
+ * VietQR Transfer Verification + Manual Admin CMS Approval
+ * ========================================================================== */
+
+function mapCloudPaymentOrder(id: string, raw: Record<string, unknown>): CloudPaymentOrder {
+  const orderType: CloudPaymentOrderType =
+    raw.orderType === 'plan_renewal' ? 'plan_renewal' : 'vinadrive_tier';
+  const validCycles: CloudPaymentBillingCycle[] = ['monthly', '3m', '6m', 'annual'];
+  const billingCycle = validCycles.includes(raw.billingCycle as CloudPaymentBillingCycle)
+    ? (raw.billingCycle as CloudPaymentBillingCycle)
+    : 'monthly';
+  const validStatus: CloudPaymentOrderStatus[] = ['pending', 'approved', 'rejected'];
+  const status = validStatus.includes(raw.status as CloudPaymentOrderStatus)
+    ? (raw.status as CloudPaymentOrderStatus)
+    : 'pending';
+
+  return {
+    id,
+    userId: String(raw.userId || ''),
+    userEmail: String(raw.userEmail || ''),
+    userName: String(raw.userName || 'Thành viên'),
+    orderType,
+    targetTierId: String(raw.targetTierId || ''),
+    targetLabel: String(raw.targetLabel || ''),
+    billingCycle,
+    amountVnd: typeof raw.amountVnd === 'number' ? raw.amountVnd : 0,
+    transferCode: String(raw.transferCode || ''),
+    bankRef: String(raw.bankRef || ''),
+    senderName: String(raw.senderName || ''),
+    phone: String(raw.phone || ''),
+    receiptImageData: String(raw.receiptImageData || ''),
+    note: String(raw.note || ''),
+    status,
+    adminNote: String(raw.adminNote || ''),
+    reviewedBy: String(raw.reviewedBy || ''),
+    reviewedAt: typeof raw.reviewedAt === 'number' ? raw.reviewedAt : 0,
+    createdAt: toMillis(raw.createdAt),
+    updatedAt: toMillis(raw.updatedAt),
+  };
+}
+
+export async function createCloudPaymentOrder(
+  user: User,
+  input: {
+    orderType: CloudPaymentOrderType;
+    targetTierId: string;
+    targetLabel: string;
+    billingCycle: CloudPaymentBillingCycle;
+    amountVnd: number;
+    transferCode: string;
+    bankRef?: string;
+    senderName: string;
+    phone?: string;
+    receiptImageData?: string;
+    note?: string;
+  }
+): Promise<CloudPaymentOrder> {
+  const oid = sanitizeId(`ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `cloudPaymentOrders/${oid}`;
+  const cleanTransferCode = clampString(input.transferCode, 80, `VO${Date.now()}`);
+  const payload = {
+    userId: sanitizeId(user.uid),
+    userEmail: clampString(user.email || 'user@vinaoffice.vn', 160, 'user@vinaoffice.vn'),
+    userName: clampString(user.displayName || user.email || 'Thành viên', 100, 'Thành viên'),
+    orderType: input.orderType,
+    targetTierId: clampString(input.targetTierId, 40, 'vn_50gb'),
+    targetLabel: clampString(input.targetLabel, 120, 'Gói dịch vụ VinaOffice'),
+    billingCycle: input.billingCycle,
+    amountVnd: Math.max(0, Math.min(500_000_000, Math.round(Number(input.amountVnd) || 0))),
+    transferCode: cleanTransferCode.length < 3 ? `VO_${cleanTransferCode}` : cleanTransferCode,
+    bankRef: (input.bankRef || '').trim().slice(0, 120),
+    senderName: clampString(input.senderName, 120, user.displayName || 'Người chuyển khoản'),
+    phone: (input.phone || '').trim().slice(0, 32),
+    receiptImageData: (input.receiptImageData || '').slice(0, 440_000),
+    note: (input.note || '').trim().slice(0, 500),
+    status: 'pending' as CloudPaymentOrderStatus,
+    adminNote: '',
+    reviewedBy: '',
+    reviewedAt: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'cloudPaymentOrders', oid), payload);
+    return {
+      id: oid,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeUserPaymentOrders(
+  uid: string,
+  onOrders: (orders: CloudPaymentOrder[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(uid);
+  const q = query(
+    collection(db, 'cloudPaymentOrders'),
+    where('userId', '==', safeUid),
+    limit(40)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: CloudPaymentOrder[] = [];
+      snap.forEach((d) => list.push(mapCloudPaymentOrder(d.id, d.data() as Record<string, unknown>)));
+      list.sort((a, b) => b.createdAt - a.createdAt);
+      onOrders(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeUserPaymentOrders error:', err);
+    }
+  );
+}
+
+export async function adminLoadAllPaymentOrders(): Promise<CloudPaymentOrder[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'cloudPaymentOrders'), limit(120)));
+    const list: CloudPaymentOrder[] = [];
+    snap.forEach((d) => list.push(mapCloudPaymentOrder(d.id, d.data() as Record<string, unknown>)));
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'cloudPaymentOrders');
+  }
+}
+
+export async function adminReviewPaymentOrder(
+  actor: User,
+  order: CloudPaymentOrder,
+  decision: 'approved' | 'rejected',
+  adminNote: string
+): Promise<void> {
+  const safeId = sanitizeId(order.id);
+  const path = `cloudPaymentOrders/${safeId}`;
+  const reviewedBy = clampString(actor.displayName || actor.email || 'Admin CMS', 120);
+  const now = Date.now();
+  try {
+    await updateDoc(doc(db, 'cloudPaymentOrders', safeId), {
+      status: decision,
+      adminNote: (adminNote || '').trim().slice(0, 500),
+      reviewedBy,
+      reviewedAt: now,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (decision === 'approved') {
+      const targetUid = sanitizeId(order.userId);
+      const cycleMonths =
+        order.billingCycle === 'annual'
+          ? 12
+          : order.billingCycle === '6m'
+          ? 6
+          : order.billingCycle === '3m'
+          ? 3
+          : 1;
+      const addMs = cycleMonths * 30 * 86_400_000;
+      const userRef = doc(db, 'users', targetUid);
+      const userSnap = await getDoc(userRef);
+      const existingExp =
+        userSnap.exists() && typeof userSnap.data().planExpiresAt === 'number'
+          ? (userSnap.data().planExpiresAt as number)
+          : 0;
+      const baseTime = existingExp > now ? existingExp : now;
+
+      if (order.orderType === 'vinadrive_tier') {
+        const validTiers: CloudStorageTierId[] = ['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'];
+        const nextTier: CloudStorageTierId = validTiers.includes(order.targetTierId as CloudStorageTierId)
+          ? (order.targetTierId as CloudStorageTierId)
+          : 'vn_50gb';
+        await updateDoc(userRef, {
+          driveTier: nextTier,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      } else {
+        const validPlans: SubscriptionPlanId[] = ['student_free', 'basic', 'pro', 'enterprise'];
+        const nextPlan: SubscriptionPlanId = validPlans.includes(order.targetTierId as SubscriptionPlanId)
+          ? (order.targetTierId as SubscriptionPlanId)
+          : 'basic';
+        await updateDoc(userRef, {
+          plan: nextPlan,
+          planExpiresAt: baseTime + addMs,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+/* ============================================================================
+ * VinaBook Social Feed (/socialPosts/{postId} + /comments/{commentId})
+ * ========================================================================== */
+
+function mapSocialPost(id: string, raw: Record<string, unknown>): SocialPostItem {
+  const validCats: SocialPostCategory[] = [
+    'general',
+    'template_share',
+    'qa_office',
+    'student_corner',
+    'announcement',
+  ];
+  const validMedia: SocialPostMediaType[] = ['none', 'image', 'video_link', 'audio_link', 'doc_link'];
+  return {
+    id,
+    authorId: String(raw.authorId || ''),
+    authorName: String(raw.authorName || 'Thành viên VinaOffice'),
+    authorPhoto: String(raw.authorPhoto || ''),
+    category: validCats.includes(raw.category as SocialPostCategory)
+      ? (raw.category as SocialPostCategory)
+      : 'general',
+    content: String(raw.content || ''),
+    mediaType: validMedia.includes(raw.mediaType as SocialPostMediaType)
+      ? (raw.mediaType as SocialPostMediaType)
+      : 'none',
+    mediaUrl: String(raw.mediaUrl || ''),
+    mediaDataUrl: String(raw.mediaDataUrl || ''),
+    mediaCaption: String(raw.mediaCaption || ''),
+    likesCount: typeof raw.likesCount === 'number' ? raw.likesCount : 0,
+    likedByUids: Array.isArray(raw.likedByUids) ? (raw.likedByUids as string[]).slice(0, 200) : [],
+    commentsCount: typeof raw.commentsCount === 'number' ? raw.commentsCount : 0,
+    createdAt: toMillis(raw.createdAt),
+    updatedAt: toMillis(raw.updatedAt),
+  };
+}
+
+export function subscribeSocialPosts(
+  onPosts: (posts: SocialPostItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'socialPosts'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: SocialPostItem[] = [];
+      snap.forEach((d) => list.push(mapSocialPost(d.id, d.data() as Record<string, unknown>)));
+      list.sort((a, b) => b.createdAt - a.createdAt);
+      onPosts(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeSocialPosts error:', err);
+    }
+  );
+}
+
+export async function createSocialPost(
+  user: User,
+  input: {
+    category: SocialPostCategory;
+    content: string;
+    mediaType: SocialPostMediaType;
+    mediaUrl?: string;
+    mediaDataUrl?: string;
+    mediaCaption?: string;
+  }
+): Promise<SocialPostItem> {
+  const pid = sanitizeId(`post_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `socialPosts/${pid}`;
+  const payload = {
+    authorId: sanitizeId(user.uid),
+    authorName: clampString(user.displayName || user.email || 'Thành viên VinaOffice', 100),
+    authorPhoto: (user.photoURL || '').slice(0, 500),
+    category: input.category,
+    content: clampString(input.content, 5000, 'Chia sẻ mới trên VinaBook'),
+    mediaType: input.mediaType,
+    mediaUrl: (input.mediaUrl || '').trim().slice(0, 800),
+    mediaDataUrl: (input.mediaDataUrl || '').slice(0, 440_000),
+    mediaCaption: (input.mediaCaption || '').trim().slice(0, 240),
+    likesCount: 0,
+    likedByUids: [] as string[],
+    commentsCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'socialPosts', pid), payload);
+    return {
+      id: pid,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleLikeSocialPost(
+  user: User,
+  post: SocialPostItem
+): Promise<void> {
+  const safeId = sanitizeId(post.id);
+  const path = `socialPosts/${safeId}`;
+  const already = post.likedByUids.includes(user.uid);
+  if (!already && post.likedByUids.length >= 200) return;
+  const nextUids = already
+    ? post.likedByUids.filter((u) => u !== user.uid)
+    : [...post.likedByUids, user.uid];
+  const nextCount = already ? Math.max(0, post.likesCount - 1) : post.likesCount + 1;
+  try {
+    await updateDoc(doc(db, 'socialPosts', safeId), {
+      likesCount: nextCount,
+      likedByUids: nextUids,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteSocialPost(postId: string): Promise<void> {
+  const safeId = sanitizeId(postId);
+  try {
+    await deleteDoc(doc(db, 'socialPosts', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `socialPosts/${safeId}`);
+  }
+}
+
+export function subscribeSocialComments(
+  postId: string,
+  onComments: (comments: SocialCommentItem[]) => void
+): () => void {
+  const safeId = sanitizeId(postId);
+  const q = query(collection(db, 'socialPosts', safeId, 'comments'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: SocialCommentItem[] = [];
+      snap.forEach((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        list.push({
+          id: d.id,
+          postId: safeId,
+          authorId: String(raw.authorId || ''),
+          authorName: String(raw.authorName || 'Thành viên'),
+          authorPhoto: String(raw.authorPhoto || ''),
+          text: String(raw.text || ''),
+          createdAt: toMillis(raw.createdAt),
+        });
+      });
+      list.sort((a, b) => a.createdAt - b.createdAt);
+      onComments(list);
+    },
+    (err) => {
+      console.warn('subscribeSocialComments error:', err);
+    }
+  );
+}
+
+export async function addSocialComment(
+  user: User,
+  post: SocialPostItem,
+  text: string
+): Promise<void> {
+  const safePostId = sanitizeId(post.id);
+  const cid = sanitizeId(`scmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `socialPosts/${safePostId}/comments/${cid}`;
+  try {
+    await setDoc(doc(db, 'socialPosts', safePostId, 'comments', cid), {
+      postId: safePostId,
+      authorId: sanitizeId(user.uid),
+      authorName: clampString(user.displayName || user.email || 'Thành viên', 100),
+      authorPhoto: (user.photoURL || '').slice(0, 500),
+      text: clampString(text, 1500),
+      createdAt: serverTimestamp(),
+    });
+    await updateDoc(doc(db, 'socialPosts', safePostId), {
+      commentsCount: post.commentsCount + 1,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+/* ============================================================================
+ * VinaChat Real-Time Messaging (/chatMessages/{msgId})
+ * ========================================================================== */
+
+export function buildDmRoomId(uidA: string, uidB: string): string {
+  const sorted = [sanitizeId(uidA), sanitizeId(uidB)].sort();
+  return `dm_${sorted[0]}__${sorted[1]}`.slice(0, 160);
+}
+
+function mapChatMessage(id: string, raw: Record<string, unknown>): VinaChatMessage {
+  return {
+    id,
+    roomId: String(raw.roomId || 'community_general'),
+    roomType: raw.roomType === 'dm' ? 'dm' : 'community',
+    senderId: String(raw.senderId || ''),
+    senderName: String(raw.senderName || 'Thành viên'),
+    senderPhoto: String(raw.senderPhoto || ''),
+    recipientId: String(raw.recipientId || ''),
+    recipientName: String(raw.recipientName || ''),
+    text: String(raw.text || ''),
+    mediaDataUrl: String(raw.mediaDataUrl || ''),
+    sharedUrl: String(raw.sharedUrl || ''),
+    createdAt: toMillis(raw.createdAt),
+  };
+}
+
+export function subscribeCommunityChatMessages(
+  roomId: string,
+  onMessages: (msgs: VinaChatMessage[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(
+    collection(db, 'chatMessages'),
+    where('roomType', '==', 'community'),
+    where('roomId', '==', roomId),
+    limit(80)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: VinaChatMessage[] = [];
+      snap.forEach((d) => list.push(mapChatMessage(d.id, d.data() as Record<string, unknown>)));
+      list.sort((a, b) => a.createdAt - b.createdAt);
+      onMessages(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeCommunityChatMessages error:', err);
+    }
+  );
+}
+
+export function subscribeDirectChatMessages(
+  currentUid: string,
+  onMessages: (msgs: VinaChatMessage[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(currentUid);
+  const sentMap = new Map<string, VinaChatMessage>();
+  const recvMap = new Map<string, VinaChatMessage>();
+
+  const emit = () => {
+    const merged = new Map<string, VinaChatMessage>();
+    for (const [k, v] of sentMap) merged.set(k, v);
+    for (const [k, v] of recvMap) merged.set(k, v);
+    const list = Array.from(merged.values()).sort((a, b) => a.createdAt - b.createdAt);
+    onMessages(list);
+  };
+
+  const qSent = query(
+    collection(db, 'chatMessages'),
+    where('senderId', '==', safeUid),
+    limit(80)
+  );
+  const qRecv = query(
+    collection(db, 'chatMessages'),
+    where('recipientId', '==', safeUid),
+    limit(80)
+  );
+
+  const unsubSent = onSnapshot(
+    qSent,
+    (snap) => {
+      sentMap.clear();
+      snap.forEach((d) => {
+        const msg = mapChatMessage(d.id, d.data() as Record<string, unknown>);
+        if (msg.roomType === 'dm') sentMap.set(d.id, msg);
+      });
+      emit();
+    },
+    (err) => onError?.(err)
+  );
+
+  const unsubRecv = onSnapshot(
+    qRecv,
+    (snap) => {
+      recvMap.clear();
+      snap.forEach((d) => {
+        const msg = mapChatMessage(d.id, d.data() as Record<string, unknown>);
+        if (msg.roomType === 'dm') recvMap.set(d.id, msg);
+      });
+      emit();
+    },
+    (err) => onError?.(err)
+  );
+
+  return () => {
+    unsubSent();
+    unsubRecv();
+  };
+}
+
+export async function sendVinaChatMessage(
+  user: User,
+  input: {
+    roomId: string;
+    roomType: 'community' | 'dm';
+    recipientId?: string;
+    recipientName?: string;
+    text?: string;
+    mediaDataUrl?: string;
+    sharedUrl?: string;
+  }
+): Promise<VinaChatMessage> {
+  const mid = sanitizeId(`msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `chatMessages/${mid}`;
+  const payload = {
+    roomId: clampString(input.roomId, 160, 'community_general'),
+    roomType: input.roomType,
+    senderId: sanitizeId(user.uid),
+    senderName: clampString(user.displayName || user.email || 'Thành viên', 100),
+    senderPhoto: (user.photoURL || '').slice(0, 500),
+    recipientId: input.roomType === 'dm' ? sanitizeId(input.recipientId || '') : '',
+    recipientName: input.roomType === 'dm' ? clampString(input.recipientName || 'Thành viên', 100) : '',
+    text: (input.text || '').trim().slice(0, 3000),
+    mediaDataUrl: (input.mediaDataUrl || '').slice(0, 340_000),
+    sharedUrl: (input.sharedUrl || '').trim().slice(0, 500),
+    createdAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'chatMessages', mid), payload);
+    return {
+      id: mid,
+      ...payload,
+      createdAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+/* ============================================================================
+ * Per-Google-Account Personal Backups (/users/{userId}/personalBackups/{backupId})
+ * Strictly owner-isolated per signed-in Google account
+ * ========================================================================== */
+
+export async function savePersonalAccountBackup(
+  user: User,
+  input: {
+    label: string;
+    docCount: number;
+    snapshotJson: string;
+  }
+): Promise<PersonalBackupItem> {
+  const safeUid = sanitizeId(user.uid);
+  const bid = sanitizeId(`bkp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`);
+  const path = `users/${safeUid}/personalBackups/${bid}`;
+  const safeJson = input.snapshotJson.slice(0, 640_000);
+  const sizeBytes = new TextEncoder().encode(safeJson).length;
+  const payload = {
+    ownerId: safeUid,
+    ownerEmail: clampString(user.email || 'user@vinaoffice.vn', 160, 'user@vinaoffice.vn'),
+    label: clampString(input.label, 120, `Sao lưu ${new Date().toLocaleDateString('vi-VN')}`),
+    docCount: Math.max(0, Math.min(5000, Math.round(input.docCount))),
+    sizeBytes: Math.max(0, Math.min(50_000_000, sizeBytes)),
+    snapshotJson: safeJson,
+    createdAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'users', safeUid, 'personalBackups', bid), payload);
+    return {
+      id: bid,
+      ...payload,
+      createdAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function listPersonalAccountBackups(user: User): Promise<PersonalBackupItem[]> {
+  const safeUid = sanitizeId(user.uid);
+  const path = `users/${safeUid}/personalBackups`;
+  try {
+    const snap = await getDocs(query(collection(db, 'users', safeUid, 'personalBackups'), limit(20)));
+    const list: PersonalBackupItem[] = [];
+    snap.forEach((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      list.push({
+        id: d.id,
+        ownerId: String(raw.ownerId || safeUid),
+        ownerEmail: String(raw.ownerEmail || user.email || ''),
+        label: String(raw.label || 'Bản sao lưu'),
+        docCount: typeof raw.docCount === 'number' ? raw.docCount : 0,
+        sizeBytes: typeof raw.sizeBytes === 'number' ? raw.sizeBytes : 0,
+        snapshotJson: String(raw.snapshotJson || '{}'),
+        createdAt: toMillis(raw.createdAt),
+      });
+    });
+    return list.sort((a, b) => b.createdAt - a.createdAt);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function deletePersonalAccountBackup(user: User, backupId: string): Promise<void> {
+  const safeUid = sanitizeId(user.uid);
+  const safeBid = sanitizeId(backupId);
+  try {
+    await deleteDoc(doc(db, 'users', safeUid, 'personalBackups', safeBid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${safeUid}/personalBackups/${safeBid}`);
+  }
+}
+
 

@@ -14,6 +14,7 @@ import {
   GitCompare,
   Image as ImageIcon,
   Layers,
+  Link2,
   PenTool,
   Plus,
   RotateCw,
@@ -23,6 +24,7 @@ import {
   Trash2,
   Type,
   Upload,
+  X,
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -63,11 +65,16 @@ interface DiffToken {
   text: string;
 }
 
+export type VinaPdfTabId = VinaPdfTab;
+
 interface VinaPdfModuleViewProps {
   lang: AppLanguage;
+  initialTab?: VinaPdfTab;
   allDocs: OfficeDocument[];
   currentUserName: string;
   onCreateWordDoc: (title: string, payload: WordPayload, folder?: string) => void;
+  onClose?: () => void;
+  onShareLink?: (tabId: VinaPdfTab) => void;
 }
 
 function stripVietnameseForStdFont(input: string): string {
@@ -308,14 +315,21 @@ function downloadBlob(bytes: Uint8Array, fileName: string, mime = 'application/p
 
 export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
   lang,
+  initialTab,
   allDocs,
   currentUserName,
   onCreateWordDoc,
+  onClose,
+  onShareLink,
 }) => {
   const isVi = lang === 'vi';
-  const [activeTab, setActiveTab] = useState<VinaPdfTab>('studio');
+  const [activeTab, setActiveTab] = useState<VinaPdfTab>(initialTab || 'studio');
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
 
   // =========================================================================
   // TAB 1: PDF STUDIO (VIEW · SIGN · RED STAMP · REDACT · WATERMARK)
@@ -835,6 +849,28 @@ export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
                   : 'Sign, red stamp, redact, merge/split/rotate pages, visually diff PDFs & convert to VinaDoc.'}
               </p>
             </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onShareLink && (
+              <button
+                type="button"
+                onClick={() => onShareLink(activeTab)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                <Link2 className="w-3.5 h-3.5 text-blue-600" />
+                <span>{isVi ? 'Chia sẻ' : 'Share'}</span>
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Đóng' : 'Close'}</span>
+              </button>
+            )}
           </div>
         </div>
 

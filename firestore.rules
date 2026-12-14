@@ -60,7 +60,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredLang', 'plan', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'displayName', 'email', 'photoURL', 'preferredLang',
-          'plan', 'planExpiresAt', 'expiryReminderDays',
+          'plan', 'driveTier', 'planExpiresAt', 'expiryReminderDays',
           'referralCode', 'referredByCode', 'referredCount',
           'commissionBalance', 'commissionTotalEarned', 'loyaltyPoints',
           'role', 'accountStatus', 'orgName', 'createdAt', 'updatedAt'
@@ -72,6 +72,7 @@ service cloud.firestore {
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
         && data.preferredLang in ['vi', 'en']
         && data.plan in ['student_free', 'basic', 'pro', 'enterprise', 'free', 'sme']
+        && (!('driveTier' in data) || data.driveTier in ['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'])
         && (!('planExpiresAt' in data) || (data.planExpiresAt is number && data.planExpiresAt >= 0 && data.planExpiresAt <= 4102444800000))
         && (!('expiryReminderDays' in data) || (data.expiryReminderDays is number && data.expiryReminderDays >= 1 && data.expiryReminderDays <= 90))
         && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 3 && data.referralCode.size() <= 32))
@@ -353,6 +354,114 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCloudPaymentOrder(data) {
+      return data.keys().hasAll([
+          'userId', 'userEmail', 'userName', 'orderType', 'targetTierId', 'targetLabel',
+          'billingCycle', 'amountVnd', 'transferCode', 'bankRef', 'senderName', 'phone',
+          'receiptImageData', 'note', 'status', 'adminNote', 'reviewedBy', 'reviewedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'userEmail', 'userName', 'orderType', 'targetTierId', 'targetLabel',
+          'billingCycle', 'amountVnd', 'transferCode', 'bankRef', 'senderName', 'phone',
+          'receiptImageData', 'note', 'status', 'adminNote', 'reviewedBy', 'reviewedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && data.orderType in ['vinadrive_tier', 'plan_renewal']
+        && data.targetTierId is string && data.targetTierId.size() >= 1 && data.targetTierId.size() <= 40
+        && data.targetLabel is string && data.targetLabel.size() >= 1 && data.targetLabel.size() <= 120
+        && data.billingCycle in ['monthly', '3m', '6m', 'annual']
+        && data.amountVnd is number && data.amountVnd >= 0 && data.amountVnd <= 500000000
+        && data.transferCode is string && data.transferCode.size() >= 3 && data.transferCode.size() <= 80
+        && data.bankRef is string && data.bankRef.size() <= 120
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && data.phone is string && data.phone.size() <= 32
+        && data.receiptImageData is string && data.receiptImageData.size() <= 450000
+        && data.note is string && data.note.size() <= 500
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.adminNote is string && data.adminNote.size() <= 500
+        && data.reviewedBy is string && data.reviewedBy.size() <= 120
+        && data.reviewedAt is number && data.reviewedAt >= 0 && data.reviewedAt <= 4102444800000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSocialPost(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'authorPhoto', 'category', 'content',
+          'mediaType', 'mediaUrl', 'mediaDataUrl', 'mediaCaption',
+          'likesCount', 'likedByUids', 'commentsCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorPhoto', 'category', 'content',
+          'mediaType', 'mediaUrl', 'mediaDataUrl', 'mediaCaption',
+          'likesCount', 'likedByUids', 'commentsCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.category in ['general', 'template_share', 'qa_office', 'student_corner', 'announcement']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 5000
+        && data.mediaType in ['none', 'image', 'video_link', 'audio_link', 'doc_link']
+        && data.mediaUrl is string && data.mediaUrl.size() <= 800
+        && data.mediaDataUrl is string && data.mediaDataUrl.size() <= 450000
+        && data.mediaCaption is string && data.mediaCaption.size() <= 240
+        && data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 100000
+        && isValidStringList(data.likedByUids, 200, 128)
+        && data.commentsCount is number && data.commentsCount >= 0 && data.commentsCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSocialComment(data, parentPostId) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'authorPhoto', 'text', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'authorId', 'authorName', 'authorPhoto', 'text', 'createdAt'])
+        && data.postId == parentPostId
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'roomId', 'roomType', 'senderId', 'senderName', 'senderPhoto',
+          'recipientId', 'recipientName', 'text', 'mediaDataUrl', 'sharedUrl', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'roomType', 'senderId', 'senderName', 'senderPhoto',
+          'recipientId', 'recipientName', 'text', 'mediaDataUrl', 'sharedUrl', 'createdAt'
+        ])
+        && data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 160
+        && data.roomType in ['community', 'dm']
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderPhoto is string && data.senderPhoto.size() <= 500
+        && data.recipientId is string && data.recipientId.size() <= 128
+        && data.recipientName is string && data.recipientName.size() <= 100
+        && data.text is string && data.text.size() <= 3000
+        && data.mediaDataUrl is string && data.mediaDataUrl.size() <= 350000
+        && data.sharedUrl is string && data.sharedUrl.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPersonalBackup(data, userId) {
+      return data.keys().hasAll(['ownerId', 'ownerEmail', 'label', 'docCount', 'sizeBytes', 'snapshotJson', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'ownerEmail', 'label', 'docCount', 'sizeBytes', 'snapshotJson', 'createdAt'])
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+        && data.docCount is number && data.docCount >= 0 && data.docCount <= 5000
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 50000000
+        && data.snapshotJson is string && data.snapshotJson.size() <= 650000
+        && data.createdAt is timestamp;
+    }
+
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
@@ -453,6 +562,20 @@ service cloud.firestore {
           )
         );
       allow delete: if hasAdminPerm('users') && isValidId(userId);
+
+      // --- Subcollection: /users/{userId}/personalBackups/{backupId} (Per-Google-Account Isolated Backup) ---
+      match /personalBackups/{backupId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(backupId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(backupId)
+          && request.auth.uid == userId
+          && isValidPersonalBackup(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(userId) && isValidId(backupId) && request.auth.uid == userId;
+      }
     }
 
     // --- Collection: /partnerVouchers/{voucherId} (Partner Reward Catalog) ---
@@ -777,6 +900,134 @@ service cloud.firestore {
           )
         );
       allow delete: if isVerified() && isValidId(fileId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /cloudPaymentOrders/{orderId} (QR Transfer Verification & Admin CMS Manual Approval) ---
+    match /cloudPaymentOrders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().userId == request.auth.uid
+        || hasAdminPerm('users')
+        || hasAdminPerm('pricing')
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid
+        || hasAdminPerm('users')
+        || hasAdminPerm('pricing')
+        || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(orderId)
+        && isValidCloudPaymentOrder(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().reviewedBy == ''
+        && incoming().reviewedAt == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if (hasAdminPerm('users') || hasAdminPerm('pricing') || isAdmin())
+        && isValidId(orderId)
+        && isValidCloudPaymentOrder(incoming())
+        && incoming().userId == existing().userId
+        && incoming().amountVnd == existing().amountVnd
+        && incoming().transferCode == existing().transferCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'reviewedBy', 'reviewedAt', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // --- Collection: /socialPosts/{postId} (VinaBook Community Media Feed) ---
+    match /socialPosts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId);
+      allow list: if isSignedIn();
+      allow create: if isVerified()
+        && isValidId(postId)
+        && isValidSocialPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().likedByUids.size() == 0
+        && incoming().commentsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(postId)
+        && isValidSocialPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Author edits post content/caption
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'mediaCaption', 'updatedAt'])
+          )
+          || (
+            // Community member atomic like / unlike
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'likedByUids', 'updatedAt'])
+            && (
+              (
+                !(request.auth.uid in existing().likedByUids)
+                && request.auth.uid in incoming().likedByUids
+                && incoming().likesCount == existing().likesCount + 1
+                && incoming().likedByUids.size() == existing().likedByUids.size() + 1
+              )
+              || (
+                request.auth.uid in existing().likedByUids
+                && !(request.auth.uid in incoming().likedByUids)
+                && incoming().likesCount == existing().likesCount - 1
+                && incoming().likedByUids.size() == existing().likedByUids.size() - 1
+              )
+            )
+          )
+          || (
+            // Atomic commentsCount increment on new comment
+            incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+            && incoming().commentsCount == existing().commentsCount + 1
+          )
+        );
+      allow delete: if isVerified() && isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId)
+          && exists(/databases/$(database)/documents/socialPosts/$(postId));
+        allow list: if isSignedIn() && isValidId(postId)
+          && exists(/databases/$(database)/documents/socialPosts/$(postId));
+        allow create: if isVerified()
+          && isValidId(postId)
+          && isValidId(commentId)
+          && exists(/databases/$(database)/documents/socialPosts/$(postId))
+          && isValidSocialComment(incoming(), postId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(postId) && isValidId(commentId)
+          && (existing().authorId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // --- Collection: /chatMessages/{msgId} (VinaChat Real-Time Community & Direct Messages) ---
+    match /chatMessages/{msgId} {
+      allow get: if isSignedIn() && isValidId(msgId) && (
+        existing().roomType == 'community'
+        || existing().senderId == request.auth.uid
+        || existing().recipientId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().roomType == 'community'
+        || existing().senderId == request.auth.uid
+        || existing().recipientId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(msgId)
+        && isValidChatMessage(incoming())
+        && incoming().senderId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(msgId) && (existing().senderId == request.auth.uid || isAdmin());
     }
 
     // --- Connection validation sentinel (read-only) ---

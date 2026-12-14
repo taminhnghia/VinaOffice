@@ -42,9 +42,11 @@ import {
   Shield,
   ShieldCheck,
   Stamp,
+  Star,
   Tag,
   X,
   Globe,
+  Link2,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 
@@ -786,8 +788,18 @@ const CATEGORIES: { key: UtilityCategoryKey; labelVi: string; labelEn: string }[
 export const OfficeUtilitiesDirectory: React.FC<{
   lang: AppLanguage;
   disabledToolIds?: string[];
+  pinnedToolIds?: string[];
+  onTogglePinTool?: (toolId: UnifiedOfficeToolId) => void;
+  onShareTool?: (toolId: UnifiedOfficeToolId, title: string) => void;
   onLaunchTool: (toolId: UnifiedOfficeToolId) => void;
-}> = ({ lang, disabledToolIds = [], onLaunchTool }) => {
+}> = ({
+  lang,
+  disabledToolIds = [],
+  pinnedToolIds = [],
+  onTogglePinTool,
+  onShareTool,
+  onLaunchTool,
+}) => {
   const isVi = lang === 'vi';
   const [activeCat, setActiveCat] = useState<UtilityCategoryKey>('featured');
   const [query, setQuery] = useState('');
@@ -950,36 +962,76 @@ export const OfficeUtilitiesDirectory: React.FC<{
           >
             {visibleTools.map((tool) => {
               const IconComp = tool.icon;
+              const isPinned = pinnedToolIds.includes(tool.id);
               return (
-                <button
+                <div
                   key={tool.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onLaunchTool(tool.id)}
-                  className="group text-left p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-900 transition-colors flex items-start gap-2.5 min-w-0"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onLaunchTool(tool.id);
+                    }
+                  }}
+                  className="group text-left p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-900 transition-colors flex items-start gap-2.5 min-w-0 cursor-pointer"
                 >
                   <div className={`w-8 h-8 rounded-lg ${tool.iconStyle} flex items-center justify-center shrink-0 mt-0.5`}>
                     <IconComp className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-1.5">
                       <span className="text-xs font-bold text-slate-900 dark:text-white leading-snug group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                         {isVi ? tool.titleVi : tool.titleEn}
                       </span>
-                      <span
-                        className={`text-[10.5px] font-bold font-mono shrink-0 ${
-                          tool.pricing === '0đ'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-indigo-600 dark:text-indigo-400'
-                        }`}
-                      >
-                        {tool.pricing}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`text-[10.5px] font-bold font-mono ${
+                            tool.pricing === '0đ'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-indigo-600 dark:text-indigo-400'
+                          }`}
+                        >
+                          {tool.pricing}
+                        </span>
+                        {onTogglePinTool && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onTogglePinTool(tool.id);
+                            }}
+                            className={`p-1 rounded-md transition-colors ${
+                              isPinned
+                                ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
+                                : 'text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                            title={isPinned ? 'Bỏ ghim khỏi Top 5 Hub' : 'Ghim vào Top 5 Hub'}
+                          >
+                            <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`} />
+                          </button>
+                        )}
+                        {onShareTool && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onShareTool(tool.id, isVi ? tool.titleVi : tool.titleEn);
+                            }}
+                            className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                            title="Sao chép đường dẫn chia sẻ tiện ích này"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <p className="text-[11.5px] text-slate-600 dark:text-slate-400 leading-relaxed">
                       {isVi ? tool.descVi : tool.descEn}
                     </p>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

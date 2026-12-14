@@ -18,6 +18,7 @@ import {
   GraduationCap,
   Image as ImageIcon,
   KeyRound,
+  Link2,
   Pause,
   Play,
   Plus,
@@ -27,6 +28,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import mammoth from 'mammoth';
@@ -53,12 +55,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
-interface AdvancedConverterHubViewProps {
-  lang: AppLanguage;
-  onCreateExcelFromGpa?: (title: string, payload: ExcelPayload) => void;
-}
-
-type HubTab =
+export type ConverterHubTab =
   | 'doc_data'
   | 'pdf_image'
   | 'img_batch'
@@ -73,6 +70,16 @@ type HubTab =
   | 'pomodoro'
   | 'vcb_fx'
   | 'weather_clock';
+
+interface AdvancedConverterHubViewProps {
+  lang: AppLanguage;
+  initialTab?: ConverterHubTab;
+  onCreateExcelFromGpa?: (title: string, payload: ExcelPayload) => void;
+  onClose?: () => void;
+  onShareLink?: (tabId: ConverterHubTab) => void;
+}
+
+type HubTab = ConverterHubTab;
 
 interface GpaCourse {
   id: string;
@@ -160,10 +167,17 @@ function removeVietnameseTones(str: string): string {
 
 export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> = ({
   lang,
+  initialTab,
   onCreateExcelFromGpa,
+  onClose,
+  onShareLink,
 }) => {
-  const [tab, setTab] = useState<HubTab>('doc_data');
+  const [tab, setTab] = useState<HubTab>(initialTab || 'vcb_fx');
   const [statusMsg, setStatusMsg] = useState('');
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
 
   // 1. Document & Data Converter State
   const [docInputText, setDocInputText] = useState(
@@ -632,12 +646,35 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
               : 'Runs 100% locally in your browser — zero API key required, private & instant.'}
           </p>
         </div>
-        {statusMsg && (
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{statusMsg}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          {statusMsg && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{statusMsg}</span>
+            </div>
+          )}
+          {onShareLink && (
+            <button
+              type="button"
+              onClick={() => onShareLink(tab)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              title="Sao chép link công cụ đang mở"
+            >
+              <Link2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>{lang === 'vi' ? 'Chia sẻ công cụ' : 'Share Tool'}</span>
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Đóng' : 'Close'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Category Switcher (12 Browser-Native Converters & Utilities) */}

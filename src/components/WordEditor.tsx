@@ -404,6 +404,8 @@ interface WordEditorProps {
   onCloseAiPanel: () => void;
   eyeCareOn?: boolean;
   onOpenVinaUltra?: (tab?: VinaUltraTabId) => void;
+  onClose?: () => void;
+  onShareLink?: () => void;
 }
 
 type RibbonTab = 'home' | 'insert' | 'design' | 'layout' | 'references' | 'mailings' | 'review' | 'view' | 'help';
@@ -443,6 +445,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   onCloseAiPanel,
   eyeCareOn = false,
   onOpenVinaUltra,
+  onClose,
+  onShareLink,
 }) => {
   const editorRef = useRef<HTMLDivElement | null>(null);
   const pagePaperRef = useRef<HTMLDivElement | null>(null);
@@ -453,6 +457,75 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const selectedTableCellRef = useRef<HTMLTableCellElement | null>(null);
 
   const [ribbonTab, setRibbonTab] = useState<RibbonTab>('home');
+  const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinadoc_ribbon_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [autoCollapseRibbon, setAutoCollapseRibbon] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinadoc_ribbon_autocollapse') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [floatingSelBar, setFloatingSelBar] = useState<{
+    top: number;
+    left: number;
+    text: string;
+  } | null>(null);
+
+  const toggleManualRibbonCollapse = () => {
+    setRibbonCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinadoc_ribbon_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleAutoCollapseRibbon = () => {
+    setAutoCollapseRibbon((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinadoc_ribbon_autocollapse', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const updateFloatingSelectionToolbar = () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !editorRef.current) {
+      setFloatingSelBar(null);
+      return;
+    }
+    const text = sel.toString().trim();
+    if (text.length < 2) {
+      setFloatingSelBar(null);
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (!editorRef.current.contains(range.commonAncestorContainer)) {
+      setFloatingSelBar(null);
+      return;
+    }
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setFloatingSelBar(null);
+      return;
+    }
+    const top = Math.max(56, rect.top - 48);
+    const left = Math.max(16, Math.min(window.innerWidth - 360, rect.left + rect.width / 2 - 170));
+    setFloatingSelBar({ top, left, text });
+  };
   const [selectedFontSize, setSelectedFontSize] = useState<number>(13);
   const [selectedObjId, setSelectedObjId] = useState<string | null>(null);
   const [selectedInlineImgMeta, setSelectedInlineImgMeta] = useState<{ widthPct: number; align: string } | null>(null);
@@ -4956,15 +5029,18 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               key={tab.id}
               type="button"
               onClick={() => {
-                if (ribbonTab === tab.id) {
+                if (ribbonTab === tab.id && !ribbonCollapsed) {
                   setMobileToolsOpen((v) => !v);
                 } else {
                   setRibbonTab(tab.id);
                   setMobileToolsOpen(true);
+                  setRibbonCollapsed(false);
                 }
               }}
+              onDoubleClick={toggleManualRibbonCollapse}
+              title={lang === 'vi' ? 'Bấm để mở tab · Nhấp đúp để thu gọn/hiện thanh công cụ' : 'Click to open · Double-click to collapse ribbon'}
               className={`px-2.5 py-1.5 text-xs font-semibold rounded-t-md transition-colors whitespace-nowrap shrink-0 ${
-                ribbonTab === tab.id
+                ribbonTab === tab.id && !ribbonCollapsed
                   ? 'bg-slate-50 dark:bg-slate-900 text-[#2B579A] dark:text-blue-400'
                   : 'text-blue-100 hover:bg-white/10 hover:text-white'
               }`}
@@ -5368,13 +5444,77 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={toggleAutoCollapseRibbon}
+            title={
+              lang === 'vi'
+                ? 'Tự động thu gọn thanh công cụ khi bắt đầu gõ văn bản (bấm tab bất kỳ để mở lại)'
+                : 'Auto-collapse ribbon while typing'
+            }
+            className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
+              autoCollapseRibbon
+                ? 'bg-emerald-500 text-white'
+                : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+          >
+            <Focus className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleManualRibbonCollapse}
+            title={
+              ribbonCollapsed
+                ? lang === 'vi'
+                  ? 'Mở rộng thanh công cụ Ribbon'
+                  : 'Expand Ribbon'
+                : lang === 'vi'
+                ? 'Thu gọn thanh công cụ Ribbon để viết rộng hơn'
+                : 'Collapse Ribbon'
+            }
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
+              ribbonCollapsed
+                ? 'bg-amber-400 text-slate-950'
+                : 'bg-white/15 hover:bg-white/25 text-white'
+            }`}
+          >
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${ribbonCollapsed ? '' : 'rotate-180'}`} />
+            <span className="hidden lg:inline">{ribbonCollapsed ? (lang === 'vi' ? 'Hiện Ribbon' : 'Show') : (lang === 'vi' ? 'Thu gọn' : 'Collapse')}</span>
+          </button>
+
+          {onShareLink && (
+            <button
+              type="button"
+              onClick={onShareLink}
+              title={lang === 'vi' ? 'Sao chép đường dẫn chia sẻ VinaDoc' : 'Copy share link'}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap"
+            >
+              <Link2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden 2xl:inline">{lang === 'vi' ? 'Chia sẻ' : 'Share'}</span>
+            </button>
+          )}
+
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              title={lang === 'vi' ? 'Đóng VinaDoc về Trang chủ' : 'Close VinaDoc'}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-500/90 hover:bg-rose-600 text-white text-[11px] font-bold whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng' : 'Close'}</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* 1-Tap Contextual Quick Action Strip (Always reachable without digging through nested ribbons) */}
       <div
         onMouseDown={(e) => e.preventDefault()}
-        className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center gap-1.5 px-2.5 sm:px-3 py-1 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0`}
+        className={`no-print ${deepFocusMode || ribbonCollapsed ? 'hidden' : 'flex'} items-center gap-1.5 px-2.5 sm:px-3 py-1 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0`}
       >
         <span className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 pr-1">
           {lang === 'vi' ? 'Thao tác nhanh:' : 'Quick:'}
@@ -5493,8 +5633,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           }
         }}
         className={`word-ribbon-tray no-print ${
-          deepFocusMode ? 'hidden' : mobileToolsOpen ? 'flex' : 'hidden md:flex'
-        } flex-nowrap md:flex-wrap items-stretch gap-x-2.5 gap-y-2 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-40 overflow-x-auto md:overflow-visible no-scrollbar`}
+          deepFocusMode || ribbonCollapsed ? 'hidden' : mobileToolsOpen ? 'flex' : 'hidden md:flex'
+        } flex-nowrap items-stretch gap-x-2 px-2.5 sm:px-3 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 relative z-40 overflow-x-auto no-scrollbar`}
       >
         {ribbonTab === 'home' && (
           <>
@@ -9499,10 +9639,14 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     detectSlashCommandAtCaret();
                     detectInlineAtMenuAtCaret();
                     updateWpsParagraphAnchor();
+                    if (autoCollapseRibbon && !ribbonCollapsed) {
+                      setRibbonCollapsed(true);
+                    }
                   }}
                   onClick={(e) => {
                     handleCanvasClick(e);
                     window.setTimeout(updateWpsParagraphAnchor, 15);
+                    window.setTimeout(updateFloatingSelectionToolbar, 20);
                   }}
                   onDoubleClick={handleCanvasDoubleClick}
                   onMouseMove={handleCanvasMouseMove}
@@ -9512,9 +9656,22 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   }}
                   onContextMenu={handleCanvasContextMenu}
                   onKeyDown={(e) => {
-                    if (e.key === 'Escape' && inlineAtMenu) {
-                      setInlineAtMenu(null);
-                      return;
+                    if (e.key === 'Escape') {
+                      if (floatingSelBar) setFloatingSelBar(null);
+                      if (inlineAtMenu) {
+                        setInlineAtMenu(null);
+                        return;
+                      }
+                    }
+                    if (
+                      autoCollapseRibbon &&
+                      !ribbonCollapsed &&
+                      !e.ctrlKey &&
+                      !e.metaKey &&
+                      !e.altKey &&
+                      (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace')
+                    ) {
+                      setRibbonCollapsed(true);
                     }
                     if (
                       e.key === ' ' &&
@@ -9541,6 +9698,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   onMouseUp={() => {
                     saveSelection();
                     handleCanvasMouseUp();
+                    window.setTimeout(updateFloatingSelectionToolbar, 15);
                   }}
                   onBlur={() => {
                     setIsComposing(false);
@@ -9552,6 +9710,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   onKeyUp={() => {
                     saveSelection();
                     updateWpsParagraphAnchor();
+                    updateFloatingSelectionToolbar();
                     const sel = window.getSelection();
                     const anchorEl =
                       sel?.anchorNode?.nodeType === Node.ELEMENT_NODE
@@ -12282,6 +12441,109 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           }}
           onClose={() => setShowVinaDocProMaxModal(false)}
         />
+      )}
+      {floatingSelBar && !isDocLocked && (
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          style={{
+            position: 'fixed',
+            top: `${floatingSelBar.top}px`,
+            left: `${floatingSelBar.left}px`,
+          }}
+          className="no-print z-[65] flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-slate-900 text-white shadow-2xl border border-slate-700/80 text-xs"
+        >
+          <button
+            type="button"
+            onClick={() => exec('bold')}
+            title="In đậm (Ctrl+B)"
+            className="p-1.5 rounded hover:bg-white/15 font-bold"
+          >
+            <Bold className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => exec('italic')}
+            title="In nghiêng (Ctrl+I)"
+            className="p-1.5 rounded hover:bg-white/15"
+          >
+            <Italic className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => exec('underline')}
+            title="Gạch chân (Ctrl+U)"
+            className="p-1.5 rounded hover:bg-white/15"
+          >
+            <Underline className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => exec('hiliteColor', '#fef08a')}
+            title="Tô màu nổi bật vàng"
+            className="px-1.5 py-1 rounded hover:bg-white/15 text-[11px] font-bold text-amber-300"
+          >
+            HL
+          </button>
+          <div className="w-px h-4 bg-white/20 mx-0.5" />
+          <button
+            type="button"
+            onClick={() => {
+              const out = localWordAssist('rewrite', '', floatingSelBar.text, lang, 'professional');
+              if (out) {
+                restoreSelection();
+                exec('insertHTML', sanitizeDocumentHtml(out));
+                notify(lang === 'vi' ? 'Đã viết lại đoạn văn chọn theo văn phong chuyên nghiệp!' : 'Rewrote selection!');
+              }
+              setFloatingSelBar(null);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-[11px] font-semibold whitespace-nowrap"
+            title="Chuẩn hóa văn phong đoạn bôi đen"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>{lang === 'vi' ? 'Viết lại' : 'Rewrite'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const out = localWordAssist('translate', '', floatingSelBar.text, lang, 'professional');
+              if (out) {
+                restoreSelection();
+                exec('insertHTML', sanitizeDocumentHtml(out));
+                notify(lang === 'vi' ? 'Đã dịch nhanh đoạn văn đã chọn!' : 'Translated selection!');
+              }
+              setFloatingSelBar(null);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded hover:bg-white/15 text-[11px] font-semibold whitespace-nowrap"
+            title="Dịch Việt ↔ Anh"
+          >
+            <Languages className="w-3 h-3 text-emerald-300" />
+            <span>{lang === 'vi' ? 'Dịch' : 'Translate'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const out = localWordAssist('summarize', '', floatingSelBar.text, lang, 'professional');
+              if (out) {
+                restoreSelection();
+                exec('insertHTML', sanitizeDocumentHtml(out));
+                notify(lang === 'vi' ? 'Đã tóm tắt đoạn văn đã chọn!' : 'Summarized selection!');
+              }
+              setFloatingSelBar(null);
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded hover:bg-white/15 text-[11px] font-semibold whitespace-nowrap"
+            title="Tóm tắt ý chính"
+          >
+            <span>{lang === 'vi' ? 'Tóm tắt' : 'Summary'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setFloatingSelBar(null)}
+            className="p-1 rounded hover:bg-white/15 text-slate-400"
+            title="Đóng"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        </div>
       )}
     </div>
   );

@@ -1,0 +1,1595 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  Check,
+  CheckCircle2,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
+  Download,
+  ExternalLink,
+  FileText,
+  Film,
+  Globe,
+  HardDrive,
+  Heart,
+  Image as ImageIcon,
+  Link2,
+  Lock,
+  MessageCircle,
+  MessageSquare,
+  Music,
+  RefreshCw,
+  Send,
+  Share2,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  AppLanguage,
+  OfficeDocument,
+  PersonalBackupItem,
+  SocialCommentItem,
+  SocialPostItem,
+  UserAccountProfile,
+  VinaChatMessage,
+} from '../types';
+import {
+  addSocialComment,
+  buildDmRoomId,
+  createSocialPost,
+  deletePersonalAccountBackup,
+  deleteSocialPost,
+  listPersonalAccountBackups,
+  savePersonalAccountBackup,
+  sendVinaChatMessage,
+  subscribeCommunityChatMessages,
+  subscribeDirectChatMessages,
+  subscribeSocialComments,
+  subscribeSocialPosts,
+  toggleLikeSocialPost,
+} from '../services/officeStore';
+import { formatFriendlyCloudError } from '../firebase';
+import { buildToolShareUrl, copyToolShareUrl } from '../utils/licenseTrialEngine';
+import { downloadBlob } from '../utils/officeIO';
+
+interface OnlinePresenceUser {
+  clientId: string;
+  userId: string;
+  name: string;
+  avatar?: string;
+  color: string;
+  lastSeen: number;
+}
+
+interface VinaBookChatViewProps {
+  user: User | null;
+  userProfile: UserAccountProfile | null;
+  lang: AppLanguage;
+  officeDocs: OfficeDocument[];
+  initialTab?: 'feed' | 'chat' | 'backup';
+  initialPostId?: string;
+  onRestoreDocs: (docs: OfficeDocument[]) => void;
+  onSignIn: () => void;
+  onClose?: () => void;
+  onShareLink?: () => void;
+}
+
+const COMMUNITY_CHANNELS = [
+  { id: 'community_general', labelVi: 'Cộng đồng VinaOffice', descVi: 'Trao đổi, chia sẻ mẹo & hỏi đáp chung' },
+  { id: 'community_office', labelVi: 'Văn phòng & Kế toán', descVi: 'Công văn NĐ 30, Excel, Hóa đơn, Thuế' },
+  { id: 'community_student', labelVi: 'Góc Học sinh – Sinh viên', descVi: 'Luận văn, Slide thuyết trình, học tập' },
+];
+
+const POST_CATEGORIES: { id: SocialPostItem['category']; labelVi: string }[] = [
+  { id: 'general', labelVi: 'Chia sẻ' },
+  { id: 'template_share', labelVi: 'Biểu mẫu hay' },
+  { id: 'qa_office', labelVi: 'Hỏi đáp Văn phòng' },
+  { id: 'student_corner', labelVi: 'Góc HS – SV' },
+  { id: 'announcement', labelVi: 'Thông báo' },
+];
+
+async function compressUploadImage(file: File, maxBytes = 280_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Định dạng ảnh không hợp lệ.'));
+      img.onload = () => {
+        const maxDim = 1080;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const r = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * r);
+          h = Math.round(h * r);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result || '').slice(0, maxBytes));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        let q = 0.8;
+        let dataUrl = canvas.toDataURL('image/jpeg', q);
+        while (dataUrl.length > maxBytes && q > 0.35) {
+          q -= 0.1;
+          dataUrl = canvas.toDataURL('image/jpeg', q);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function getYoutubeEmbedUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname.includes('youtube.com') && u.searchParams.get('v')) {
+      return `https://www.youtube.com/embed/${u.searchParams.get('v')}`;
+    }
+    if (u.hostname === 'youtu.be' && u.pathname.length > 1) {
+      return `https://www.youtube.com/embed/${u.pathname.slice(1)}`;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+const PostCommentsBox: React.FC<{
+  post: SocialPostItem;
+  user: User | null;
+  onSignIn: () => void;
+}> = ({ post, user, onSignIn }) => {
+  const [comments, setComments] = useState<SocialCommentItem[]>([]);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeSocialComments(post.id, setComments);
+    return () => unsub();
+  }, [post.id]);
+
+  const handleSend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !draft.trim()) return;
+    setSending(true);
+    try {
+      await addSocialComment(user, post, draft.trim());
+      setDraft('');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+      {comments.length === 0 ? (
+        <div className="text-[11px] text-slate-400">Chưa có bình luận nào. Hãy là người đầu tiên trao đổi!</div>
+      ) : (
+        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+          {comments.map((c) => (
+            <div key={c.id} className="flex items-start gap-2 text-xs">
+              {c.authorPhoto ? (
+                <img src={c.authorPhoto} alt={c.authorName} className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5" />
+              ) : (
+                <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                  {c.authorName.slice(0, 1).toUpperCase()}
+                </div>
+              )}
+              <div className="flex-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 dark:text-slate-100 text-[11px]">{c.authorName}</span>
+                  <span className="text-[10px] text-slate-400">
+                    {new Date(c.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+                <p className="text-slate-700 dark:text-slate-300 mt-0.5 whitespace-pre-wrap break-words">{c.text}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {user ? (
+        <form onSubmit={(e) => void handleSend(e)} className="flex items-center gap-2">
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            maxLength={1500}
+            placeholder="Viết bình luận..."
+            className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+          <button
+            type="submit"
+            disabled={sending || !draft.trim()}
+            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center gap-1"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Gửi</span>
+          </button>
+        </form>
+      ) : (
+        <button
+          type="button"
+          onClick={onSignIn}
+          className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+        >
+          Đăng nhập Google để bình luận →
+        </button>
+      )}
+    </div>
+  );
+};
+
+export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
+  user,
+  userProfile,
+  lang,
+  officeDocs,
+  initialTab = 'feed',
+  initialPostId = '',
+  onRestoreDocs,
+  onSignIn,
+  onClose,
+  onShareLink,
+}) => {
+  const isVi = lang === 'vi';
+  const [activeTab, setActiveTab] = useState<'feed' | 'chat' | 'backup'>(initialTab);
+  const [toast, setToast] = useState('');
+
+  // ---- TAB 1: VINABOOK SOCIAL FEED ----
+  const [posts, setPosts] = useState<SocialPostItem[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<'all' | SocialPostItem['category']>('all');
+  const [postContent, setPostContent] = useState('');
+  const [postCategory, setPostCategory] = useState<SocialPostItem['category']>('general');
+  const [mediaType, setMediaType] = useState<SocialPostItem['mediaType']>('none');
+  const [mediaUrl, setMediaUrl] = useState('');
+  const [mediaDataUrl, setMediaDataUrl] = useState('');
+  const [mediaCaption, setMediaCaption] = useState('');
+  const [posting, setPosting] = useState(false);
+  const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>(() =>
+    initialPostId ? { [initialPostId]: true } : {}
+  );
+  const postImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  // ---- TAB 2: VINACHAT REALTIME ----
+  const [chatRoomMode, setChatRoomMode] = useState<'community' | 'dm'>('community');
+  const [communityRoomId, setCommunityRoomId] = useState<string>('community_general');
+  const [dmTarget, setDmTarget] = useState<{ uid: string; name: string; avatar?: string } | null>(null);
+  const [chatMessages, setChatMessages] = useState<VinaChatMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState('');
+  const [chatMediaUrl, setChatMediaUrl] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const [onlineUsers, setOnlineUsers] = useState<OnlinePresenceUser[]>([]);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
+  const chatImgInputRef = useRef<HTMLInputElement | null>(null);
+
+  // ---- TAB 3: PERSONAL GOOGLE ACCOUNT BACKUP ----
+  const [backups, setBackups] = useState<PersonalBackupItem[]>([]);
+  const [backupLabel, setBackupLabel] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const restoreFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3400);
+  };
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Subscribe to VinaBook posts in real time
+  useEffect(() => {
+    const unsub = subscribeSocialPosts(
+      (list) => setPosts(list),
+      (err) => notify(formatFriendlyCloudError(err, lang))
+    );
+    return () => unsub();
+  }, [lang]);
+
+  // Real-time WebSocket online presence for VinaChat (/ws/collab room: vinachat:global)
+  useEffect(() => {
+    const clientId = `vc_${Math.random().toString(36).slice(2, 9)}`;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(`${proto}//${window.location.host}/ws/collab`);
+      ws.onopen = () => {
+        ws?.send(
+          JSON.stringify({
+            type: 'room:join',
+            docId: 'vinachat:global',
+            clientId,
+            userId: user?.uid || `guest_${clientId}`,
+            name: user?.displayName || user?.email?.split('@')[0] || 'Khách VinaOffice',
+            avatar: user?.photoURL || '',
+            color: '#2563EB',
+            locationLabel: 'VinaChat',
+          })
+        );
+      };
+      ws.onmessage = (evt) => {
+        try {
+          const payload = JSON.parse(String(evt.data));
+          if (payload.type === 'presence:update' && Array.isArray(payload.users)) {
+            const dedup = new Map<string, OnlinePresenceUser>();
+            for (const u of payload.users as OnlinePresenceUser[]) {
+              if (u.userId && !dedup.has(u.userId)) {
+                dedup.set(u.userId, u);
+              }
+            }
+            setOnlineUsers(Array.from(dedup.values()));
+          }
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore offline WS
+    }
+    return () => {
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [user]);
+
+  // Subscribe to active VinaChat room (Community OR Direct 1-1 DM)
+  useEffect(() => {
+    if (chatRoomMode === 'dm') {
+      if (!user || !dmTarget) {
+        setChatMessages([]);
+        return;
+      }
+      const dmRoomId = buildDmRoomId(user.uid, dmTarget.uid);
+      const unsub = subscribeDirectChatMessages(
+        user.uid,
+        (msgs) => setChatMessages(msgs.filter((m) => m.roomId === dmRoomId)),
+        (err) => notify(formatFriendlyCloudError(err, lang))
+      );
+      return () => unsub();
+    }
+    const unsub = subscribeCommunityChatMessages(
+      communityRoomId,
+      (msgs) => setChatMessages(msgs),
+      (err) => notify(formatFriendlyCloudError(err, lang))
+    );
+    return () => unsub();
+  }, [chatRoomMode, communityRoomId, dmTarget, user, lang]);
+
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [chatMessages.length, chatRoomMode, communityRoomId, dmTarget]);
+
+  // Load personal backups when entering Backup tab
+  const loadBackups = async () => {
+    if (!user) {
+      setBackups([]);
+      return;
+    }
+    setBackupBusy(true);
+    try {
+      const list = await listPersonalAccountBackups(user);
+      setBackups(list);
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'backup' && user) {
+      void loadBackups();
+    }
+  }, [activeTab, user]);
+
+  // Known directory of real users seen in posts or online presence (for starting 1-1 DM)
+  const knownMembers = useMemo(() => {
+    const map = new Map<string, { uid: string; name: string; avatar?: string; online: boolean }>();
+    onlineUsers.forEach((u) => {
+      if (!u.userId.startsWith('guest_') && u.userId !== user?.uid) {
+        map.set(u.userId, { uid: u.userId, name: u.name, avatar: u.avatar, online: true });
+      }
+    });
+    posts.forEach((p) => {
+      if (p.authorId && p.authorId !== user?.uid && !map.has(p.authorId)) {
+        map.set(p.authorId, { uid: p.authorId, name: p.authorName, avatar: p.authorPhoto, online: false });
+      }
+    });
+    return Array.from(map.values());
+  }, [onlineUsers, posts, user]);
+
+  const visiblePosts = useMemo(() => {
+    const list = categoryFilter === 'all' ? posts : posts.filter((p) => p.category === categoryFilter);
+    if (initialPostId) {
+      const highlighted = list.find((p) => p.id === initialPostId);
+      if (highlighted) {
+        return [highlighted, ...list.filter((p) => p.id !== initialPostId)];
+      }
+    }
+    return list;
+  }, [posts, categoryFilter, initialPostId]);
+
+  // ---- HANDLERS ----
+  const handlePostImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressUploadImage(file, 280_000);
+      setMediaType('image');
+      setMediaDataUrl(compressed);
+      setMediaUrl('');
+      setMediaCaption(file.name);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể nén ảnh.');
+    }
+    e.target.value = '';
+  };
+
+  const handlePublishPost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    const hasMedia = mediaType === 'image' ? Boolean(mediaDataUrl) : Boolean(mediaUrl.trim());
+    if (!postContent.trim() && !hasMedia) {
+      notify('Vui lòng nhập nội dung hoặc đính kèm ảnh/media.');
+      return;
+    }
+    setPosting(true);
+    try {
+      await createSocialPost(user, {
+        content: postContent.trim(),
+        category: postCategory,
+        mediaType: hasMedia ? mediaType : 'none',
+        mediaUrl: mediaType !== 'image' ? mediaUrl.trim() : '',
+        mediaDataUrl: mediaType === 'image' ? mediaDataUrl : '',
+        mediaCaption: mediaCaption.trim(),
+      });
+      setPostContent('');
+      setMediaType('none');
+      setMediaUrl('');
+      setMediaDataUrl('');
+      setMediaCaption('');
+      notify('Đã đăng bài lên cộng đồng VinaBook!');
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  const handleLikePost = async (post: SocialPostItem) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    try {
+      await toggleLikeSocialPost(user, post);
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    }
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    try {
+      await deleteSocialPost(postId);
+      notify('Đã xóa bài đăng.');
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    }
+  };
+
+  const handleSharePost = async (postId: string) => {
+    await copyToolShareUrl({ section: 'vinabook', tab: 'feed', post: postId });
+    notify('Đã sao chép đường dẫn bài viết VinaBook!');
+  };
+
+  const handleStartDm = (target: { uid: string; name: string; avatar?: string }) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    if (target.uid === user.uid) return;
+    setDmTarget(target);
+    setChatRoomMode('dm');
+    setActiveTab('chat');
+  };
+
+  const handleChatImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressUploadImage(file, 240_000);
+      setChatMediaUrl(compressed);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể nén ảnh.');
+    }
+    e.target.value = '';
+  };
+
+  const handleSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    if (!chatDraft.trim() && !chatMediaUrl) return;
+    setChatSending(true);
+    try {
+      if (chatRoomMode === 'dm' && dmTarget) {
+        await sendVinaChatMessage(user, {
+          roomId: buildDmRoomId(user.uid, dmTarget.uid),
+          roomType: 'dm',
+          recipientId: dmTarget.uid,
+          recipientName: dmTarget.name,
+          text: chatDraft.trim(),
+          mediaDataUrl: chatMediaUrl,
+        });
+      } else {
+        await sendVinaChatMessage(user, {
+          roomId: communityRoomId,
+          roomType: 'community',
+          text: chatDraft.trim(),
+          mediaDataUrl: chatMediaUrl,
+        });
+      }
+      setChatDraft('');
+      setChatMediaUrl('');
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    } finally {
+      setChatSending(false);
+    }
+  };
+
+  const handleCreateCloudBackup = async () => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    setBackupBusy(true);
+    try {
+      const label =
+        backupLabel.trim() ||
+        `Sao lưu ${new Date().toLocaleDateString('vi-VN')} ${new Date().toLocaleTimeString('vi-VN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        })}`;
+      const payload = JSON.stringify({
+        version: 'vinaoffice-backup-v1',
+        exportedAt: Date.now(),
+        accountEmail: user.email || '',
+        docs: officeDocs,
+      });
+      await savePersonalAccountBackup(user, {
+        label,
+        docCount: officeDocs.length,
+        snapshotJson: payload,
+      });
+      setBackupLabel('');
+      await loadBackups();
+      notify(`Đã sao lưu riêng ${officeDocs.length} tài liệu lên tài khoản Google (${user.email})!`);
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleDownloadBackupFile = (docsToExport: OfficeDocument[], filenamePrefix = 'vinaoffice-backup') => {
+    const payload = JSON.stringify(
+      {
+        version: 'vinaoffice-backup-v1',
+        exportedAt: Date.now(),
+        accountEmail: user?.email || 'local',
+        docs: docsToExport,
+      },
+      null,
+      2
+    );
+    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+    downloadBlob(blob, `${filenamePrefix}-${new Date().toISOString().slice(0, 10)}.vinaoffice-backup.json`);
+    notify('Đã tải tệp .vinaoffice-backup.json — bạn có thể lưu vào Google Drive cá nhân!');
+  };
+
+  const handleRestoreSnapshot = (item: PersonalBackupItem) => {
+    try {
+      const parsed = JSON.parse(item.snapshotJson);
+      const docs = Array.isArray(parsed?.docs) ? (parsed.docs as OfficeDocument[]) : [];
+      if (docs.length === 0) {
+        notify('Bản sao lưu không có tài liệu hợp lệ.');
+        return;
+      }
+      onRestoreDocs(docs);
+      notify(`Đã khôi phục ${docs.length} tài liệu từ bản sao lưu "${item.label}"!`);
+    } catch {
+      notify('Không thể đọc dữ liệu bản sao lưu này.');
+    }
+  };
+
+  const handleRestoreFromLocalFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const docs = Array.isArray(parsed?.docs) ? (parsed.docs as OfficeDocument[]) : [];
+      if (docs.length === 0) {
+        notify('Tệp không đúng định dạng bản sao lưu VinaOffice.');
+      } else {
+        onRestoreDocs(docs);
+        notify(`Đã khôi phục thành công ${docs.length} tài liệu từ tệp backup!`);
+      }
+    } catch {
+      notify('Lỗi đọc tệp sao lưu JSON.');
+    }
+    e.target.value = '';
+  };
+
+  const handleDeleteSnapshot = async (id: string) => {
+    if (!user) return;
+    setBackupBusy(true);
+    try {
+      await deletePersonalAccountBackup(user, id);
+      setBackups((prev) => prev.filter((b) => b.id !== id));
+      notify('Đã xóa bản sao lưu cá nhân.');
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <Users className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+            <span>
+              {isVi
+                ? 'VinaBook & VinaChat — Cộng đồng Media, Chat Trực tiếp & Sao lưu Google Riêng'
+                : 'VinaBook & VinaChat — Social Media, Live Chat & Personal Google Backup'}
+            </span>
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            {isVi
+              ? 'Đăng bài chia sẻ ảnh/video/biểu mẫu như mạng xã hội, nhắn tin trực tiếp với thành viên đang online và sao lưu riêng biệt theo từng tài khoản Google.'
+              : 'Share media posts, message members in real time, and manage owner-isolated personal Google account backups.'}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setActiveTab('feed')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 ${
+                activeTab === 'feed'
+                  ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>VinaBook</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('chat')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 ${
+                activeTab === 'chat'
+                  ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>VinaChat ({onlineUsers.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('backup')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 ${
+                activeTab === 'backup'
+                  ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>Sao lưu Google Riêng</span>
+            </button>
+          </div>
+
+          {onShareLink && (
+            <button
+              type="button"
+              onClick={onShareLink}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+            >
+              <Link2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>Chia sẻ</span>
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Đóng</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {toast && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* ===================== TAB 1: VINABOOK MEDIA FEED ===================== */}
+      {activeTab === 'feed' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Feed Column */}
+          <div className="lg:col-span-8 space-y-4">
+            {/* Composer */}
+            <form
+              onSubmit={(e) => void handlePublishPost(e)}
+              className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3"
+            >
+              <div className="flex items-start gap-3">
+                {user?.photoURL ? (
+                  <img src={user.photoURL} alt={user.displayName || ''} className="w-9 h-9 rounded-full object-cover shrink-0" />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-sm flex items-center justify-center shrink-0">
+                    {(user?.displayName || 'V').slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <textarea
+                  value={postContent}
+                  onChange={(e) => setPostContent(e.target.value)}
+                  rows={3}
+                  maxLength={4000}
+                  placeholder={
+                    user
+                      ? `${user.displayName || 'Bạn'} ơi, chia sẻ mẫu văn bản, mẹo Excel, hình ảnh hoặc câu hỏi cùng cộng đồng VinaBook...`
+                      : 'Đăng nhập Google để đăng bài chia sẻ ảnh, video, tài liệu lên VinaBook...'
+                  }
+                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs sm:text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 resize-none"
+                />
+              </div>
+
+              {/* Media Attachment Preview / Link Input */}
+              {mediaType === 'image' && mediaDataUrl && (
+                <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                  <img src={mediaDataUrl} alt="Ảnh đính kèm" className="max-h-72 w-full object-contain" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMediaType('none');
+                      setMediaDataUrl('');
+                      setMediaCaption('');
+                    }}
+                    className="absolute top-2 right-2 p-1 rounded-full bg-slate-900/75 text-white hover:bg-slate-900"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {(mediaType === 'video_link' || mediaType === 'audio_link' || mediaType === 'doc_link') && (
+                <div className="flex flex-col sm:flex-row gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <input
+                    value={mediaUrl}
+                    onChange={(e) => setMediaUrl(e.target.value)}
+                    placeholder={
+                      mediaType === 'video_link'
+                        ? 'Dán link YouTube hoặc MP4...'
+                        : mediaType === 'audio_link'
+                        ? 'Dán link file Audio MP3/WAV...'
+                        : 'Dán link tài liệu VinaOffice hoặc công cụ...'
+                    }
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  />
+                  <input
+                    value={mediaCaption}
+                    onChange={(e) => setMediaCaption(e.target.value)}
+                    placeholder="Tên hiển thị (tùy chọn)"
+                    className="sm:w-44 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMediaType('none');
+                      setMediaUrl('');
+                      setMediaCaption('');
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    ref={postImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => void handlePostImageUpload(e)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => postImageInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Ảnh</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMediaType('video_link')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <Film className="w-3.5 h-3.5 text-rose-600" />
+                    <span>Video</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMediaType('audio_link')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <Music className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Audio</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMediaType('doc_link')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Link Tài liệu</span>
+                  </button>
+                  <select
+                    value={postCategory}
+                    onChange={(e) => setPostCategory(e.target.value as SocialPostItem['category'])}
+                    className="px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"
+                  >
+                    {POST_CATEGORIES.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.labelVi}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={posting}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{user ? (posting ? 'Đang đăng...' : 'Đăng bài') : 'Đăng nhập để đăng'}</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Category Filter */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCategoryFilter('all')}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                  categoryFilter === 'all'
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                Tất cả ({posts.length})
+              </button>
+              {POST_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat.id)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                    categoryFilter === cat.id
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {cat.labelVi}
+                </button>
+              ))}
+            </div>
+
+            {/* Posts Stream */}
+            {visiblePosts.length === 0 ? (
+              <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-10 text-center space-y-2">
+                <Globe className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto" />
+                <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                  Chưa có bài đăng nào trên VinaBook
+                </div>
+                <p className="text-xs text-slate-500">
+                  Hãy đăng bài chia sẻ hình ảnh, biểu mẫu, mẹo văn phòng hoặc câu hỏi đầu tiên của cộng đồng!
+                </p>
+              </div>
+            ) : (
+              visiblePosts.map((post) => {
+                const liked = user ? post.likedByUids.includes(user.uid) : false;
+                const isMine = user?.uid === post.authorId;
+                const ytEmbed = post.mediaType === 'video_link' && post.mediaUrl ? getYoutubeEmbedUrl(post.mediaUrl) : null;
+                const imgSrc = post.mediaDataUrl || post.mediaUrl;
+                return (
+                  <article
+                    key={post.id}
+                    className={`rounded-2xl bg-white dark:bg-slate-900 border p-4 space-y-3 ${
+                      initialPostId === post.id
+                        ? 'border-blue-400 ring-2 ring-blue-500/20'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {post.authorPhoto ? (
+                          <img
+                            src={post.authorPhoto}
+                            alt={post.authorName}
+                            className="w-9 h-9 rounded-full object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-xs flex items-center justify-center shrink-0">
+                            {post.authorName.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {post.authorName}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                              {POST_CATEGORIES.find((c) => c.id === post.category)?.labelVi || 'Chia sẻ'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {new Date(post.createdAt).toLocaleString('vi-VN')}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {!isMine && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleStartDm({
+                                uid: post.authorId,
+                                name: post.authorName,
+                                avatar: post.authorPhoto,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>Nhắn tin</span>
+                          </button>
+                        )}
+                        {isMine && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeletePost(post.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                            title="Xóa bài đăng"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {post.content && (
+                      <p className="text-xs sm:text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words leading-relaxed">
+                        {post.content}
+                      </p>
+                    )}
+
+                    {/* Media Render */}
+                    {post.mediaType === 'image' && imgSrc && (
+                      <div className="rounded-xl overflow-hidden border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-950">
+                        <img src={imgSrc} alt={post.mediaCaption || 'Ảnh VinaBook'} className="max-h-96 w-full object-contain" />
+                      </div>
+                    )}
+
+                    {post.mediaType === 'video_link' && post.mediaUrl && (
+                      ytEmbed ? (
+                        <div className="aspect-video rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
+                          <iframe
+                            src={ytEmbed}
+                            title={post.mediaCaption || 'Video VinaBook'}
+                            className="w-full h-full"
+                            allowFullScreen
+                          />
+                        </div>
+                      ) : (
+                        <video
+                          controls
+                          src={post.mediaUrl}
+                          className="w-full max-h-96 rounded-xl border border-slate-200 dark:border-slate-800 bg-black"
+                        />
+                      )
+                    )}
+
+                    {post.mediaType === 'audio_link' && post.mediaUrl && (
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                        {post.mediaCaption && <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">{post.mediaCaption}</div>}
+                        <audio controls src={post.mediaUrl} className="w-full" />
+                      </div>
+                    )}
+
+                    {post.mediaType === 'doc_link' && post.mediaUrl && (
+                      <a
+                        href={post.mediaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70"
+                      >
+                        <span className="flex items-center gap-2 truncate">
+                          <FileText className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{post.mediaCaption || post.mediaUrl}</span>
+                        </span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    )}
+
+                    {/* Actions Row */}
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleLikePost(post)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold transition-colors ${
+                            liked
+                              ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400'
+                              : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
+                          <span>{post.likesCount || post.likedByUids.length} Thích</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>{post.commentsCount || 0} Bình luận</span>
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleSharePost(post.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Chia sẻ link</span>
+                      </button>
+                    </div>
+
+                    {expandedComments[post.id] && (
+                      <PostCommentsBox post={post} user={user} onSignIn={onSignIn} />
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          {/* Right Sidebar: Online Members & Quick Backup Card */}
+          <aside className="lg:col-span-4 space-y-4">
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>Thành viên đang trực tuyến ({onlineUsers.length})</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('chat')}
+                  className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                >
+                  Mở VinaChat →
+                </button>
+              </div>
+              {knownMembers.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Mời đồng nghiệp hoặc bạn bè truy cập VinaOffice để nhắn tin 1-1 thời gian thực ngay tại đây.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {knownMembers.slice(0, 8).map((m) => (
+                    <div key={m.uid} className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="relative shrink-0">
+                          {m.avatar ? (
+                            <img src={m.avatar} alt={m.name} className="w-7 h-7 rounded-full object-cover" />
+                          ) : (
+                            <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[10px] flex items-center justify-center">
+                              {m.name.slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
+                          {m.online && (
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5" />
+                          )}
+                        </div>
+                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {m.name}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleStartDm(m)}
+                        className="px-2 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold hover:bg-blue-100"
+                      >
+                        Chat
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900 p-4 space-y-2.5">
+              <div className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                <span>Sao lưu Tài khoản Google Riêng biệt</span>
+              </div>
+              <p className="text-[11px] text-indigo-800/80 dark:text-indigo-300/90 leading-relaxed">
+                Mỗi tài khoản Google có kho sao lưu riêng tư tuyệt đối (chỉ chủ tài khoản đọc/khôi phục) và hỗ trợ tải tệp <code>.vinaoffice-backup.json</code> về Google Drive cá nhân.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('backup')}
+                className="w-full py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+              >
+                Mở Kho Sao lưu Cá nhân →
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ===================== TAB 2: VINACHAT REALTIME ===================== */}
+      {activeTab === 'chat' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-h-[540px]">
+          {/* Left Rooms & Contacts */}
+          <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 space-y-4">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2">
+                Phòng Chat Cộng đồng
+              </div>
+              {COMMUNITY_CHANNELS.map((ch) => {
+                const active = chatRoomMode === 'community' && communityRoomId === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => {
+                      setChatRoomMode('community');
+                      setCommunityRoomId(ch.id);
+                    }}
+                    className={`w-full text-left px-3 py-2 rounded-xl transition-colors ${
+                      active
+                        ? 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-200'
+                    }`}
+                  >
+                    <div className="text-xs font-bold"># {ch.labelVi}</div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{ch.descVi}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 flex items-center justify-between">
+                <span>Nhắn tin 1-1 ({knownMembers.length})</span>
+                <span className="text-emerald-600">{onlineUsers.length} online</span>
+              </div>
+              {knownMembers.length === 0 ? (
+                <div className="px-2 py-3 text-[11px] text-slate-400">
+                  Khi có thành viên khác online hoặc đăng bài trên VinaBook, bạn có thể nhấn vào tên để nhắn tin riêng tư 1-1.
+                </div>
+              ) : (
+                <div className="space-y-1 max-h-64 overflow-y-auto">
+                  {knownMembers.map((m) => {
+                    const active = chatRoomMode === 'dm' && dmTarget?.uid === m.uid;
+                    return (
+                      <button
+                        key={m.uid}
+                        type="button"
+                        onClick={() => handleStartDm(m)}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
+                          active
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                        }`}
+                      >
+                        <div className="relative shrink-0">
+                          {m.avatar ? (
+                            <img src={m.avatar} alt={m.name} className="w-7 h-7 rounded-full object-cover" />
+                          ) : (
+                            <div className="w-7 h-7 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] flex items-center justify-center">
+                              {m.name.slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
+                          {m.online && (
+                            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900 absolute -bottom-0.5 -right-0.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                            {m.name}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {m.online ? 'Đang hoạt động' : 'Nhắn tin riêng tư'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Message Stream */}
+          <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col overflow-hidden h-[560px]">
+            {/* Chat Header */}
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-slate-900">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  {chatRoomMode === 'dm' && dmTarget
+                    ? `Nhắn tin riêng với ${dmTarget.name}`
+                    : `# ${COMMUNITY_CHANNELS.find((c) => c.id === communityRoomId)?.labelVi || 'Cộng đồng'}`}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  {chatRoomMode === 'dm'
+                    ? 'Hội thoại riêng tư 2 chiều (bảo vệ bởi Firestore Security Rules)'
+                    : 'Tin nhắn đồng bộ thời gian thực cho toàn bộ thành viên VinaOffice'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const url = buildToolShareUrl({ section: 'vinabook', tab: 'chat' });
+                  await navigator.clipboard?.writeText(url).catch(() => {});
+                  notify('Đã sao chép link mời vào VinaChat!');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+              >
+                <Share2 className="w-3 h-3" />
+                <span>Mời vào chat</span>
+              </button>
+            </div>
+
+            {/* Messages */}
+            <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/40 dark:bg-slate-950/30">
+              {chatMessages.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-center text-xs text-slate-400 space-y-1.5">
+                  <MessageSquare className="w-7 h-7 opacity-40" />
+                  <p>Chưa có tin nhắn nào trong phòng này. Hãy gửi lời chào đầu tiên!</p>
+                </div>
+              ) : (
+                chatMessages.map((msg) => {
+                  const isMe = user?.uid === msg.senderId;
+                  return (
+                    <div key={msg.id} className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                      {!isMe && (
+                        msg.senderPhoto ? (
+                          <img src={msg.senderPhoto} alt={msg.senderName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                        ) : (
+                          <div className="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[10px] flex items-center justify-center shrink-0">
+                            {msg.senderName.slice(0, 1).toUpperCase()}
+                          </div>
+                        )
+                      )}
+                      <div className={`max-w-[78%] space-y-1 ${isMe ? 'items-end flex flex-col' : ''}`}>
+                        {!isMe && (
+                          <div className="text-[10px] font-semibold text-slate-500 px-1">{msg.senderName}</div>
+                        )}
+                        <div
+                          className={`rounded-2xl px-3.5 py-2 text-xs leading-relaxed shadow-2xs ${
+                            isMe
+                              ? 'bg-blue-600 text-white rounded-br-sm'
+                              : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-bl-sm'
+                          }`}
+                        >
+                          {msg.mediaDataUrl && (
+                            <img
+                              src={msg.mediaDataUrl}
+                              alt="Ảnh chat"
+                              className="max-h-56 rounded-lg mb-1.5 object-contain bg-black/5"
+                            />
+                          )}
+                          {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text}</p>}
+                        </div>
+                        <div className="text-[10px] text-slate-400 px-1">
+                          {new Date(msg.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Chat Input */}
+            <form
+              onSubmit={(e) => void handleSendChat(e)}
+              className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2"
+            >
+              {chatMediaUrl && (
+                <div className="relative inline-block">
+                  <img src={chatMediaUrl} alt="Ảnh gửi" className="h-16 rounded-lg border border-slate-200 dark:border-slate-700" />
+                  <button
+                    type="button"
+                    onClick={() => setChatMediaUrl('')}
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-900 text-white flex items-center justify-center"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+
+              {!user ? (
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <span>Đăng nhập tài khoản Google để tham gia nhắn tin VinaChat.</span>
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                  >
+                    Đăng nhập Google
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={chatImgInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => void handleChatImageUpload(e)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => chatImgInputRef.current?.click()}
+                    className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    title="Gửi ảnh"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                  </button>
+                  <input
+                    value={chatDraft}
+                    onChange={(e) => setChatDraft(e.target.value)}
+                    maxLength={2000}
+                    placeholder="Nhập tin nhắn VinaChat..."
+                    className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={chatSending || (!chatDraft.trim() && !chatMediaUrl)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Gửi</span>
+                  </button>
+                </div>
+              )}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================== TAB 3: PERSONAL GOOGLE ACCOUNT BACKUP ===================== */}
+      {activeTab === 'backup' && (
+        <div className="space-y-5">
+          {/* Account Ownership Card */}
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    Kho Sao lưu Tài khoản Google Riêng biệt
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {user ? (
+                      <>
+                        Đang gắn bảo mật riêng cho tài khoản: <strong className="text-slate-800 dark:text-slate-200">{user.email}</strong> (UID riêng, cô lập hoàn toàn khỏi người dùng khác).
+                      </>
+                    ) : (
+                      'Đăng nhập tài khoản Google để tạo bản sao lưu Cloud riêng tư & đồng bộ mọi thiết bị.'
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleDownloadBackupFile(officeDocs, 'vinaoffice-personal')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Tải tệp .json lưu Google Drive</span>
+                </button>
+                <input
+                  ref={restoreFileInputRef}
+                  type="file"
+                  accept=".json,.vinaoffice-backup.json"
+                  className="hidden"
+                  onChange={(e) => void handleRestoreFromLocalFile(e)}
+                />
+                <button
+                  type="button"
+                  onClick={() => restoreFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Upload className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Khôi phục từ tệp</span>
+                </button>
+              </div>
+            </div>
+
+            {!user ? (
+              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-amber-900 dark:text-amber-200">
+                  <strong>Đang ở chế độ Máy cục bộ (Local):</strong> Bạn vẫn có thể tải tệp <code>.vinaoffice-backup.json</code> ở trên, hoặc đăng nhập Google để lưu trực tiếp các bản chụp Cloud riêng theo tài khoản.
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0"
+                >
+                  Đăng nhập Google ngay
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <input
+                  value={backupLabel}
+                  onChange={(e) => setBackupLabel(e.target.value)}
+                  placeholder={`Tên bản sao lưu (VD: Hồ sơ Q4 - ${officeDocs.length} tài liệu)...`}
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={() => void handleCreateCloudBackup()}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold whitespace-nowrap"
+                >
+                  <CloudUpload className="w-4 h-4" />
+                  <span>
+                    {backupBusy
+                      ? 'Đang sao lưu...'
+                      : `Tạo bản sao lưu Cloud riêng (${officeDocs.length} tệp)`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={backupBusy}
+                  onClick={() => void loadBackups()}
+                  className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${backupBusy ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Saved Cloud Snapshots List */}
+          {user && (
+            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-100">
+                <span className="flex items-center gap-1.5">
+                  <HardDrive className="w-4 h-4 text-indigo-600" />
+                  <span>Lịch sử Bản sao lưu Riêng ({backups.length})</span>
+                </span>
+                <span className="text-[11px] font-normal text-slate-500">
+                  {userProfile?.email || user.email}
+                </span>
+              </div>
+
+              {backups.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  Chưa có bản sao lưu Cloud riêng nào. Nhấn <strong>"Tạo bản sao lưu Cloud riêng"</strong> để chụp nhanh toàn bộ tài liệu VinaDoc, VinaSheet, VinaSlide của bạn!
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {backups.map((b) => (
+                    <div
+                      key={b.id}
+                      className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {b.label}
+                        </div>
+                        <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
+                          <span>{b.docCount} tài liệu</span>
+                          <span>{(b.sizeBytes / 1024).toFixed(1)} KB</span>
+                          <span>{new Date(b.createdAt).toLocaleString('vi-VN')}</span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-0.5">
+                            <Check className="w-3 h-3" /> Riêng tư ({b.ownerEmail})
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleRestoreSnapshot(b)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                        >
+                          <CloudDownload className="w-3.5 h-3.5" />
+                          <span>Khôi phục</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const blob = new Blob([b.snapshotJson], { type: 'application/json;charset=utf-8' });
+                            downloadBlob(blob, `${b.label.replace(/[^a-zA-Z0-9_-]+/g, '_')}.vinaoffice-backup.json`);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          title="Tải về máy / Google Drive"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteSnapshot(b.id)}
+                          className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-900 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          title="Xóa bản sao lưu"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1695,13 +1695,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </div>
               <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
                 {isEn
-                  ? '6 Breakthrough Capabilities + VinaDrive Cloud & Ribbon 7-Tab VinaSlide.'
-                  : '6 Công nghệ Vượt trội vừa tích hợp cùng VinaDrive Cloud & VinaSlide Ribbon 7 Tab.'}
+                  ? '9 Breakthrough Upgrades — VinaBook/VinaChat, Auto-Hide Ribbon, 1:1 Print & Admin-Verified Cloud.'
+                  : '9 Đột phá Mới nhất — VinaBook/VinaChat, Ribbon Tự ẩn, In 1:1 & Duyệt QR Quản trị.'}
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 {isEn
-                  ? 'Continuously upgraded from real user workflows: voice auto-insert, 5 Studio AI voices, live Vietcombank FX converter, 7-day weather & world clock, VinaDrive Cloud from 9,000đ/50GB, and 6 breakthrough capabilities below.'
-                  : 'Nâng cấp liên tục từ nhu cầu thực tế: nhập giọng nói ngưng nói tự chèn, đọc to 5 giọng Studio AI, đổi tiền tệ theo tỷ giá Vietcombank realtime, thời tiết 7 ngày & giờ thế giới, VinaDrive Cloud từ 9.000đ/50GB và 6 công nghệ cốt lõi dưới đây.'}
+                  ? 'Continuously upgraded from real workflows: collapsible & auto-hide Ribbon while typing, 1:1 WYSIWYG A4 print, 7 VinaSlide layout presets, shareable deep-links for every tool, VinaBook & VinaChat with per-Google-account backup, Admin-verified VietQR Cloud & 30-day local trial.'
+                  : 'Nâng cấp liên tục từ nhu cầu thực tế: Ribbon thu gọn 1 chạm & tự ẩn khi gõ, xem trước & in A4 khớp 1:1, 7 mẫu bố cục VinaSlide, đường dẫn chia sẻ riêng cho mọi tiện ích, mạng xã hội VinaBook/VinaChat kèm sao lưu Google riêng và duyệt thanh toán QR bảo mật.'}
               </p>
             </div>
             <button
@@ -1709,7 +1709,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               onClick={() => requestOneTapTrial()}
               className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity self-start md:self-auto whitespace-nowrap"
             >
-              <span>{isEn ? 'Try All New Capabilities Now' : 'Dùng thử ngay 6 Công nghệ Mới'}</span>
+              <span>{isEn ? 'Try All New Capabilities Now' : 'Trải nghiệm ngay các Nâng cấp Mới'}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -1763,6 +1763,30 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   ? 'Cache documents & heavy PDF/media files natively in browser IndexedDB for zero-internet work.'
                   : 'Đóng gói tài liệu & tệp PDF/ảnh dung lượng lớn xuống máy để làm việc không cần mạng, tự đồng bộ khi có Internet.',
                 meta: isEn ? 'VinaDrive Cloud from 9k₫ / 50GB' : 'Kèm VinaDrive Cloud từ 9.000đ/50GB',
+              },
+              {
+                num: '07',
+                title: isEn ? 'VinaBook Social, VinaChat & Private Google Backup' : 'Mạng xã hội VinaBook, VinaChat & Sao lưu Google Riêng',
+                desc: isEn
+                  ? 'Publish media posts, chat in community channels or 1-on-1 DMs with live online presence, and back up each Google account privately.'
+                  : 'Đăng bài media đa phương tiện, nhắn tin nhóm & chat riêng 1-1 hiển thị trực tuyến, kèm sao lưu tách biệt theo từng tài khoản Google.',
+                meta: isEn ? 'Media Feed · Real-Time DM · Owner-Isolated Vault' : 'Bài đăng Media · Chat 1-1 · Sao lưu riêng tư',
+              },
+              {
+                num: '08',
+                title: isEn ? 'Auto-Collapse Ribbon, 1:1 Print & VinaSlide Presets' : 'Ribbon Tự ẩn khi gõ · In 1:1 Chuẩn A4 · VinaSlide Nâng cao',
+                desc: isEn
+                  ? 'Manual collapse or auto-hide toolbar while typing, floating selection toolbar, 1:1 WYSIWYG print parity, and 7 instant Slide layouts.'
+                  : 'Thu gọn Ribbon 1 chạm hoặc tự ẩn khi gõ chữ, thanh định dạng nổi khi bôi đen, xem trước & in khớp 1:1 và 7 bố cục Slide tức thì.',
+                meta: isEn ? 'Focus Workspace · Layer & Opacity Controls' : 'Không gian rộng tối đa · Sắp lớp & Độ mờ Slide',
+              },
+              {
+                num: '09',
+                title: isEn ? 'Shareable Tool Links, Verified VietQR & 30-Day Local Trial' : 'Chia sẻ Link mọi Công cụ · Duyệt QR Admin · Dùng Local 30 ngày',
+                desc: isEn
+                  ? 'Every editor and utility has its own shareable URL & Close button, Pin Top 5 tools, Admin-verified VietQR Cloud, and safe expiry reminders.'
+                  : 'Mọi công cụ đều có nút Đóng & link chia sẻ trực tiếp, Ghim Top 5 yêu thích, đối soát chứng từ QR qua Admin CMS và nhắc gia hạn an toàn.',
+                meta: isEn ? 'Deep-Link URL · 30s Quick Tour · Safe Backup' : 'Link trực tiếp · Hướng dẫn 30 giây · Chống mất dữ liệu',
               },
             ].map((feat) => (
               <div

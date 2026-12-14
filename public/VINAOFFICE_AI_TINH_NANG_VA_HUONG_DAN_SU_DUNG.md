@@ -296,4 +296,41 @@ Truy cập trực tiếp từ thanh điều hướng bên trái (**6 Công ngh�
    - Làm việc hoàn toàn không cần Internet (trên máy bay, công trường) và tự đồng bộ hàng đợi khi có mạng trở lại.
 
 ---
+
+## 12. Cập nhật Mới nhất: Ribbon Tự ẩn, In 1:1, Chia sẻ Link, VinaBook/VinaChat & Duyệt QR Quản trị
+
+### 12.1. Thanh công cụ Ribbon gọn 1 hàng · Thu gọn thủ công & Tự ẩn khi gõ
+- Áp dụng đồng bộ trên **VinaDoc**, **VinaSheet** và **VinaSlide**:
+  - **Thu gọn thủ công**: Bấm nút mũi tên **Thu gọn / Mở rộng Ribbon** ở góc phải thanh công cụ để giải phóng tối đa không gian soạn thảo.
+  - **Tự ẩn khi gõ (Auto-Hide)**: Bật nút **Tự ẩn khi gõ** — ngay khi bạn bắt đầu nhập văn bản/ô tính, thanh Ribbon tự động thu gọn; chỉ cần bấm lại vào tên tab bất kỳ trên thanh menu là Ribbon mở ra ngay.
+  - **Thanh định dạng nổi (Floating Toolbar)** trong **VinaDoc**: Bôi đen bất kỳ đoạn chữ nào để bật thanh định dạng nhanh ngay phía trên vùng chọn (Đậm, Nghiêng, Gạch chân, Tô màu, Tiêu đề, Căn lề, Xóa định dạng).
+
+### 12.2. Xem trước In & In ra khớp 1:1 trên VinaDoc
+- Hộp thoại **Tệp → In & Xem trước** và lệnh in trực tiếp trên **VinaDoc** sử dụng chung kích thước trang thực (A4/A5/Letter), lề mm chuẩn Nghị định 30 và tỷ lệ `1:1` (tự động loại bỏ co giãn sai lệch khi in ra giấy hoặc xuất PDF).
+
+### 12.3. Nâng cấp VinaSlide Pro
+- **7 Mẫu bố cục 1 chạm (Layout Presets)**: Tiêu đề lớn, Nội dung + Ảnh, So sánh 2 cột, 3 thẻ KPI, Biểu đồ trọng tâm, Trích dẫn, Trống — áp dụng tức thì cho slide đang chọn.
+- **Thao tác đối tượng chuyên nghiệp**: Nhân đôi nhanh (`Ctrl + D` hoặc nút Nhân đôi), Sắp xếp lớp (**Lên trước / Xuống sau**), chỉnh **Độ mờ (Opacity)** và **Bo góc (Border Radius)** trực tiếp cho ảnh, khung hình và hộp chữ.
+
+### 12.4. Nút Đóng (✕) & Đường dẫn Chia sẻ Riêng cho mọi Công cụ
+- Mọi trình soạn thảo (**VinaDoc, VinaSheet, VinaSlide**) và toàn bộ phân hệ (**VinaPDF, VinaDrive, VinaBook/VinaChat, VinaNext, 51 Tiện ích, 12 Bộ chuyển đổi, 6 Công nghệ Vượt trội**) đều có:
+  - Nút **Đóng (✕)** để quay gọn về Không gian làm việc.
+  - Nút **Chia sẻ link** tạo đường dẫn trực tiếp (`?section=...&tab=...&tool=...&post=...`) giúp đồng nghiệp bấm vào là mở đúng công cụ hoặc bài đăng mong muốn.
+- **Trải nghiệm Hub thông minh**: Chọn **Vai trò khởi đầu** (`Học sinh – Sinh viên` / `Nhân viên Văn phòng` / `Kế toán – Doanh nghiệp`), **Ghim Top 5 công cụ yêu thích** bằng biểu tượng ngôi sao và mở **Hướng dẫn tương tác 3 bước (30 giây)** bất kỳ lúc nào.
+
+### 12.5. Mạng xã hội VinaBook, Nhắn tin VinaChat & Sao lưu Tài khoản Google Riêng
+- Truy cập từ menu **VinaBook & Chat**:
+  - **VinaBook (Bảng tin Media)**: Đăng bài kèm ảnh (tự tối ưu dung lượng), liên kết video/audio hoặc tài liệu mẫu; tương tác Thích, Bình luận trực tiếp, sao chép link chia sẻ bài viết hoặc nhắn tin nhanh cho tác giả.
+  - **VinaChat (Cộng đồng & Chat 1-1)**: Trò chuyện tại 3 kênh cộng đồng (`Sảnh chung`, `Hỏi đáp Văn phòng`, `Chia sẻ Biểu mẫu`) hoặc bấm vào thành viên đang trực tuyến để mở phòng **Chat riêng 1-1** thời gian thực.
+  - **Sao lưu Google Riêng**: Mỗi tài khoản Google có kho sao lưu riêng biệt trên đám mây (cô lập tuyệt đối theo chủ tài khoản), hỗ trợ tạo bản sao lưu 1 chạm, khôi phục lại toàn bộ tài liệu hoặc tải tệp `.vinaoffice-backup.json` để cất trữ thêm trên Google Drive cá nhân.
+
+### 12.6. Thanh toán VinaDrive VietQR có Xác thực & Duyệt tay Admin CMS
+- Khi đăng ký nâng cấp dung lượng **VinaDrive Cloud** hoặc gia hạn gói sử dụng, hệ thống tạo mã chuyển khoản duy nhất (`VD-...`) cùng mã **VietQR**.
+- Người dùng điền thông tin chuyển khoản và đính kèm ảnh biên lai (tùy chọn) để gửi yêu cầu xác thực (**Chờ duyệt**). Quản trị viên kiểm tra biên lai tại tab **Duyệt QR Drive & Gia hạn** trong **Admin CMS** rồi bấm **Duyệt & Kích hoạt** (hoặc Từ chối kèm lý do), tài khoản người dùng sẽ tự động được nâng dung lượng ngay sau khi duyệt.
+
+### 12.7. Dùng thử Cục bộ 30 ngày & Nhắc đến hạn Gia hạn An toàn
+- Khách dùng chế độ máy cục bộ (chưa đăng nhập) được cấp **30 ngày dùng thử** đầy đủ tính năng.
+- Trước khi hết hạn **7 ngày** (cả tài khoản cục bộ lẫn gói trả phí), thanh nhắc nhẹ sẽ xuất hiện trên giao diện. Khi hết hạn, hộp thoại gia hạn vẫn luôn cho phép **tải xuống toàn bộ dữ liệu `.vinaoffice-backup.json`**, đăng nhập tài khoản Google hoặc gửi biên lai VietQR để tiếp tục sử dụng không mất bất kỳ tài liệu nào.
+
+---
 *Tài liệu hướng dẫn chính thức của hệ sinh thái **VinaOffice AI**.*

@@ -14,6 +14,7 @@ import {
   Mail,
   Megaphone,
   MessageSquareText,
+  QrCode,
   RefreshCw,
   Save,
   Search,
@@ -33,6 +34,7 @@ import type {
   AdminMemberRecord,
   AdminPermission,
   AppLanguage,
+  CloudPaymentOrder,
   CmsConfigData,
   MemberFeedbackItem,
   PartnerVoucherItem,
@@ -52,6 +54,7 @@ import {
   adminLoadAdminMembers,
   adminLoadAllFeedback,
   adminLoadAllPartnerVouchers,
+  adminLoadAllPaymentOrders,
   adminLoadAllReferrals,
   adminLoadAllTickets,
   adminLoadAllTrialLeads,
@@ -67,6 +70,7 @@ import {
 import {
   AdminFeaturesManagerTab,
   AdminFeedbackManagerTab,
+  AdminPaymentOrdersTab,
   AdminRbacManagerTab,
   AdminRewardsAffiliateTab,
 } from './AdminCmsExtraTabs';
@@ -83,6 +87,7 @@ interface AdminCmsViewProps {
 type AdminTab =
   | 'overview'
   | 'users'
+  | 'payments'
   | 'features'
   | 'rewards'
   | 'leads'
@@ -129,6 +134,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const [referrals, setReferrals] = useState<ReferralRecordItem[]>([]);
   const [redemptions, setRedemptions] = useState<VoucherRedemptionItem[]>([]);
   const [feedbackItems, setFeedbackItems] = useState<MemberFeedbackItem[]>([]);
+  const [paymentOrders, setPaymentOrders] = useState<CloudPaymentOrder[]>([]);
   const [cloudDocsCount, setCloudDocsCount] = useState(0);
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [busyTicketId, setBusyTicketId] = useState<string | null>(null);
@@ -160,7 +166,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
   const refreshAll = async () => {
     setLoading(true);
     try {
-      const [uList, aList, tList, lList, docCount, vList, refList, rdmList, fbList] = await Promise.all([
+      const [uList, aList, tList, lList, docCount, vList, refList, rdmList, fbList, payList] = await Promise.all([
         can('users') || can('overview') || can('rbac') || can('rewards')
           ? adminLoadAllUsers().catch(() => [] as UserAccountProfile[])
           : Promise.resolve([] as UserAccountProfile[]),
@@ -184,6 +190,9 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
         can('feedback') || can('tickets') || can('overview')
           ? adminLoadAllFeedback().catch(() => [] as MemberFeedbackItem[])
           : Promise.resolve([] as MemberFeedbackItem[]),
+        can('users') || can('pricing') || can('rewards') || can('overview')
+          ? adminLoadAllPaymentOrders().catch(() => [] as CloudPaymentOrder[])
+          : Promise.resolve([] as CloudPaymentOrder[]),
       ]);
       const adminUidSet = new Set(aList.map((a) => a.uid));
       const mergedUsers = uList.map((u) => ({
@@ -200,6 +209,7 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       setReferrals(refList);
       setRedemptions(rdmList);
       setFeedbackItems(fbList);
+      setPaymentOrders(payList);
       const nextDrafts: Record<string, string> = {};
       lList.forEach((l) => {
         nextDrafts[l.id] = l.note;
@@ -488,6 +498,12 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
               perm: 'users' as const,
               icon: Users,
               label: `${lang === 'vi' ? 'Thành viên & Hạn gói' : 'Members'} (${users.length})`,
+            },
+            {
+              id: 'payments' as const,
+              perm: 'users' as const,
+              icon: QrCode,
+              label: `${lang === 'vi' ? 'Duyệt QR Drive & Gia hạn' : 'QR Approvals'} (${paymentOrders.filter((o) => o.status === 'pending').length})`,
             },
             {
               id: 'features' as const,
@@ -1435,6 +1451,18 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                 )}
               </div>
             </div>
+          )}
+
+          {/* TAB: VIETQR DRIVE & PLAN RENEWAL MANUAL APPROVAL */}
+          {tab === 'payments' && (can('users') || can('pricing') || can('rewards')) && (
+            <AdminPaymentOrdersTab
+              actor={user}
+              lang={lang}
+              orders={paymentOrders}
+              onOrdersChanged={setPaymentOrders}
+              onUserUpgraded={() => void refreshAll()}
+              showToast={showToast}
+            />
           )}
 
           {/* TAB 5: FEATURES & UTILITIES SWITCHBOARD */}

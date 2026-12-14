@@ -122,8 +122,34 @@ export function printDocumentReliable(opts: PrintOptions): 'printed' | 'sandbox_
       size: ${pageSize} ${orientation};
       margin: ${margins.top}cm ${margins.right}cm ${margins.bottom}cm ${margins.left}cm;
     }
-    #vinaoffice-print-mount table { border-collapse: collapse; width: 100%; margin: 10px 0; break-inside: avoid; page-break-inside: avoid; }
-    #vinaoffice-print-mount tr,
+    #vinaoffice-print-mount {
+      width: 100%;
+      box-sizing: border-box;
+      font-size: 11.25pt;
+      line-height: 1.65;
+      color: #0f172a;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    #vinaoffice-print-mount * { box-sizing: border-box; }
+    #vinaoffice-print-mount table.vina-print-table {
+      border-collapse: collapse;
+      width: 100%;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+      break-inside: auto !important;
+      page-break-inside: auto !important;
+    }
+    #vinaoffice-print-mount table.vina-print-table > thead > tr > td,
+    #vinaoffice-print-mount table.vina-print-table > tbody > tr > td,
+    #vinaoffice-print-mount table.vina-print-table > tfoot > tr > td {
+      border: none !important;
+      padding: 0 !important;
+      background: transparent !important;
+    }
+    #vinaoffice-print-mount table:not(.vina-print-table) { border-collapse: collapse; width: 100%; margin: 10px 0; }
+    #vinaoffice-print-mount table:not(.vina-print-table) tr,
     #vinaoffice-print-mount figure,
     #vinaoffice-print-mount .word-chart-figure,
     #vinaoffice-print-mount .word-diagram-block,
@@ -132,8 +158,9 @@ export function printDocumentReliable(opts: PrintOptions): 'printed' | 'sandbox_
     #vinaoffice-print-mount h1,
     #vinaoffice-print-mount h2,
     #vinaoffice-print-mount h3 { break-after: avoid; page-break-after: avoid; }
-    #vinaoffice-print-mount th, #vinaoffice-print-mount td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
-    #vinaoffice-print-mount th { background: #f1f5f9; font-weight: 600; }
+    #vinaoffice-print-mount table:not(.vina-print-table) th,
+    #vinaoffice-print-mount table:not(.vina-print-table) td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
+    #vinaoffice-print-mount table:not(.vina-print-table) th { background: #f1f5f9; font-weight: 600; }
     #vinaoffice-print-mount img { max-width: 100%; height: auto; }
     #vinaoffice-print-mount .word-page-break,
     #vinaoffice-print-mount .word-section-break { page-break-after: always; break-after: page; height: 1px; margin: 0; padding: 0; border: none; visibility: hidden; }

@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   Bell,
   CheckCircle2,
+  Clock,
   Coins,
   Crown,
   Download,
@@ -12,6 +13,7 @@ import {
   KeyRound,
   MessageSquareText,
   Plus,
+  QrCode,
   Save,
   Search,
   Send,
@@ -26,12 +28,14 @@ import {
   Trash2,
   TrendingUp,
   UserPlus,
+  XCircle,
 } from 'lucide-react';
 import type {
   AdminMemberRecord,
   AdminPermission,
   AdminTier,
   AppLanguage,
+  CloudPaymentOrder,
   CmsConfigData,
   FeedbackCategory,
   FeedbackPriority,
@@ -54,6 +58,7 @@ import {
   ALL_ADMIN_PERMISSIONS,
   adminDeleteFeedback,
   adminDeletePartnerVoucher,
+  adminReviewPaymentOrder,
   adminRevokeAdminRole,
   adminSaveAdminPermissions,
   adminSavePartnerVoucher,
@@ -1639,4 +1644,385 @@ export const AdminFeedbackManagerTab: React.FC<AdminFeedbackManagerTabProps> = (
     </div>
   );
 };
+
+// ============================================================================
+// TAB 9: VIETQR PAYMENT VERIFICATION & MANUAL APPROVAL (VINADRIVE & RENEWALS)
+// ============================================================================
+interface AdminPaymentOrdersTabProps {
+  actor: User;
+  lang: AppLanguage;
+  orders: CloudPaymentOrder[];
+  onOrdersChanged: (next: CloudPaymentOrder[]) => void;
+  onUserUpgraded?: () => void;
+  showToast: (msg: string) => void;
+}
+
+export const AdminPaymentOrdersTab: React.FC<AdminPaymentOrdersTabProps> = ({
+  actor,
+  lang,
+  orders,
+  onOrdersChanged,
+  onUserUpgraded,
+  showToast,
+}) => {
+  const isVi = lang === 'vi';
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
+  const [search, setSearch] = useState('');
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<string>('');
+
+  const stats = useMemo(() => {
+    const pending = orders.filter((o) => o.status === 'pending').length;
+    const approved = orders.filter((o) => o.status === 'approved');
+    const rejected = orders.filter((o) => o.status === 'rejected').length;
+    const totalApprovedVnd = approved.reduce((sum, o) => sum + (Number(o.amountVnd) || 0), 0);
+    return { pending, approvedCount: approved.length, rejected, totalApprovedVnd };
+  }, [orders]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (statusFilter !== 'all' && o.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        o.userName.toLowerCase().includes(q) ||
+        o.userEmail.toLowerCase().includes(q) ||
+        o.transferCode.toLowerCase().includes(q) ||
+        o.bankRef.toLowerCase().includes(q) ||
+        o.senderName.toLowerCase().includes(q) ||
+        o.targetLabel.toLowerCase().includes(q)
+      );
+    });
+  }, [orders, statusFilter, search]);
+
+  const handleReview = async (order: CloudPaymentOrder, decision: 'approved' | 'rejected') => {
+    setBusyId(order.id);
+    const adminNote = (noteDrafts[order.id] ?? order.adminNote ?? '').trim();
+    try {
+      await adminReviewPaymentOrder(actor, order, decision, adminNote);
+      onOrdersChanged(
+        orders.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                status: decision,
+                adminNote,
+                reviewedBy: actor.displayName || actor.email || 'Admin',
+                reviewedAt: Date.now(),
+                updatedAt: Date.now(),
+              }
+            : o
+        )
+      );
+      if (decision === 'approved' && onUserUpgraded) {
+        onUserUpgraded();
+      }
+      showToast(
+        decision === 'approved'
+          ? isVi
+            ? `Đã duyệt đơn ${order.transferCode} & tự động kích hoạt ${order.targetLabel} cho ${order.userName}!`
+            : `Approved ${order.transferCode} and activated ${order.targetLabel}!`
+          : isVi
+          ? `Đã từ chối đơn ${order.transferCode}.`
+          : `Rejected order ${order.transferCode}.`
+      );
+    } catch (err) {
+      console.error(err);
+      showToast(
+        isVi
+          ? 'Lỗi khi duyệt đơn thanh toán VietQR. Vui lòng kiểm tra quyền Admin.'
+          : 'Failed to review payment order.'
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* KPI Summary */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900">
+          <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5" />
+            <span>{isVi ? 'Chờ duyệt VietQR' : 'Pending Verification'}</span>
+          </div>
+          <div className="text-2xl font-extrabold text-amber-900 dark:text-amber-200 mt-1 tabular-nums">
+            {stats.pending}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900">
+          <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{isVi ? 'Đã duyệt & Kích hoạt' : 'Approved Orders'}</span>
+          </div>
+          <div className="text-2xl font-extrabold text-emerald-900 dark:text-emerald-200 mt-1 tabular-nums">
+            {stats.approvedCount}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900">
+          <div className="text-[11px] font-semibold text-rose-800 dark:text-rose-300 flex items-center gap-1.5">
+            <XCircle className="w-3.5 h-3.5" />
+            <span>{isVi ? 'Từ chối' : 'Rejected'}</span>
+          </div>
+          <div className="text-2xl font-extrabold text-rose-900 dark:text-rose-200 mt-1 tabular-nums">
+            {stats.rejected}
+          </div>
+        </div>
+        <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900">
+          <div className="text-[11px] font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
+            <QrCode className="w-3.5 h-3.5" />
+            <span>{isVi ? 'Doanh thu QR đã duyệt' : 'Verified QR Revenue'}</span>
+          </div>
+          <div className="text-xl font-extrabold text-blue-900 dark:text-blue-200 mt-1 tabular-nums">
+            {stats.totalApprovedVnd.toLocaleString('vi-VN')} ₫
+          </div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'pending', label: `${isVi ? 'Chờ duyệt' : 'Pending'} (${stats.pending})` },
+                { id: 'approved', label: `${isVi ? 'Đã duyệt' : 'Approved'} (${stats.approvedCount})` },
+                { id: 'rejected', label: `${isVi ? 'Từ chối' : 'Rejected'} (${stats.rejected})` },
+                { id: 'all', label: `${isVi ? 'Tất cả' : 'All'} (${orders.length})` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setStatusFilter(f.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  statusFilter === f.id
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={isVi ? 'Tìm mã CK, email, mã bút toán...' : 'Search code, email, bank ref...'}
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+            />
+          </div>
+        </div>
+
+        {/* Orders List */}
+        <div className="space-y-3">
+          {filtered.map((ord) => {
+            const isBusy = busyId === ord.id;
+            const draftNote = noteDrafts[ord.id] ?? ord.adminNote ?? '';
+            return (
+              <div
+                key={ord.id}
+                className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 space-y-3"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
+                          ord.orderType === 'vinadrive_tier'
+                            ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
+                        }`}
+                      >
+                        {ord.orderType === 'vinadrive_tier' ? 'VinaDrive Cloud' : 'Gia hạn Gói VinaOffice'}
+                      </span>
+                      <span className="text-sm font-bold text-slate-900 dark:text-white">
+                        {ord.targetLabel}
+                      </span>
+                      <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {ord.amountVnd.toLocaleString('vi-VN')} ₫
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-800 text-[10px] font-semibold text-slate-700 dark:text-slate-300">
+                        {ord.billingCycle === 'annual'
+                          ? '12 tháng'
+                          : ord.billingCycle === '6m'
+                          ? '6 tháng'
+                          : ord.billingCycle === '3m'
+                          ? '3 tháng'
+                          : '1 tháng'}
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap gap-x-4 gap-y-1">
+                      <span>
+                        Tài khoản: <strong>{ord.userName}</strong> ({ord.userEmail})
+                      </span>
+                      <span>
+                        Chủ TK chuyển: <strong>{ord.senderName}</strong>
+                        {ord.phone ? ` · SĐT: ${ord.phone}` : ''}
+                      </span>
+                    </div>
+
+                    <div className="text-xs text-slate-600 dark:text-slate-300 flex flex-wrap gap-x-4 gap-y-1">
+                      <span>
+                        Mã nội dung CK:{' '}
+                        <code className="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 font-bold">
+                          {ord.transferCode}
+                        </code>
+                      </span>
+                      {ord.bankRef && (
+                        <span>
+                          Mã GD Ngân hàng: <strong className="font-mono">{ord.bankRef}</strong>
+                        </span>
+                      )}
+                      <span className="text-slate-400">
+                        Gửi lúc: {new Date(ord.createdAt).toLocaleString('vi-VN')}
+                      </span>
+                    </div>
+
+                    {ord.note && (
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        Ghi chú khách: {ord.note}
+                      </div>
+                    )}
+
+                    {ord.reviewedBy && (
+                      <div className="text-[11px] text-slate-500">
+                        Người duyệt: <strong>{ord.reviewedBy}</strong> ·{' '}
+                        {ord.reviewedAt ? new Date(ord.reviewedAt).toLocaleString('vi-VN') : ''}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Receipt Preview + Status Badge */}
+                  <div className="flex items-center gap-3 shrink-0">
+                    {ord.receiptImageData && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewReceipt(ord.receiptImageData)}
+                        className="group relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700"
+                        title="Xem ảnh biên lai chuyển khoản"
+                      >
+                        <img
+                          src={ord.receiptImageData}
+                          alt="Biên lai CK"
+                          className="w-16 h-16 object-cover group-hover:scale-105 transition-transform"
+                        />
+                        <span className="absolute bottom-0 inset-x-0 bg-slate-900/75 text-white text-[9px] text-center py-0.5 font-semibold">
+                          Xem biên lai
+                        </span>
+                      </button>
+                    )}
+
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
+                        ord.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : ord.status === 'rejected'
+                          ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      }`}
+                    >
+                      {ord.status === 'approved'
+                        ? isVi
+                          ? 'Đã duyệt'
+                          : 'Approved'
+                        : ord.status === 'rejected'
+                        ? isVi
+                          ? 'Đã từ chối'
+                          : 'Rejected'
+                        : isVi
+                        ? 'Chờ duyệt'
+                        : 'Pending'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Admin Decision Controls */}
+                <div className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row gap-2">
+                  <input
+                    value={draftNote}
+                    onChange={(e) =>
+                      setNoteDrafts((prev) => ({ ...prev, [ord.id]: e.target.value }))
+                    }
+                    placeholder={
+                      isVi
+                        ? 'Ghi chú đối soát của Admin (VD: Đã nhận tiền MB Bank lúc 14:20)...'
+                        : 'Admin reconciliation note...'
+                    }
+                    className="flex-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                  />
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isBusy || ord.status === 'approved'}
+                      onClick={() => void handleReview(ord, 'approved')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{isVi ? 'Duyệt & Kích hoạt' : 'Approve & Activate'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isBusy || ord.status === 'rejected'}
+                      onClick={() => void handleReview(ord, 'rejected')}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 disabled:opacity-40 text-rose-700 dark:text-rose-300 text-xs font-semibold whitespace-nowrap"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>{isVi ? 'Từ chối' : 'Reject'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {filtered.length === 0 && (
+            <div className="p-10 text-center text-xs text-slate-400">
+              {isVi
+                ? 'Không có đơn thanh toán VietQR nào trong mục này.'
+                : 'No VietQR payment orders in this filter.'}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Receipt Lightbox Modal */}
+      {previewReceipt && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewReceipt('')}
+        >
+          <div
+            className="max-w-2xl max-h-[90vh] bg-white dark:bg-slate-900 rounded-2xl p-3 shadow-2xl space-y-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-1">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                Ảnh biên lai chuyển khoản VietQR
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewReceipt('')}
+                className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 text-xs font-semibold"
+              >
+                Đóng
+              </button>
+            </div>
+            <img
+              src={previewReceipt}
+              alt="Biên lai chuyển khoản"
+              className="max-h-[78vh] rounded-xl object-contain mx-auto"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 

@@ -7,6 +7,7 @@ import {
   Mic,
   ShieldCheck,
   Users,
+  X,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -43,6 +44,8 @@ interface VinaBreakthroughSuiteViewProps {
   onCreateWordDoc: (title: string, payload: WordPayload, folder?: string) => void;
   onCreateExcelDoc: (title: string, payload: ExcelPayload, folder?: string) => void;
   onUpdateDocPayload: (docId: string, nextPayload: WordPayload | ExcelPayload | PptPayload) => void;
+  onClose?: () => void;
+  onShareLink?: (tabId: VinaBreakthroughTabId) => void;
 }
 
 const TABS: {
@@ -68,6 +71,8 @@ export const VinaBreakthroughSuiteView: React.FC<VinaBreakthroughSuiteViewProps>
   onCreateWordDoc,
   onCreateExcelDoc,
   onUpdateDocPayload,
+  onClose,
+  onShareLink,
 }) => {
   const isVi = lang === 'vi';
   const [activeTab, setActiveTab] = useState<VinaBreakthroughTabId>(initialTab);
@@ -90,8 +95,30 @@ export const VinaBreakthroughSuiteView: React.FC<VinaBreakthroughSuiteViewProps>
                 : '6 Breakthrough Modules — Live Collab · Legal e-Sign · Diarization · Live Links'}
             </h1>
           </div>
-          <div className="text-xs text-slate-500 tabular-nums">
-            {allDocs.length} {isVi ? 'tài liệu sẵn sàng kết nối' : 'connected documents'}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <span className="text-xs text-slate-500 tabular-nums">
+              {allDocs.length} {isVi ? 'tài liệu sẵn sàng kết nối' : 'connected documents'}
+            </span>
+            {onShareLink && (
+              <button
+                type="button"
+                onClick={() => onShareLink(activeTab)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                <Link2 className="w-3.5 h-3.5 text-blue-600" />
+                <span>{isVi ? 'Chia sẻ' : 'Share'}</span>
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Đóng' : 'Close'}</span>
+              </button>
+            )}
           </div>
         </div>
 

@@ -139,8 +139,8 @@ import { PlansAndSupportView, SecurityCenterView } from './components/Enterprise
 import { AdminCmsView } from './components/AdminCmsView';
 import { MemberAccountView, getSubscriptionExpiryStatus } from './components/MemberAccountView';
 import { MemberFeedbackView } from './components/MemberFeedbackView';
-import { AdvancedConverterHubView } from './components/AdvancedConverterHubView';
-import { VinaPdfModuleView } from './components/VinaPdfModuleView';
+import { AdvancedConverterHubView, type ConverterHubTab } from './components/AdvancedConverterHubView';
+import { VinaPdfModuleView, type VinaPdfTabId } from './components/VinaPdfModuleView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
@@ -209,6 +209,7 @@ import {
 } from './components/DataCleanerAndFctCalcModals';
 import { WeeklyToMonthlyReportModal } from './components/WeeklyToMonthlyReportModal';
 import {
+  ALL_UTILITIES,
   OfficeUtilitiesDirectory,
   type UnifiedOfficeToolId,
 } from './components/OfficeUtilitiesDirectory';
@@ -274,6 +275,26 @@ import {
   VinaBreakthroughSuiteView,
   type VinaBreakthroughTabId,
 } from './components/VinaBreakthroughSuiteView';
+import { VinaBookChatView } from './components/VinaBookChatView';
+import {
+  LicenseExpiryReminderBanner,
+  LicenseRenewalModal,
+  QuickStartTourModal,
+} from './components/LicenseExpiryAndTourModals';
+import {
+  copyToolShareUrl,
+  getEffectiveLicenseStatus,
+  getOrInitLocalTrial,
+  getPinnedUtilityIds,
+  getSavedRolePreset,
+  isQuickTourDone,
+  markQuickTourDone,
+  parseDeepLinkFromLocation,
+  setSavedRolePreset,
+  syncBrowserUrl,
+  togglePinnedUtilityId,
+} from './utils/licenseTrialEngine';
+import type { UserRolePreset } from './types';
 
 type MainSection =
   | 'landing'
@@ -284,6 +305,7 @@ type MainSection =
   | 'ppt'
   | 'vinapdf'
   | 'vinadrive'
+  | 'vinabook'
   | 'vinaflow'
   | 'vinahub'
   | 'vinadata'
@@ -413,8 +435,124 @@ function VinaOfficeApp() {
   });
   const [vinaUltraTab, setVinaUltraTab] = useState<VinaUltraTabId>('smartcanvas');
   const [vinaProTab, setVinaProTab] = useState<VinaBreakthroughTabId>('live_collab');
+  const [converterTab, setConverterTab] = useState<ConverterHubTab>('vcb_fx');
+  const [vinaPdfTab, setVinaPdfTab] = useState<VinaPdfTabId>('studio');
+  const [vinaBookTab, setVinaBookTab] = useState<'feed' | 'chat' | 'backup'>('feed');
+  const [vinaBookPostId, setVinaBookPostId] = useState<string>('');
   const [hubShowcaseTab, setHubShowcaseTab] = useState<'docs' | 'cloud' | 'utilities' | 'templates' | 'deadlines'>('docs');
   const [showFeatureGuideModal, setShowFeatureGuideModal] = useState(false);
+
+  // Role-based Quick Start, Pinned Top-5 Tools, 3-Step Quick Tour & 30-Day Local Trial Expiry
+  const [rolePreset, setRolePreset] = useState<UserRolePreset>(() => getSavedRolePreset());
+  const [pinnedToolIds, setPinnedToolIds] = useState<string[]>(() => getPinnedUtilityIds());
+  const [showQuickTour, setShowQuickTour] = useState<boolean>(false);
+  const [showRenewalModal, setShowRenewalModal] = useState<boolean>(false);
+  const [reminderDismissed, setReminderDismissed] = useState<boolean>(false);
+  const [shareToast, setShareToast] = useState<string>('');
+
+  const licenseState = useMemo(
+    () => getEffectiveLicenseStatus(userProfile, Boolean(user), isAdmin),
+    [userProfile, user, isAdmin]
+  );
+
+  const handleShareDeepLink = useCallback(
+    async (
+      params: { section: string; tab?: string; tool?: string; doc?: string; post?: string },
+      label?: string
+    ) => {
+      await copyToolShareUrl(params);
+      const msg = label
+        ? `Đã sao chép đường dẫn chia sẻ: ${label}`
+        : 'Đã sao chép đường dẫn chia sẻ công cụ!';
+      setShareToast(msg);
+      window.setTimeout(() => setShareToast((cur) => (cur === msg ? '' : cur)), 3200);
+    },
+    []
+  );
+
+  const handleSelectRolePreset = (next: UserRolePreset) => {
+    setRolePreset(next);
+    setSavedRolePreset(next);
+  };
+
+  const handleTogglePinUtility = (toolId: UnifiedOfficeToolId) => {
+    const res = togglePinnedUtilityId(toolId);
+    setPinnedToolIds(res.list);
+    const msg = res.limitReached
+      ? 'Đã đạt tối đa 5 tiện ích ghim. Hãy bỏ ghim bớt 1 mục trước!'
+      : res.pinned
+      ? 'Đã ghim tiện ích lên thanh Top 5 trên Hub!'
+      : 'Đã bỏ ghim tiện ích khỏi thanh Top 5.';
+    setShareToast(msg);
+    window.setTimeout(() => setShareToast((cur) => (cur === msg ? '' : cur)), 2400);
+  };
+
+  // Initialize 30-day local trial timestamp & parse deep-link URL on first mount
+  const deepLinkAppliedRef = useRef(false);
+  useEffect(() => {
+    getOrInitLocalTrial();
+    if (deepLinkAppliedRef.current) return;
+    deepLinkAppliedRef.current = true;
+    const dl = parseDeepLinkFromLocation();
+    if (!dl) return;
+    const validSections: MainSection[] = [
+      'landing', 'hub', 'templates', 'word', 'excel', 'ppt', 'vinapdf', 'vinadrive',
+      'vinabook', 'vinaflow', 'vinahub', 'vinadata', 'vinanext', 'vinaultra', 'vinapro',
+      'converters', 'security', 'plans', 'account', 'feedback', 'admin',
+    ];
+    if (dl.section === 'utilities') {
+      setSection('hub');
+      setHubShowcaseTab('utilities');
+      if (dl.tool) {
+        window.setTimeout(() => {
+          handleLaunchUnifiedTool(dl.tool as UnifiedOfficeToolId);
+        }, 120);
+      }
+      return;
+    }
+    if (dl.section && validSections.includes(dl.section as MainSection)) {
+      const target = dl.section as MainSection;
+      if (target === 'landing') userManuallyOpenedLandingRef.current = true;
+      setSection(target);
+      if (target === 'converters' && dl.tab) setConverterTab(dl.tab as ConverterHubTab);
+      if (target === 'vinapdf' && dl.tab) setVinaPdfTab(dl.tab as VinaPdfTabId);
+      if (target === 'vinanext' && dl.tab) setVinaNextTab(dl.tab as VinaNextTabId);
+      if (target === 'vinaultra' && dl.tab) setVinaUltraTab(dl.tab as VinaUltraTabId);
+      if (target === 'vinapro' && dl.tab) setVinaProTab(dl.tab as VinaBreakthroughTabId);
+      if (target === 'vinabook') {
+        if (dl.tab === 'chat' || dl.tab === 'backup' || dl.tab === 'feed') setVinaBookTab(dl.tab);
+        if (dl.post) setVinaBookPostId(dl.post);
+      }
+    }
+  }, []);
+
+  // Show 3-step 30s Quick Tour automatically for first-time visitors on Hub
+  useEffect(() => {
+    if (section === 'hub' && !isQuickTourDone()) {
+      const timer = window.setTimeout(() => setShowQuickTour(true), 900);
+      return () => window.clearTimeout(timer);
+    }
+  }, [section]);
+
+  // Keep browser URL synced with current section for effortless sharing
+  useEffect(() => {
+    if (section === 'landing') return;
+    const extraTab =
+      section === 'converters'
+        ? converterTab
+        : section === 'vinapdf'
+        ? vinaPdfTab
+        : section === 'vinanext'
+        ? vinaNextTab
+        : section === 'vinaultra'
+        ? vinaUltraTab
+        : section === 'vinapro'
+        ? vinaProTab
+        : section === 'vinabook'
+        ? vinaBookTab
+        : undefined;
+    syncBrowserUrl({ section, tab: extraTab });
+  }, [section, converterTab, vinaPdfTab, vinaNextTab, vinaUltraTab, vinaProTab, vinaBookTab]);
   const [collapsedNavGroups, setCollapsedNavGroups] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem('vinaoffice_nav_groups_v1');
@@ -3653,6 +3791,10 @@ function VinaOfficeApp() {
               onCloseAiPanel={() => setShowAiPanel(false)}
               eyeCareOn={eyeCare.eyeCareOn}
               onOpenVinaUltra={openVinaUltra}
+              onClose={() => setActiveDocId(null)}
+              onShareLink={() =>
+                void handleShareDeepLink({ section: 'word', doc: activeDoc.id }, activeDoc.title)
+              }
             />
           )}
 
@@ -3673,6 +3815,10 @@ function VinaOfficeApp() {
               showAiPanel={showAiPanel}
               onCloseAiPanel={() => setShowAiPanel(false)}
               onOpenVinaUltra={openVinaUltra}
+              onClose={() => setActiveDocId(null)}
+              onShareLink={() =>
+                void handleShareDeepLink({ section: 'excel', doc: activeDoc.id }, activeDoc.title)
+              }
             />
           )}
 
@@ -3692,6 +3838,10 @@ function VinaOfficeApp() {
               showAiPanel={showAiPanel}
               onCloseAiPanel={() => setShowAiPanel(false)}
               onOpenVinaUltra={openVinaUltra}
+              onClose={() => setActiveDocId(null)}
+              onShareLink={() =>
+                void handleShareDeepLink({ section: 'ppt', doc: activeDoc.id }, activeDoc.title)
+              }
             />
           )}
 
@@ -3961,13 +4111,14 @@ function VinaOfficeApp() {
               title: lang === 'vi' ? 'Cloud & Siêu công cụ' : 'Cloud & Pro Tools',
               items: [
                 { id: 'vinadrive', icon: Cloud, label: lang === 'vi' ? 'VinaDrive · Lưu trữ Cloud' : 'VinaDrive Cloud' },
+                { id: 'vinabook', icon: Users, label: lang === 'vi' ? 'VinaBook & VinaChat' : 'VinaBook & Chat' },
                 { id: 'vinapro', icon: Sparkles, label: lang === 'vi' ? '6 Công nghệ Vượt trội' : '6 Breakthrough Tech' },
                 { id: 'vinaultra', icon: Layers, label: lang === 'vi' ? 'VinaUltra · 9 Siêu Công cụ' : 'VinaUltra · 9 Pro Tools' },
                 { id: 'vinaflow', icon: Stamp, label: lang === 'vi' ? 'VinaFlow · Trình ký & QR' : 'VinaFlow Approvals' },
                 { id: 'vinahub', icon: RefreshCw, label: lang === 'vi' ? 'VinaHub · Dự án & Sync sống' : 'VinaHub Live Sync' },
                 { id: 'vinadata', icon: Receipt, label: lang === 'vi' ? 'VinaData · Quét HĐ & Biên bản' : 'VinaData Intake' },
                 { id: 'vinanext', icon: Workflow, label: lang === 'vi' ? 'VinaNext · 6 Công cụ AI' : 'VinaNext · 6 AI Tools' },
-                { id: 'converters', modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích (12)' : 'Converters & Tools' },
+                { id: 'converters', modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích (14)' : 'Converters & Tools' },
               ],
             },
             {
@@ -4321,9 +4472,9 @@ function VinaOfficeApp() {
                   : section === 'vinapdf'
                   ? 'VinaPDF Studio'
                   : section === 'vinadrive'
-                  ? lang === 'vi'
-                    ? 'VinaDrive Cloud'
-                    : 'VinaDrive Cloud'
+                  ? 'VinaDrive Cloud'
+                  : section === 'vinabook'
+                  ? 'VinaBook & VinaChat · Sao lưu Google Riêng'
                   : section === 'vinaflow'
                   ? 'VinaFlow · Trình ký & SHA-256'
                   : section === 'vinahub'
@@ -4501,6 +4652,16 @@ function VinaOfficeApp() {
           </div>
         )}
 
+        {/* Automatic 30-Day Local Trial & Subscription Expiry Reminder Banner */}
+        {!reminderDismissed && (
+          <LicenseExpiryReminderBanner
+            license={licenseState}
+            onOpenRenewal={() => setShowRenewalModal(true)}
+            onSignIn={() => void handleGoogleSignIn()}
+            onDismiss={() => setReminderDismissed(true)}
+          />
+        )}
+
         {/* Automatic Subscription Expiry Reminder Banner */}
         {(() => {
           const expStatus = getSubscriptionExpiryStatus(userProfile);
@@ -4529,10 +4690,10 @@ function VinaOfficeApp() {
               </div>
               <button
                 type="button"
-                onClick={() => setSection('account')}
+                onClick={() => setShowRenewalModal(true)}
                 className="px-2.5 py-1 rounded bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold shrink-0"
               >
-                {lang === 'vi' ? 'Quản lý & Gia hạn →' : 'Manage & Renew →'}
+                {lang === 'vi' ? 'Gia hạn VietQR →' : 'Renew via VietQR →'}
               </button>
             </div>
           );
@@ -4849,31 +5010,96 @@ function VinaOfficeApp() {
           ) : section === 'vinapdf' ? (
             <VinaPdfModuleView
               lang={lang}
+              initialTab={vinaPdfTab}
               allDocs={allDocs}
               currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
               onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaPDF Chuyển đổi')}
+              onClose={() => setSection('hub')}
+              onShareLink={(tabId) =>
+                void handleShareDeepLink({ section: 'vinapdf', tab: tabId }, `VinaPDF (${tabId})`)
+              }
             />
           ) : section === 'vinaflow' ? (
-            <VinaFlowApprovalView
-              lang={lang}
-              allDocs={allDocs}
-              currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
-              onOpenDoc={(id) => setActiveDocId(id)}
-              onUpdateWordDocPayload={(id, wp) => handlePatchAnyDocPayload(id, wp)}
-            />
+            <div className="space-y-2">
+              <div className="max-w-7xl mx-auto px-4 pt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShareDeepLink({ section: 'vinaflow' }, 'VinaFlow Trình ký')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Chia sẻ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection('hub')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Đóng</span>
+                </button>
+              </div>
+              <VinaFlowApprovalView
+                lang={lang}
+                allDocs={allDocs}
+                currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
+                onOpenDoc={(id) => setActiveDocId(id)}
+                onUpdateWordDocPayload={(id, wp) => handlePatchAnyDocPayload(id, wp)}
+              />
+            </div>
           ) : section === 'vinahub' ? (
-            <VinaHubProjectSyncView
-              lang={lang}
-              allDocs={allDocs}
-              onOpenDoc={(id) => setActiveDocId(id)}
-              onUpdateDocPayload={handlePatchAnyDocPayload}
-            />
+            <div className="space-y-2">
+              <div className="max-w-7xl mx-auto px-4 pt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShareDeepLink({ section: 'vinahub' }, 'VinaHub Dự án')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Chia sẻ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection('hub')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Đóng</span>
+                </button>
+              </div>
+              <VinaHubProjectSyncView
+                lang={lang}
+                allDocs={allDocs}
+                onOpenDoc={(id) => setActiveDocId(id)}
+                onUpdateDocPayload={handlePatchAnyDocPayload}
+              />
+            </div>
           ) : section === 'vinadata' ? (
-            <VinaDataIntakeView
-              lang={lang}
-              onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaData')}
-              onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaData')}
-            />
+            <div className="space-y-2">
+              <div className="max-w-7xl mx-auto px-4 pt-3 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShareDeepLink({ section: 'vinadata' }, 'VinaData Quét Hóa đơn')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Share2 className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Chia sẻ</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSection('hub')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Đóng</span>
+                </button>
+              </div>
+              <VinaDataIntakeView
+                lang={lang}
+                onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaData')}
+                onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaData')}
+              />
+            </div>
           ) : section === 'vinanext' ? (
             <VinaNextSuiteView
               lang={lang}
@@ -4883,16 +5109,50 @@ function VinaOfficeApp() {
               onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaNext Pro')}
               onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaNext Pro')}
               onUpdateDocPayload={handlePatchAnyDocPayload}
+              onClose={() => setSection('hub')}
+              onShareLink={(tabId) =>
+                void handleShareDeepLink({ section: 'vinanext', tab: tabId }, `VinaNext (${tabId})`)
+              }
             />
           ) : section === 'vinadrive' ? (
             <VinaDriveCloudView
               lang={lang}
               user={user}
               currentPlan={userProfile?.plan || 'student_free'}
+              activeDriveTier={userProfile?.driveTier}
               officeDocs={allDocs}
               onOpenOfficeDoc={(id) => setActiveDocId(id)}
               onSignIn={() => void handleGoogleSignIn()}
+              onClose={() => setSection('hub')}
+              onShareLink={() => void handleShareDeepLink({ section: 'vinadrive' }, 'VinaDrive Cloud')}
               onSubmitUpgradeTicket={handleSubmitTicket}
+            />
+          ) : section === 'vinabook' ? (
+            <VinaBookChatView
+              user={user}
+              userProfile={userProfile}
+              lang={lang}
+              officeDocs={allDocs}
+              initialTab={vinaBookTab}
+              initialPostId={vinaBookPostId}
+              onRestoreDocs={(restored) => {
+                setLocalDocs((prev) => {
+                  const byId = new Map(prev.map((d) => [d.id, d]));
+                  restored.forEach((d) => byId.set(d.id, d));
+                  const merged = Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+                  try {
+                    localStorage.setItem(LOCAL_DOCS_KEY, JSON.stringify(merged));
+                  } catch {
+                    // ignore
+                  }
+                  return merged;
+                });
+              }}
+              onSignIn={() => void handleGoogleSignIn()}
+              onClose={() => setSection('hub')}
+              onShareLink={() =>
+                void handleShareDeepLink({ section: 'vinabook', tab: vinaBookTab }, 'VinaBook & VinaChat')
+              }
             />
           ) : section === 'vinaultra' ? (
             <VinaUltraSuiteView
@@ -4903,6 +5163,10 @@ function VinaOfficeApp() {
               onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaUltra')}
               onCreatePptDoc={(t, p, f) => handleCreateCustomDoc('ppt', t, p, f || 'VinaUltra')}
               onUpdateWordDoc={(id, wp) => handlePatchAnyDocPayload(id, wp)}
+              onClose={() => setSection('hub')}
+              onShareLink={(tabId) =>
+                void handleShareDeepLink({ section: 'vinaultra', tab: tabId }, `VinaUltra (${tabId})`)
+              }
             />
           ) : section === 'vinapro' ? (
             <VinaBreakthroughSuiteView
@@ -4914,11 +5178,20 @@ function VinaOfficeApp() {
               onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'Công nghệ Vượt trội')}
               onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'Công nghệ Vượt trội')}
               onUpdateDocPayload={handlePatchAnyDocPayload}
+              onClose={() => setSection('hub')}
+              onShareLink={(tabId) =>
+                void handleShareDeepLink({ section: 'vinapro', tab: tabId }, `Công nghệ Vượt trội (${tabId})`)
+              }
             />
           ) : section === 'converters' ? (
             <AdvancedConverterHubView
               lang={lang}
+              initialTab={converterTab}
               onCreateExcelFromGpa={handleCreateExcelFromGpa}
+              onClose={() => setSection('hub')}
+              onShareLink={(tabId) =>
+                void handleShareDeepLink({ section: 'converters', tab: tabId }, `Chuyển đổi (${tabId})`)
+              }
             />
           ) : section === 'security' ? (
             <SecurityCenterView
@@ -5000,13 +5273,22 @@ function VinaOfficeApp() {
                       <button
                         type="button"
                         onClick={() => {
-                          setVinaProTab('live_collab');
-                          setSection('vinapro');
+                          setVinaBookTab('feed');
+                          setSection('vinabook');
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-800 dark:text-blue-300 text-xs font-semibold whitespace-nowrap transition-colors"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>{lang === 'vi' ? '6 Công nghệ Mới' : '6 New Tech'}</span>
+                        <Users className="w-3.5 h-3.5" />
+                        <span>VinaBook & Chat</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowQuickTour(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap transition-colors"
+                        title="Xem hướng dẫn nhanh 3 bước (30 giây)"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                        <span>Tour 30s</span>
                       </button>
                       <button
                         type="button"
@@ -5029,6 +5311,109 @@ function VinaOfficeApp() {
                         <span>{lang === 'vi' ? 'Giới thiệu' : 'Overview'}</span>
                       </button>
                     </div>
+                  </section>
+
+                  {/* Role-Based Quick Start Bar + Pinned Top-5 Favorite Tools */}
+                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-2.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                          Chế độ dùng nhanh:
+                        </span>
+                        {(
+                          [
+                            { id: 'student', label: 'Học sinh – Sinh viên (0đ)' },
+                            { id: 'office', label: 'Nhân viên Văn phòng' },
+                            { id: 'accounting', label: 'Kế toán – Doanh nghiệp' },
+                          ] as const
+                        ).map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => handleSelectRolePreset(r.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                              rolePreset === r.id
+                                ? 'bg-blue-600 text-white'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            {r.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {(rolePreset === 'student'
+                          ? [
+                              { label: 'Tính GPA 4.0', action: () => { setConverterTab('gpa'); setSection('converters'); } },
+                              { label: 'Tạo Slide thuyết trình', action: () => handleCreateDoc('ppt') },
+                              { label: 'Luận văn & Pomodoro', action: () => handleLaunchUnifiedTool('student_study') },
+                              { label: 'Hỏi đáp VinaChat', action: () => { setVinaBookTab('chat'); setSection('vinabook'); } },
+                            ]
+                          : rolePreset === 'accounting'
+                          ? [
+                              { label: 'Tỷ giá VCB Realtime', action: () => { setConverterTab('vcb_fx'); setSection('converters'); } },
+                              { label: 'Hóa đơn & VietQR', action: () => handleLaunchUnifiedTool('vina_invoice') },
+                              { label: 'Bảng kê VAT', action: () => handleLaunchUnifiedTool('vat_ledger') },
+                              { label: 'Tra cứu MST VN', action: () => { setVinaProTab('tax_lookup'); setSection('vinapro'); } },
+                            ]
+                          : [
+                              { label: 'Soạn Công văn NĐ 30', action: () => handleCreateDoc('word') },
+                              { label: 'Ký số & Dấu đỏ PDF', action: () => setSection('vinapdf') },
+                              { label: 'Thời tiết & Giờ TG', action: () => { setConverterTab('weather_clock'); setSection('converters'); } },
+                              { label: 'Sao lưu Google Riêng', action: () => { setVinaBookTab('backup'); setSection('vinabook'); } },
+                            ]
+                        ).map((qa) => (
+                          <button
+                            key={qa.label}
+                            type="button"
+                            onClick={qa.action}
+                            className="px-2.5 py-1 rounded-lg border border-blue-200/80 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/30 hover:bg-blue-100 text-[11px] font-semibold text-blue-700 dark:text-blue-300 transition-colors"
+                          >
+                            {qa.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {pinnedToolIds.length > 0 && (
+                      <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-100 dark:border-slate-800">
+                        <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 inline-flex items-center gap-1">
+                          <Star className="w-3 h-3 fill-current" />
+                          <span>Top {pinnedToolIds.length} Đã ghim:</span>
+                        </span>
+                        {pinnedToolIds.map((pid) => {
+                          const meta = ALL_UTILITIES.find((u) => u.id === pid);
+                          if (!meta) return null;
+                          return (
+                            <span
+                              key={pid}
+                              className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-lg bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-900 text-[11px] font-semibold text-slate-800 dark:text-slate-200"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleLaunchUnifiedTool(meta.id)}
+                                className="hover:text-blue-600 dark:hover:text-blue-400"
+                              >
+                                {meta.titleVi}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleShareDeepLink(
+                                    { section: 'utilities', tool: meta.id },
+                                    meta.titleVi
+                                  )
+                                }
+                                className="p-0.5 text-slate-400 hover:text-blue-600"
+                                title="Sao chép link tiện ích"
+                              >
+                                <Share2 className="w-2.5 h-2.5" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   </section>
 
                   {/* Interactive Showcase Display Deck — Symmetric 5-Column Single Row on Tablet/Desktop (Zero Orphan Gap) */}
@@ -5186,6 +5571,7 @@ function VinaOfficeApp() {
                   lang={lang}
                   user={user}
                   currentPlan={userProfile?.plan || 'student_free'}
+                  activeDriveTier={userProfile?.driveTier}
                   officeDocs={allDocs}
                   compact
                   onOpenFullDrive={() => setSection('vinadrive')}
@@ -5201,6 +5587,11 @@ function VinaOfficeApp() {
                   lang={lang}
                   onLaunchTool={handleLaunchUnifiedTool}
                   disabledToolIds={cmsConfig.disabledTools || []}
+                  pinnedToolIds={pinnedToolIds}
+                  onTogglePinTool={handleTogglePinUtility}
+                  onShareTool={(toolId, title) =>
+                    void handleShareDeepLink({ section: 'utilities', tool: toolId }, title)
+                  }
                 />
               )}
 
@@ -5934,6 +6325,33 @@ function VinaOfficeApp() {
       )}
 
       {sharedQuickModals}
+
+      <QuickStartTourModal
+        open={showQuickTour}
+        onFinish={() => {
+          markQuickTourDone();
+          setShowQuickTour(false);
+        }}
+      />
+
+      <LicenseRenewalModal
+        open={showRenewalModal || (licenseState.isExpired && !isAdmin)}
+        forceLock={licenseState.isExpired && !isAdmin}
+        license={licenseState}
+        user={user}
+        cmsConfig={cmsConfig}
+        officeDocs={allDocs}
+        onSignIn={() => void handleGoogleSignIn()}
+        onClose={() => setShowRenewalModal(false)}
+      />
+
+      {shareToast && (
+        <div className="fixed bottom-20 lg:bottom-6 right-5 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl border border-slate-700 flex items-center gap-2">
+          <Share2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span>{shareToast}</span>
+        </div>
+      )}
+
       <OfflineIndicator lang={lang} />
     </div>
   );

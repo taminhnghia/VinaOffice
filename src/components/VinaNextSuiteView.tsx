@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   FileSignature,
+  Link2,
   Palette,
   QrCode,
   Smartphone,
   Workflow,
+  X,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -34,6 +36,8 @@ interface VinaNextSuiteViewProps {
   onCreateWordDoc: (title: string, payload: WordPayload, folder?: string) => void;
   onCreateExcelDoc: (title: string, payload: ExcelPayload, folder?: string) => void;
   onUpdateDocPayload: (docId: string, nextPayload: WordPayload | ExcelPayload | PptPayload) => void;
+  onClose?: () => void;
+  onShareLink?: (tabId: VinaNextTabId) => void;
 }
 
 export const VinaNextSuiteView: React.FC<VinaNextSuiteViewProps> = ({
@@ -44,6 +48,8 @@ export const VinaNextSuiteView: React.FC<VinaNextSuiteViewProps> = ({
   onCreateWordDoc,
   onCreateExcelDoc,
   onUpdateDocPayload,
+  onClose,
+  onShareLink,
 }) => {
   const isVi = lang === 'vi';
   const [activeTab, setActiveTab] = useState<VinaNextTabId>(initialTab);
@@ -106,8 +112,31 @@ export const VinaNextSuiteView: React.FC<VinaNextSuiteViewProps> = ({
                 : '6 Enterprise Automation & AI Modules'}
             </h1>
           </div>
-          <div className="text-xs text-slate-500 tabular-nums">
-            {allDocs.length} {isVi ? 'tài liệu đang liên kết' : 'linked workspace documents'}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <span className="text-xs text-slate-500 tabular-nums">
+              {allDocs.length} {isVi ? 'tài liệu đang liên kết' : 'linked workspace documents'}
+            </span>
+            {onShareLink && (
+              <button
+                type="button"
+                onClick={() => onShareLink(activeTab)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+                title="Sao chép link công cụ này"
+              >
+                <Link2 className="w-3.5 h-3.5 text-blue-600" />
+                <span>{isVi ? 'Chia sẻ' : 'Share'}</span>
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Đóng' : 'Close'}</span>
+              </button>
+            )}
           </div>
         </div>
 

@@ -476,6 +476,7 @@ export interface SlideElement {
   color?: string;
   bg?: string;
   borderRadius?: number;
+  opacity?: number;
   shapeKind?: 'rect' | 'rounded' | 'circle';
   imageUrl?: string;
   tableData?: string[][];
@@ -628,6 +629,7 @@ export interface UserAccountProfile {
   photoURL?: string;
   preferredLang: AppLanguage;
   plan: SubscriptionPlanId;
+  driveTier?: CloudStorageTierId;
   planExpiresAt?: number; // epoch ms (0 or undefined = lifetime / free)
   expiryReminderDays?: number; // e.g., 7 days before expiry
   referralCode?: string;
@@ -815,6 +817,100 @@ export interface CloudFileItem {
   createdAt: number;
   updatedAt: number;
 }
+
+export type UserRolePreset = 'student' | 'office' | 'accounting';
+
+export type CloudPaymentOrderType = 'vinadrive_tier' | 'plan_renewal';
+export type CloudPaymentBillingCycle = 'monthly' | '3m' | '6m' | 'annual';
+export type CloudPaymentOrderStatus = 'pending' | 'approved' | 'rejected';
+
+export interface CloudPaymentOrder {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  orderType: CloudPaymentOrderType;
+  targetTierId: string;
+  targetLabel: string;
+  billingCycle: CloudPaymentBillingCycle;
+  amountVnd: number;
+  transferCode: string;
+  bankRef: string;
+  senderName: string;
+  phone: string;
+  receiptImageData: string;
+  note: string;
+  status: CloudPaymentOrderStatus;
+  adminNote: string;
+  reviewedBy: string;
+  reviewedAt: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type SocialPostCategory =
+  | 'general'
+  | 'template_share'
+  | 'qa_office'
+  | 'student_corner'
+  | 'announcement';
+
+export type SocialPostMediaType = 'none' | 'image' | 'video_link' | 'audio_link' | 'doc_link';
+
+export interface SocialPostItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  category: SocialPostCategory;
+  content: string;
+  mediaType: SocialPostMediaType;
+  mediaUrl: string;
+  mediaDataUrl: string;
+  mediaCaption: string;
+  likesCount: number;
+  likedByUids: string[];
+  commentsCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SocialCommentItem {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface VinaChatMessage {
+  id: string;
+  roomId: string;
+  roomType: 'community' | 'dm';
+  senderId: string;
+  senderName: string;
+  senderPhoto: string;
+  recipientId: string;
+  recipientName: string;
+  text: string;
+  mediaDataUrl: string;
+  sharedUrl: string;
+  createdAt: number;
+}
+
+export interface PersonalBackupItem {
+  id: string;
+  ownerId: string;
+  ownerEmail: string;
+  label: string;
+  docCount: number;
+  sizeBytes: number;
+  snapshotJson: string;
+  createdAt: number;
+}
+
 
 
 

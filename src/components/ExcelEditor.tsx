@@ -217,6 +217,8 @@ interface ExcelEditorProps {
   showAiPanel: boolean;
   onCloseAiPanel: () => void;
   onOpenVinaUltra?: (tab?: VinaUltraTabId) => void;
+  onClose?: () => void;
+  onShareLink?: () => void;
 }
 
 interface AiAnalysisResult {
@@ -264,8 +266,46 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   showAiPanel,
   onCloseAiPanel,
   onOpenVinaUltra,
+  onClose,
+  onShareLink,
 }) => {
   const [excelTab, setExcelTab] = useState<ExcelTab>('home');
+  const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinasheet_ribbon_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [autoCollapseRibbon, setAutoCollapseRibbon] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinasheet_ribbon_autocollapse') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleManualRibbonCollapse = () => {
+    setRibbonCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinasheet_ribbon_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+  const toggleAutoCollapseRibbon = () => {
+    setAutoCollapseRibbon((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinasheet_ribbon_autocollapse', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [anchorCell, setAnchorCell] = useState<string>('A1');
   const [focusCell, setFocusCell] = useState<string>('A1');
   const [isDraggingRange, setIsDraggingRange] = useState(false);
@@ -2499,18 +2539,21 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               { id: 'pro', vi: 'Nâng cao', en: 'Pro' },
             ] as const
           ).map((tab) => {
-            const active = excelTab === tab.id;
+            const active = excelTab === tab.id && !ribbonCollapsed;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => {
-                  if (excelTab === tab.id) setMobileToolsOpen((v) => !v);
+                  if (excelTab === tab.id && !ribbonCollapsed) setMobileToolsOpen((v) => !v);
                   else {
                     setExcelTab(tab.id);
                     setMobileToolsOpen(true);
+                    setRibbonCollapsed(false);
                   }
                 }}
+                onDoubleClick={toggleManualRibbonCollapse}
+                title={lang === 'vi' ? 'Bấm để mở tab · Nhấp đúp để thu gọn/hiện thanh công cụ' : 'Click to open · Double-click to collapse ribbon'}
                 className={`px-2.5 sm:px-3.5 py-2 text-[12.5px] border-b-2 transition-colors whitespace-nowrap ${
                   active
                     ? 'border-[#0f764a] text-[#0f764a] dark:border-emerald-400 dark:text-emerald-400 font-bold'
@@ -2524,20 +2567,20 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         </div>
 
         {/* Right Quick Action Strip (Always accessible, never crowds the 9 tabs) */}
-        <div className="flex items-center gap-1.5 pb-1 shrink-0">
+        <div className="flex items-center gap-1 pb-1 shrink-0">
           <button
             type="button"
             onClick={() => setMobileToolsOpen((v) => !v)}
-            className={`md:hidden flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
+            className={`md:hidden flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md border whitespace-nowrap ${
               mobileToolsOpen
                 ? 'bg-[#0f764a] text-white border-[#0f764a]'
                 : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200'
             }`}
           >
-            <span>{mobileToolsOpen ? (lang === 'vi' ? 'Ẩn thanh' : 'Hide') : (lang === 'vi' ? 'Thanh công cụ' : 'Toolbar')}</span>
+            <span>{mobileToolsOpen ? (lang === 'vi' ? 'Ẩn thanh' : 'Hide') : (lang === 'vi' ? 'Công cụ' : 'Tools')}</span>
           </button>
 
-          <label className="hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-300/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap">
+          <label className="hidden 2xl:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-300/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 cursor-pointer whitespace-nowrap">
             <Upload className="w-3.5 h-3.5 text-slate-500" />
             <span>{lang === 'vi' ? 'Nhập' : 'Import'}</span>
             <input type="file" accept=".xlsx,.xls,.csv,text/csv" onChange={handleImportWorkbook} className="hidden" />
@@ -2546,7 +2589,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           <button
             type="button"
             onClick={() => setBackstageTab('print')}
-            className="hidden lg:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-300/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 whitespace-nowrap"
+            className="hidden xl:flex items-center gap-1 px-2 py-1 text-xs font-medium rounded-md border border-slate-300/80 dark:border-slate-700 bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 whitespace-nowrap"
             title={lang === 'vi' ? 'Xem trước & In (Ctrl+P)' : 'Print Preview (Ctrl+P)'}
           >
             <Printer className="w-3.5 h-3.5 text-[#0f764a] dark:text-emerald-400" />
@@ -2556,17 +2599,68 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           <button
             type="button"
             onClick={exportXlsx}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white whitespace-nowrap transition-colors"
+            className="flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white whitespace-nowrap transition-colors"
             title={lang === 'vi' ? 'Tải xuống tệp bảng tính chuẩn .XLSX' : 'Export .XLSX'}
           >
             <Download className="w-3.5 h-3.5" />
             <span>.XLSX</span>
           </button>
+
+          <button
+            type="button"
+            onClick={toggleAutoCollapseRibbon}
+            title={lang === 'vi' ? 'Tự động thu gọn thanh công cụ khi nhập liệu vào ô tính' : 'Auto-collapse ribbon while typing in cells'}
+            className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap transition-colors ${
+              autoCollapseRibbon
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleManualRibbonCollapse}
+            title={ribbonCollapsed ? (lang === 'vi' ? 'Mở rộng Ribbon' : 'Show Ribbon') : (lang === 'vi' ? 'Thu gọn Ribbon' : 'Collapse Ribbon')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap transition-colors ${
+              ribbonCollapsed
+                ? 'bg-amber-400 text-slate-950 border-amber-500'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${ribbonCollapsed ? '' : 'rotate-180'}`} />
+            <span className="hidden xl:inline">{ribbonCollapsed ? (lang === 'vi' ? 'Hiện' : 'Show') : (lang === 'vi' ? 'Thu gọn' : 'Hide')}</span>
+          </button>
+
+          {onShareLink && (
+            <button
+              type="button"
+              onClick={onShareLink}
+              title={lang === 'vi' ? 'Sao chép đường dẫn chia sẻ VinaSheet' : 'Share VinaSheet link'}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 text-[11px] font-semibold whitespace-nowrap"
+            >
+              <Link2 className="w-3.5 h-3.5 shrink-0 text-[#0f764a]" />
+            </button>
+          )}
+
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              title={lang === 'vi' ? 'Đóng VinaSheet về Trang chủ' : 'Close VinaSheet'}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng' : 'Close'}</span>
+            </button>
+          )}
         </div>
       </div>
 
       {/* 1-Tap Contextual Quick Action Strip for VinaSheet */}
-      <div className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0">
+      <div className={`${ribbonCollapsed ? 'hidden' : 'flex'} items-center gap-1.5 px-2.5 sm:px-3.5 py-1 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0`}>
         <span className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 pr-1">
           {lang === 'vi' ? 'Thao tác nhanh:' : 'Quick:'}
         </span>
@@ -2646,7 +2740,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       </div>
 
       {/* Contextual Ribbon Controls (Cleanly organized by each of the 9 Menu Tabs) */}
-      <div className={`${mobileToolsOpen ? 'flex' : 'hidden md:flex'} flex-nowrap md:flex-wrap items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto md:overflow-visible no-scrollbar`}>
+      <div className={`${ribbonCollapsed ? 'hidden' : mobileToolsOpen ? 'flex' : 'hidden md:flex'} flex-nowrap items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto no-scrollbar`}>
         {/* 1. HOME / TRANG CHỦ */}
         {excelTab === 'home' && (
           <>
@@ -5174,7 +5268,13 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                               <input
                                 autoFocus
                                 value={activeSheet.cells[key] ?? ''}
-                                onChange={(e) => setCellRaw(key, e.target.value)}
+                                onFocus={() => {
+                                  if (autoCollapseRibbon && !ribbonCollapsed) setRibbonCollapsed(true);
+                                }}
+                                onChange={(e) => {
+                                  if (autoCollapseRibbon && !ribbonCollapsed) setRibbonCollapsed(true);
+                                  setCellRaw(key, e.target.value);
+                                }}
                                 onBlur={() => setEditingCell(null)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {

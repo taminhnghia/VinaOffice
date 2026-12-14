@@ -12,11 +12,14 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Focus,
   GitBranch,
   Grid2x2,
   Hash,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
+  Link2,
   List,
   Loader2,
   Maximize2,
@@ -91,6 +94,8 @@ interface PowerPointEditorProps {
   showAiPanel: boolean;
   onCloseAiPanel: () => void;
   onOpenVinaUltra?: (tab?: VinaUltraTabId) => void;
+  onClose?: () => void;
+  onShareLink?: () => void;
 }
 
 const THEMES: Record<
@@ -167,6 +172,8 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   showAiPanel,
   onCloseAiPanel,
   onOpenVinaUltra,
+  onClose,
+  onShareLink,
 }) => {
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
   const [presenting, setPresenting] = useState(false);
@@ -196,7 +203,44 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [activeRibbonTab, setActiveRibbonTab] = useState<
     'home' | 'insert' | 'design' | 'transitions' | 'animations' | 'slideshow' | 'view_ai'
   >('home');
-  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinaslide_ribbon_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [autoCollapseRibbon, setAutoCollapseRibbon] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinaslide_ribbon_autocollapse') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showLayoutPicker, setShowLayoutPicker] = useState(false);
+
+  const toggleManualRibbonCollapse = () => {
+    setRibbonCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinaslide_ribbon_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+  const toggleAutoCollapseRibbon = () => {
+    setAutoCollapseRibbon((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('vinaslide_ribbon_autocollapse', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [dragging, setDragging] = useState<{
     id: string;
     startX: number;
@@ -264,6 +308,9 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       } else if (k === 'p') {
         e.preventDefault();
         setBackstageTab('print');
+      } else if (k === 'd' && !isForm) {
+        e.preventDefault();
+        duplicateSelectedElement();
       }
     };
     window.addEventListener('keydown', onGlobalKey);
@@ -967,6 +1014,117 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     }
   };
 
+  const duplicateSelectedElement = () => {
+    if (!activeSlide || !selectedElId) return;
+    const target = activeSlide.elements.find((e) => e.id === selectedElId);
+    if (!target) return;
+    const copyId = `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const cloned: SlideElement = {
+      ...target,
+      id: copyId,
+      x: Math.min(82, target.x + 3),
+      y: Math.min(80, target.y + 4),
+    };
+    const nextSlides = slides.map((s, i) =>
+      i === activeIdx ? { ...s, elements: [...s.elements, cloned] } : s
+    );
+    commitChange({ ...payload, slides: nextSlides });
+    setSelectedElId(copyId);
+  };
+
+  const reorderSelectedElement = (direction: 'front' | 'back') => {
+    if (!activeSlide || !selectedElId) return;
+    const idx = activeSlide.elements.findIndex((e) => e.id === selectedElId);
+    if (idx === -1) return;
+    const arr = [...activeSlide.elements];
+    const [item] = arr.splice(idx, 1);
+    if (direction === 'front') arr.push(item);
+    else arr.unshift(item);
+    const nextSlides = slides.map((s, i) =>
+      i === activeIdx ? { ...s, elements: arr } : s
+    );
+    commitChange({ ...payload, slides: nextSlides });
+  };
+
+  const addSlideFromPreset = (preset: 'title' | 'content' | 'two_col' | 'kpi3' | 'quote' | 'process3' | 'blank') => {
+    const uid = () => `el_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    let layout: SlideItem['layout'] = 'bullets';
+    let slideTitle = 'Trang trình bày mới';
+    let elements: SlideElement[] = [];
+
+    if (preset === 'title') {
+      layout = 'title';
+      slideTitle = 'Trang bìa thuyết trình';
+      elements = [
+        { id: uid(), type: 'shape', x: 6, y: 18, w: 10, h: 2, content: '', bg: theme.accent, borderRadius: 4 },
+        { id: uid(), type: 'heading', x: 6, y: 24, w: 88, h: 20, content: 'TIÊU ĐỀ BÀI THUYẾT TRÌNH', fontSize: 38, bold: true, align: 'left' },
+        { id: uid(), type: 'text', x: 6, y: 48, w: 72, h: 14, content: 'Phụ đề ngắn gọn · Báo cáo tổng kết & Đề xuất chiến lược 2026', fontSize: 18, align: 'left' },
+        { id: uid(), type: 'text', x: 6, y: 74, w: 50, h: 10, content: 'Người trình bày: Nhóm Dự án · VinaOffice AI', fontSize: 13, align: 'left' },
+      ];
+    } else if (preset === 'two_col') {
+      layout = 'two-column';
+      slideTitle = 'So sánh 2 phương án';
+      elements = [
+        { id: uid(), type: 'heading', x: 6, y: 7, w: 88, h: 12, content: 'So sánh 2 Phương án Triển khai', fontSize: 28, bold: true },
+        { id: uid(), type: 'shape', x: 6, y: 24, w: 42, h: 64, content: '', bg: '#eff6ff', borderRadius: 12 },
+        { id: uid(), type: 'bullets', x: 8, y: 27, w: 38, h: 58, content: '• Phương án A — Tối ưu tốc độ\n• Triển khai ngay trong 2 tuần\n• Chi phí khởi điểm thấp\n• Phù hợp nhóm 5–20 người', fontSize: 15 },
+        { id: uid(), type: 'shape', x: 52, y: 24, w: 42, h: 64, content: '', bg: '#ecfdf5', borderRadius: 12 },
+        { id: uid(), type: 'bullets', x: 54, y: 27, w: 38, h: 58, content: '• Phương án B — Mở rộng toàn diện\n• Tự động hóa & Báo cáo thời gian thực\n• Tích hợp kho lưu trữ Cloud\n• Phù hợp quy mô Doanh nghiệp', fontSize: 15 },
+      ];
+    } else if (preset === 'kpi3') {
+      layout = 'kpi';
+      slideTitle = '3 Chỉ số KPI Nổi bật';
+      elements = [
+        { id: uid(), type: 'heading', x: 6, y: 8, w: 88, h: 12, content: 'Kết quả Kinh doanh & KPI Quý', fontSize: 28, bold: true },
+        { id: uid(), type: 'kpi', x: 6, y: 28, w: 27, h: 36, content: '+42,8%', subContent: 'Tăng trưởng Doanh thu', bg: '#1e3a8a', color: '#ffffff', borderRadius: 12 },
+        { id: uid(), type: 'kpi', x: 36.5, y: 28, w: 27, h: 36, content: '12.450', subContent: 'Khách hàng Hoạt động', bg: '#065f46', color: '#ffffff', borderRadius: 12 },
+        { id: uid(), type: 'kpi', x: 67, y: 28, w: 27, h: 36, content: '98,4%', subContent: 'Mức độ Hài lòng (CSAT)', bg: '#9a3412', color: '#ffffff', borderRadius: 12 },
+        { id: uid(), type: 'text', x: 6, y: 72, w: 88, h: 14, content: 'Nhận định: Tất cả 3 chỉ tiêu trọng tâm đều vượt kế hoạch đề ra từ 12% – 18%.', fontSize: 15 },
+      ];
+    } else if (preset === 'quote') {
+      layout = 'quote';
+      slideTitle = 'Trích dẫn & Thông điệp';
+      elements = [
+        { id: uid(), type: 'shape', x: 8, y: 22, w: 1.5, h: 48, content: '', bg: theme.accent, borderRadius: 4 },
+        { id: uid(), type: 'heading', x: 13, y: 24, w: 78, h: 34, content: '“Đơn giản hóa quy trình làm việc là cách nhanh nhất để nhân đôi hiệu suất của cả đội ngũ.”', fontSize: 28, bold: true, align: 'left' },
+        { id: uid(), type: 'text', x: 13, y: 62, w: 60, h: 10, content: '— Ban Lãnh đạo Dự án · Định hướng 2026', fontSize: 15, align: 'left' },
+      ];
+    } else if (preset === 'process3') {
+      layout = 'bullets';
+      slideTitle = 'Lộ trình 3 Bước';
+      elements = [
+        { id: uid(), type: 'heading', x: 6, y: 8, w: 88, h: 12, content: 'Lộ trình Triển khai 3 Giai đoạn', fontSize: 28, bold: true },
+        { id: uid(), type: 'kpi', x: 6, y: 28, w: 27, h: 52, content: '01', subContent: 'Khảo sát & Chuẩn hóa biểu mẫu tuần 1–2', bg: '#1d4ed8', color: '#ffffff', borderRadius: 14 },
+        { id: uid(), type: 'kpi', x: 36.5, y: 28, w: 27, h: 52, content: '02', subContent: 'Triển khai thử nghiệm & Đào tạo đội ngũ', bg: '#0f766e', color: '#ffffff', borderRadius: 14 },
+        { id: uid(), type: 'kpi', x: 67, y: 28, w: 27, h: 52, content: '03', subContent: 'Vận hành chính thức & Đo lường KPI', bg: '#b45309', color: '#ffffff', borderRadius: 14 },
+      ];
+    } else if (preset === 'blank') {
+      layout = 'blank';
+      slideTitle = 'Trang trắng';
+      elements = [];
+    } else {
+      layout = 'bullets';
+      slideTitle = 'Nội dung & Ý chính';
+      elements = [
+        { id: uid(), type: 'heading', x: 6, y: 8, w: 88, h: 12, content: 'Nội dung trọng tâm & Đề xuất', fontSize: 28, bold: true },
+        { id: uid(), type: 'bullets', x: 6, y: 25, w: 88, h: 62, content: '• Điểm nhấn 1: Tóm tắt bối cảnh và mục tiêu cần đạt\n• Điểm nhấn 2: Giải pháp thực thi và phân bổ nguồn lực\n• Điểm nhấn 3: Các mốc thời gian quan trọng & rủi ro cần kiểm soát', fontSize: 18 },
+      ];
+    }
+
+    const newSlide: SlideItem = {
+      id: `slide_${Date.now()}`,
+      title: slideTitle,
+      layout,
+      speakerNotes: '',
+      elements,
+    };
+    const nextSlides = [...slides];
+    nextSlides.splice(activeIdx + 1, 0, newSlide);
+    commitChange({ ...payload, slides: nextSlides, activeSlideIndex: activeIdx + 1 });
+    setSelectedElId(null);
+    setShowLayoutPicker(false);
+  };
+
   const selectedEl = activeSlide?.elements.find((e) => e.id === selectedElId) || null;
 
   const renderSlideElement = (el: SlideElement, interactive: boolean) => {
@@ -976,6 +1134,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       top: `${el.y}%`,
       width: `${el.w}%`,
       height: `${el.h}%`,
+      opacity: typeof el.opacity === 'number' ? Math.max(0.15, Math.min(1, el.opacity)) : 1,
     };
 
     const commonProps = interactive
@@ -983,6 +1142,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           onPointerDown: (e: React.PointerEvent) => {
             if ((e.target as HTMLElement).tagName === 'TEXTAREA' || (e.target as HTMLElement).tagName === 'INPUT') {
               setSelectedElId(el.id);
+              if (autoCollapseRibbon && !ribbonCollapsed) setRibbonCollapsed(true);
               return;
             }
             e.stopPropagation();
@@ -1365,12 +1525,51 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setRibbonCollapsed((c) => !c)}
-              className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500"
+              onClick={toggleAutoCollapseRibbon}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap ${
+                autoCollapseRibbon
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
+              title={lang === 'vi' ? 'Tự động thu gọn Ribbon khi gõ nội dung trên Slide' : 'Auto-collapse ribbon while typing'}
+            >
+              <Focus className="w-3.5 h-3.5" />
+              <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleManualRibbonCollapse}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap ${
+                ribbonCollapsed
+                  ? 'bg-amber-400 text-slate-950 border-amber-500'
+                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}
               title={ribbonCollapsed ? 'Mở rộng thanh công cụ' : 'Thu gọn thanh công cụ'}
             >
               {ribbonCollapsed ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowUp className="w-3.5 h-3.5" />}
+              <span className="hidden xl:inline">{ribbonCollapsed ? (lang === 'vi' ? 'Hiện' : 'Show') : (lang === 'vi' ? 'Thu gọn' : 'Hide')}</span>
             </button>
+            {onShareLink && (
+              <button
+                type="button"
+                onClick={onShareLink}
+                className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300"
+                title={lang === 'vi' ? 'Sao chép đường dẫn chia sẻ VinaSlide' : 'Copy share link'}
+              >
+                <Link2 className="w-3.5 h-3.5 text-[#B7472A]" />
+              </button>
+            )}
+            {onClose && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold whitespace-nowrap"
+                title={lang === 'vi' ? 'Đóng VinaSlide về Trang chủ' : 'Close VinaSlide'}
+              >
+                <X className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng' : 'Close'}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1389,6 +1588,19 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                     >
                       <Plus className="w-4 h-4" />
                       <span>{t(lang, 'pptAddSlide')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowLayoutPicker((v) => !v)}
+                      className={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border ${
+                        showLayoutPicker
+                          ? 'bg-[#C2410C] text-white border-[#C2410C]'
+                          : 'border-orange-200 dark:border-orange-900 bg-white dark:bg-slate-800 text-orange-700 dark:text-orange-300 hover:bg-orange-50'
+                      }`}
+                      title={lang === 'vi' ? 'Thêm Slide từ 7 Bố cục chuẩn (Trang bìa, So sánh 2 cột, 3 KPI, Quy trình...)' : 'Insert Slide from Layout Presets'}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Mẫu Bố cục' : 'Layouts'}</span>
                     </button>
                     <button
                       type="button"
@@ -1999,6 +2211,40 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             )}
           </div>
         )}
+        {showLayoutPicker && !ribbonCollapsed && (
+          <div className="flex items-center gap-2 px-3 py-2 bg-orange-50/70 dark:bg-slate-950 border-t border-orange-200/70 dark:border-slate-800 overflow-x-auto no-scrollbar">
+            <span className="text-[11px] font-bold text-[#B7472A] dark:text-orange-400 whitespace-nowrap shrink-0">
+              {lang === 'vi' ? 'Thêm nhanh Slide theo Bố cục 1 chạm:' : '1-Click Slide Layouts:'}
+            </span>
+            {(
+              [
+                { id: 'title', vi: 'Trang bìa', en: 'Title Cover' },
+                { id: 'content', vi: 'Tiêu đề & Ý chính', en: 'Title & Bullets' },
+                { id: 'two_col', vi: 'So sánh 2 cột', en: '2-Column Compare' },
+                { id: 'kpi3', vi: '3 Thẻ KPI', en: '3 KPI Cards' },
+                { id: 'process3', vi: 'Quy trình 3 bước', en: '3-Step Roadmap' },
+                { id: 'quote', vi: 'Trích dẫn nổi bật', en: 'Highlight Quote' },
+                { id: 'blank', vi: 'Trang trắng', en: 'Blank Slide' },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => addSlideFromPreset(preset.id)}
+                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 hover:border-[#C2410C] hover:bg-orange-100/60 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0 transition-colors"
+              >
+                + {lang === 'vi' ? preset.vi : preset.en}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setShowLayoutPicker(false)}
+              className="ml-auto p-1 rounded hover:bg-orange-100 dark:hover:bg-slate-800 text-slate-500"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Selected Element Property Bar */}
@@ -2119,6 +2365,57 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 className="w-10 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs"
               />
             )}
+          </div>
+          <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200 dark:border-slate-700">
+            <label className="flex items-center gap-1 text-slate-500" title="Độ mờ (Opacity)">
+              <span>{lang === 'vi' ? 'Mờ' : 'Op'}</span>
+              <input
+                type="range"
+                min={20}
+                max={100}
+                value={Math.round((selectedEl.opacity ?? 1) * 100)}
+                onChange={(e) => updateElement(selectedEl.id, { opacity: Number(e.target.value) / 100 })}
+                className="w-14 accent-orange-600"
+              />
+            </label>
+            {(selectedEl.type === 'shape' || selectedEl.type === 'kpi' || selectedEl.type === 'image') && (
+              <label className="flex items-center gap-1 text-slate-500" title="Bo góc (px)">
+                <span>{lang === 'vi' ? 'Bo' : 'R'}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={48}
+                  value={selectedEl.borderRadius ?? 8}
+                  onChange={(e) => updateElement(selectedEl.id, { borderRadius: Math.max(0, Math.min(48, Number(e.target.value) || 0)) })}
+                  className="w-11 px-1 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              onClick={() => reorderSelectedElement('front')}
+              className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              title="Đưa lên lớp trên cùng"
+            >
+              {lang === 'vi' ? 'Lên trên' : 'Front'}
+            </button>
+            <button
+              type="button"
+              onClick={() => reorderSelectedElement('back')}
+              className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+              title="Đưa xuống lớp dưới cùng"
+            >
+              {lang === 'vi' ? 'Xuống dưới' : 'Back'}
+            </button>
+            <button
+              type="button"
+              onClick={duplicateSelectedElement}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border border-orange-200 dark:border-orange-800 hover:bg-orange-100 font-semibold"
+              title="Nhân bản đối tượng (Ctrl+D)"
+            >
+              <Copy className="w-3 h-3" />
+              <span>{lang === 'vi' ? 'Nhân bản' : 'Dup'}</span>
+            </button>
           </div>
           <button
             type="button"

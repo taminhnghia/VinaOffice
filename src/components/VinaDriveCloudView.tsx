@@ -4,6 +4,7 @@ import {
   Archive,
   Check,
   CheckCircle2,
+  Clock,
   Cloud,
   CloudUpload,
   Copy,
@@ -24,9 +25,11 @@ import {
   RotateCcw,
   Search,
   Share2,
+  ShieldAlert,
   ShieldCheck,
   Star,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import type {
@@ -34,13 +37,16 @@ import type {
   CloudFileCategory,
   CloudFileItem,
   CloudFileShareMode,
+  CloudPaymentOrder,
   CloudStorageTierId,
   OfficeDocument,
 } from '../types';
 import {
   createCloudFile,
+  createCloudPaymentOrder,
   deleteCloudFile,
   subscribeCloudFiles,
+  subscribeUserPaymentOrders,
   updateCloudFile,
 } from '../services/officeStore';
 import { formatFriendlyCloudError } from '../firebase';
@@ -178,7 +184,45 @@ export const VINADRIVE_STORAGE_TIERS: CloudStorageTierSpec[] = [
 ];
 
 const LOCAL_CLOUD_KEY = 'vinaoffice_vinadrive_local_v1';
-const TIER_PREF_KEY = 'vinaoffice_vinadrive_tier_v1';
+
+async function compressReceiptImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không thể đọc ảnh biên lai.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Định dạng ảnh biên lai không hợp lệ.'));
+      img.onload = () => {
+        const maxDim = 960;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const ratio = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result || '').slice(0, 380_000));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        let quality = 0.78;
+        let out = canvas.toDataURL('image/jpeg', quality);
+        while (out.length > 350_000 && quality > 0.35) {
+          quality -= 0.1;
+          out = canvas.toDataURL('image/jpeg', quality);
+        }
+        resolve(out);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const DEFAULT_FOLDERS = [
   'Tài liệu chung',
@@ -241,11 +285,14 @@ interface VinaDriveCloudViewProps {
   lang: AppLanguage;
   user: User | null;
   currentPlan?: string;
+  activeDriveTier?: CloudStorageTierId;
   officeDocs: OfficeDocument[];
   compact?: boolean;
   onOpenFullDrive?: () => void;
   onOpenOfficeDoc?: (docId: string) => void;
   onSignIn?: () => void;
+  onClose?: () => void;
+  onShareLink?: () => void;
   onSubmitUpgradeTicket?: (
     subject: string,
     message: string,
@@ -257,11 +304,14 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
   lang,
   user,
   currentPlan = 'student_free',
+  activeDriveTier,
   officeDocs,
   compact = false,
   onOpenFullDrive,
   onOpenOfficeDoc,
   onSignIn,
+  onClose,
+  onShareLink,
   onSubmitUpgradeTicket,
 }) => {
   const isVi = lang === 'vi';
@@ -277,19 +327,19 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     }
     return [];
   });
-  const [selectedTierId, setSelectedTierId] = useState<CloudStorageTierId>(() => {
-    try {
-      const saved = localStorage.getItem(TIER_PREF_KEY) as CloudStorageTierId | null;
-      if (saved && VINADRIVE_STORAGE_TIERS.some((t) => t.id === saved)) return saved;
-    } catch {
-      // ignore
+
+  // Security: Active storage tier comes strictly from server-verified profile/plan (never client self-activation)
+  const selectedTierId = useMemo<CloudStorageTierId>(() => {
+    if (activeDriveTier && VINADRIVE_STORAGE_TIERS.some((t) => t.id === activeDriveTier)) {
+      return activeDriveTier;
     }
     if (currentPlan === 'enterprise') return 'vn_5tb';
     if (currentPlan === 'pro' || currentPlan === 'sme') return 'vn_200gb';
     if (currentPlan === 'basic') return 'vn_50gb';
     return 'free_5gb';
-  });
+  }, [activeDriveTier, currentPlan]);
 
+  const [paymentOrders, setPaymentOrders] = useState<CloudPaymentOrder[]>([]);
   const [viewMode, setViewMode] = useState<'drive' | 'pricing'>('drive');
   const [activeNav, setActiveNav] = useState<'all' | 'starred' | 'shared' | 'trash' | string>('all');
   const [customFolders, setCustomFolders] = useState<string[]>(DEFAULT_FOLDERS);
@@ -306,13 +356,21 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
   const [sharePinDraft, setSharePinDraft] = useState('');
   const [copiedId, setCopiedId] = useState('');
 
-  // VietQR Upgrade Checkout Modal
+  // VietQR Upgrade Verification Modal (requires Admin CMS approval)
   const [checkoutTier, setCheckoutTier] = useState<CloudStorageTierSpec | null>(null);
   const [checkoutQrUrl, setCheckoutQrUrl] = useState('');
+  const [checkoutTransferCode, setCheckoutTransferCode] = useState('');
+  const [senderName, setSenderName] = useState('');
+  const [senderPhone, setSenderPhone] = useState('');
+  const [bankRef, setBankRef] = useState('');
+  const [transferNote, setTransferNote] = useState('');
+  const [receiptImageData, setReceiptImageData] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
   const [checkoutSubmitted, setCheckoutSubmitted] = useState(false);
   const [checkoutSubmitting, setCheckoutSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const receiptInputRef = useRef<HTMLInputElement | null>(null);
 
   const notify = (msg: string) => {
     setStatusToast(msg);
@@ -339,6 +397,33 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     return () => unsub();
   }, [user, lang]);
 
+  // Subscribe to user's VietQR payment verification orders
+  useEffect(() => {
+    if (!user) {
+      setPaymentOrders([]);
+      return;
+    }
+    const unsub = subscribeUserPaymentOrders(
+      user.uid,
+      (orders) => setPaymentOrders(orders),
+      () => {}
+    );
+    return () => unsub();
+  }, [user]);
+
+  // Reset verification form whenever opening a checkout tier
+  useEffect(() => {
+    if (!checkoutTier) return;
+    const code = `VD-${checkoutTier.quotaGb}G-${Date.now().toString(36).toUpperCase().slice(-5)}`;
+    setCheckoutTransferCode(code);
+    setSenderName(user?.displayName || user?.email?.split('@')[0] || '');
+    setBankRef('');
+    setTransferNote('');
+    setReceiptImageData('');
+    setCheckoutError('');
+    setCheckoutSubmitted(false);
+  }, [checkoutTier, user]);
+
   // Persist local guest drive files
   useEffect(() => {
     if (user) return;
@@ -349,7 +434,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     }
   }, [cloudFiles, user]);
 
-  // Generate offline EMVCo VietQR when user clicks Upgrade on a Vietnam cheap storage tier
+  // Generate offline EMVCo VietQR with unique transferCode for Admin reconciliation
   useEffect(() => {
     let active = true;
     if (!checkoutTier || checkoutTier.monthlyVnd <= 0) {
@@ -358,8 +443,8 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     }
     const amount =
       billingCycle === 'annual' ? checkoutTier.annualMonthlyVnd * 12 : checkoutTier.monthlyVnd;
-    const memo = `VINADRIVE ${checkoutTier.quotaGb}GB ${billingCycle === 'annual' ? '12T' : '1T'} ${
-      user?.email?.split('@')[0] || 'USER'
+    const memo = `${checkoutTransferCode || `VD${checkoutTier.quotaGb}G`} ${
+      billingCycle === 'annual' ? '12T' : '1T'
     }`;
     const payload = buildVietQrPayload({
       bankBin: '970422', // MB Bank Napas 247
@@ -373,7 +458,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     return () => {
       active = false;
     };
-  }, [checkoutTier, billingCycle, user]);
+  }, [checkoutTier, billingCycle, checkoutTransferCode]);
 
   const activeTier = useMemo(
     () => VINADRIVE_STORAGE_TIERS.find((t) => t.id === selectedTierId) || VINADRIVE_STORAGE_TIERS[0],
@@ -698,38 +783,340 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     notify(isVi ? 'Đã sao chép liên kết chia sẻ VinaDrive!' : 'Share link copied!');
   };
 
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressReceiptImage(file);
+      setReceiptImageData(compressed);
+      setCheckoutError('');
+    } catch (err) {
+      setCheckoutError(err instanceof Error ? err.message : 'Không thể nén ảnh biên lai.');
+    }
+    e.target.value = '';
+  };
+
   const handleConfirmTierUpgrade = async () => {
     if (!checkoutTier) return;
+    if (!user) {
+      setCheckoutError(
+        isVi
+          ? 'Vui lòng đăng nhập tài khoản Google trước khi gửi xác thực chuyển khoản VietQR.'
+          : 'Please sign in with Google before submitting VietQR verification.'
+      );
+      return;
+    }
+    if (!senderName.trim()) {
+      setCheckoutError(
+        isVi
+          ? 'Vui lòng nhập Họ tên người chuyển khoản để Admin CMS đối soát.'
+          : 'Please enter the sender full name for verification.'
+      );
+      return;
+    }
+    if (!bankRef.trim() && !receiptImageData) {
+      setCheckoutError(
+        isVi
+          ? 'Vui lòng nhập Mã giao dịch ngân hàng hoặc tải lên ảnh biên lai chuyển khoản.'
+          : 'Please provide a bank transaction reference or upload a receipt screenshot.'
+      );
+      return;
+    }
+
+    setCheckoutError('');
     setCheckoutSubmitting(true);
     const totalAmount =
       billingCycle === 'annual' ? checkoutTier.annualMonthlyVnd * 12 : checkoutTier.monthlyVnd;
+    const code = checkoutTransferCode.trim() || `VD-${checkoutTier.quotaGb}G`;
     try {
+      await createCloudPaymentOrder(user, {
+        orderType: 'vinadrive_tier',
+        targetTierId: checkoutTier.id,
+        targetLabel: `${checkoutTier.nameVi} (${
+          checkoutTier.quotaGb >= 1024 ? `${checkoutTier.quotaGb / 1024} TB` : `${checkoutTier.quotaGb} GB`
+        })`,
+        billingCycle,
+        amountVnd: totalAmount,
+        transferCode: code,
+        bankRef: bankRef.trim(),
+        senderName: senderName.trim(),
+        phone: senderPhone.trim(),
+        receiptImageData,
+        note: transferNote.trim(),
+      });
       if (onSubmitUpgradeTicket) {
         await onSubmitUpgradeTicket(
-          `Nâng cấp VinaDrive Cloud — ${checkoutTier.nameVi} (${billingCycle === 'annual' ? '12 tháng' : '1 tháng'})`,
-          `Yêu cầu kích hoạt gói lưu trữ đám mây ${checkoutTier.nameVi} (${checkoutTier.quotaGb} GB) — Tổng thanh toán VietQR: ${totalAmount.toLocaleString(
+          `[Chờ duyệt QR] VinaDrive ${checkoutTier.nameVi} · Mã ${code}`,
+          `Người chuyển: ${senderName.trim()} (${senderPhone.trim() || 'chưa nhập SĐT'})\nSố tiền: ${totalAmount.toLocaleString(
             'vi-VN'
-          )} ₫ (${billingCycle === 'annual' ? 'Chu kỳ năm' : 'Chu kỳ tháng'}).`,
+          )} ₫ (${billingCycle === 'annual' ? '12 tháng' : '1 tháng'})\nMã giao dịch NH: ${
+            bankRef.trim() || '(Đính kèm ảnh biên lai)'
+          }\nGhi chú: ${transferNote.trim() || 'Không có'}. Đang chờ Admin CMS đối soát và duyệt kích hoạt.`,
           'high'
-        );
-      }
-      setSelectedTierId(checkoutTier.id);
-      try {
-        localStorage.setItem(TIER_PREF_KEY, checkoutTier.id);
-      } catch {
-        // ignore
+        ).catch(() => {});
       }
       setCheckoutSubmitted(true);
       notify(
         isVi
-          ? `Đã ghi nhận đơn nâng cấp ${checkoutTier.nameVi}! Hệ thống đã kích hoạt dung lượng dùng ngay.`
-          : `Upgrade order for ${checkoutTier.nameEn} recorded!`
+          ? `Đã gửi yêu cầu xác thực mã ${code}! Dung lượng ${checkoutTier.nameVi} sẽ kích hoạt ngay sau khi Admin CMS duyệt.`
+          : `Verification submitted (${code}). Quota activates once Admin approves.`
       );
     } catch (err) {
-      notify(formatFriendlyCloudError(err, lang));
+      setCheckoutError(formatFriendlyCloudError(err, lang));
     } finally {
       setCheckoutSubmitting(false);
     }
+  };
+
+  const renderVietQrVerificationModal = () => {
+    if (!checkoutTier) return null;
+    const totalVnd =
+      billingCycle === 'annual' ? checkoutTier.annualMonthlyVnd * 12 : checkoutTier.monthlyVnd;
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        onClick={() => setCheckoutTier(null)}
+      >
+        <div
+          className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-emerald-600" />
+                <span>
+                  {isVi
+                    ? `Thanh toán VietQR & Gửi xác thực · ${checkoutTier.nameVi}`
+                    : `VietQR Verification · ${checkoutTier.nameEn}`}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {checkoutTier.quotaGb >= 1024 ? `${checkoutTier.quotaGb / 1024} TB` : `${checkoutTier.quotaGb} GB`} ·{' '}
+                {isVi
+                  ? 'Bắt buộc gửi xác thực để Admin CMS đối soát & duyệt kích hoạt thủ công'
+                  : 'Requires transfer verification & manual Admin CMS approval'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCheckoutTier(null)}
+              className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setBillingCycle('monthly')}
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-md ${
+                billingCycle === 'monthly'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              {isVi ? 'Thanh toán 1 tháng' : 'Monthly'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setBillingCycle('annual')}
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-md ${
+                billingCycle === 'annual'
+                  ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                  : 'text-slate-500'
+              }`}
+            >
+              {isVi ? 'Trả theo năm (-20%)' : 'Annual (-20%)'}
+            </button>
+          </div>
+
+          {checkoutQrUrl && (
+            <div className="flex flex-col sm:flex-row items-center gap-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <img
+                src={checkoutQrUrl}
+                alt="VietQR VinaDrive Cloud"
+                className="w-36 h-36 rounded-lg bg-white p-1.5 shadow-xs shrink-0"
+              />
+              <div className="text-xs space-y-1.5 flex-1">
+                <div className="text-lg font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {totalVnd.toLocaleString('vi-VN')} ₫
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Ngân hàng: <strong>MB Bank (Napas 247)</strong>
+                </div>
+                <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                  Số TK: <strong className="font-mono">0988686868</strong> · Công ty CP VinaOffice VN
+                </div>
+                <div className="flex items-center gap-1.5 pt-1">
+                  <span className="text-[11px] text-slate-500">Nội dung CK:</span>
+                  <code className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 font-bold text-[11px]">
+                    {checkoutTransferCode}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(checkoutTransferCode).catch(() => {});
+                      notify(isVi ? 'Đã sao chép mã chuyển khoản!' : 'Transfer code copied!');
+                    }}
+                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
+                    title="Sao chép mã"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!user ? (
+            <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+              <div className="font-semibold flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>
+                  {isVi
+                    ? 'Cần đăng nhập Google để gắn đơn xác thực VietQR vào tài khoản của bạn'
+                    : 'Sign in with Google to link your VietQR order'}
+                </span>
+              </div>
+              {onSignIn && (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                >
+                  {isVi ? 'Đăng nhập Google ngay' : 'Sign in with Google'}
+                </button>
+              )}
+            </div>
+          ) : checkoutSubmitted ? (
+            <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs space-y-1.5">
+              <div className="font-bold flex items-center gap-1.5">
+                <Clock className="w-4 h-4 shrink-0 text-amber-600" />
+                <span>
+                  {isVi
+                    ? `Đã gửi xác thực giao dịch (${checkoutTransferCode}) — Đang chờ Admin CMS duyệt`
+                    : `Verification submitted (${checkoutTransferCode}) — Pending Admin review`}
+                </span>
+              </div>
+              <p className="text-[11px] opacity-90">
+                {isVi
+                  ? 'Hệ thống đã lưu biên lai & mã bút toán lên cổng Admin CMS. Ngay khi quản trị viên đối soát và nhấn Duyệt, dung lượng VinaDrive mới sẽ tự động cập nhật trên tài khoản của bạn.'
+                  : 'Your transfer proof is queued in Admin CMS. Storage upgrades automatically once approved.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {isVi ? 'Họ tên chủ TK chuyển *' : 'Sender Full Name *'}
+                  </label>
+                  <input
+                    value={senderName}
+                    onChange={(e) => setSenderName(e.target.value)}
+                    placeholder="VD: Nguyễn Văn A"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {isVi ? 'Số điện thoại / Zalo' : 'Phone / Zalo'}
+                  </label>
+                  <input
+                    value={senderPhone}
+                    onChange={(e) => setSenderPhone(e.target.value)}
+                    placeholder="09xx xxx xxx"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {isVi
+                    ? 'Mã giao dịch / Số bút toán ngân hàng (hoặc đính ảnh biên lai bên dưới) *'
+                    : 'Bank Transaction Reference *'}
+                </label>
+                <input
+                  value={bankRef}
+                  onChange={(e) => setBankRef(e.target.value)}
+                  placeholder="VD: FT2634819283 hoặc 4 số cuối giao dịch"
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={receiptInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => void handleReceiptUpload(e)}
+                />
+                <button
+                  type="button"
+                  onClick={() => receiptInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  <Upload className="w-3.5 h-3.5 text-blue-600" />
+                  <span>
+                    {receiptImageData
+                      ? isVi
+                        ? 'Đã đính ảnh biên lai · Chọn ảnh khác'
+                        : 'Receipt attached · Change'
+                      : isVi
+                      ? 'Đính kèm ảnh chụp biên lai CK'
+                      : 'Attach Transfer Receipt'}
+                  </span>
+                </button>
+                {receiptImageData && (
+                  <img
+                    src={receiptImageData}
+                    alt="Biên lai CK"
+                    className="w-10 h-10 rounded-md object-cover border border-slate-200 dark:border-slate-700"
+                  />
+                )}
+              </div>
+
+              <div>
+                <input
+                  value={transferNote}
+                  onChange={(e) => setTransferNote(e.target.value)}
+                  placeholder={isVi ? 'Ghi chú thêm cho kế toán / xuất hóa đơn VAT (tùy chọn)...' : 'Optional note...'}
+                  className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                />
+              </div>
+
+              {checkoutError && (
+                <div className="px-3 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs">
+                  {checkoutError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={checkoutSubmitting}
+                onClick={() => void handleConfirmTierUpgrade()}
+                className="w-full py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>
+                  {checkoutSubmitting
+                    ? isVi
+                      ? 'Đang gửi hồ sơ xác thực...'
+                      : 'Submitting verification...'
+                    : isVi
+                    ? 'Gửi xác thực chuyển khoản · Chờ Admin CMS duyệt'
+                    : 'Submit Transfer Proof for Admin Approval'}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
   };
 
   // Compact Showcase Mode (rendered cleanly inside the Workspace Hub Showcase Display)
@@ -925,106 +1312,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
           </div>
         </div>
 
-        {/* Inline VietQR Checkout Modal when triggered from compact view */}
-        {checkoutTier && (
-          <div
-            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-            onClick={() => setCheckoutTier(null)}
-          >
-            <div
-              className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    {isVi ? `Nâng cấp ${checkoutTier.nameVi}` : `Upgrade to ${checkoutTier.nameEn}`}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {checkoutTier.audienceVi}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCheckoutTier(null)}
-                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle('monthly')}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded-md ${
-                    billingCycle === 'monthly'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  {isVi ? 'Thanh toán tháng' : 'Monthly'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBillingCycle('annual')}
-                  className={`flex-1 py-1.5 text-xs font-semibold rounded-md ${
-                    billingCycle === 'annual'
-                      ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-2xs'
-                      : 'text-slate-500'
-                  }`}
-                >
-                  {isVi ? 'Trả theo năm (Tiết kiệm 20%)' : 'Annual (-20%)'}
-                </button>
-              </div>
-              {checkoutQrUrl && (
-                <div className="flex flex-col items-center p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
-                  <img
-                    src={checkoutQrUrl}
-                    alt="VietQR VinaDrive Cloud"
-                    className="w-44 h-44 rounded-lg bg-white p-1.5 shadow-xs"
-                  />
-                  <div className="text-center text-xs space-y-0.5">
-                    <div className="font-bold text-slate-900 dark:text-white tabular-nums">
-                      {(billingCycle === 'annual'
-                        ? checkoutTier.annualMonthlyVnd * 12
-                        : checkoutTier.monthlyVnd
-                      ).toLocaleString('vi-VN')}{' '}
-                      ₫
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      MB Bank · 0988686868 · Quét Napas 247 VietQR
-                    </div>
-                  </div>
-                </div>
-              )}
-              {checkoutSubmitted ? (
-                <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>
-                    {isVi
-                      ? 'Đã xác nhận đơn nâng cấp! Dung lượng mới đã sẵn sàng trên VinaDrive.'
-                      : 'Upgrade recorded! Your new quota is ready.'}
-                  </span>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={checkoutSubmitting}
-                  onClick={() => void handleConfirmTierUpgrade()}
-                  className="w-full py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
-                >
-                  {checkoutSubmitting
-                    ? isVi
-                      ? 'Đang gửi xác nhận...'
-                      : 'Submitting...'
-                    : isVi
-                    ? 'Tôi đã chuyển khoản · Kích hoạt dung lượng ngay'
-                    : 'Confirm Payment & Activate'}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+        {renderVietQrVerificationModal()}
       </section>
     );
   }
@@ -1049,7 +1337,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
               : 'Store PDFs, Office files & media securely in the cloud at Vietnam-friendly pricing starting from 9,000 VND/month.'}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
             <button
               type="button"
@@ -1074,8 +1362,89 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
               {isVi ? 'Gói Dung lượng Giá Hạt Dẻ' : 'Vietnam Storage Plans'}
             </button>
           </div>
+          {onShareLink && (
+            <button
+              type="button"
+              onClick={onShareLink}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              title="Sao chép liên kết VinaDrive"
+            >
+              <Link2 className="w-3.5 h-3.5 text-blue-600" />
+              <span>{isVi ? 'Chia sẻ' : 'Share'}</span>
+            </button>
+          )}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+              title="Đóng VinaDrive"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>{isVi ? 'Đóng' : 'Close'}</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Live VietQR Verification Orders Status Banner */}
+      {paymentOrders.length > 0 && (
+        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3.5 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 dark:text-slate-100">
+            <span className="flex items-center gap-1.5">
+              <QrCode className="w-4 h-4 text-emerald-600" />
+              {isVi ? 'Trạng thái đơn xác thực VietQR của bạn' : 'Your VietQR Verification Orders'}
+            </span>
+            <span className="text-[11px] font-normal text-slate-500">
+              {paymentOrders.length} {isVi ? 'yêu cầu' : 'orders'}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {paymentOrders.slice(0, 4).map((ord) => (
+              <div
+                key={ord.id}
+                className="flex items-start justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 dark:text-white truncate">
+                    {ord.targetLabel} · {ord.amountVnd.toLocaleString('vi-VN')} ₫
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    Mã: <span className="font-mono">{ord.transferCode}</span>
+                    {ord.bankRef ? ` · NH: ${ord.bankRef}` : ''}
+                  </div>
+                  {ord.adminNote && (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                      Admin: {ord.adminNote}
+                    </div>
+                  )}
+                </div>
+                <span
+                  className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                    ord.status === 'approved'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : ord.status === 'rejected'
+                      ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                >
+                  {ord.status === 'approved'
+                    ? isVi
+                      ? 'Đã duyệt'
+                      : 'Approved'
+                    : ord.status === 'rejected'
+                    ? isVi
+                      ? 'Từ chối'
+                      : 'Rejected'
+                    : isVi
+                    ? 'Chờ Admin duyệt'
+                    : 'Pending'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {statusToast && (
         <div className="px-4 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
@@ -1555,8 +1924,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
                     type="button"
                     onClick={() => {
                       if (tier.monthlyVnd === 0) {
-                        setSelectedTierId('free_5gb');
-                        notify(isVi ? 'Đang sử dụng gói Miễn phí 5 GB.' : 'Using Free 5 GB plan.');
+                        notify(isVi ? 'Gói Miễn phí 5 GB luôn được kích hoạt mặc định.' : 'Free 5 GB plan is active by default.');
                       } else {
                         setCheckoutSubmitted(false);
                         setCheckoutTier(tier);
@@ -1691,86 +2059,8 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
         </div>
       )}
 
-      {/* VietQR Upgrade Checkout Modal */}
-      {checkoutTier && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setCheckoutTier(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <QrCode className="w-4 h-4 text-emerald-600" />
-                  <span>{isVi ? `Thanh toán VietQR · ${checkoutTier.nameVi}` : `VietQR · ${checkoutTier.nameEn}`}</span>
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {checkoutTier.quotaGb >= 1024 ? `${checkoutTier.quotaGb / 1024} TB` : `${checkoutTier.quotaGb} GB`} ·{' '}
-                  {billingCycle === 'annual' ? (isVi ? 'Gói 12 tháng (-20%)' : 'Annual') : isVi ? 'Gói 1 tháng' : 'Monthly'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCheckoutTier(null)}
-                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {checkoutQrUrl && (
-              <div className="flex flex-col items-center p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
-                <img
-                  src={checkoutQrUrl}
-                  alt="VietQR VinaDrive Cloud"
-                  className="w-44 h-44 rounded-lg bg-white p-1.5 shadow-xs"
-                />
-                <div className="text-center text-xs space-y-0.5">
-                  <div className="text-base font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {(billingCycle === 'annual'
-                      ? checkoutTier.annualMonthlyVnd * 12
-                      : checkoutTier.monthlyVnd
-                    ).toLocaleString('vi-VN')}{' '}
-                    ₫
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    MB Bank · 0988686868 · Công ty CP VinaOffice Việt Nam
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {checkoutSubmitted ? (
-              <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>
-                  {isVi
-                    ? 'Đã ghi nhận thanh toán & kích hoạt dung lượng mới cho tài khoản của bạn!'
-                    : 'Payment confirmed & storage quota upgraded!'}
-                </span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={checkoutSubmitting}
-                onClick={() => void handleConfirmTierUpgrade()}
-                className="w-full py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
-              >
-                {checkoutSubmitting
-                  ? isVi
-                    ? 'Đang kích hoạt...'
-                    : 'Activating...'
-                  : isVi
-                  ? 'Xác nhận đã chuyển khoản & Kích hoạt ngay'
-                  : 'Confirm Transfer & Activate Now'}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {/* VietQR Upgrade Verification Modal */}
+      {renderVietQrVerificationModal()}
     </div>
   );
 };
