@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  GitBranch,
   Grid2x2,
   Hash,
   Image as ImageIcon,
@@ -20,6 +21,7 @@ import {
   Loader2,
   Maximize2,
   MessageCircleQuestion,
+  Mic,
   Minimize2,
   Play,
   Plus,
@@ -32,6 +34,7 @@ import {
   Type as TypeIcon,
   Undo2,
   Video,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -70,6 +73,8 @@ import {
   PresenterStudioOverlay,
   SlideAutoLayoutModal,
 } from './VinaSlideProMaxModals';
+import { VinaSlideSmartArtModal } from './VinaSlideSmartArtModal';
+import type { VinaUltraTabId } from './VinaUltraSuiteView';
 
 interface PowerPointEditorProps {
   title: string;
@@ -85,6 +90,7 @@ interface PowerPointEditorProps {
   onSaveAs?: (newTitle: string, folder: string) => void;
   showAiPanel: boolean;
   onCloseAiPanel: () => void;
+  onOpenVinaUltra?: (tab?: VinaUltraTabId) => void;
 }
 
 const THEMES: Record<
@@ -160,6 +166,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   onSaveAs,
   showAiPanel,
   onCloseAiPanel,
+  onOpenVinaUltra,
 }) => {
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
   const [presenting, setPresenting] = useState(false);
@@ -174,6 +181,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showLayersPanel, setShowLayersPanel] = useState(false);
   const [showHandoutModal, setShowHandoutModal] = useState(false);
   const [showAutoLayoutModal, setShowAutoLayoutModal] = useState(false);
+  const [showSmartArtModal, setShowSmartArtModal] = useState(false);
   const [showPresenterStudio, setShowPresenterStudio] = useState(false);
   const [spotlightQaId, setSpotlightQaId] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState(false);
@@ -185,6 +193,10 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
   const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
   const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
+  const [activeRibbonTab, setActiveRibbonTab] = useState<
+    'home' | 'insert' | 'design' | 'transitions' | 'animations' | 'slideshow' | 'view_ai'
+  >('home');
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
   const [dragging, setDragging] = useState<{
     id: string;
     startX: number;
@@ -1261,226 +1273,732 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         </div>
       </div>
 
-      {/* PowerPoint Ribbon Toolbar (Desktop full bar; Mobile clean single-row scrollable tray when opened) */}
+      {/* VinaSlide Office-Style Tabbed Ribbon (Desktop + Responsive Mobile Drawer) */}
       <div
         className={`${
           mobileToolsOpen ? 'flex' : 'hidden md:flex'
-        } flex-nowrap md:flex-wrap items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50 md:bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto no-scrollbar`}
+        } flex-col bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 select-none`}
       >
-        <button
-          type="button"
-          onClick={() => setBackstageTab('new')}
-          className="hidden md:inline-flex px-3 py-1.5 rounded-md bg-[#B7472A] hover:bg-[#993920] text-white text-xs font-bold whitespace-nowrap shrink-0"
-        >
-          {lang === 'vi' ? 'Tệp (File)' : 'File'}
-        </button>
+        {/* Row 1: Classic Presentation Menu Tabs + Always-On Quick Actions */}
+        <div className="flex items-center justify-between gap-2 px-2.5 sm:px-3 pt-1.5 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/90 dark:bg-slate-950/60 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setBackstageTab('new')}
+              className="hidden md:inline-flex items-center px-3 py-1.5 mr-1 mb-1 rounded-md bg-[#B7472A] hover:bg-[#993920] text-white text-xs font-bold whitespace-nowrap transition-colors"
+            >
+              {lang === 'vi' ? 'Tệp' : 'File'}
+            </button>
+            {(
+              [
+                { id: 'home', vi: 'Trang đầu', en: 'Home' },
+                { id: 'insert', vi: 'Chèn', en: 'Insert' },
+                { id: 'design', vi: 'Thiết kế', en: 'Design' },
+                { id: 'transitions', vi: 'Chuyển tiếp', en: 'Transitions' },
+                { id: 'animations', vi: 'Hiệu ứng', en: 'Animations' },
+                { id: 'slideshow', vi: 'Trình chiếu', en: 'Slide Show' },
+                { id: 'view_ai', vi: 'Xem & AI', en: 'View & AI' },
+              ] as const
+            ).map((tab) => {
+              const active = activeRibbonTab === tab.id && !ribbonCollapsed;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    if (activeRibbonTab === tab.id && !ribbonCollapsed) {
+                      return;
+                    }
+                    setActiveRibbonTab(tab.id);
+                    setRibbonCollapsed(false);
+                  }}
+                  className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${
+                    active
+                      ? 'border-[#C2410C] text-[#B7472A] dark:text-orange-400 bg-white dark:bg-slate-900 rounded-t-md'
+                      : 'border-transparent text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-800/60 rounded-t-md'
+                  }`}
+                >
+                  {lang === 'vi' ? tab.vi : tab.en}
+                </button>
+              );
+            })}
+          </div>
 
-        <button
-          type="button"
-          onClick={addSlide}
-          className="hidden md:flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 hover:bg-orange-100 text-xs font-medium whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{t(lang, 'pptAddSlide')}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={duplicateSlide}
-          className="p-1.5 sm:p-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
-          title={t(lang, 'pptDuplicate')}
-        >
-          <Copy className="w-4 h-4" />
-        </button>
-
-        <div className="hidden md:block h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
-
-        <button type="button" onClick={() => addElement('heading')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <TypeIcon className="w-3.5 h-3.5" />
-          <span>{t(lang, 'pptInsertHeading')}</span>
-        </button>
-        <div className="hidden md:flex items-center gap-0.5 pr-1 mr-1 border-r border-slate-200 dark:border-slate-700 shrink-0">
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={undoStackRef.current.length === 0}
-            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed"
-            title={lang === 'vi' ? 'Hoàn tác (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleRedo}
-            disabled={redoStackRef.current.length === 0}
-            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed"
-            title={lang === 'vi' ? 'Làm lại (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
-          >
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
+          {/* Right Quick Access Strip (Always available across all tabs) */}
+          <div className="hidden md:flex items-center gap-1 pb-1 shrink-0">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoStackRef.current.length === 0}
+              className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+              title={lang === 'vi' ? 'Hoàn tác (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={redoStackRef.current.length === 0}
+              className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+              title={lang === 'vi' ? 'Làm lại (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
+            <button
+              type="button"
+              onClick={() => setShowAutoLayoutModal(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-orange-700 dark:text-orange-300 bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 whitespace-nowrap"
+              title={lang === 'vi' ? 'Tự dàn trang Slide chuyên nghiệp 1 chạm' : 'Auto-Layout 1-click'}
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>{lang === 'vi' ? 'Dàn trang AI' : 'Auto-Layout'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPresenting(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-semibold whitespace-nowrap shadow-2xs"
+              title={lang === 'vi' ? 'Bắt đầu trình chiếu toàn màn hình' : 'Start Slide Show'}
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>{t(lang, 'pptPresent')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRibbonCollapsed((c) => !c)}
+              className="p-1.5 rounded-md hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500"
+              title={ribbonCollapsed ? 'Mở rộng thanh công cụ' : 'Thu gọn thanh công cụ'}
+            >
+              {ribbonCollapsed ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowUp className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
-        <button type="button" onClick={() => addElement('text')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <span>{t(lang, 'pptInsertText')}</span>
-        </button>
-        <button type="button" onClick={() => addElement('bullets')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <List className="w-3.5 h-3.5" />
-          <span>{t(lang, 'pptInsertBullets')}</span>
-        </button>
-        <button type="button" onClick={() => addElement('kpi')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <Hash className="w-3.5 h-3.5" />
-          <span>{t(lang, 'pptInsertKpi')}</span>
-        </button>
-        <button type="button" onClick={() => addElement('shape')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <Square className="w-3.5 h-3.5" />
-          <span>{t(lang, 'pptInsertShape')}</span>
-        </button>
-        <label className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 cursor-pointer whitespace-nowrap shrink-0">
-          <ImageIcon className="w-3.5 h-3.5" />
-          <span>{t(lang, 'pptInsertImage')}</span>
-          <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-        </label>
-        <button type="button" onClick={() => addElement('table')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <Table2 className="w-3.5 h-3.5 text-blue-600" />
-          <span>{lang === 'vi' ? 'Bảng' : 'Table'}</span>
-        </button>
-        <button type="button" onClick={() => setShowLinkedChartModal(true)} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <BarChart3 className="w-3.5 h-3.5 text-emerald-600" />
-          <span>{lang === 'vi' ? 'Biểu đồ sống' : 'Linked Chart'}</span>
-        </button>
-        <button type="button" onClick={() => addElement('embed')} className="flex items-center gap-1 px-2 py-1.5 rounded hover:bg-slate-200/70 md:hover:bg-slate-100 dark:hover:bg-slate-800 text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0">
-          <Video className="w-3.5 h-3.5 text-rose-600" />
-          <span>{lang === 'vi' ? 'Video' : 'Embed'}</span>
-        </button>
 
-        <div className="h-5 w-px bg-slate-200 dark:bg-slate-700 mx-1 shrink-0" />
+        {/* Row 2: Active Ribbon Command Groups (Clean, Grouped, Zero Clutter) */}
+        {!ribbonCollapsed && (
+          <div className="flex items-stretch gap-2 px-2.5 sm:px-3 py-1.5 bg-white dark:bg-slate-900 overflow-x-auto no-scrollbar min-h-[58px]">
+            {/* TAB 1: TRANG ĐẦU (HOME) */}
+            {activeRibbonTab === 'home' && (
+              <>
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={addSlide}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 text-[#B7472A] dark:text-orange-300 text-xs font-bold whitespace-nowrap"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>{t(lang, 'pptAddSlide')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={duplicateSlide}
+                      className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      title={t(lang, 'pptDuplicate')}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Nhân bản' : 'Duplicate'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteSlide(activeIdx)}
+                      disabled={slides.length <= 1}
+                      className="p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600 disabled:opacity-30"
+                      title={lang === 'vi' ? 'Xóa slide hiện tại' : 'Delete slide'}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Trang chiếu' : 'Slides'}
+                  </div>
+                </div>
 
-        {/* Theme Picker */}
-        <select
-          aria-label={t(lang, 'pptTheme')}
-          value={payload.theme}
-          onChange={(e) => onChange({ ...payload, theme: e.target.value as SlideThemeId })}
-          className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
-        >
-          {(Object.keys(THEMES) as SlideThemeId[]).map((tid) => (
-            <option key={tid} value={tid}>
-              {lang === 'vi' ? THEMES[tid].nameVi : THEMES[tid].nameEn}
-            </option>
-          ))}
-        </select>
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => addElement('heading')}
+                      className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <TypeIcon className="w-3.5 h-3.5 text-[#B7472A]" />
+                      <span>{t(lang, 'pptInsertHeading')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addElement('text')}
+                      className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <span>{t(lang, 'pptInsertText')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addElement('bullets')}
+                      className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <List className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                      <span>{t(lang, 'pptInsertBullets')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addElement('shape')}
+                      className="flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Square className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{t(lang, 'pptInsertShape')}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Thêm nhanh' : 'Quick Insert'}
+                  </div>
+                </div>
 
-        {/* Transition Picker */}
-        <select
-          aria-label={t(lang, 'pptTransition')}
-          value={payload.transition}
-          onChange={(e) => onChange({ ...payload, transition: e.target.value as SlideTransition })}
-          className="h-8 px-2 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0"
-        >
-          <option value="fade">Fade</option>
-          <option value="slide">Slide</option>
-          <option value="zoom">Zoom</option>
-          <option value="morph">Morph Pro</option>
-          <option value="none">None</option>
-        </select>
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!selectedEl}
+                      onClick={() => selectedEl && updateElement(selectedEl.id, { bold: !selectedEl.bold })}
+                      className={`p-1.5 rounded-md disabled:opacity-35 ${
+                        selectedEl?.bold
+                          ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300'
+                          : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                      title={lang === 'vi' ? 'In đậm' : 'Bold'}
+                    >
+                      <Bold className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedEl}
+                      onClick={() => selectedEl && updateElement(selectedEl.id, { align: 'left' })}
+                      className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+                      title="Căn trái"
+                    >
+                      <AlignLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedEl}
+                      onClick={() => selectedEl && updateElement(selectedEl.id, { align: 'center' })}
+                      className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+                      title="Căn giữa"
+                    >
+                      <AlignCenter className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedEl}
+                      onClick={() => selectedEl && updateElement(selectedEl.id, { align: 'right' })}
+                      className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-35"
+                      title="Căn phải"
+                    >
+                      <AlignRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => distributeElements('horizontal')}
+                      className="px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      title="Dàn đều khoảng cách ngang"
+                    >
+                      {lang === 'vi' ? 'Dàn đều' : 'Distribute'}
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Đoạn văn & Căn chỉnh' : 'Paragraph & Align'}
+                  </div>
+                </div>
 
-        <button
-          type="button"
-          onClick={() => setShowGridView(true)}
-          className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-          title={lang === 'vi' ? 'Xem lưới toàn bộ Slide & Ẩn Slide (Skip Slide)' : 'Slide Grid View & Skip Slide'}
-        >
-          <Grid2x2 className="w-3.5 h-3.5 text-orange-600" />
-          <span>{lang === 'vi' ? 'Lưới Slide' : 'Grid'}</span>
-        </button>
+                <div className="flex flex-col justify-between shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowSmartArtModal(true)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 text-orange-700 dark:text-orange-300 text-xs font-semibold whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>SmartArt</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAutoLayoutModal(true)}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Wand2 className="w-3.5 h-3.5 text-orange-600" />
+                      <span>{lang === 'vi' ? 'Tự dàn trang' : 'Auto-Layout'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowLayersPanel((v) => !v)}
+                      className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                        showLayersPanel
+                          ? 'border-orange-500 bg-orange-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Layers</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Bố cục & Lớp' : 'Layout & Arrange'}
+                  </div>
+                </div>
+              </>
+            )}
 
-        <button
-          type="button"
-          onClick={() => setShowQaModal(true)}
-          className="flex items-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-orange-50 dark:hover:bg-orange-950/30 whitespace-nowrap shrink-0"
-          title={lang === 'vi' ? 'Hỏi đáp Khán giả trực tiếp với mã QR (Audience Q&A)' : 'Live Audience Q&A'}
-        >
-          <MessageCircleQuestion className="w-3.5 h-3.5 text-orange-600" />
-          <span>{lang === 'vi' ? 'Q&A' : 'Q&A'}</span>
-        </button>
+            {/* TAB 2: CHÈN (INSERT) */}
+            {activeRibbonTab === 'insert' && (
+              <>
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => addElement('heading')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <TypeIcon className="w-3.5 h-3.5 text-[#B7472A]" />
+                      <span>{t(lang, 'pptInsertHeading')}</span>
+                    </button>
+                    <button type="button" onClick={() => addElement('text')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <span>{t(lang, 'pptInsertText')}</span>
+                    </button>
+                    <button type="button" onClick={() => addElement('bullets')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <List className="w-3.5 h-3.5" />
+                      <span>{t(lang, 'pptInsertBullets')}</span>
+                    </button>
+                    <button type="button" onClick={() => addElement('kpi')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <Hash className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{t(lang, 'pptInsertKpi')}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Văn bản & Thẻ KPI' : 'Text & KPI'}
+                  </div>
+                </div>
 
-        <button
-          type="button"
-          onClick={() => setShowMasterModal(true)}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap shrink-0"
-          title="Cài Logo, Màu thương hiệu, Font chữ & Chân trang đồng bộ toàn bộ Slide"
-        >
-          <span>{lang === 'vi' ? 'Slide Master' : 'Slide Master'}</span>
-        </button>
+                <div className="flex flex-col justify-between pr-2.5 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1">
+                    <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-700 dark:text-blue-300 text-xs font-semibold cursor-pointer whitespace-nowrap">
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>{t(lang, 'pptInsertImage')}</span>
+                      <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                    </label>
+                    <button type="button" onClick={() => addElement('shape')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <Square className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>{t(lang, 'pptInsertShape')}</span>
+                    </button>
+                    <button type="button" onClick={() => setShowSmartArtModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 hover:bg-orange-100 text-orange-700 dark:text-orange-300 text-xs font-semibold whitespace-nowrap">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Sơ đồ SmartArt' : 'SmartArt'}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Hình ảnh & Minh họa' : 'Images & Diagrams'}
+                  </div>
+                </div>
 
-        <button
-          type="button"
-          onClick={() => setShowLayersPanel((v) => !v)}
-          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-            showLayersPanel
-              ? 'border-orange-500 bg-orange-600 text-white'
-              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
-          }`}
-          title={lang === 'vi' ? 'Bảng quản lý thứ tự Layer (Z-Order)' : 'Toggle Layers Panel'}
-        >
-          <Layers className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Layers' : 'Layers'}</span>
-        </button>
+                <div className="flex flex-col justify-between shrink-0">
+                  <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => addElement('table')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <Table2 className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{lang === 'vi' ? 'Bảng biểu' : 'Table'}</span>
+                    </button>
+                    <button type="button" onClick={() => setShowLinkedChartModal(true)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap">
+                      <BarChart3 className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Biểu đồ sống' : 'Live Chart'}</span>
+                    </button>
+                    <button type="button" onClick={() => addElement('embed')} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <Video className="w-3.5 h-3.5 text-rose-600" />
+                      <span>{lang === 'vi' ? 'Video / Nhúng' : 'Video / Embed'}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Bảng, Biểu đồ & Media' : 'Tables, Charts & Media'}
+                  </div>
+                </div>
+              </>
+            )}
 
-        <button
-          type="button"
-          onClick={() => setShowHandoutModal(true)}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-orange-50 whitespace-nowrap shrink-0"
-          title={lang === 'vi' ? 'Xuất Handout A4 (2/4/6 slide/trang) hoặc chuyển thành tài liệu VinaDoc' : 'Handout PDF & VinaDoc Export'}
-        >
-          <Printer className="w-3.5 h-3.5 text-orange-600" />
-          <span>{lang === 'vi' ? 'Handout / Doc' : 'Handout'}</span>
-        </button>
+            {/* TAB 3: THIẾT KẾ (DESIGN — VISUAL THEME SWATCHES) */}
+            {activeRibbonTab === 'design' && (
+              <>
+                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    {(Object.keys(THEMES) as SlideThemeId[]).map((tid) => {
+                      const th = THEMES[tid];
+                      const active = payload.theme === tid;
+                      return (
+                        <button
+                          key={tid}
+                          type="button"
+                          onClick={() => commitChange({ ...payload, theme: tid })}
+                          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap ${
+                            active
+                              ? 'border-[#C2410C] ring-1 ring-[#C2410C] bg-orange-50/70 dark:bg-orange-950/40 text-slate-900 dark:text-white'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-400'
+                          }`}
+                        >
+                          <span
+                            className="w-4 h-4 rounded-sm border border-black/15 shrink-0 flex items-center justify-center"
+                            style={{ background: th.bg }}
+                          >
+                            <span className="w-2 h-2 rounded-full" style={{ background: th.accent }} />
+                          </span>
+                          <span>{lang === 'vi' ? th.nameVi : th.nameEn}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Chủ đề màu sắc (Theme)' : 'Slide Themes'}
+                  </div>
+                </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAutoLayoutModal(true)}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap shrink-0"
-          title={lang === 'vi' ? 'Tự động dàn trang đồ họa: Timeline, SWOT, Funnel, 2 cột, KPI' : 'Agency Auto-Layout Designer'}
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>{lang === 'vi' ? 'Auto-Layout' : 'Auto-Layout'}</span>
-        </button>
+                <div className="flex flex-col justify-between shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowMasterModal(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap"
+                    >
+                      <span>{lang === 'vi' ? 'Slide Master (Logo & Brand)' : 'Slide Master'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAutoLayoutModal(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Wand2 className="w-3.5 h-3.5 text-orange-600" />
+                      <span>{lang === 'vi' ? 'Tự dàn trang Pro' : 'Pro Auto-Layout'}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Thương hiệu & Dàn trang' : 'Brand & Designer'}
+                  </div>
+                </div>
+              </>
+            )}
 
-        <button
-          type="button"
-          onClick={() => setShowPresenterStudio(true)}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          title={lang === 'vi' ? 'Màn hình Diễn giả: Đèn Laser ảo, Bút vẽ trực tiếp, Đồng hồ đếm ngược & Kịch bản' : 'Presenter Studio'}
-        >
-          <Play className="w-3.5 h-3.5 text-rose-600" />
-          <span>{lang === 'vi' ? 'Diễn giả Studio' : 'Presenter'}</span>
-        </button>
+            {/* TAB 4: CHUYỂN TIẾP (TRANSITIONS — VISUAL CARDS) */}
+            {activeRibbonTab === 'transitions' && (
+              <>
+                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'morph', vi: 'Morph Pro (Biến hình)', en: 'Morph Pro' },
+                        { id: 'fade', vi: 'Fade (Mờ dần)', en: 'Fade' },
+                        { id: 'slide', vi: 'Slide (Trượt ngang)', en: 'Slide' },
+                        { id: 'zoom', vi: 'Zoom (Phóng to)', en: 'Zoom' },
+                        { id: 'none', vi: 'Không hiệu ứng', en: 'None' },
+                      ] as { id: SlideTransition; vi: string; en: string }[]
+                    ).map((tr) => {
+                      const active = (payload.transition || 'fade') === tr.id;
+                      return (
+                        <button
+                          key={tr.id}
+                          type="button"
+                          onClick={() => commitChange({ ...payload, transition: tr.id })}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap ${
+                            active
+                              ? 'border-[#C2410C] bg-[#C2410C] text-white shadow-2xs'
+                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {lang === 'vi' ? tr.vi : tr.en}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Chuyển tiếp giữa các Slide' : 'Slide Transition'}
+                  </div>
+                </div>
+                <div className="flex flex-col justify-between shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPresenting(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 text-[#B7472A] dark:text-orange-300 text-xs font-semibold whitespace-nowrap"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>{lang === 'vi' ? 'Xem thử trình chiếu' : 'Preview'}</span>
+                  </button>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Xem trước' : 'Preview'}
+                  </div>
+                </div>
+              </>
+            )}
 
-        <div className="flex items-center gap-1.5 ml-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => setBackstageTab('print')}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-orange-300 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Xem trước & In' : 'Print'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={exportPresentationHtml}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{t(lang, 'pptExportHtml')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setPresenting(true)}
-            className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold whitespace-nowrap"
-          >
-            <Play className="w-3.5 h-3.5 fill-current" />
-            <span>{t(lang, 'pptPresent')}</span>
-          </button>
-        </div>
+            {/* TAB 5: HIỆU ỨNG (ANIMATIONS) */}
+            {activeRibbonTab === 'animations' && (
+              <>
+                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    {selectedEl ? (
+                      <>
+                        {(
+                          [
+                            { id: 'none', vi: 'Không', en: 'None' },
+                            { id: 'fade', vi: 'Hiện dần', en: 'Fade In' },
+                            { id: 'fly_up', vi: 'Bay lên', en: 'Fly Up' },
+                            { id: 'fly_left', vi: 'Trượt trái', en: 'Fly Left' },
+                            { id: 'zoom', vi: 'Phóng to', en: 'Zoom In' },
+                          ] as { id: SlideAnimationEffect; vi: string; en: string }[]
+                        ).map((anim) => {
+                          const active = (selectedEl.animation?.effect || 'none') === anim.id;
+                          return (
+                            <button
+                              key={anim.id}
+                              type="button"
+                              onClick={() =>
+                                updateElement(selectedEl.id, {
+                                  animation:
+                                    anim.id === 'none'
+                                      ? undefined
+                                      : { effect: anim.id, order: selectedEl.animation?.order || 1 },
+                                })
+                              }
+                              className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                                active
+                                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50'
+                              }`}
+                            >
+                              {lang === 'vi' ? anim.vi : anim.en}
+                            </button>
+                          );
+                        })}
+                        {selectedEl.animation && selectedEl.animation.effect !== 'none' && (
+                          <label className="flex items-center gap-1.5 pl-2 text-xs text-slate-600 dark:text-slate-300">
+                            <span>{lang === 'vi' ? 'Thứ tự:' : 'Order:'}</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={9}
+                              value={selectedEl.animation.order || 1}
+                              onChange={(e) =>
+                                updateElement(selectedEl.id, {
+                                  animation: {
+                                    effect: selectedEl.animation?.effect || 'fade',
+                                    order: Math.max(1, Math.min(9, Number(e.target.value) || 1)),
+                                  },
+                                })
+                              }
+                              className="w-12 px-1.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-xs"
+                            />
+                          </label>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-xs text-slate-500 dark:text-slate-400 px-2 py-1.5">
+                        {lang === 'vi'
+                          ? 'Bấm chọn 1 khối văn bản, hình ảnh hoặc biểu đồ trên Slide để gán hiệu ứng xuất hiện.'
+                          : 'Select an element on the slide to apply entrance animations.'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Hiệu ứng xuất hiện đối tượng' : 'Object Entrance'}
+                  </div>
+                </div>
+                <div className="flex flex-col justify-between shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowLayersPanel((v) => !v)}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-orange-600" />
+                    <span>{lang === 'vi' ? 'Quản lý Thứ tự Lớp' : 'Layers Order'}</span>
+                  </button>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Lớp hiển thị' : 'Z-Order'}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB 6: TRÌNH CHIẾU (SLIDE SHOW) */}
+            {activeRibbonTab === 'slideshow' && (
+              <>
+                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange({ ...payload, activeSlideIndex: 0 });
+                        setPresenting(true);
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-bold whitespace-nowrap"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>{lang === 'vi' ? 'Chiếu từ đầu' : 'From Beginning'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPresenting(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/40 hover:bg-orange-100 text-[#B7472A] dark:text-orange-300 text-xs font-semibold whitespace-nowrap"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Từ slide hiện tại' : 'From Current'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPresenterStudio(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                      title="Màn hình Diễn giả: Đèn Laser ảo, Bút vẽ trực tiếp, Đồng hồ đếm ngược & Kịch bản"
+                    >
+                      <Play className="w-3.5 h-3.5 text-rose-600" />
+                      <span>{lang === 'vi' ? 'Diễn giả Studio (Laser)' : 'Presenter Studio'}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Bắt đầu trình chiếu' : 'Start Slide Show'}
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => (onOpenVinaUltra ? onOpenVinaUltra('coach') : setShowPresenterStudio(true))}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap"
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Tập thuyết trình (Coach)' : 'Presenter Coach'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowQaModal(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-orange-50 dark:hover:bg-orange-950/30 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <MessageCircleQuestion className="w-3.5 h-3.5 text-orange-600" />
+                      <span>{lang === 'vi' ? 'Hỏi đáp QR (Q&A)' : 'Audience Q&A'}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Tương tác & Luyện tập' : 'Rehearse & Audience'}
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowHandoutModal(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-orange-600" />
+                      <span>{lang === 'vi' ? 'Handout PDF / Doc' : 'Handout / Doc'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBackstageTab('print')}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 text-xs font-semibold text-orange-700 dark:text-orange-300 hover:bg-orange-100 whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Xem trước & In' : 'Print'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportPresentationHtml}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{t(lang, 'pptExportHtml')}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Xuất bản & In ấn' : 'Export & Print'}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB 7: XEM & AI (VIEW & AI STUDIO) */}
+            {activeRibbonTab === 'view_ai' && (
+              <>
+                <div className="flex flex-col justify-between pr-3 border-r border-slate-200 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowGridView(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Grid2x2 className="w-3.5 h-3.5 text-orange-600" />
+                      <span>{lang === 'vi' ? 'Lưới toàn bộ Slide' : 'Slide Sorter Grid'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowLayersPanel((v) => !v)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                        showLayersPanel
+                          ? 'border-orange-500 bg-orange-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Bảng Layers' : 'Layers Panel'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPresenterNotes((v) => !v)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold whitespace-nowrap ${
+                        showPresenterNotes
+                          ? 'border-blue-500 bg-blue-600 text-white'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <span>{lang === 'vi' ? 'Ghi chú Diễn giả' : 'Speaker Notes'}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Chế độ xem' : 'Presentation Views'}
+                  </div>
+                </div>
+
+                <div className="flex flex-col justify-between shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowAutoLayoutModal(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-orange-50 dark:bg-orange-950/50 hover:bg-orange-100 text-orange-700 dark:text-orange-300 text-xs font-semibold whitespace-nowrap"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span>{lang === 'vi' ? 'Tự dàn trang AI' : 'AI Auto-Layout'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowSmartArtModal(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-orange-600" />
+                      <span>{lang === 'vi' ? 'Sơ đồ SmartArt' : 'SmartArt'}</span>
+                    </button>
+                    {onOpenVinaUltra && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenVinaUltra('mindmap')}
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap"
+                      >
+                        <GitBranch className="w-3.5 h-3.5" />
+                        <span>MindMap → Slide</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowHandoutModal(true)}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{lang === 'vi' ? 'Chuyển Slide → VinaDoc' : 'Slides → VinaDoc'}</span>
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-center text-slate-400 font-medium mt-0.5">
+                    {lang === 'vi' ? 'Công cụ thông minh vượt trội' : 'Smart Studio Tools'}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Selected Element Property Bar */}
@@ -2498,6 +3016,20 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             }
           }}
           onClose={() => setShowAutoLayoutModal(false)}
+        />
+      )}
+
+      {showSmartArtModal && (
+        <VinaSlideSmartArtModal
+          lang={lang}
+          onClose={() => setShowSmartArtModal(false)}
+          onInsertElements={(newEls, diagramTitle) => {
+            updateSlide(activeIdx, (s) => ({
+              ...s,
+              title: s.title || diagramTitle,
+              elements: [...s.elements, ...newEls],
+            }));
+          }}
         />
       )}
 

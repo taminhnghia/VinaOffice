@@ -551,48 +551,92 @@ async function startServer() {
     }
   });
 
-  // 6. AI Voice Dictation Transcription Endpoint (gemini-3.5-transcribe on v1beta + gemini-4-hydrogen fallback)
-  app.post('/api/ai/transcribe', async (req, res) => {
-    try {
-      const { audioBase64, mimeType = 'audio/webm', language = 'auto' } = req.body ?? {};
-      if (!audioBase64 || typeof audioBase64 !== 'string') {
-        return res.status(400).json({ error: 'Thiếu dữ liệu âm thanh để chép lời.' });
-      }
-      const trimmedAudio = audioBase64.trim();
-      const commaIdx = trimmedAudio.indexOf(',');
-      const cleanedBase64 = (
-        trimmedAudio.startsWith('data:') && commaIdx !== -1
-          ? trimmedAudio.slice(commaIdx + 1)
-          : trimmedAudio.replace(/^data:[^,]*;base64,/i, '')
-      )
-        .replace(/\s+/g, '')
-        .trim();
-      if (!cleanedBase64) {
-        return res.status(400).json({ error: 'Dữ liệu âm thanh trống sau khi giải mã.' });
-      }
-      const rawMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
-      let safeMime = 'audio/webm';
+  // Helper: normalize base64 & detect true audio container MIME from magic bytes
+  const decodeAndNormalizeAudioPayload = (rawBase64Input: string, declaredMime = 'audio/wav') => {
+    const trimmedAudio = rawBase64Input.trim();
+    const commaIdx = trimmedAudio.indexOf(',');
+    const cleanedBase64 = (
+      trimmedAudio.startsWith('data:') && commaIdx !== -1
+        ? trimmedAudio.slice(commaIdx + 1)
+        : trimmedAudio.replace(/^data:[^,]*;base64,/i, '')
+    )
+      .replace(/\s+/g, '')
+      .trim();
+    if (!cleanedBase64) return null;
+    const buf = Buffer.from(cleanedBase64, 'base64');
+    if (buf.length < 100) return null;
+
+    // Sniff magic bytes to guarantee exact container MIME for Gemini
+    let detectedMime = '';
+    if (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WAVE'
+    ) {
+      detectedMime = 'audio/wav';
+    } else if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS') {
+      detectedMime = 'audio/ogg';
+    } else if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'fLaC') {
+      detectedMime = 'audio/flac';
+    } else if (
+      buf.length >= 3 &&
+      (buf.subarray(0, 3).toString('ascii') === 'ID3' ||
+        (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0))
+    ) {
+      detectedMime = 'audio/mpeg';
+    } else if (
+      buf.length >= 4 &&
+      buf[0] === 0x1a &&
+      buf[1] === 0x45 &&
+      buf[2] === 0xdf &&
+      buf[3] === 0xa3
+    ) {
+      detectedMime = 'audio/webm';
+    } else if (buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+      detectedMime = 'audio/mp4';
+    }
+
+    const rawMime = String(declaredMime || 'audio/wav').split(';')[0].trim().toLowerCase();
+    let safeMime = detectedMime || 'audio/wav';
+    if (!detectedMime) {
       if (rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4') {
         safeMime = 'audio/mp4';
       } else if (rawMime === 'audio/mp3' || rawMime === 'audio/mpeg') {
         safeMime = 'audio/mpeg';
+      } else if (rawMime === 'audio/wav' || rawMime === 'audio/x-wav' || rawMime === 'audio/wave') {
+        safeMime = 'audio/wav';
       } else if (rawMime.startsWith('audio/')) {
         safeMime = rawMime;
+      }
+    }
+    return { cleanedBase64, safeMime, byteLength: buf.length };
+  };
+
+  // 6. AI Voice Dictation Transcription Endpoint (gemini-3.5-transcribe + fallback)
+  app.post('/api/ai/transcribe', async (req, res) => {
+    try {
+      const { audioBase64, mimeType = 'audio/wav', language = 'auto' } = req.body ?? {};
+      if (!audioBase64 || typeof audioBase64 !== 'string') {
+        return res.status(400).json({ error: 'Thiếu dữ liệu âm thanh để chép lời.' });
+      }
+      const decoded = decodeAndNormalizeAudioPayload(audioBase64, String(mimeType || 'audio/wav'));
+      if (!decoded) {
+        return res.status(400).json({ error: 'Đoạn ghi âm quá ngắn hoặc không có dữ liệu âm thanh hợp lệ.' });
       }
 
       const prompt =
         language === 'en'
-          ? 'Transcribe this speech accurately into clean, properly punctuated English text suitable for a Word document. Return ONLY the transcribed text with no commentary.'
+          ? 'Transcribe this speech accurately into clean, properly punctuated English text suitable for a document. Return ONLY the transcribed text with no commentary. If there is only silence or background noise with no speech, return an empty string.'
           : language === 'vi'
-          ? 'Chép lại chính xác đoạn giọng nói tiếng Việt này thành văn bản chuẩn dấu câu, viết hoa đầu câu, phù hợp chèn thẳng vào tài liệu Word. Chỉ trả về đúng văn bản đã nghe được, không thêm giải thích.'
-          : 'Auto-detect the spoken language (Vietnamese, English, or bilingual) and transcribe this speech accurately with proper punctuation and capitalization for a Word document. Return ONLY the transcribed text with no commentary.';
+          ? 'Chép lại chính xác đoạn giọng nói tiếng Việt này thành văn bản chuẩn dấu câu, viết hoa đầu câu, phù hợp chèn thẳng vào tài liệu. Chỉ trả về đúng văn bản đã nghe được, không thêm giải thích. Nếu chỉ có tạp âm hoặc im lặng không có lời nói, trả về chuỗi rỗng.'
+          : 'Auto-detect the spoken language (Vietnamese, English, or bilingual) and transcribe this speech accurately with proper punctuation and capitalization for a document. Return ONLY the transcribed text with no commentary. If there is no speech, return an empty string.';
 
       const audioContents = {
         parts: [
           {
             inlineData: {
-              mimeType: safeMime,
-              data: cleanedBase64,
+              mimeType: decoded.safeMime,
+              data: decoded.cleanedBase64,
             },
           },
           { text: prompt },
@@ -601,9 +645,8 @@ async function startServer() {
 
       let textOut = '';
       try {
-        // Dedicated v1beta client avoids 404 NOT_FOUND on SDK 3.x default v1 for gemini-3.5-transcribe
-        const betaAi = getTtsGeminiClient();
-        const response = await betaAi.models.generateContent({
+        const ai = getGeminiClient();
+        const response = await ai.models.generateContent({
           model: 'gemini-3.5-transcribe',
           contents: audioContents,
         });
@@ -611,17 +654,25 @@ async function startServer() {
       } catch (primaryErr) {
         const primaryStatus = getHttpStatus(primaryErr);
         const isMissingKey = primaryErr instanceof MissingApiKeyError;
-        // Fall back to multimodal MODEL on any model/region/format failure (except missing key or 429 rate limit)
         if (!isMissingKey && primaryStatus !== 429) {
-          const ai = getGeminiClient();
-          const fallbackResp = await ai.models.generateContent({
-            model: MODEL,
-            contents: audioContents,
-            config: {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          });
-          textOut = (fallbackResp.text || '').trim();
+          try {
+            const betaAi = getTtsGeminiClient();
+            const betaResp = await betaAi.models.generateContent({
+              model: 'gemini-3.5-transcribe',
+              contents: audioContents,
+            });
+            textOut = (betaResp.text || '').trim();
+          } catch {
+            const ai = getGeminiClient();
+            const fallbackResp = await ai.models.generateContent({
+              model: MODEL,
+              contents: audioContents,
+              config: {
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              },
+            });
+            textOut = (fallbackResp.text || '').trim();
+          }
         } else {
           throw primaryErr;
         }
@@ -1172,30 +1223,17 @@ async function startServer() {
   ): Promise<{ buffer: Buffer; mimeType: string; engine: 'gemini_studio' | 'cloud_native'; resolvedLang: string } | null> => {
     const { tl, bcp47 } = mapLangToCloudTts(langCode, cleanedText);
     const isVietnamese = bcp47.startsWith('vi');
+    const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+    const wantsSpecificStudioVoice = allowedVoices.has(voiceName);
 
-    // For Vietnamese with default voice ('Kore' / 'device'), prioritize native Vietnamese Cloud Neural MP3
-    // to guarantee 100% authentic Vietnamese tones & pronunciation in <400ms even without Gemini TTS key!
-    if (isVietnamese && (!voiceName || voiceName === 'Kore' || voiceName === 'device')) {
-      const viFastBuf = await fetchNativeCloudTtsMp3Buffer(cleanedText, 'vi');
-      if (viFastBuf) {
-        return {
-          buffer: viFastBuf,
-          mimeType: 'audio/mpeg',
-          engine: 'cloud_native',
-          resolvedLang: 'vi-VN',
-        };
-      }
-    }
-
-    // Attempt 1: Gemini 3.8 Studio Neural TTS (skip during cooldown after 403/503/400/429)
-    if (Date.now() > geminiTtsCooldownUntil) {
+    // Attempt 1: Gemini 3.8 Studio Neural TTS honoring ALL 5 chosen Studio voices (Kore, Zephyr, Puck, Charon, Fenrir)
+    if (wantsSpecificStudioVoice && Date.now() > geminiTtsCooldownUntil) {
       try {
         const ttsAi = getTtsGeminiClient();
-        const allowedVoices = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
-        const safeVoice = allowedVoices.has(voiceName) ? voiceName : 'Kore';
+        const styleExtra = styleHint.trim();
         const style = isVietnamese
-          ? 'Speak strictly in natural native Vietnamese (Tiếng Việt) with accurate Vietnamese tones and diacritics. Do not use English accent.'
-          : styleHint.trim() || `Read clearly and naturally in native ${bcp47} pronunciation.`;
+          ? `Speak strictly in natural native Vietnamese (Tiếng Việt) with accurate Vietnamese tones and diacritics.${styleExtra ? ` Style: ${styleExtra}` : ''}`
+          : styleExtra || `Read clearly and naturally in native ${bcp47} pronunciation.`;
 
         const response = await ttsAi.models.generateContent({
           model: 'gemini-3.8-flash-lite-tts',
@@ -1216,14 +1254,14 @@ async function startServer() {
             responseModalities: ['AUDIO'],
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: safeVoice },
+                prebuiltVoiceConfig: { voiceName },
               },
             },
           },
         });
 
         const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-        if (base64Audio) {
+        if (base64Audio && base64Audio.length > 200) {
           return {
             buffer: Buffer.from(base64Audio, 'base64'),
             mimeType: 'audio/wav',
@@ -1233,11 +1271,14 @@ async function startServer() {
         }
       } catch (studioErr) {
         const status = getHttpStatus(studioErr);
-        geminiTtsCooldownUntil = Date.now() + (status === 403 || status === 503 ? 30 * 60_000 : 5 * 60_000);
+        // Only apply cooldown on auth/missing-key failures; never silently lock out voices after a transient error
+        if (studioErr instanceof MissingApiKeyError || status === 403 || status === 503) {
+          geminiTtsCooldownUntil = Date.now() + 2 * 60_000;
+        }
       }
     }
 
-    // Attempt 2: Guaranteed Native Cloud MP3 TTS (exact Vietnamese, English, Japanese, Korean, etc.)
+    // Attempt 2: Guaranteed Native Cloud MP3 TTS fallback
     const fallbackBuf = await fetchNativeCloudTtsMp3Buffer(cleanedText, tl);
     if (fallbackBuf) {
       return {
@@ -1311,36 +1352,25 @@ async function startServer() {
       let workingTranscript = String(transcript || '').trim();
 
       if (!workingTranscript && audioBase64 && typeof audioBase64 === 'string') {
-        const trimmedAudio = audioBase64.trim();
-        const commaIdx = trimmedAudio.indexOf(',');
-        const cleanedBase64 = (
-          trimmedAudio.startsWith('data:') && commaIdx !== -1
-            ? trimmedAudio.slice(commaIdx + 1)
-            : trimmedAudio.replace(/^data:[^,]*;base64,/i, '')
-        )
-          .replace(/\s+/g, '')
-          .trim();
-        const rawMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
-        const safeMime =
-          rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4'
-            ? 'audio/mp4'
-            : rawMime.startsWith('audio/')
-            ? rawMime
-            : 'audio/webm';
+        const decoded = decodeAndNormalizeAudioPayload(audioBase64, String(mimeType || 'audio/wav'));
+        if (!decoded) {
+          return res.status(400).json({ error: 'Đoạn ghi âm cuộc họp trống hoặc chưa hợp lệ.' });
+        }
         const trPrompt =
           language === 'en'
             ? 'Transcribe this meeting audio accurately with speaker separation when possible.'
             : 'Chép lại chính xác toàn bộ nội dung cuộc họp này bằng tiếng Việt chuẩn dấu câu, tách đoạn theo ý chính.';
+        const meetingAudioContents = {
+          parts: [
+            { inlineData: { mimeType: decoded.safeMime, data: decoded.cleanedBase64 } },
+            { text: trPrompt },
+          ],
+        };
         try {
-          const betaAi = getTtsGeminiClient();
-          const trResp = await betaAi.models.generateContent({
+          const ai = getGeminiClient();
+          const trResp = await ai.models.generateContent({
             model: 'gemini-3.5-transcribe',
-            contents: {
-              parts: [
-                { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
-                { text: trPrompt },
-              ],
-            },
+            contents: meetingAudioContents,
           });
           workingTranscript = (trResp.text || '').trim();
         } catch (err) {
@@ -1349,12 +1379,7 @@ async function startServer() {
             const ai = getGeminiClient();
             const fbResp = await ai.models.generateContent({
               model: MODEL,
-              contents: {
-                parts: [
-                  { inlineData: { mimeType: safeMime, data: cleanedBase64 } },
-                  { text: trPrompt },
-                ],
-              },
+              contents: meetingAudioContents,
               config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } },
             });
             workingTranscript = (fbResp.text || '').trim();

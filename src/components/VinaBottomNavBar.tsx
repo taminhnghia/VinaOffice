@@ -46,19 +46,19 @@ export const VinaBottomNavBar: React.FC<VinaBottomNavBarProps> = ({
                 type="button"
                 onClick={item.onClick}
                 aria-current={item.active ? 'page' : undefined}
-                className="group relative flex flex-col items-center justify-end pb-1 pt-0.5 min-h-[58px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/50 rounded-xl select-none"
+                className="group relative flex flex-col items-center justify-end pb-1 pt-0.5 min-h-[52px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/50 rounded-xl select-none"
               >
-                {/* Elevated glossy emerald-and-gold hero orb */}
-                <span className="relative -mt-6 mb-1 flex items-center justify-center">
+                {/* Balanced glossy emerald-and-gold center orb */}
+                <span className="relative -mt-2 mb-0.5 flex items-center justify-center">
                   {/* Soft ambient halo underneath */}
                   <span
                     aria-hidden="true"
-                    className="absolute inset-0 rounded-full bg-emerald-600/30 dark:bg-emerald-400/25 blur-md scale-110 transition-transform duration-200 group-hover:scale-125"
+                    className="absolute inset-0 rounded-full bg-emerald-600/20 dark:bg-emerald-400/20 blur-xs scale-105 transition-transform duration-200 group-hover:scale-110"
                   />
                   <span
-                    className={`relative w-[52px] h-[52px] rounded-full flex items-center justify-center border-[1.75px] border-amber-300/95 dark:border-amber-300/85 shadow-[0_8px_20px_rgba(6,78,59,0.38)] transition-transform duration-200 active:scale-95 group-hover:-translate-y-0.5 overflow-hidden ${
+                    className={`relative w-[34px] h-[34px] rounded-full flex items-center justify-center border-[1.5px] border-amber-300/95 dark:border-amber-300/85 shadow-[0_3px_10px_rgba(6,78,59,0.28)] transition-transform duration-200 active:scale-95 group-hover:-translate-y-0.5 overflow-hidden ${
                       item.active
-                        ? 'ring-2 ring-emerald-500/40 ring-offset-2 ring-offset-white dark:ring-offset-slate-900'
+                        ? 'ring-2 ring-emerald-500/40 ring-offset-1 ring-offset-white dark:ring-offset-slate-900'
                         : ''
                     }`}
                     style={{
@@ -66,24 +66,16 @@ export const VinaBottomNavBar: React.FC<VinaBottomNavBarProps> = ({
                         'radial-gradient(circle at 28% 22%, #15803d 0%, #065f46 52%, #022c22 100%)',
                     }}
                   >
-                    {/* Subtle diagonal sheen matching luxury glass orb */}
+                    {/* Subtle diagonal sheen matching glass orb */}
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-3 -right-2 w-10 h-16 rotate-30 bg-gradient-to-b from-white/30 via-white/10 to-transparent"
+                      className="pointer-events-none absolute -top-2 -right-1.5 w-6 h-10 rotate-30 bg-gradient-to-b from-white/30 via-white/10 to-transparent"
                     />
-                    <Icon className="relative z-10 w-6 h-6 text-amber-200 stroke-[2]" />
+                    <Icon className="relative z-10 w-[16px] h-[16px] text-amber-200 stroke-[2]" />
                   </span>
-
-                  {/* Top-right champagne gold indicator dot */}
-                  {item.hasAccentDot && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-0.5 right-0 w-3 h-3 rounded-full bg-amber-300 border-[1.5px] border-emerald-950 shadow-xs"
-                    />
-                  )}
                 </span>
 
-                <span className="text-[11px] leading-tight font-bold tracking-tight text-emerald-900 dark:text-emerald-300 whitespace-nowrap">
+                <span className="text-[10px] leading-tight font-bold tracking-tight text-emerald-900 dark:text-emerald-300 whitespace-nowrap">
                   {item.label}
                 </span>
               </button>
@@ -96,7 +88,7 @@ export const VinaBottomNavBar: React.FC<VinaBottomNavBarProps> = ({
               type="button"
               onClick={item.onClick}
               aria-current={item.active ? 'page' : undefined}
-              className={`relative flex flex-col items-center justify-end gap-1 pt-2.5 pb-1 min-h-[58px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/40 rounded-lg select-none ${
+              className={`relative flex flex-col items-center justify-end gap-0.5 pt-2 pb-1 min-h-[52px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/40 rounded-lg select-none ${
                 item.active
                   ? 'text-emerald-800 dark:text-emerald-400'
                   : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -106,22 +98,22 @@ export const VinaBottomNavBar: React.FC<VinaBottomNavBarProps> = ({
               {item.active && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-9 h-[3.5px] rounded-b-full bg-emerald-800 dark:bg-emerald-400"
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[3px] rounded-b-full bg-emerald-800 dark:bg-emerald-400"
                 />
               )}
 
               <span className="relative inline-flex items-center justify-center">
-                <Icon className={`w-[22px] h-[22px] ${item.active ? 'stroke-[2.25]' : 'stroke-[1.75]'}`} />
+                <Icon className={`w-[20px] h-[20px] ${item.active ? 'stroke-[2.2]' : 'stroke-[1.75]'}`} />
 
                 {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
-                  <span className="absolute -top-2 -right-2.5 min-w-[19px] h-[19px] px-1 rounded-full bg-emerald-800 dark:bg-emerald-500 text-white text-[10px] font-bold leading-none tabular-nums flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-xs">
+                  <span className="absolute -top-1.5 -right-2 min-w-[17px] h-[17px] px-1 rounded-full bg-emerald-800 dark:bg-emerald-500 text-white text-[9.5px] font-bold leading-none tabular-nums flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-xs">
                     {item.badgeCount > 99 ? '99+' : item.badgeCount}
                   </span>
                 )}
               </span>
 
               <span
-                className={`text-[10.5px] leading-tight whitespace-nowrap truncate max-w-full px-0.5 ${
+                className={`text-[10px] leading-tight whitespace-nowrap truncate max-w-full px-0.5 ${
                   item.active ? 'font-bold' : 'font-medium'
                 }`}
               >

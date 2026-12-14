@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { localExcelAnalyze, localExcelGenerate } from '../utils/localOfficeEngine';
+import { runFlashFill } from '../utils/flashFillEngine';
+import type { VinaUltraTabId } from './VinaUltraSuiteView';
 import {
   AlignCenter,
   AlignLeft,
@@ -81,7 +83,9 @@ import {
   Check,
   ExternalLink,
   CopyPlus,
+  Database,
   Sliders,
+  Zap,
 } from 'lucide-react';
 import {
   Area,
@@ -212,6 +216,7 @@ interface ExcelEditorProps {
   onCreatePptDoc?: (deckTitle: string, pptPayload: PptPayload) => void;
   showAiPanel: boolean;
   onCloseAiPanel: () => void;
+  onOpenVinaUltra?: (tab?: VinaUltraTabId) => void;
 }
 
 interface AiAnalysisResult {
@@ -258,6 +263,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   onCreatePptDoc,
   showAiPanel,
   onCloseAiPanel,
+  onOpenVinaUltra,
 }) => {
   const [excelTab, setExcelTab] = useState<ExcelTab>('home');
   const [anchorCell, setAnchorCell] = useState<string>('A1');
@@ -354,6 +360,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const tableRef = useRef<HTMLTableElement | null>(null);
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const toggleShowFormulasRef = useRef<() => void>(() => {});
+  const runFlashFillRef = useRef<() => void>(() => {});
 
   const notify = (msg: string) => {
     setToastMsg(msg);
@@ -372,6 +379,9 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
         e.preventDefault();
         setShowFindReplace((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') {
+        e.preventDefault();
+        runFlashFillRef.current();
       } else if (e.key === 'Escape') {
         setFormatPainterStyle(null);
         setFormatPainterLocked(false);
@@ -884,6 +894,29 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     const max = nums.length ? Math.max(...nums) : 0;
     return { count: nonEmpty, numCount: nums.length, sum, avg, min, max };
   }, [selectedRangeCells, evaluatedMap]);
+
+  const handleRunFlashFill = () => {
+    const res = runFlashFill({
+      cells: activeSheet.cells,
+      evaluatedMap,
+      anchorCell,
+      maxRow: rowCount,
+    });
+    if (res.count === 0) {
+      notify(lang === 'vi' ? res.ruleLabelVi : res.ruleLabelEn);
+      return;
+    }
+    updateActiveSheet((s) => ({
+      ...s,
+      cells: { ...s.cells, ...res.filledCells },
+    }));
+    notify(
+      lang === 'vi'
+        ? `Flash Fill đã điền nhanh ${res.count} ô (${res.ruleLabelVi}) — bấm Ctrl+Z nếu muốn hoàn tác`
+        : `Flash Fill populated ${res.count} cells (${res.ruleLabelEn})`
+    );
+  };
+  runFlashFillRef.current = handleRunFlashFill;
 
   // Compute merge lookup maps (top-left spans & covered cells to skip)
   const mergeLayout = useMemo(() => {
@@ -2532,6 +2565,86 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         </div>
       </div>
 
+      {/* 1-Tap Contextual Quick Action Strip for VinaSheet */}
+      <div className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0">
+        <span className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 pr-1">
+          {lang === 'vi' ? 'Thao tác nhanh:' : 'Quick:'}
+        </span>
+        <button
+          type="button"
+          onClick={handleRunFlashFill}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+          title={lang === 'vi' ? 'Tự học quy luật tách/ghép chuỗi từ ô mẫu và điền cả cột (Ctrl+E)' : 'Auto-detect pattern and fill column (Ctrl+E)'}
+        >
+          <Zap className="w-3.5 h-3.5 shrink-0" />
+          <span>Flash Fill (Ctrl+E)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowPivotModal(true)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+        >
+          <Table2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{lang === 'vi' ? 'Pivot & Slicer' : 'Pivot & Slicer'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowSmartCleanupModal(true)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+        >
+          <Wand2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <span>{lang === 'vi' ? 'Làm sạch dữ liệu' : 'Smart Cleanup'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowChartPanel((v) => !v)}
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            showChartPanel
+              ? 'bg-emerald-700 text-white'
+              : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+          <span>{lang === 'vi' ? 'Biểu đồ' : 'Charts'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowVietQrModal(true)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+        >
+          <QrCode className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+          <span>{lang === 'vi' ? 'Hóa đơn VietQR' : 'VietQR Invoice'}</span>
+        </button>
+        {onOpenVinaUltra && (
+          <>
+            <button
+              type="button"
+              onClick={() => onOpenVinaUltra('splitmerge')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Scissors className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>{lang === 'vi' ? 'Tách / Gộp Sheet' : 'Split / Merge'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenVinaUltra('vinaquery')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Database className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <span>VinaQuery ETL</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenVinaUltra('solver')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Calculator className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>Calc Solver</span>
+            </button>
+          </>
+        )}
+      </div>
+
       {/* Contextual Ribbon Controls (Cleanly organized by each of the 9 Menu Tabs) */}
       <div className={`${mobileToolsOpen ? 'flex' : 'hidden md:flex'} flex-nowrap md:flex-wrap items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-white dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto md:overflow-visible no-scrollbar`}>
         {/* 1. HOME / TRANG CHỦ */}
@@ -4126,6 +4239,74 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           );
         })()}
       </div>
+      )}
+
+      {/* Live Multi-Cell Selection Action & Summary Strip (Appears automatically when >= 2 cells are highlighted) */}
+      {selectedRangeCells.length >= 2 && (
+        <div className="flex items-center justify-between gap-3 px-3 py-1 bg-emerald-50/80 dark:bg-emerald-950/35 border-b border-emerald-200/80 dark:border-emerald-900/60 text-[11px] overflow-x-auto no-scrollbar shrink-0">
+          <div className="flex items-center gap-3 whitespace-nowrap text-emerald-950 dark:text-emerald-200 tabular-nums">
+            <span className="font-bold font-mono">{selectionLabel}</span>
+            <span aria-hidden="true" className="text-emerald-300 dark:text-emerald-800">·</span>
+            <span>
+              {lang === 'vi' ? 'Đếm' : 'Count'}: <strong>{selectionStats.count}</strong>
+            </span>
+            {selectionStats.numCount > 0 && (
+              <>
+                <span aria-hidden="true" className="text-emerald-300 dark:text-emerald-800">·</span>
+                <span>
+                  SUM: <strong>{selectionStats.sum.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</strong>
+                </span>
+                <span aria-hidden="true" className="text-emerald-300 dark:text-emerald-800">·</span>
+                <span>
+                  AVG: <strong>{selectionStats.avg.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</strong>
+                </span>
+                <span aria-hidden="true" className="text-emerald-300 dark:text-emerald-800">·</span>
+                <span>
+                  MAX: <strong>{selectionStats.max.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}</strong>
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ bold: !selectedStyle.bold })}
+              className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-bold hover:bg-emerald-100/70"
+              title="In đậm vùng chọn"
+            >
+              B
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ format: 'vnd', align: 'right' })}
+              className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-semibold hover:bg-emerald-100/70 whitespace-nowrap"
+            >
+              ₫ VND
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ format: 'percent', align: 'right' })}
+              className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-semibold hover:bg-emerald-100/70"
+            >
+              %
+            </button>
+            <button
+              type="button"
+              onClick={() => updateRangeStyle({ bg: '#ecfdf5' })}
+              className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 font-semibold hover:bg-emerald-100/70 whitespace-nowrap"
+            >
+              {lang === 'vi' ? 'Tô nổi bật' : 'Highlight'}
+            </button>
+            <button
+              type="button"
+              onClick={handleRunFlashFill}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-700 text-white font-bold hover:bg-emerald-800 whitespace-nowrap"
+            >
+              <Zap className="w-3 h-3" />
+              <span>Flash Fill</span>
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Main Content Split: Grid + Chart / AI Panel */}

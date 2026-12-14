@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLanguage, ExcelPayload, OfficeDocument, WordPayload } from '../types';
+import { arrayBufferToBase64, transcodeBlobToCleanWav } from '../utils/audioWavEncoder';
 import {
   TEMPLATE_VISUAL_ASSETS,
   WORD_PAGE_BREAK_HTML,
@@ -110,13 +111,14 @@ export const MeetingMinutesModal: React.FC<{
         stream.getTracks().forEach((t) => t.stop());
         const mime = (mr.mimeType || preferred || 'audio/webm').split(';')[0];
         const blob = new Blob(chunksRef.current, { type: mime });
-        const reader = new FileReader();
-        reader.onload = () => {
-          setAudioDataUrl(String(reader.result || ''));
-          setAudioMime(mime);
-          setAudioLabel(`Bản ghi cuộc họp (${recordSec}s · ${Math.max(1, Math.round(blob.size / 1024))} KB)`);
-        };
-        reader.readAsDataURL(blob);
+        void (async () => {
+          const normalized = await transcodeBlobToCleanWav(blob, 180);
+          const ab = await normalized.blob.arrayBuffer();
+          const b64 = arrayBufferToBase64(ab);
+          setAudioDataUrl(`data:${normalized.mimeType};base64,${b64}`);
+          setAudioMime(normalized.mimeType);
+          setAudioLabel(`Bản ghi cuộc họp (${recordSec}s · ${Math.max(1, Math.round(normalized.blob.size / 1024))} KB)`);
+        })();
       };
       mediaRef.current = mr;
       mr.start(300);
@@ -133,13 +135,14 @@ export const MeetingMinutesModal: React.FC<{
   };
 
   const handleFileUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      setAudioDataUrl(String(reader.result || ''));
-      setAudioMime(file.type || 'audio/mp4');
-      setAudioLabel(`${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`);
-    };
-    reader.readAsDataURL(file);
+    void (async () => {
+      const normalized = await transcodeBlobToCleanWav(file, 180);
+      const ab = await normalized.blob.arrayBuffer();
+      const b64 = arrayBufferToBase64(ab);
+      setAudioDataUrl(`data:${normalized.mimeType};base64,${b64}`);
+      setAudioMime(normalized.mimeType || file.type || 'audio/wav');
+      setAudioLabel(`${file.name} (${Math.max(1, Math.round(normalized.blob.size / 1024))} KB)`);
+    })();
   };
 
   const parseTranscriptLocally = (rawText: string) => {

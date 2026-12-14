@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   ArrowLeftRight,
   BookOpen,
   Calculator,
   CheckCircle2,
   Clock,
+  Code2,
   Copy,
   Crop,
   Download,
@@ -13,9 +15,11 @@ import {
   FileText,
   GraduationCap,
   Image as ImageIcon,
+  KeyRound,
   Pause,
   Play,
   Plus,
+  QrCode,
   RotateCcw,
   Ruler,
   Sparkles,
@@ -29,6 +33,14 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import type { AppLanguage, ExcelPayload } from '../types';
 import { downloadBlob } from '../utils/officeIO';
+import {
+  BatchImageConverterPanel,
+  DataEncodeDevLabPanel,
+  SecurityDiffUtilitiesPanel,
+  UniversalQrStudioPanel,
+  VnFinanceHrCalcPanel,
+  ZipArchiveStudioPanel,
+} from './ConverterExtraToolsPanels';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -40,7 +52,19 @@ interface AdvancedConverterHubViewProps {
   onCreateExcelFromGpa?: (title: string, payload: ExcelPayload) => void;
 }
 
-type HubTab = 'doc_data' | 'pdf_image' | 'gpa' | 'text_lab' | 'units' | 'pomodoro';
+type HubTab =
+  | 'doc_data'
+  | 'pdf_image'
+  | 'img_batch'
+  | 'qr_studio'
+  | 'dev_encode'
+  | 'vn_finance'
+  | 'zip_studio'
+  | 'security_diff'
+  | 'gpa'
+  | 'text_lab'
+  | 'units'
+  | 'pomodoro';
 
 interface GpaCourse {
   id: string;
@@ -608,13 +632,19 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
         )}
       </div>
 
-      {/* Category Switcher */}
+      {/* Category Switcher (12 Browser-Native Converters & Utilities) */}
       <div className="flex flex-wrap gap-1.5 p-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         {(
           [
-            { id: 'doc_data', icon: FileCode2, label: 'Chuyển đổi Tài liệu & Dữ liệu' },
-            { id: 'pdf_image', icon: ImageIcon, label: 'PDF & Ảnh thẻ 3×4 / 4×6' },
-            { id: 'gpa', icon: GraduationCap, label: 'Tính GPA Đại học (4.0 & 10)' },
+            { id: 'doc_data', icon: FileCode2, label: 'Tài liệu & Dữ liệu' },
+            { id: 'pdf_image', icon: ImageIcon, label: 'PDF & Ảnh thẻ 3×4' },
+            { id: 'img_batch', icon: Crop, label: 'Nén & Đổi ảnh Hàng loạt' },
+            { id: 'qr_studio', icon: QrCode, label: 'Tạo QR & VietQR' },
+            { id: 'dev_encode', icon: Code2, label: 'JSON · YAML · Base64 · SHA' },
+            { id: 'vn_finance', icon: Calculator, label: 'Lương Gross⇄Net & Vay' },
+            { id: 'zip_studio', icon: Archive, label: 'Nén & Giải nén .ZIP' },
+            { id: 'security_diff', icon: KeyRound, label: 'Mật khẩu · Lọc SĐT · Diff' },
+            { id: 'gpa', icon: GraduationCap, label: 'Tính GPA (4.0 & 10)' },
             { id: 'text_lab', icon: Sparkles, label: 'Text Lab & Đọc số tiền' },
             { id: 'units', icon: Ruler, label: 'Đổi Đơn vị (In ấn & Đất VN)' },
             { id: 'pomodoro', icon: Clock, label: 'Pomodoro & Deadline' },
@@ -624,7 +654,7 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
               tab === item.id
                 ? 'bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -1411,6 +1441,13 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
           </div>
         </div>
       )}
+
+      {tab === 'img_batch' && <BatchImageConverterPanel lang={lang} onStatus={setStatusMsg} />}
+      {tab === 'qr_studio' && <UniversalQrStudioPanel lang={lang} onStatus={setStatusMsg} />}
+      {tab === 'dev_encode' && <DataEncodeDevLabPanel lang={lang} onStatus={setStatusMsg} />}
+      {tab === 'vn_finance' && <VnFinanceHrCalcPanel lang={lang} onStatus={setStatusMsg} />}
+      {tab === 'zip_studio' && <ZipArchiveStudioPanel lang={lang} onStatus={setStatusMsg} />}
+      {tab === 'security_diff' && <SecurityDiffUtilitiesPanel lang={lang} onStatus={setStatusMsg} />}
     </div>
   );
 };

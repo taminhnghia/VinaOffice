@@ -136,7 +136,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   const [activeMobileTab, setActiveMobileTab] = useState<'home' | 'products' | 'pricing' | 'account'>('home');
   const [activeTab, setActiveTab] = useState<DemoTabId>('doc');
   const [activeRole, setActiveRole] = useState<RoleTabId>('hr');
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('annual');
+  const [billingCycle, setBillingCycle] = useState<'monthly' | '3m' | '6m' | 'annual'>('annual');
   const [openFaqIndex, setOpenFaqIndex] = useState<number>(0);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
 
@@ -350,17 +350,32 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     try {
       const planLabelMap: Record<PlanCode, string> = isEn
         ? {
-            student_free: 'Student & Personal Free',
-            basic: 'Standard Plan',
+            student_free: 'Students & Pupils (0đ)',
+            basic: 'Individual & Freelancer (from 19k/mo)',
             pro: 'VinaOffice Pro',
             enterprise: 'Enterprise Plan',
           }
         : {
-            student_free: 'Sinh viên & Cá nhân 0đ',
-            basic: 'Gói Cơ bản',
+            student_free: 'Học sinh & Sinh viên (0đ)',
+            basic: 'Cá nhân đi làm & Freelancer (từ 19k/tháng)',
             pro: 'Gói VinaOffice Pro',
             enterprise: 'Gói Doanh nghiệp',
           };
+      const cycleLabel = isEn
+        ? billingCycle === '3m'
+          ? '3-Month Promo (-10%)'
+          : billingCycle === '6m'
+          ? '6-Month Promo (-18%)'
+          : billingCycle === 'annual'
+          ? '1-Year Promo (-28%)'
+          : 'Monthly'
+        : billingCycle === '3m'
+        ? 'Khuyến mãi 3 tháng (-10%)'
+        : billingCycle === '6m'
+        ? 'Khuyến mãi 6 tháng (-18%)'
+        : billingCycle === 'annual'
+        ? 'Khuyến mãi 1 năm (-28%)'
+        : 'Thanh toán 1 tháng';
       const subject = isEn
         ? `[Sales Inquiry] ${planLabelMap[selectedPlan]} — ${company.trim() || fullName.trim()}`
         : `[Tư vấn Bán hàng] ${planLabelMap[selectedPlan]} — ${company.trim() || fullName.trim()}`;
@@ -370,7 +385,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             `Contact: ${contact.trim()}`,
             `Company: ${company.trim() || 'Not provided'}`,
             `Team Size: ${teamSize}`,
-            `Selected Plan: ${planLabelMap[selectedPlan]} (${billingCycle === 'annual' ? 'Annual' : 'Monthly'})`,
+            `Selected Plan: ${planLabelMap[selectedPlan]} (${cycleLabel})`,
             `Notes: ${note.trim() || 'Deployment consultation & VAT invoice quote'}`,
           ].join('\n')
         : [
@@ -378,7 +393,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             `Liên hệ: ${contact.trim()}`,
             `Đơn vị / Công ty: ${company.trim() || 'Chưa cung cấp'}`,
             `Quy mô nhân sự: ${teamSize}`,
-            `Gói quan tâm: ${planLabelMap[selectedPlan]} (${billingCycle === 'annual' ? 'Thanh toán năm' : 'Thanh toán tháng'})`,
+            `Gói quan tâm: ${planLabelMap[selectedPlan]} (${cycleLabel})`,
             `Nhu cầu chi tiết: ${note.trim() || 'Tư vấn triển khai và báo giá VAT'}`,
           ].join('\n');
 
@@ -752,12 +767,12 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         : 'Tập trung toàn bộ vào nội dung học thuật: phân trang A4 chuẩn quy chế, trích dẫn tài liệu, nói viết chữ ghi chép bài giảng, nghe đọc to tùy biến giọng và tự dàn trang Slide bảo vệ.',
       outcomes: isEn
         ? [
-            '100% Free forever plan for students & individual learners',
+            '100% Free 0đ forever exclusively for pupils & university students',
             'Customizable Studio Read Aloud voices + Voice Dictation for fast notes',
-            '1-click Agency Auto-Layout & Presenter Laser Studio for thesis defenses',
+            '1-click Auto-Layout & Presenter Laser Studio for thesis defenses',
           ]
         : [
-            'Gói Sinh viên & Cá nhân miễn phí 0đ trọn đời, mở không giới hạn tệp cục bộ',
+            'Gói Học sinh & Sinh viên miễn phí 0đ trọn đời cho học tập & khóa luận',
             'Đọc to tùy biến nhiều giọng Nam/Nữ + Nói viết chữ ghi chép bài giảng nhanh',
             'Tự dàn trang Slide bảo vệ khóa luận 1 chạm kèm Tia Laser & kịch bản nói',
           ],
@@ -766,65 +781,91 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     },
   };
 
+  const cycleDiscountPct =
+    billingCycle === '3m' ? 10 : billingCycle === '6m' ? 18 : billingCycle === 'annual' ? 28 : 0;
+  const cycleMonths =
+    billingCycle === '3m' ? 3 : billingCycle === '6m' ? 6 : billingCycle === 'annual' ? 12 : 1;
+
   const pricingPlans = useMemo(() => {
-    const basicMonthly = cmsConfig.basicPriceMonthly || 29000;
+    const basicMonthly = cmsConfig.basicPriceMonthly || 19000;
     const proMonthly = cmsConfig.proPriceMonthly || 49000;
     const entMonthly = cmsConfig.enterprisePriceMonthly || 119000;
-    const isAnnual = billingCycle === 'annual';
+    const factor = (100 - cycleDiscountPct) / 100;
+    const calcEffMonthly = (base: number) => Math.round((base * factor) / 500) * 500;
+    const calcTotal = (base: number) => Math.round((base * cycleMonths * factor) / 1000) * 1000;
 
     return [
       {
         code: 'student_free' as const,
-        name: isEn ? 'Student & Personal' : 'Sinh viên & Cá nhân',
-        tagline: isEn ? 'Essential office & 0đ local tools' : 'Trọn bộ văn phòng cơ bản & tiện ích 0đ',
+        name: isEn ? 'Students & Pupils' : 'Học sinh & Sinh viên',
+        tagline: isEn ? 'Exclusively 0đ for study & thesis' : 'Dành riêng học sinh, sinh viên — Miễn phí 0đ',
         price: 0,
-        unit: isEn ? '/ forever' : '/ trọn đời',
+        totalPrice: 0,
+        unit: isEn ? '/ forever (Students only)' : '/ trọn đời (chỉ áp dụng HS - SV)',
         highlight: false,
-        cta: isEn ? 'Start Free Now' : 'Dùng miễn phí ngay',
+        cta: isEn ? 'Start Student Free' : 'Đăng ký gói HS - SV 0đ',
         features: isEn
           ? [
               'Full VinaDoc, VinaSheet, VinaSlide & local VinaPDF',
               'Export .DOCX, .XLSX, .PPTX & Print A4 PDF',
-              '60+ on-device 0đ office, PDF & calculator tools',
-              'Voice dictation, Read Aloud & student templates',
+              '60+ on-device 0đ study, PDF & calculator tools',
+              'Voice dictation, Read Aloud & thesis templates',
             ]
           : [
-              'Đầy đủ trình soạn VinaDoc, VinaSheet, VinaSlide & VinaPDF',
+              'Đầy đủ VinaDoc, VinaSheet, VinaSlide & VinaPDF học tập',
               'Xuất nhập chuẩn .DOCX, .XLSX, .PPTX & In PDF A4',
               '60+ tiện ích văn phòng & xử lý PDF 0đ tại máy',
-              'Nói viết chữ, Đọc to tùy biến giọng & kho mẫu học thuật',
+              'Nói viết chữ, Đọc to tùy biến giọng & kho mẫu luận văn',
             ],
       },
       {
         code: 'basic' as const,
-        name: isEn ? 'Standard' : 'Gói Cơ bản',
-        tagline: isEn ? 'For freelancers & daily pros' : 'Cho chuyên viên & hộ kinh doanh',
-        price: isAnnual ? Math.round(basicMonthly * annualFactor) : basicMonthly,
-        unit: isEn ? '/ user / mo' : '/ người / tháng',
+        name: isEn ? 'Individual & Freelancer' : 'Cá nhân & Freelancer',
+        tagline: isEn
+          ? 'Working pros & freelancers — from 19,000đ/mo'
+          : 'Người đi làm, Freelancer — Bắt đầu từ 19k/tháng',
+        price: calcEffMonthly(basicMonthly),
+        totalPrice: calcTotal(basicMonthly),
+        unit:
+          cycleMonths > 1
+            ? isEn
+              ? `/ mo (Promo ${cycleMonths}m: ${formatVnd(calcTotal(basicMonthly), isEn)})`
+              : `/ tháng (Trọn gói ${cycleMonths} tháng: ${formatVnd(calcTotal(basicMonthly), isEn)})`
+            : isEn
+            ? '/ user / mo'
+            : '/ người / tháng',
         highlight: false,
-        cta: isEn ? 'Choose Standard' : 'Đăng ký Gói Cơ bản',
+        cta: isEn ? 'Claim Individual Promo' : 'Nhận ưu đãi Cá nhân',
         features: isEn
           ? [
-              'Everything in Free + Cloud Sync across devices',
+              'Everything in Student + 100GB Cloud Sync across devices',
               'VinaInvoice Studio with VietQR & VAT 0/8/10%',
               'VinaPDF Form Filler, Red Stamp & Portal <2MB',
-              'Full Business & Accounting Template Library',
+              'Promo bundles: 3m (-10%), 6m (-18%), 1yr (-28%)',
             ]
           : [
-              'Mọi tính năng miễn phí + Đồng bộ Đám mây đa thiết bị',
-              'VinaInvoice Studio tạo báo giá, hóa đơn kèm mã VietQR',
+              'Toàn bộ bộ công cụ + Đồng bộ Đám mây 100GB đa thiết bị',
+              'VinaInvoice Studio tạo báo giá, hợp đồng, hóa đơn VietQR',
               'VinaPDF Điền Form, Mộc đỏ giáp lai & Nén Cổng DVC <2MB',
-              'Mở khóa trọn bộ Kho mẫu Doanh nghiệp & Tài chính',
+              'Ưu đãi gói dài hạn: 3 tháng (-10%) · 6 tháng (-18%) · 1 năm (-28%)',
             ],
       },
       {
         code: 'pro' as const,
         name: isEn ? 'VinaOffice Pro' : 'VinaOffice Pro',
         tagline: isEn ? 'Most popular for SMEs & teams' : 'Phổ biến nhất cho Doanh nghiệp SME',
-        price: isAnnual ? Math.round(proMonthly * annualFactor) : proMonthly,
-        unit: isEn ? '/ user / mo' : '/ người / tháng',
+        price: calcEffMonthly(proMonthly),
+        totalPrice: calcTotal(proMonthly),
+        unit:
+          cycleMonths > 1
+            ? isEn
+              ? `/ mo (Total ${cycleMonths}m: ${formatVnd(calcTotal(proMonthly), isEn)})`
+              : `/ tháng (Trọn gói ${cycleMonths} tháng: ${formatVnd(calcTotal(proMonthly), isEn)})`
+            : isEn
+            ? '/ user / mo'
+            : '/ người / tháng',
         highlight: true,
-        cta: isEn ? 'Start Pro Trial' : 'Chọn VinaOffice Pro',
+        cta: isEn ? 'Choose VinaOffice Pro' : 'Chọn VinaOffice Pro',
         features: isEn
           ? [
               'All 7 Subsystems: VinaFlow, VinaHub & VinaData',
@@ -843,8 +884,16 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         code: 'enterprise' as const,
         name: isEn ? 'Enterprise' : 'Doanh nghiệp',
         tagline: isEn ? 'Custom deployment & VAT billing' : 'Triển khai riêng, phân quyền & hóa đơn VAT',
-        price: isAnnual ? Math.round(entMonthly * annualFactor) : entMonthly,
-        unit: isEn ? '/ user / mo' : '/ người / tháng',
+        price: calcEffMonthly(entMonthly),
+        totalPrice: calcTotal(entMonthly),
+        unit:
+          cycleMonths > 1
+            ? isEn
+              ? `/ user / mo (${cycleMonths}m billing)`
+              : `/ user / tháng (Thanh toán ${cycleMonths} tháng)`
+            : isEn
+            ? '/ user / mo'
+            : '/ user / tháng',
         highlight: false,
         cta: isEn ? 'Request Enterprise Quote' : 'Nhận báo giá VAT',
         features: isEn
@@ -862,7 +911,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             ],
       },
     ];
-  }, [cmsConfig, billingCycle, annualFactor, isEn]);
+  }, [cmsConfig, cycleDiscountPct, cycleMonths, isEn]);
 
   const faqs = useMemo(
     () => [
@@ -1810,36 +1859,99 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 {isEn ? 'Transparent Pricing' : 'Bảng giá Minh bạch'}
               </div>
               <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-                {isEn ? 'Start free. Scale when your team grows.' : 'Bắt đầu miễn phí 0đ. Mở rộng theo quy mô.'}
+                {isEn
+                  ? '0đ for Students. From 19k/mo for Individuals & Freelancers.'
+                  : 'Học sinh & Sinh viên 0đ · Cá nhân đi làm từ 19k/tháng.'}
               </h2>
             </div>
 
-            {/* Monthly / Annual Switch */}
-            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 self-start md:self-auto">
-              <button
-                type="button"
-                onClick={() => setBillingCycle('monthly')}
-                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                  billingCycle === 'monthly'
-                    ? 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {isEn ? 'Monthly' : 'Theo tháng'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillingCycle('annual')}
-                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                  billingCycle === 'annual'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                {isEn
-                  ? `Annual (-${cmsConfig.annualDiscountPct || 20}%)`
-                  : `Theo năm (-${cmsConfig.annualDiscountPct || 20}%)`}
-              </button>
+            {/* 4-Cycle Promo Switch: 1 tháng / 3 tháng / 6 tháng / 1 năm */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 self-start md:self-auto">
+              {(
+                [
+                  { id: 'monthly', vi: '1 tháng', en: '1 mo' },
+                  { id: '3m', vi: '3 tháng (-10%)', en: '3 mo (-10%)' },
+                  { id: '6m', vi: '6 tháng (-18%)', en: '6 mo (-18%)' },
+                  { id: 'annual', vi: '1 năm (-28%)', en: '1 yr (-28%)' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setBillingCycle(opt.id)}
+                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                    billingCycle === opt.id
+                      ? opt.id === 'annual'
+                        ? 'bg-blue-600 text-white shadow-2xs'
+                        : 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {isEn ? opt.en : opt.vi}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Individual & Freelancer Promotional Bundle Strip (3m / 6m / 1yr) */}
+          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 sm:p-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                  {isEn
+                    ? 'INDIVIDUAL & FREELANCER PROMO BUNDLES (FROM 19,000đ/MO)'
+                    : 'CHƯƠNG TRÌNH KHUYẾN MÃI CÁ NHÂN ĐI LÀM & FREELANCER (GỐC 19.000đ/THÁNG)'}
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {isEn
+                    ? 'Only verified Students & Pupils are 0đ. Working individuals & freelancers unlock full Cloud + VietQR + Pro tools with deep multi-month savings:'
+                    : 'Chỉ Học sinh & Sinh viên mới miễn phí 0đ. Cá nhân đi làm & Freelancer nhận ngay ưu đãi giảm sâu khi đăng ký gói 3 tháng, 6 tháng hoặc 1 năm:'}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0">
+                {[
+                  {
+                    cycle: '3m' as const,
+                    title: isEn ? '3 Months (-10%)' : 'Gói 3 tháng (-10%)',
+                    total: '51.000đ',
+                    sub: isEn ? '~17k/mo · Save 6k' : 'Chỉ 17.000đ/tháng · Tiết kiệm 6k',
+                  },
+                  {
+                    cycle: '6m' as const,
+                    title: isEn ? '6 Months (-18%)' : 'Gói 6 tháng (-18%)',
+                    total: '93.000đ',
+                    sub: isEn ? '~15.5k/mo · Save 21k' : 'Chỉ 15.500đ/tháng · Tiết kiệm 21k',
+                  },
+                  {
+                    cycle: 'annual' as const,
+                    title: isEn ? '1 Year (-28% · Best)' : 'Gói 1 năm (-28% · Hot)',
+                    total: '164.000đ',
+                    sub: isEn ? '~13.6k/mo · Save 64k' : 'Chỉ 13.600đ/tháng · Tiết kiệm 64k',
+                  },
+                ].map((promo) => (
+                  <button
+                    key={promo.cycle}
+                    type="button"
+                    onClick={() => {
+                      setBillingCycle(promo.cycle);
+                      handleSelectPlan('basic');
+                    }}
+                    className={`text-left px-3.5 py-2.5 rounded-xl border transition-all ${
+                      billingCycle === promo.cycle
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800 hover:border-emerald-400 text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    <div className={`text-[11px] font-bold ${billingCycle === promo.cycle ? 'text-emerald-100' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                      {promo.title}
+                    </div>
+                    <div className="text-base font-extrabold font-mono tabular-nums mt-0.5">{promo.total}</div>
+                    <div className={`text-[10px] mt-0.5 ${billingCycle === promo.cycle ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'}`}>
+                      {promo.sub}
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

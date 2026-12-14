@@ -302,19 +302,25 @@ export const ImmersiveReaderOverlay: React.FC<{
     });
   }, [activeBlockIdx, speaking, theme]);
 
-  const startReadingFrom = (blockIdx: number) => {
+  const startReadingFrom = (
+    blockIdx: number,
+    overrides?: { voice?: StudioVoiceId; style?: StudioStyleId; langMode?: SpeechLangMode }
+  ) => {
     const textToRead = (speechText || plainText).trim();
     if (!textToRead) return;
+    const nextVoice = overrides?.voice ?? studioVoice;
+    const nextStyle = overrides?.style ?? studioStyle;
+    const nextLangMode = overrides?.langMode ?? speechLangMode;
     const safeStart = Math.max(0, Math.min(Math.max(0, speechBlocks.length - 1), blockIdx));
     setSpeaking(true);
     setActiveBlockIdx(safeStart);
-    setActiveSpeechLang(speechLangMode === 'auto' ? detectedDocLang : speechLangMode);
+    setActiveSpeechLang(nextLangMode === 'auto' ? detectedDocLang : nextLangMode);
     void speechPlayerRef.current?.start(textToRead, {
-      langMode: speechLangMode,
+      langMode: nextLangMode,
       fallbackLang: detectedDocLang,
       rate: speechRate,
-      voiceId: studioVoice,
-      studioStyle,
+      voiceId: nextVoice,
+      studioStyle: nextStyle,
       blocks: speechBlocks,
       startFromBlockIndex: safeStart,
       onStatus: (st) => {
@@ -638,11 +644,9 @@ export const ImmersiveReaderOverlay: React.FC<{
           <select
             value={studioVoice}
             onChange={(e) => {
-              setStudioVoice(e.target.value as StudioVoiceId);
-              if (speaking) {
-                speechPlayerRef.current?.stop();
-                setSpeaking(false);
-              }
+              const nextVoice = e.target.value as StudioVoiceId;
+              setStudioVoice(nextVoice);
+              startReadingFrom(activeBlockIdx ?? savedBlockIdx ?? 0, { voice: nextVoice });
             }}
             className={`px-1.5 py-1 rounded border text-[11px] max-w-[165px] ${themeStyle.select}`}
             title="Chọn giọng đọc Studio AI (Kore, Zephyr, Puck, Charon, Fenrir) hoặc giọng thiết bị"
@@ -658,11 +662,9 @@ export const ImmersiveReaderOverlay: React.FC<{
             <select
               value={studioStyle}
               onChange={(e) => {
-                setStudioStyle(e.target.value as StudioStyleId);
-                if (speaking) {
-                  speechPlayerRef.current?.stop();
-                  setSpeaking(false);
-                }
+                const nextStyle = e.target.value as StudioStyleId;
+                setStudioStyle(nextStyle);
+                startReadingFrom(activeBlockIdx ?? savedBlockIdx ?? 0, { style: nextStyle });
               }}
               className={`px-1.5 py-1 rounded border text-[11px] max-w-[145px] ${themeStyle.select}`}
               title="Phong cách đọc Studio"
@@ -680,10 +682,7 @@ export const ImmersiveReaderOverlay: React.FC<{
             onChange={(e) => {
               const nextMode = e.target.value as SpeechLangMode;
               setSpeechLangMode(nextMode);
-              if (speaking) {
-                speechPlayerRef.current?.stop();
-                setSpeaking(false);
-              }
+              startReadingFrom(activeBlockIdx ?? savedBlockIdx ?? 0, { langMode: nextMode });
             }}
             className={`px-1.5 py-1 rounded border text-[11px] max-w-[155px] ${themeStyle.select}`}
             title="Ngôn ngữ giọng đọc (mặc định tự phát hiện ngôn ngữ từng đoạn văn)"

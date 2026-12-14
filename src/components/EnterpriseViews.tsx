@@ -202,14 +202,14 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
   cmsConfig,
   onSubmitTicket,
 }) => {
-  const [billing, setBilling] = useState<'monthly' | 'annual'>('monthly');
+  const [billing, setBilling] = useState<'monthly' | '3m' | '6m' | 'annual'>('annual');
   const [chatHistory, setChatHistory] = useState<{ role: 'user' | 'assistant'; text: string }[]>([
     {
       role: 'assistant',
       text:
         lang === 'vi'
-          ? 'Xin chào! Tôi là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice AI. Bạn cần tư vấn Gói Miễn phí Học sinh & Sinh viên 0đ, Gói Cơ bản 19.000đ/tháng, gói Pro / Doanh nghiệp hay hướng dẫn tính năng VinaDoc / VinaSheet?'
-          : 'Hello! I am the VinaOffice 24/7 Technical Specialist. How can I assist you with Student Free, Basic 19k/mo, Pro/Enterprise plans, or Word/Excel features?',
+          ? 'Xin chào! Tôi là chuyên viên hỗ trợ kỹ thuật 24/7 của VinaOffice AI. Bạn cần tư vấn Gói Học sinh & Sinh viên 0đ, Gói Cá nhân & Freelancer từ 19.000đ/tháng (KM 3 tháng · 6 tháng · 1 năm), hay gói Pro / Doanh nghiệp?'
+          : 'Hello! I am the VinaOffice 24/7 Technical Specialist. How can I assist you with Student Free (0đ), Individual & Freelancer (from 19k/mo with 3m/6m/1yr promo), or Pro/Enterprise plans?',
     },
   ]);
   const [chatInput, setChatInput] = useState('');
@@ -221,7 +221,8 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
   const [ticketSubmitting, setTicketSubmitting] = useState(false);
   const [ticketSaved, setTicketSaved] = useState(false);
 
-  const discount = cmsConfig?.annualDiscountPct ?? 20;
+  const discount = billing === '3m' ? 10 : billing === '6m' ? 18 : billing === 'annual' ? 28 : 0;
+  const cycleMonths = billing === '3m' ? 3 : billing === '6m' ? 6 : billing === 'annual' ? 12 : 1;
   const studentMo = cmsConfig?.studentPriceMonthly ?? 0;
   const basicMo = cmsConfig?.basicPriceMonthly ?? 19000;
   const proMo = cmsConfig?.proPriceMonthly ?? 49000;
@@ -229,8 +230,16 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
 
   const formatPrice = (monthlyVnd: number) => {
     if (monthlyVnd <= 0) return '0 ₫';
-    const eff = billing === 'annual' ? Math.round((monthlyVnd * (100 - discount)) / 100 / 1000) * 1000 : monthlyVnd;
+    const eff = discount > 0 ? Math.round(((monthlyVnd * (100 - discount)) / 100) / 500) * 500 : monthlyVnd;
     return `${eff.toLocaleString('vi-VN')} ₫`;
+  };
+
+  const formatCycleTotal = (monthlyVnd: number) => {
+    if (monthlyVnd <= 0 || cycleMonths <= 1) return '';
+    const total = Math.round(((monthlyVnd * cycleMonths * (100 - discount)) / 100) / 1000) * 1000;
+    return lang === 'vi'
+      ? `Trọn gói ${cycleMonths} tháng: ${total.toLocaleString('vi-VN')} ₫ (-${discount}%)`
+      : `${cycleMonths}-mo bundle: ${total.toLocaleString('vi-VN')} ₫ (-${discount}%)`;
   };
 
   const normalizedCurrent =
@@ -242,14 +251,23 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
       ? 'enterprise'
       : 'student_free';
 
-  const requestPlanUpgrade = (planName: string, priceStr: string) => {
+  const requestPlanUpgrade = (planName: string, priceStr: string, customCycleNote?: string) => {
+    const cycleText =
+      customCycleNote ||
+      (billing === '3m'
+        ? 'gói KM 3 tháng (-10%)'
+        : billing === '6m'
+        ? 'gói KM 6 tháng (-18%)'
+        : billing === 'annual'
+        ? 'gói KM 1 năm (-28%)'
+        : 'theo tháng');
     setSubject(
       lang === 'vi' ? `Đăng ký nâng cấp ${planName}` : `Upgrade request: ${planName}`
     );
     setMessage(
       lang === 'vi'
-        ? `Xin chào Admin, tôi muốn nâng cấp tài khoản lên ${planName} (${priceStr}${billing === 'annual' ? ' - thanh toán năm' : ' - theo tháng'}). Vui lòng kích hoạt giúp tôi.`
-        : `Hello Admin, I would like to upgrade my account to ${planName} (${priceStr}). Please activate.`
+        ? `Xin chào Admin, tôi muốn nâng cấp tài khoản lên ${planName} (${priceStr} — ${cycleText}). Vui lòng kích hoạt giúp tôi.`
+        : `Hello Admin, I would like to upgrade my account to ${planName} (${priceStr} — ${cycleText}). Please activate.`
     );
     setPriority('high');
   };
@@ -312,24 +330,25 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
     },
     {
       id: 'basic' as const,
-      name: lang === 'vi' ? 'Gói Cơ bản' : 'Basic',
-      badge: lang === 'vi' ? 'Chỉ từ 19k/tháng' : 'From 19k/mo',
-      audience: lang === 'vi' ? 'Văn phòng, cá nhân đi làm & kinh doanh nhỏ' : 'Office workers & small teams',
+      name: lang === 'vi' ? 'Cá nhân & Freelancer' : 'Individual & Freelancer',
+      badge: lang === 'vi' ? 'Bắt đầu 19k/tháng · KM 3/6/12T' : 'From 19k/mo · Promo',
+      audience: lang === 'vi' ? 'Cá nhân đi làm, Freelancer & kinh doanh tự do' : 'Working pros & freelancers',
       price: formatPrice(basicMo),
+      totalNote: formatCycleTotal(basicMo),
       cadence: lang === 'vi' ? '/ tháng' : '/ month',
       storage: '100 GB Cloud',
       features:
         lang === 'vi'
           ? [
-              'Toàn bộ tính năng Gói HS - SV + không giới hạn tệp',
+              'Toàn bộ tính năng Gói HS - SV + không giới hạn tệp Cloud',
               'Full mẫu hành chính NĐ 30, Báo giá, Hợp đồng & VietQR',
-              'Xuất DOCX, XLSX, PDF, chuyển đổi TCVN3/VNI ↔ Unicode',
+              'KM 3 tháng 51k (-10%) · 6 tháng 93k (-18%) · 1 năm 164k (-28%)',
               'Lịch sử phiên bản 30 ngày & cộng tác 10 người',
             ]
           : [
               'Everything in Student Free + unlimited cloud docs',
               'VN official templates, Invoices & VietQR Studio',
-              'Unlimited DOCX, XLSX, PDF & Vietnamese encoding tools',
+              'Promo bundles: 3m 51k (-10%) · 6m 93k (-18%) · 1yr 164k (-28%)',
               '30-day version history & 10 collaborators',
             ],
       highlight: false,
@@ -415,29 +434,73 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
           </p>
         </div>
 
-        <div className="inline-flex p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
-          <button
-            type="button"
-            onClick={() => setBilling('monthly')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
-              billing === 'monthly'
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {lang === 'vi' ? 'Theo tháng' : 'Monthly'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setBilling('annual')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap ${
-              billing === 'annual'
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            {lang === 'vi' ? `Thanh toán năm (-${discount}%)` : `Annual (-${discount}%)`}
-          </button>
+        <div className="inline-flex flex-wrap gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
+          {(
+            [
+              { id: 'monthly', vi: '1 tháng', en: '1 mo' },
+              { id: '3m', vi: '3 tháng (-10%)', en: '3 mo (-10%)' },
+              { id: '6m', vi: '6 tháng (-18%)', en: '6 mo (-18%)' },
+              { id: 'annual', vi: '1 năm (-28%)', en: '1 yr (-28%)' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setBilling(opt.id)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+                billing === opt.id
+                  ? opt.id === 'annual'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {lang === 'vi' ? opt.vi : opt.en}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Individual & Freelancer Promo Banner (3m / 6m / 1yr) */}
+      <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+            {lang === 'vi'
+              ? 'ƯU ĐÃI CÁ NHÂN ĐI LÀM & FREELANCER — CHỈ TỪ 19.000đ/THÁNG'
+              : 'INDIVIDUAL & FREELANCER PROMO — FROM 19,000đ/MO'}
+          </div>
+          <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+            {lang === 'vi'
+              ? 'Học sinh & Sinh viên luôn 0đ. Cá nhân đi làm & Freelancer nhận ngay ưu đãi giảm sâu khi đăng ký gói 3 tháng, 6 tháng hoặc 1 năm:'
+              : 'Students & Pupils are 0đ forever. Working individuals & freelancers save more on 3-month, 6-month, or 1-year bundles:'}
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 shrink-0">
+          {[
+            { id: '3m' as const, label: '3 tháng (-10%)', total: '51.000đ', sub: '17k/tháng' },
+            { id: '6m' as const, label: '6 tháng (-18%)', total: '93.000đ', sub: '15,5k/tháng' },
+            { id: 'annual' as const, label: '1 năm (-28%)', total: '164.000đ', sub: '13,6k/tháng' },
+          ].map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => {
+                setBilling(b.id);
+                requestPlanUpgrade('Cá nhân & Freelancer', b.total, `Khuyến mãi ${b.label}`);
+              }}
+              className={`px-3 py-2 rounded-lg border text-left transition-all ${
+                billing === b.id
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800 hover:border-emerald-400 text-slate-900 dark:text-white'
+              }`}
+            >
+              <div className={`text-[10px] font-bold ${billing === b.id ? 'text-emerald-100' : 'text-emerald-700 dark:text-emerald-400'}`}>
+                {b.label}
+              </div>
+              <div className="text-sm font-extrabold tabular-nums">{b.total}</div>
+              <div className={`text-[10px] ${billing === b.id ? 'text-white/90' : 'text-slate-500'}`}>{b.sub}</div>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -481,6 +544,11 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
                   <span className="text-3xl font-bold text-slate-900 dark:text-white tabular-nums">{p.price}</span>
                   <span className="text-xs text-slate-500">{p.cadence}</span>
                 </div>
+                {p.id !== 'student_free' && cycleMonths > 1 && (
+                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                    {formatCycleTotal(p.id === 'basic' ? basicMo : p.id === 'pro' ? proMo : entMo)}
+                  </div>
+                )}
 
                 <div className="mt-3 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-700 dark:text-slate-200">
                   ☁️ {p.storage}

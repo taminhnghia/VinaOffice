@@ -21,6 +21,10 @@ import type {
   AdminPermission,
   AdminTier,
   AppLanguage,
+  CloudFileCategory,
+  CloudFileItem,
+  CloudFileShareMode,
+  CloudStorageTierId,
   CmsConfigData,
   DocumentComment,
   DocumentVersion,
@@ -1801,6 +1805,178 @@ export async function adminDeleteFeedback(feedbackId: string): Promise<void> {
     await deleteDoc(doc(db, 'memberFeedback', safeId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `memberFeedback/${safeId}`);
+  }
+}
+
+/* ============================================================================
+ * VinaDrive Cloud Storage (/cloudFiles/{fileId})
+ * ========================================================================== */
+
+function mapCloudFile(id: string, raw: Record<string, unknown>): CloudFileItem {
+  const validCategories: CloudFileCategory[] = [
+    'document',
+    'spreadsheet',
+    'presentation',
+    'pdf',
+    'image',
+    'archive',
+    'other',
+  ];
+  const validShareModes: CloudFileShareMode[] = ['private', 'link_view', 'team_edit'];
+  const validTiers: CloudStorageTierId[] = ['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'];
+  const cat = validCategories.includes(raw.category as CloudFileCategory)
+    ? (raw.category as CloudFileCategory)
+    : 'other';
+  const share = validShareModes.includes(raw.shareMode as CloudFileShareMode)
+    ? (raw.shareMode as CloudFileShareMode)
+    : 'private';
+  const tier = validTiers.includes(raw.storageTier as CloudStorageTierId)
+    ? (raw.storageTier as CloudStorageTierId)
+    : 'free_5gb';
+
+  return {
+    id,
+    ownerId: String(raw.ownerId || ''),
+    ownerName: String(raw.ownerName || 'Người dùng VinaOffice'),
+    name: String(raw.name || 'Tệp không tên'),
+    folder: String(raw.folder || 'Tài liệu chung'),
+    mimeType: String(raw.mimeType || 'application/octet-stream'),
+    extension: String(raw.extension || ''),
+    category: cat,
+    sizeBytes: typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) ? raw.sizeBytes : 0,
+    starred: Boolean(raw.starred),
+    trashed: Boolean(raw.trashed),
+    shareMode: share,
+    shareCode: String(raw.shareCode || ''),
+    sharePin: String(raw.sharePin || ''),
+    storageTier: tier,
+    linkedDocId: String(raw.linkedDocId || ''),
+    previewText: String(raw.previewText || ''),
+    inlineData: String(raw.inlineData || ''),
+    createdAt: toMillis(raw.createdAt),
+    updatedAt: toMillis(raw.updatedAt),
+  };
+}
+
+export function subscribeCloudFiles(
+  uid: string,
+  onData: (files: CloudFileItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(uid);
+  const q = query(collection(db, 'cloudFiles'), where('ownerId', '==', safeUid), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: CloudFileItem[] = [];
+      snap.forEach((d) => list.push(mapCloudFile(d.id, d.data() as Record<string, unknown>)));
+      list.sort((a, b) => b.updatedAt - a.updatedAt);
+      onData(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, 'cloudFiles');
+    }
+  );
+}
+
+export async function createCloudFile(
+  user: User,
+  input: {
+    name: string;
+    folder?: string;
+    mimeType?: string;
+    extension?: string;
+    category: CloudFileCategory;
+    sizeBytes: number;
+    storageTier?: CloudStorageTierId;
+    linkedDocId?: string;
+    previewText?: string;
+    inlineData?: string;
+  }
+): Promise<string> {
+  const id = sanitizeId(`cf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const path = `cloudFiles/${id}`;
+  const inlineSafe = (input.inlineData || '').slice(0, 580_000);
+  const payload = {
+    ownerId: sanitizeId(user.uid),
+    ownerName: clampString(user.displayName || user.email || 'Thành viên VinaOffice', 100),
+    name: clampString(input.name, 200, 'Tệp mới'),
+    folder: (input.folder || 'Tài liệu chung').trim().slice(0, 80),
+    mimeType: clampString(input.mimeType || 'application/octet-stream', 120, 'application/octet-stream'),
+    extension: (input.extension || '').trim().toLowerCase().slice(0, 20),
+    category: input.category,
+    sizeBytes: Math.max(0, Math.min(5_368_709_120, Math.round(input.sizeBytes || 0))),
+    starred: false,
+    trashed: false,
+    shareMode: 'private' as CloudFileShareMode,
+    shareCode: `VN${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
+    sharePin: '',
+    storageTier: input.storageTier || ('free_5gb' as CloudStorageTierId),
+    linkedDocId: (input.linkedDocId || '').trim().slice(0, 128),
+    previewText: (input.previewText || '').trim().slice(0, 4000),
+    inlineData: inlineSafe,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'cloudFiles', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCloudFile(
+  fileId: string,
+  patch: Partial<
+    Pick<
+      CloudFileItem,
+      | 'name'
+      | 'folder'
+      | 'starred'
+      | 'trashed'
+      | 'shareMode'
+      | 'shareCode'
+      | 'sharePin'
+      | 'storageTier'
+      | 'previewText'
+      | 'inlineData'
+      | 'sizeBytes'
+    >
+  >
+): Promise<void> {
+  const safeId = sanitizeId(fileId);
+  const path = `cloudFiles/${safeId}`;
+  const updatePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.name !== undefined) updatePayload.name = clampString(patch.name, 200, 'Tệp không tên');
+  if (patch.folder !== undefined) updatePayload.folder = patch.folder.trim().slice(0, 80);
+  if (patch.starred !== undefined) updatePayload.starred = Boolean(patch.starred);
+  if (patch.trashed !== undefined) updatePayload.trashed = Boolean(patch.trashed);
+  if (patch.shareMode !== undefined) updatePayload.shareMode = patch.shareMode;
+  if (patch.shareCode !== undefined) updatePayload.shareCode = patch.shareCode.trim().slice(0, 32);
+  if (patch.sharePin !== undefined) updatePayload.sharePin = patch.sharePin.trim().slice(0, 12);
+  if (patch.storageTier !== undefined) updatePayload.storageTier = patch.storageTier;
+  if (patch.previewText !== undefined) updatePayload.previewText = patch.previewText.trim().slice(0, 4000);
+  if (patch.inlineData !== undefined) updatePayload.inlineData = patch.inlineData.slice(0, 580_000);
+  if (patch.sizeBytes !== undefined) {
+    updatePayload.sizeBytes = Math.max(0, Math.min(5_368_709_120, Math.round(patch.sizeBytes)));
+  }
+  try {
+    await updateDoc(doc(db, 'cloudFiles', safeId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCloudFile(fileId: string): Promise<void> {
+  const safeId = sanitizeId(fileId);
+  try {
+    await deleteDoc(doc(db, 'cloudFiles', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `cloudFiles/${safeId}`);
   }
 }
 

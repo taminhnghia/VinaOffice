@@ -780,6 +780,42 @@ export interface MemberFeedbackItem {
   updatedAt: number;
 }
 
+export type CloudStorageTierId = 'free_5gb' | 'vn_50gb' | 'vn_200gb' | 'vn_1tb' | 'vn_5tb';
+
+export type CloudFileCategory =
+  | 'document'
+  | 'spreadsheet'
+  | 'presentation'
+  | 'pdf'
+  | 'image'
+  | 'archive'
+  | 'other';
+
+export type CloudFileShareMode = 'private' | 'link_view' | 'team_edit';
+
+export interface CloudFileItem {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  name: string;
+  folder: string;
+  mimeType: string;
+  extension: string;
+  category: CloudFileCategory;
+  sizeBytes: number;
+  starred: boolean;
+  trashed: boolean;
+  shareMode: CloudFileShareMode;
+  shareCode: string;
+  sharePin: string;
+  storageTier: CloudStorageTierId;
+  linkedDocId: string;
+  previewText: string;
+  inlineData: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 
 
 

@@ -319,6 +319,40 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCloudFile(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerName', 'name', 'folder', 'mimeType', 'extension',
+          'category', 'sizeBytes', 'starred', 'trashed', 'shareMode',
+          'shareCode', 'sharePin', 'storageTier', 'linkedDocId',
+          'previewText', 'inlineData', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerName', 'name', 'folder', 'mimeType', 'extension',
+          'category', 'sizeBytes', 'starred', 'trashed', 'shareMode',
+          'shareCode', 'sharePin', 'storageTier', 'linkedDocId',
+          'previewText', 'inlineData', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.folder is string && data.folder.size() <= 80
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+        && data.extension is string && data.extension.size() <= 20
+        && data.category in ['document', 'spreadsheet', 'presentation', 'pdf', 'image', 'archive', 'other']
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 5368709120
+        && data.starred is bool
+        && data.trashed is bool
+        && data.shareMode in ['private', 'link_view', 'team_edit']
+        && data.shareCode is string && data.shareCode.size() <= 32
+        && data.sharePin is string && data.sharePin.size() <= 12
+        && data.storageTier in ['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb']
+        && data.linkedDocId is string && data.linkedDocId.size() <= 128
+        && data.previewText is string && data.previewText.size() <= 4000
+        && data.inlineData is string && data.inlineData.size() <= 600000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
@@ -705,6 +739,44 @@ service cloud.firestore {
         || hasAdminPerm('tickets')
         || (isVerified() && existing().userId == request.auth.uid && existing().status == 'new')
       );
+    }
+
+    // --- Collection: /cloudFiles/{fileId} (VinaDrive Cloud Storage with Owner Isolation) ---
+    match /cloudFiles/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && (
+        existing().ownerId == request.auth.uid
+        || existing().shareMode in ['link_view', 'team_edit']
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(fileId)
+        && isValidCloudFile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().trashed == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(fileId)
+        && isValidCloudFile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'folder', 'starred', 'trashed', 'shareMode',
+              'shareCode', 'sharePin', 'storageTier', 'previewText',
+              'inlineData', 'sizeBytes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(fileId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // --- Connection validation sentinel (read-only) ---

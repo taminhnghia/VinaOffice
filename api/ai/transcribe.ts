@@ -81,27 +81,56 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const rawMime = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
-    let safeMime = 'audio/webm';
-    if (rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4') {
-      safeMime = 'audio/mp4';
-    } else if (rawMime === 'audio/mp3' || rawMime === 'audio/mpeg') {
-      safeMime = 'audio/mpeg';
-    } else if (rawMime === 'audio/ogg' || rawMime === 'audio/opus') {
-      safeMime = 'audio/ogg';
-    } else if (rawMime === 'audio/wav' || rawMime === 'audio/x-wav') {
-      safeMime = 'audio/wav';
-    } else if (rawMime.startsWith('audio/')) {
-      safeMime = rawMime;
+    const buf = Buffer.from(cleanedBase64, 'base64');
+    if (buf.length < 100) {
+      return jsonResp({ error: 'Đoạn ghi âm quá ngắn hoặc không có dữ liệu âm thanh.', errorCode: 'EMPTY_AUDIO' }, 400);
+    }
+
+    let detectedMime = '';
+    if (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WAVE'
+    ) {
+      detectedMime = 'audio/wav';
+    } else if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS') {
+      detectedMime = 'audio/ogg';
+    } else if (buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'fLaC') {
+      detectedMime = 'audio/flac';
+    } else if (
+      buf.length >= 3 &&
+      (buf.subarray(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0))
+    ) {
+      detectedMime = 'audio/mpeg';
+    } else if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
+      detectedMime = 'audio/webm';
+    } else if (buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+      detectedMime = 'audio/mp4';
+    }
+
+    const rawMime = String(body.mimeType || 'audio/wav').split(';')[0].trim().toLowerCase();
+    let safeMime = detectedMime || 'audio/wav';
+    if (!detectedMime) {
+      if (rawMime === 'video/mp4' || rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a' || rawMime === 'audio/mp4') {
+        safeMime = 'audio/mp4';
+      } else if (rawMime === 'audio/mp3' || rawMime === 'audio/mpeg') {
+        safeMime = 'audio/mpeg';
+      } else if (rawMime === 'audio/ogg' || rawMime === 'audio/opus') {
+        safeMime = 'audio/ogg';
+      } else if (rawMime === 'audio/wav' || rawMime === 'audio/x-wav') {
+        safeMime = 'audio/wav';
+      } else if (rawMime.startsWith('audio/')) {
+        safeMime = rawMime;
+      }
     }
 
     const language = body.language || 'vi';
     const prompt =
       language === 'en'
-        ? 'Transcribe this speech accurately into clean, properly punctuated English text suitable for a document. Return ONLY the transcribed text with no commentary.'
+        ? 'Transcribe this speech accurately into clean, properly punctuated English text suitable for a document. Return ONLY the transcribed text with no commentary. If there is no speech, return an empty string.'
         : language === 'vi'
-        ? 'Chép lại chính xác đoạn giọng nói tiếng Việt này thành văn bản chuẩn dấu câu, viết hoa đầu câu, phù hợp chèn thẳng vào tài liệu. Chỉ trả về đúng văn bản đã nghe được, không thêm giải thích.'
-        : 'Auto-detect the spoken language (Vietnamese, English, or bilingual) and transcribe this speech accurately with proper punctuation and capitalization for a document. Return ONLY the transcribed text with no commentary.';
+        ? 'Chép lại chính xác đoạn giọng nói tiếng Việt này thành văn bản chuẩn dấu câu, viết hoa đầu câu, phù hợp chèn thẳng vào tài liệu. Chỉ trả về đúng văn bản đã nghe được, không thêm giải thích. Nếu không có lời nói, trả về chuỗi rỗng.'
+        : 'Auto-detect the spoken language (Vietnamese, English, or bilingual) and transcribe this speech accurately with proper punctuation and capitalization for a document. Return ONLY the transcribed text with no commentary. If there is no speech, return an empty string.';
 
     const audioContents = {
       parts: [
@@ -120,9 +149,9 @@ export async function POST(request: Request): Promise<Response> {
     const stdAi = new GoogleGenAI({ apiKey, httpOptions });
 
     const attempts: { model: string; client: GoogleGenAI }[] = [
+      { model: 'gemini-3.5-transcribe', client: stdAi },
       { model: 'gemini-3.5-transcribe', client: betaAi },
       { model: 'gemini-4-hydrogen', client: stdAi },
-      { model: 'gemini-2.5-flash', client: betaAi },
     ];
 
     let lastErr: unknown = null;

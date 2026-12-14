@@ -598,15 +598,15 @@ export class SmartSpeechPlayer {
     signal: AbortSignal
   ): Promise<PrefetchedCloudChunk | null> {
     const url = this.buildStreamUrl(text, langCode, voiceName, studioStyle);
-    // Attempt 1: Fast binary GET /api/ai/tts-stream
+    // Attempt 1: Fast binary GET /api/ai/tts-stream (20s timeout so Gemini Studio voices never abort mid-synthesis)
     {
       if (signal.aborted) return null;
       const reqCtrl = new AbortController();
       const onParentAbort = () => reqCtrl.abort();
       signal.addEventListener('abort', onParentAbort, { once: true });
-      const timeoutId = window.setTimeout(() => reqCtrl.abort(), 6500);
+      const timeoutId = window.setTimeout(() => reqCtrl.abort(), 20000);
       try {
-        const res = await fetch(url, { signal: reqCtrl.signal, cache: 'force-cache' });
+        const res = await fetch(url, { signal: reqCtrl.signal, cache: 'default' });
         window.clearTimeout(timeoutId);
         signal.removeEventListener('abort', onParentAbort);
         if (res.ok) {
@@ -638,7 +638,7 @@ export class SmartSpeechPlayer {
       const reqCtrl = new AbortController();
       const onParentAbort = () => reqCtrl.abort();
       signal.addEventListener('abort', onParentAbort, { once: true });
-      const timeoutId = window.setTimeout(() => reqCtrl.abort(), 7000);
+      const timeoutId = window.setTimeout(() => reqCtrl.abort(), 20000);
       try {
         const meta = getSpeechLangMeta(langCode);
         const styleObj = STUDIO_STYLE_OPTIONS.find((s) => s.id === studioStyle) || STUDIO_STYLE_OPTIONS[0];
@@ -668,7 +668,7 @@ export class SmartSpeechPlayer {
             for (let b = 0; b < binaryStr.length; b += 1) {
               bytes[b] = binaryStr.charCodeAt(b);
             }
-            const blob = new Blob([bytes], { type: json.mimeType || 'audio/mpeg' });
+            const blob = new Blob([bytes], { type: json.mimeType || 'audio/wav' });
             if (blob.size >= 200) {
               const blobUrl = URL.createObjectURL(blob);
               this.activeBlobUrls.add(blobUrl);
@@ -781,6 +781,7 @@ export class SmartSpeechPlayer {
     const audio = this.ensureSharedAudio();
     return new Promise<boolean>((resolve) => {
       let settled = false;
+      let retriedOnce = false;
       const finish = (ok: boolean) => {
         if (settled) return;
         settled = true;
@@ -805,16 +806,42 @@ export class SmartSpeechPlayer {
       audio.onended = () => finish(true);
       audio.onerror = () => finish(false);
 
+      try {
+        audio.pause();
+      } catch {
+        // ignore
+      }
       audio.src = blobUrl;
       try {
+        audio.load();
         audio.playbackRate = this.currentRate;
       } catch {
         // ignore
       }
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => finish(false));
-      }
+
+      const attemptPlay = () => {
+        if (this.runId !== myRunId || settled) {
+          finish(false);
+          return;
+        }
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err: unknown) => {
+            if (this.runId !== myRunId || settled) {
+              finish(false);
+              return;
+            }
+            const errName = (err as { name?: string })?.name || '';
+            if (!retriedOnce && (errName === 'AbortError' || errName === 'NotAllowedError')) {
+              retriedOnce = true;
+              window.setTimeout(attemptPlay, 90);
+              return;
+            }
+            finish(false);
+          });
+        }
+      };
+      attemptPlay();
     });
   }
 
@@ -829,48 +856,59 @@ export class SmartSpeechPlayer {
         resolve(false);
         return;
       }
-      try {
-        window.speechSynthesis.resume();
-      } catch {
-        // ignore
-      }
-      const utter = new SpeechSynthesisUtterance(text);
-      if (voice) {
-        utter.voice = voice;
-        utter.lang = voice.lang || langCode;
-      } else {
-        utter.lang = langCode;
-      }
-      utter.rate = Math.max(0.5, Math.min(2.5, this.currentRate));
-      utter.pitch = Math.max(0.65, Math.min(1.5, this.currentPitch));
       let finished = false;
-      // Chrome speechSynthesis 15s stall workaround: periodically call resume() while speaking
-      const keepAlive = window.setInterval(() => {
-        if (this.runId !== myRunId || finished) {
-          window.clearInterval(keepAlive);
-          return;
-        }
-        try {
-          if (window.speechSynthesis.paused) {
-            window.speechSynthesis.resume();
-          }
-        } catch {
-          // ignore
-        }
-      }, 4000);
-
-      const safetyTimeout = window.setTimeout(() => done(true), Math.max(12000, text.length * 140));
+      let keepAlive: number | null = null;
+      let safetyTimeout: number | null = null;
 
       const done = (ok: boolean) => {
         if (finished) return;
         finished = true;
-        window.clearInterval(keepAlive);
-        window.clearTimeout(safetyTimeout);
+        if (keepAlive !== null) window.clearInterval(keepAlive);
+        if (safetyTimeout !== null) window.clearTimeout(safetyTimeout);
         resolve(ok);
       };
-      utter.onend = () => done(true);
-      utter.onerror = () => done(false);
-      window.speechSynthesis.speak(utter);
+
+      // Chrome silently drops speak() if called synchronously right after speechSynthesis.cancel().
+      // Waiting 65ms avoids the silent-cancel race when switching device voices!
+      window.setTimeout(() => {
+        if (this.runId !== myRunId || finished) {
+          done(false);
+          return;
+        }
+        try {
+          window.speechSynthesis.resume();
+        } catch {
+          // ignore
+        }
+        const utter = new SpeechSynthesisUtterance(text);
+        if (voice) {
+          utter.voice = voice;
+          utter.lang = voice.lang || langCode;
+        } else {
+          utter.lang = langCode;
+        }
+        utter.rate = Math.max(0.5, Math.min(2.5, this.currentRate));
+        utter.pitch = Math.max(0.65, Math.min(1.5, this.currentPitch));
+
+        keepAlive = window.setInterval(() => {
+          if (this.runId !== myRunId || finished) {
+            if (keepAlive !== null) window.clearInterval(keepAlive);
+            return;
+          }
+          try {
+            if (window.speechSynthesis.paused) {
+              window.speechSynthesis.resume();
+            }
+          } catch {
+            // ignore
+          }
+        }, 4000);
+
+        safetyTimeout = window.setTimeout(() => done(true), Math.max(12000, text.length * 140));
+        utter.onend = () => done(true);
+        utter.onerror = () => done(false);
+        window.speechSynthesis.speak(utter);
+      }, 65);
     });
   }
 
@@ -889,19 +927,19 @@ export class SmartSpeechPlayer {
     const aiVoiceName: Exclude<StudioVoiceId, 'device'> =
       selectedVoice === 'device' ? 'Kore' : selectedVoice;
 
-    // Build sentence-aligned chunk entries preserving DOM blockIndex when provided
+    // Build sentence-aligned chunk entries (compact 135-char chunks keep Studio TTS response crisp at ~1.5-2.5s)
     const rawEntries: { text: string; blockIndex?: number }[] = [];
     if (options.blocks && options.blocks.length > 0) {
       const startBlk = Math.max(0, options.startFromBlockIndex || 0);
       for (const blk of options.blocks) {
         if (blk.blockIndex < startBlk) continue;
-        const subChunks = splitIntoSpeechChunks(blk.text, 165);
+        const subChunks = splitIntoSpeechChunks(blk.text, 135);
         for (const ch of subChunks) {
           rawEntries.push({ text: ch, blockIndex: blk.blockIndex });
         }
       }
     } else {
-      const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 165);
+      const chunks = splitIntoSpeechChunks(rawText.slice(0, 12000), 135);
       for (const ch of chunks) {
         rawEntries.push({ text: ch });
       }

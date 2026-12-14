@@ -589,7 +589,12 @@ function extractPlainTextFromDoc(doc: OfficeDocument): string {
     return (wp.html || '')
       .replace(/<(tr|p|div|li|h[1-6]|br)[^>]*>/gi, '\n')
       .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
       .replace(/[ \t]+/g, ' ');
   }
   if (doc.type === 'excel') {

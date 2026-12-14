@@ -261,6 +261,53 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CloudFile": {
+      "title": "CloudFile",
+      "description": "VinaDrive Cloud file record storing metadata, folder organization, share settings, tier quota attribution, and compact cross-device inline preview payload.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "folder": { "type": "string", "maxLength": 80 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "extension": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "enum": ["document", "spreadsheet", "presentation", "pdf", "image", "archive", "other"] },
+        "sizeBytes": { "type": "number" },
+        "starred": { "type": "boolean" },
+        "trashed": { "type": "boolean" },
+        "shareMode": { "type": "string", "enum": ["private", "link_view", "team_edit"] },
+        "shareCode": { "type": "string", "maxLength": 32 },
+        "sharePin": { "type": "string", "maxLength": 12 },
+        "storageTier": { "type": "string", "enum": ["free_5gb", "vn_50gb", "vn_200gb", "vn_1tb", "vn_5tb"] },
+        "linkedDocId": { "type": "string", "maxLength": 128 },
+        "previewText": { "type": "string", "maxLength": 4000 },
+        "inlineData": { "type": "string", "maxLength": 600000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "ownerName",
+        "name",
+        "folder",
+        "mimeType",
+        "extension",
+        "category",
+        "sizeBytes",
+        "starred",
+        "trashed",
+        "shareMode",
+        "shareCode",
+        "sharePin",
+        "storageTier",
+        "linkedDocId",
+        "previewText",
+        "inlineData",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -311,6 +358,10 @@
     "/memberFeedback/{feedbackId}": {
       "schema": { "$ref": "#/entities/MemberFeedback" },
       "description": "PII-free member feedback, bug reports, upgrade needs, improvement roadmap upvotes, and Admin CMS responses."
+    },
+    "/cloudFiles/{fileId}": {
+      "schema": { "$ref": "#/entities/CloudFile" },
+      "description": "VinaDrive Cloud file records with owner isolation, optional link sharing, folder organization, and storage tier tracking."
     }
   }
 }
