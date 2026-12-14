@@ -30,6 +30,8 @@ import type {
   CloudPaymentOrderType,
   CloudStorageTierId,
   CmsConfigData,
+  CommunityTemplateCategory,
+  CommunityTemplateItem,
   DocumentComment,
   DocumentVersion,
   FeedbackCategory,
@@ -2270,7 +2272,7 @@ export async function createSocialPost(
     authorName: clampString(user.displayName || user.email || 'Thành viên VinaOffice', 100),
     authorPhoto: (user.photoURL || '').slice(0, 500),
     category: input.category,
-    content: clampString(input.content, 5000, 'Chia sẻ mới trên VinaBook'),
+    content: clampString(input.content, 450_000, 'Chia sẻ mới trên VinaBook'),
     mediaType: input.mediaType,
     mediaUrl: (input.mediaUrl || '').trim().slice(0, 800),
     mediaDataUrl: (input.mediaDataUrl || '').slice(0, 440_000),
@@ -2325,7 +2327,7 @@ export async function updateSocialPostContent(
   const path = `socialPosts/${safeId}`;
   try {
     await updateDoc(doc(db, 'socialPosts', safeId), {
-      content: clampString(content, 5000, 'Chia sẻ trên VinaBook'),
+      content: clampString(content, 450_000, 'Chia sẻ trên VinaBook'),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -2858,6 +2860,158 @@ export async function deletePersonalAccountBackup(user: User, backupId: string):
     await deleteDoc(doc(db, 'users', safeUid, 'personalBackups', safeBid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${safeUid}/personalBackups/${safeBid}`);
+  }
+}
+
+/* ============================================================================
+ * VinaBook 1-Click Community Templates (/communityTemplates/{templateId})
+ * ========================================================================== */
+
+const VALID_TEMPLATE_CATEGORIES: CommunityTemplateCategory[] = [
+  'office',
+  'accounting',
+  'student',
+  'hr',
+  'sales',
+  'design',
+];
+
+function mapCommunityTemplate(id: string, raw: Record<string, unknown>): CommunityTemplateItem {
+  const docType =
+    raw.docType === 'excel' || raw.docType === 'ppt' ? raw.docType : 'word';
+  const category = VALID_TEMPLATE_CATEGORIES.includes(raw.category as CommunityTemplateCategory)
+    ? (raw.category as CommunityTemplateCategory)
+    : 'office';
+  return {
+    id,
+    authorId: String(raw.authorId || ''),
+    authorName: String(raw.authorName || 'Thành viên VinaOffice'),
+    authorPhoto: String(raw.authorPhoto || ''),
+    title: String(raw.title || 'Mẫu tài liệu VinaOffice'),
+    description: String(raw.description || ''),
+    docType,
+    category,
+    tags: Array.isArray(raw.tags)
+      ? (raw.tags as unknown[]).map((t) => String(t).slice(0, 32)).filter(Boolean).slice(0, 6)
+      : [],
+    payloadJson: String(raw.payloadJson || '{}'),
+    cloneCount: typeof raw.cloneCount === 'number' ? raw.cloneCount : 0,
+    likesCount: typeof raw.likesCount === 'number' ? raw.likesCount : 0,
+    likedByUids: Array.isArray(raw.likedByUids) ? (raw.likedByUids as string[]).slice(0, 200) : [],
+    createdAt: toMillis(raw.createdAt),
+    updatedAt: toMillis(raw.updatedAt),
+  };
+}
+
+export function subscribeCommunityTemplates(
+  onTemplates: (items: CommunityTemplateItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'communityTemplates'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: CommunityTemplateItem[] = [];
+      snap.forEach((d) => list.push(mapCommunityTemplate(d.id, d.data() as Record<string, unknown>)));
+      list.sort((a, b) => b.createdAt - a.createdAt);
+      onTemplates(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeCommunityTemplates error:', err);
+    }
+  );
+}
+
+export async function publishCommunityTemplate(
+  user: User,
+  input: {
+    title: string;
+    description: string;
+    docType: 'word' | 'excel' | 'ppt';
+    category: CommunityTemplateCategory;
+    tags: string[];
+    payloadJson: string;
+  }
+): Promise<CommunityTemplateItem> {
+  const tid = sanitizeId(`ctpl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `communityTemplates/${tid}`;
+  const cleanTags = input.tags
+    .map((t) => t.trim().slice(0, 28))
+    .filter(Boolean)
+    .slice(0, 6);
+  const safePayload = input.payloadJson.slice(0, 445_000);
+  const payload = {
+    authorId: sanitizeId(user.uid),
+    authorName: clampString(user.displayName || user.email || 'Thành viên VinaOffice', 100),
+    authorPhoto: (user.photoURL || '').slice(0, 500),
+    title: clampString(input.title, 160, 'Mẫu tài liệu cộng đồng'),
+    description: input.description.trim().slice(0, 600),
+    docType: input.docType,
+    category: VALID_TEMPLATE_CATEGORIES.includes(input.category) ? input.category : 'office',
+    tags: cleanTags,
+    payloadJson: safePayload.length >= 2 ? safePayload : '{}',
+    cloneCount: 0,
+    likesCount: 0,
+    likedByUids: [] as string[],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'communityTemplates', tid), payload);
+    return {
+      id: tid,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function incrementCommunityTemplateClone(tpl: CommunityTemplateItem): Promise<void> {
+  const safeId = sanitizeId(tpl.id);
+  const path = `communityTemplates/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'communityTemplates', safeId), {
+      cloneCount: tpl.cloneCount + 1,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    console.warn('incrementCommunityTemplateClone skipped:', path, error);
+  }
+}
+
+export async function toggleLikeCommunityTemplate(
+  user: User,
+  tpl: CommunityTemplateItem
+): Promise<void> {
+  const safeId = sanitizeId(tpl.id);
+  const path = `communityTemplates/${safeId}`;
+  const already = tpl.likedByUids.includes(user.uid);
+  if (!already && tpl.likedByUids.length >= 200) return;
+  const nextUids = already
+    ? tpl.likedByUids.filter((u) => u !== user.uid)
+    : [...tpl.likedByUids, user.uid];
+  const nextCount = already ? Math.max(0, tpl.likesCount - 1) : tpl.likesCount + 1;
+  try {
+    await updateDoc(doc(db, 'communityTemplates', safeId), {
+      likesCount: nextCount,
+      likedByUids: nextUids,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCommunityTemplate(templateId: string): Promise<void> {
+  const safeId = sanitizeId(templateId);
+  try {
+    await deleteDoc(doc(db, 'communityTemplates', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `communityTemplates/${safeId}`);
   }
 }
 

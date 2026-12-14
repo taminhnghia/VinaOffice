@@ -964,6 +964,32 @@ export interface SocialReactionItem {
   updatedAt: number;
 }
 
+export type CommunityTemplateCategory =
+  | 'office'
+  | 'accounting'
+  | 'student'
+  | 'hr'
+  | 'sales'
+  | 'design';
+
+export interface CommunityTemplateItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  title: string;
+  description: string;
+  docType: DocType;
+  category: CommunityTemplateCategory;
+  tags: string[];
+  payloadJson: string;
+  cloneCount: number;
+  likesCount: number;
+  likedByUids: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 
 
 

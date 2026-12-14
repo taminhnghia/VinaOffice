@@ -1578,11 +1578,15 @@ interface TrackChangesDrawerProps {
   lang: AppLanguage;
   enabled: boolean;
   changes: WordTrackedChange[];
+  markupViewMode?: 'all' | 'final';
+  onChangeMarkupViewMode?: (mode: 'all' | 'final') => void;
   onToggleEnabled: () => void;
   onAddProposedEdit: (originalText: string, newText: string, reason: string) => void;
   onAccept: (id: string) => void;
   onReject: (id: string) => void;
   onAcceptAll: () => void;
+  onRejectAll?: () => void;
+  onFocusChange?: (id: string) => void;
   onClose: () => void;
 }
 
@@ -1590,61 +1594,142 @@ export const TrackChangesDrawer: React.FC<TrackChangesDrawerProps> = ({
   lang,
   enabled,
   changes,
+  markupViewMode = 'all',
+  onChangeMarkupViewMode,
   onToggleEnabled,
   onAddProposedEdit,
   onAccept,
   onReject,
   onAcceptAll,
+  onRejectAll,
+  onFocusChange,
   onClose,
 }) => {
   const [orig, setOrig] = useState('');
   const [nextTxt, setNextTxt] = useState('');
   const [reason, setReason] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'resolved'>('all');
   const pending = changes.filter((c) => c.status === 'pending');
+  const pendingIns = pending.filter((c) => c.kind === 'insert' || (c.kind === 'redline' && c.newText)).length;
+  const pendingDel = pending.filter((c) => c.kind === 'delete' || (c.kind === 'redline' && c.originalText)).length;
+  const filtered = changes.filter((c) => {
+    if (statusFilter === 'pending') return c.status === 'pending';
+    if (statusFilter === 'resolved') return c.status !== 'pending';
+    return true;
+  });
 
   return (
-    <aside className="no-print w-full sm:w-84 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 z-20">
+    <aside className="no-print w-full sm:w-88 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 flex flex-col shrink-0 z-20">
       <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-bold">
           <Sparkles className="w-4 h-4 text-rose-600" />
-          <span>{lang === 'vi' ? 'Theo dõi chỉnh sửa (Track Changes)' : 'Track Changes'}</span>
+          <span>{lang === 'vi' ? 'Theo dõi Sửa đổi (Track Changes)' : 'Track Changes'}</span>
+          {pending.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+              {pending.length}
+            </span>
+          )}
         </div>
-        <button type="button" onClick={onClose} className="p-1 text-slate-400">
+        <button type="button" onClick={onClose} className="p-1 text-slate-400 hover:text-slate-600">
           <X className="w-4 h-4" />
         </button>
       </div>
 
       <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5 text-xs">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onToggleEnabled}
-            className={`px-3 py-1.5 rounded-lg font-semibold text-xs ${
-              enabled ? 'bg-rose-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+            className={`px-3 py-1.5 rounded-lg font-semibold text-xs transition ${
+              enabled
+                ? 'bg-rose-600 text-white shadow-sm shadow-rose-500/30'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
           >
-            {enabled ? 'Đang bật Track Changes' : 'Bật Track Changes'}
+            {enabled
+              ? lang === 'vi' ? '● Đang ghi nhận trực tiếp' : '● Recording live'
+              : lang === 'vi' ? 'Bật Theo dõi Sửa đổi' : 'Enable Track Changes'}
           </button>
-          {pending.length > 0 && (
-            <button
-              type="button"
-              onClick={onAcceptAll}
-              className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:underline"
-            >
-              <CheckCheck className="w-3.5 h-3.5" />
-              <span>Chấp nhận tất cả</span>
-            </button>
+
+          {onChangeMarkupViewMode && (
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => onChangeMarkupViewMode('all')}
+                className={`px-2 py-1 rounded-md text-[10px] font-semibold transition ${
+                  markupViewMode === 'all'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {lang === 'vi' ? 'Đánh dấu' : 'Markup'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeMarkupViewMode('final')}
+                className={`px-2 py-1 rounded-md text-[10px] font-semibold transition ${
+                  markupViewMode === 'final'
+                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                {lang === 'vi' ? 'Bản sạch' : 'Final'}
+              </button>
+            </div>
           )}
         </div>
 
+        {enabled && (
+          <div className="px-2.5 py-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 text-[11px] text-rose-700 dark:text-rose-200 leading-relaxed">
+            {lang === 'vi'
+              ? 'Gõ trực tiếp trên văn bản: chữ thêm mới hiện màu xanh gạch chân, bấm Backspace/Delete sẽ gạch đỏ chữ bị xóa.'
+              : 'Type directly in the document: additions appear underlined in green, deletions appear struck through in red.'}
+          </div>
+        )}
+
+        {pending.length > 0 && (
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold">
+              <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                +{pendingIns} Thêm
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">
+                −{pendingDel} Xóa
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onAcceptAll}
+                className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:underline"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                <span>{lang === 'vi' ? 'Chấp nhận hết' : 'Accept all'}</span>
+              </button>
+              {onRejectAll && (
+                <button
+                  type="button"
+                  onClick={onRejectAll}
+                  className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                >
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>{lang === 'vi' ? 'Từ chối hết' : 'Reject all'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
-          <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Đề xuất sửa câu (Redline mới)</div>
+          <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+            {lang === 'vi' ? 'Đề xuất sửa câu (Redline nhanh)' : 'Propose edit (Redline)'}
+          </div>
           <input value={orig} onChange={(e) => setOrig(e.target.value)} placeholder="Đoạn chữ cần thay (để trống nếu chèn mới)..." className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
           <input value={nextTxt} onChange={(e) => setNextTxt(e.target.value)} placeholder="Nội dung thay thế / bổ sung..." className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Lý do chỉnh sửa..." className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900" />
           <button
             type="button"
-            disabled={!nextTxt.trim()}
+            disabled={!nextTxt.trim() && !orig.trim()}
             onClick={() => {
               onAddProposedEdit(orig.trim(), nextTxt.trim(), reason.trim());
               setOrig('');
@@ -1653,30 +1738,75 @@ export const TrackChangesDrawer: React.FC<TrackChangesDrawerProps> = ({
             }}
             className="w-full py-1.5 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-50"
           >
-            Ghi nhận thay đổi (Track)
+            {lang === 'vi' ? 'Ghi nhận thay đổi (Track)' : 'Record tracked change'}
           </button>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {([
+            ['all', `Tất cả (${changes.length})`],
+            ['pending', `Chờ duyệt (${pending.length})`],
+            ['resolved', `Đã xử lý (${changes.length - pending.length})`],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setStatusFilter(key)}
+              className={`flex-1 py-1 rounded-md text-[10px] font-semibold transition ${
+                statusFilter === key
+                  ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5 text-xs">
-        {changes.length === 0 ? (
-          <p className="text-center text-slate-400 py-8">Chưa có thay đổi nào được ghi nhận.</p>
+        {filtered.length === 0 ? (
+          <p className="text-center text-slate-400 py-8">
+            {lang === 'vi' ? 'Chưa có thay đổi nào trong mục này.' : 'No tracked changes here.'}
+          </p>
         ) : (
-          changes.map((c) => (
-            <div key={c.id} className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950 space-y-1.5">
+          filtered.map((c) => (
+            <div
+              key={c.id}
+              onClick={() => onFocusChange?.(c.id)}
+              className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950 space-y-1.5 cursor-pointer hover:border-blue-400 dark:hover:border-blue-500 transition"
+              title={lang === 'vi' ? 'Bấm để nhảy tới vị trí sửa đổi trong văn bản' : 'Click to jump to change in document'}
+            >
               <div className="flex items-center justify-between text-[10px] text-slate-500">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">{c.author}</span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-bold uppercase ${
+                      c.kind === 'insert'
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                        : c.kind === 'delete'
+                        ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
+                        : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
+                    }`}
+                  >
+                    {c.kind === 'insert' ? 'Thêm' : c.kind === 'delete' ? 'Xóa' : 'Sửa'}
+                  </span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">{c.author}</span>
+                </div>
                 <span>{new Date(c.timestamp).toLocaleTimeString('vi-VN')}</span>
               </div>
               {c.originalText && (
-                <div className="text-red-700 line-through bg-red-50 px-1.5 py-0.5 rounded">{c.originalText}</div>
+                <div className="text-red-700 dark:text-red-300 line-through bg-red-50 dark:bg-red-950/50 px-1.5 py-0.5 rounded break-words">
+                  {c.originalText}
+                </div>
               )}
               {c.newText && (
-                <div className="text-emerald-800 underline bg-emerald-50 px-1.5 py-0.5 rounded">{c.newText}</div>
+                <div className="text-emerald-800 dark:text-emerald-300 underline bg-emerald-50 dark:bg-emerald-950/50 px-1.5 py-0.5 rounded break-words">
+                  {c.newText}
+                </div>
               )}
               {c.reason && <div className="text-[11px] text-slate-500 italic">{c.reason}</div>}
               {c.status === 'pending' ? (
-                <div className="flex gap-1.5 pt-1">
+                <div className="flex gap-1.5 pt-1" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     onClick={() => onAccept(c.id)}

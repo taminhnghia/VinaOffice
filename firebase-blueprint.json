@@ -450,6 +450,43 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["postId", "targetId", "userId", "userName", "reactionType", "updatedAt"]
+    },
+    "CommunityTemplate": {
+      "title": "CommunityTemplate",
+      "description": "1-click cloneable VinaDoc, VinaSheet, or VinaSlide template shared by VinaBook community members.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "docType": { "type": "string", "enum": ["word", "excel", "ppt"] },
+        "category": { "type": "string", "enum": ["office", "accounting", "student", "hr", "sales", "design"] },
+        "tags": { "type": "array" },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 450000 },
+        "cloneCount": { "type": "number" },
+        "likesCount": { "type": "number" },
+        "likedByUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "authorPhoto",
+        "title",
+        "description",
+        "docType",
+        "category",
+        "tags",
+        "payloadJson",
+        "cloneCount",
+        "likesCount",
+        "likedByUids",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -524,6 +561,10 @@
     "/friendRequests/{reqId}": {
       "schema": { "$ref": "#/entities/FriendRequest" },
       "description": "Mutual friend connection requests between VinaBook/VinaChat members enabling offline 1-on-1 chat."
+    },
+    "/communityTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/CommunityTemplate" },
+      "description": "1-click cloneable VinaDoc, VinaSheet, and VinaSlide templates shared on VinaBook."
     },
     "/chatMessages/{msgId}": {
       "schema": { "$ref": "#/entities/VinaChatMessage" },

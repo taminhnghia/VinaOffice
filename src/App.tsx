@@ -276,6 +276,9 @@ import {
   type VinaBreakthroughTabId,
 } from './components/VinaBreakthroughSuiteView';
 import { VinaBookChatView } from './components/VinaBookChatView';
+import { RealtimeNotificationBell } from './components/RealtimeNotificationBell';
+import { VinaSlideRemoteController } from './components/VinaSlideRemoteController';
+import type { CommunityTemplateItem } from './types';
 import {
   LicenseExpiryReminderBanner,
   LicenseRenewalModal,
@@ -437,8 +440,15 @@ function VinaOfficeApp() {
   const [vinaProTab, setVinaProTab] = useState<VinaBreakthroughTabId>('live_collab');
   const [converterTab, setConverterTab] = useState<ConverterHubTab>('vcb_fx');
   const [vinaPdfTab, setVinaPdfTab] = useState<VinaPdfTabId>('studio');
-  const [vinaBookTab, setVinaBookTab] = useState<'feed' | 'chat' | 'backup'>('feed');
+  const [vinaBookTab, setVinaBookTab] = useState<'feed' | 'chat' | 'templates' | 'backup'>('feed');
   const [vinaBookPostId, setVinaBookPostId] = useState<string>('');
+  const [slideRemoteCode, setSlideRemoteCode] = useState<string>(() => {
+    try {
+      return (new URLSearchParams(window.location.search).get('slideRemote') || '').trim().toUpperCase();
+    } catch {
+      return '';
+    }
+  });
   const [hubShowcaseTab, setHubShowcaseTab] = useState<'docs' | 'cloud' | 'utilities' | 'templates' | 'deadlines'>('docs');
   const [showFeatureGuideModal, setShowFeatureGuideModal] = useState(false);
 
@@ -528,13 +538,7 @@ function VinaOfficeApp() {
     }
   }, []);
 
-  // Show 3-step 30s Quick Tour automatically for first-time visitors on Hub
-  useEffect(() => {
-    if (section === 'hub' && !isQuickTourDone()) {
-      const timer = window.setTimeout(() => setShowQuickTour(true), 900);
-      return () => window.clearTimeout(timer);
-    }
-  }, [section]);
+  // 30s Quick Tour disabled per user request (modal remains intact and can be re-enabled anytime)
 
   // Keep browser URL synced with current section for effortless sharing
   useEffect(() => {
@@ -3450,6 +3454,25 @@ function VinaOfficeApp() {
     setProOfficeModal(toolId);
   };
 
+  // Standalone Mobile Phone Remote Controller for VinaSlide Presenter Studio (?slideRemote=CODE)
+  if (slideRemoteCode) {
+    return (
+      <VinaSlideRemoteController
+        roomCode={slideRemoteCode}
+        onExit={() => {
+          setSlideRemoteCode('');
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('slideRemote');
+            window.history.replaceState({}, '', url.toString());
+          } catch {
+            // ignore history error
+          }
+        }}
+      />
+    );
+  }
+
   // If a document is open, render the full-screen Office Studio Editor
   if (activeDoc) {
     const meta = docAccent(activeDoc.type);
@@ -4623,6 +4646,20 @@ function VinaOfficeApp() {
               <span className="hidden 2xl:inline">{lang === 'vi' ? 'Mở tệp máy tính' : 'Open File'}</span>
             </button>
             <PWAInstallButton lang={lang} variant="header" />
+            <RealtimeNotificationBell
+              user={user}
+              officeDocs={allDocs}
+              lang={lang}
+              onOpenVinaBook={(tab, postId) => {
+                setVinaBookTab(tab);
+                setVinaBookPostId(postId || '');
+                setSection('vinabook');
+              }}
+              onOpenApprovalDoc={(docId) => {
+                setActiveDocId(docId);
+              }}
+              onSignIn={() => void handleGoogleSignIn()}
+            />
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -5172,6 +5209,19 @@ function VinaOfficeApp() {
                   return merged;
                 });
               }}
+              onCloneCommunityTemplate={(tpl: CommunityTemplateItem) => {
+                try {
+                  const parsed = JSON.parse(tpl.payloadJson);
+                  void handleCreateCustomDoc(
+                    tpl.docType,
+                    `${tpl.title} (Bản sao)`,
+                    parsed,
+                    'Kho Mẫu VinaBook'
+                  );
+                } catch {
+                  setShareToast('Không thể đọc dữ liệu mẫu này. Vui lòng thử mẫu khác!');
+                }
+              }}
               onSignIn={() => void handleGoogleSignIn()}
               onClose={() => setSection('hub')}
               onShareLink={() =>
@@ -5304,15 +5354,6 @@ function VinaOfficeApp() {
                       >
                         <Users className="w-3.5 h-3.5" />
                         <span>VinaBook & Chat</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setShowQuickTour(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap transition-colors"
-                        title="Xem hướng dẫn nhanh 3 bước (30 giây)"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Tour 30s</span>
                       </button>
                       <button
                         type="button"

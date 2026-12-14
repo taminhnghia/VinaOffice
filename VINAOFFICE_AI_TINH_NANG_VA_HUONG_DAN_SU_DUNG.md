@@ -354,3 +354,23 @@ Truy cập trực tiếp từ thanh điều hướng bên trái (**6 Công ngh�
 
 ---
 *Tài liệu hướng dẫn chính thức của hệ sinh thái **VinaOffice AI**.*
+
+
+---
+
+## 14. Bộ 5 Nâng cấp Đột phá Mới nhất & Bài viết VinaBook Không giới hạn
+
+- **VinaSlide Presenter Studio & Điều khiển Từ xa bằng Điện thoại (QR Remote)**:
+  - Mở **Presenter Studio** trên thanh công cụ VinaSlide để trình chiếu 2 màn hình: Slide hiện tại, xem trước Slide kế tiếp, ghi chú diễn giả (`Speaker Notes`) sửa trực tiếp, đồng hồ đếm ngược (5 / 10 / 15 / 30 phút có cảnh báo quá giờ), con trỏ **Laser đỏ** & bút vẽ chú thích.
+  - Bấm **QR Remote** để quét mã QR trên điện thoại — điều khiển chuyển trang, bắn điểm Laser đỏ và bật/tắt đồng hồ theo thời gian thực qua WebSocket.
+- **VinaDoc Theo dõi Sửa đổi (Track Changes) Trực tiếp**:
+  - Khi bật **Theo dõi Sửa đổi**, mọi chữ gõ thêm được đánh dấu xanh gạch chân (`<ins>`) và thao tác xóa (`Backspace`/`Delete`) được gạch đỏ (`<del>`) thay vì xóa mất.
+  - Chuyển nhanh giữa chế độ **Đánh dấu (All Markup)** và **Xem Bản sạch (Final Preview)**, bấm vào từng thẻ sửa đổi để nhảy tới đúng vị trí trên trang, **Chấp nhận / Từ chối từng mục** hoặc **Chấp nhận hết / Từ chối hết**.
+- **VinaSheet Biểu đồ Pivot & Tự động Cảnh báo Bất thường**:
+  - Bấm **Biểu đồ Pivot** để nhóm dữ liệu trực quan (SUM, AVG, COUNT, MAX, MIN), xem ngay biểu đồ Cột / Ngang / Đường và **Chèn Bảng Pivot vào Sheet mới** chỉ bằng 1 chạm.
+  - Bấm **Cảnh báo Bất thường** để quét toàn bộ cột số bằng thuật toán thống kê (Z-Score + IQR + phát hiện số âm/0 đột biến), nhảy thẳng tới ô bất thường hoặc **Tô màu đỏ cảnh báo & gắn ghi chú trên Sheet**.
+- **Kho Mẫu Cộng đồng VinaBook 1 chạm & Bài đăng Không giới hạn Độ dài**:
+  - Tab **Kho Mẫu 1 chạm** ngay trong VinaBook cho phép đăng mẫu từ tài liệu của bạn, lọc theo loại tệp (`VinaDoc / VinaSheet / VinaSlide`) và bấm **Dùng mẫu này (1 chạm)** để nhân bản thẳng vào không gian làm việc.
+  - Bài viết **VinaBook** nay hỗ trợ **viết bài dài không giới hạn ký tự** (kèm tự động thu gọn *"Xem thêm / Thu gọn"* gọn mắt trên bảng tin).
+- **Trung tâm Thông báo Realtime (Biểu tượng Chuông)**:
+  - Tập trung tức thì lời mời kết bạn (có nút **Đồng ý / Từ chối** ngay trong hộp chuông), tin nhắn VinaChat offline mới, tương tác trên bài VinaBook và tài liệu VinaFlow / Track Changes đang chờ duyệt.

@@ -16,7 +16,7 @@ const ALLOWED_TAGS = new Set([
 const ALLOWED_ATTRS = new Set([
   'id', 'href', 'src', 'alt', 'referrerpolicy', 'style', 'colspan', 'rowspan', 'align', 'valign', 'width', 'height',
   'cellpadding', 'cellspacing', 'border', 'color', 'face', 'size',
-  'class', 'contenteditable', 'data-page-break', 'data-break-label', 'data-excel-link-id', 'data-comment-id', 'data-caption-type', 'data-equation',
+  'class', 'contenteditable', 'data-page-break', 'data-break-label', 'data-excel-link-id', 'data-comment-id', 'data-tc-id', 'data-caption-type', 'data-equation',
   'data-table-theme', 'data-xref-target', 'data-endnote-id', 'data-section-orientation',
   'data-bookmark', 'data-citation-id', 'data-shape-type', 'title',
   'data-tab-cm', 'data-tab-align', 'data-tab-leader', 'data-reader-block', 'data-reader-heading',
@@ -31,7 +31,7 @@ const ALLOWED_ATTRS = new Set([
 
 const ALLOWED_CLASSES = new Set([
   'word-page-break', 'word-section-break', 'word-landscape-section', 'word-callout', 'word-dropcap',
-  'track-ins', 'track-del', 'word-excel-link', 'word-comment-mark', 'word-equation', 'word-caption',
+  'track-ins', 'track-del', 'tc-focused-ring', 'word-excel-link', 'word-comment-mark', 'word-equation', 'word-caption',
   'word-cover-page', 'word-cell-active', 'word-smartart', 'word-chart-figure', 'word-xref',
   'word-endnote-ref', 'word-endnotes-block', 'word-index-block', 'word-exec-summary', 'word-tab-leader',
   'word-bookmark', 'word-wordart', 'word-citation', 'word-bibliography', 'word-envelope',

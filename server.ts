@@ -243,6 +243,40 @@ async function startServer() {
             text,
             timestamp: Date.now(),
           });
+        } else if (msg.type === 'slide:control' && client.presence) {
+          const action = String(msg.action || '').slice(0, 32);
+          if (!['next', 'prev', 'first', 'last', 'goto', 'laser_ping', 'timer_toggle', 'sync_request'].includes(action)) {
+            return;
+          }
+          broadcastRoom(
+            client.presence.docId,
+            {
+              type: 'slide:control',
+              action,
+              slideIndex: typeof msg.slideIndex === 'number' ? msg.slideIndex : undefined,
+              senderId: client.presence.clientId,
+              senderName: client.presence.name,
+              timestamp: Date.now(),
+            },
+            ws
+          );
+        } else if (msg.type === 'slide:state' && client.presence) {
+          broadcastRoom(
+            client.presence.docId,
+            {
+              type: 'slide:state',
+              docTitle: String(msg.docTitle || 'VinaSlide').slice(0, 140),
+              currentIndex: typeof msg.currentIndex === 'number' ? msg.currentIndex : 0,
+              totalSlides: typeof msg.totalSlides === 'number' ? msg.totalSlides : 1,
+              currentTitle: String(msg.currentTitle || '').slice(0, 160),
+              nextTitle: String(msg.nextTitle || '').slice(0, 160),
+              notes: String(msg.notes || '').slice(0, 1200),
+              elapsedSec: typeof msg.elapsedSec === 'number' ? msg.elapsedSec : 0,
+              timerRunning: Boolean(msg.timerRunning),
+              timestamp: Date.now(),
+            },
+            ws
+          );
         }
       } catch {
         // Ignore malformed websocket frames

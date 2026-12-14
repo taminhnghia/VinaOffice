@@ -32,7 +32,9 @@ import {
   Play,
   Plus,
   Printer,
+  QrCode,
   Redo2,
+  Smartphone,
   Sparkles,
   Square,
   Table2,
@@ -44,6 +46,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import type {
   AppLanguage,
   DocType,
@@ -228,6 +231,21 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [strokesBySlide, setStrokesBySlide] = useState<Record<string, PresenterStroke[]>>({});
   const [revealStep, setRevealStep] = useState(0);
   const [timerRunning, setTimerRunning] = useState(true);
+  const [countdownTargetMin, setCountdownTargetMin] = useState<number>(10);
+  const [remoteRoomCode] = useState<string>(() => `VS${Math.random().toString(36).slice(2, 6).toUpperCase()}`);
+  const [remoteQrDataUrl, setRemoteQrDataUrl] = useState<string>('');
+  const [showQrRemoteCard, setShowQrRemoteCard] = useState<boolean>(false);
+  const [remoteConnectedCount, setRemoteConnectedCount] = useState<number>(0);
+  const [remoteLaserPing, setRemoteLaserPing] = useState<boolean>(false);
+  const [remoteLinkCopied, setRemoteLinkCopied] = useState<boolean>(false);
+  const remoteWsRef = useRef<WebSocket | null>(null);
+  const remoteBcRef = useRef<BroadcastChannel | null>(null);
+  const advanceRef = useRef<() => void>(() => {});
+  const retreatRef = useRef<() => void>(() => {});
+  const slidesRef = useRef(payload.slides);
+  const payloadRef = useRef(payload);
+  slidesRef.current = payload.slides;
+  payloadRef.current = payload;
   const [showMasterModal, setShowMasterModal] = useState(false);
   const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
   const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
@@ -542,6 +560,154 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       onChange({ ...payload, activeSlideIndex: prevIdx });
     }
   };
+
+  advanceRef.current = advancePresentation;
+  retreatRef.current = retreatPresentation;
+
+  const remoteUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/?slideRemote=${remoteRoomCode}`;
+
+  useEffect(() => {
+    if (!presenting) return;
+    QRCode.toDataURL(remoteUrl, {
+      width: 220,
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => setRemoteQrDataUrl(url))
+      .catch(() => {});
+  }, [presenting, remoteUrl]);
+
+  const broadcastSlideState = () => {
+    const curSlides = slidesRef.current;
+    const idx = Math.max(0, Math.min(curSlides.length - 1, payloadRef.current.activeSlideIndex || 0));
+    const curSlide = curSlides[idx];
+    const nextSlide = curSlides[idx + 1];
+    const statePayload = {
+      type: 'slide:state',
+      docTitle: title || 'VinaSlide',
+      currentIndex: idx,
+      totalSlides: curSlides.length,
+      currentTitle:
+        curSlide?.elements.find((e) => e.type === 'heading')?.content || curSlide?.title || '',
+      nextTitle:
+        nextSlide?.elements.find((e) => e.type === 'heading')?.content || nextSlide?.title || '',
+      notes: curSlide?.speakerNotes || '',
+      elapsedSec: presenterSeconds,
+      timerRunning,
+    };
+    if (remoteWsRef.current && remoteWsRef.current.readyState === WebSocket.OPEN) {
+      remoteWsRef.current.send(JSON.stringify(statePayload));
+    }
+    try {
+      remoteBcRef.current?.postMessage(statePayload);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (!presenting) {
+      setRemoteConnectedCount(0);
+      return;
+    }
+    const channelId = `slide_remote:${remoteRoomCode}`;
+    const hostClientId = `host_${Math.random().toString(36).slice(2, 7)}`;
+
+    const handleControlAction = (action: string) => {
+      if (action === 'next') {
+        advanceRef.current();
+      } else if (action === 'prev') {
+        retreatRef.current();
+      } else if (action === 'first') {
+        setRevealStep(0);
+        onChange({ ...payloadRef.current, activeSlideIndex: 0 });
+      } else if (action === 'last') {
+        setRevealStep(0);
+        onChange({
+          ...payloadRef.current,
+          activeSlideIndex: Math.max(0, slidesRef.current.length - 1),
+        });
+      } else if (action === 'laser_ping') {
+        setRemoteLaserPing(true);
+        window.setTimeout(() => setRemoteLaserPing(false), 2200);
+      } else if (action === 'timer_toggle') {
+        setTimerRunning((v) => !v);
+      } else if (action === 'sync_request') {
+        broadcastSlideState();
+      }
+    };
+
+    try {
+      const bc = new BroadcastChannel(channelId);
+      remoteBcRef.current = bc;
+      bc.onmessage = (evt) => {
+        if (evt.data?.type === 'slide:control') {
+          setRemoteConnectedCount((c) => Math.max(1, c));
+          handleControlAction(String(evt.data.action || ''));
+        }
+      };
+    } catch {
+      // ignore
+    }
+
+    try {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws/collab`);
+      remoteWsRef.current = ws;
+      ws.onopen = () => {
+        ws.send(
+          JSON.stringify({
+            type: 'room:join',
+            docId: channelId,
+            clientId: hostClientId,
+            userId: hostClientId,
+            name: 'Máy trình chiếu',
+            color: '#2563EB',
+            locationLabel: 'Presenter',
+          })
+        );
+        broadcastSlideState();
+      };
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(String(evt.data));
+          if (msg.type === 'presence:update' && Array.isArray(msg.users)) {
+            const remotes = (msg.users as Array<{ clientId?: string }>).filter(
+              (u) => u.clientId !== hostClientId
+            );
+            setRemoteConnectedCount(remotes.length);
+            if (remotes.length > 0) broadcastSlideState();
+          } else if (msg.type === 'slide:control') {
+            handleControlAction(String(msg.action || ''));
+          }
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore offline WS
+    }
+
+    return () => {
+      try {
+        remoteWsRef.current?.close();
+      } catch {
+        // ignore
+      }
+      remoteWsRef.current = null;
+      try {
+        remoteBcRef.current?.close();
+      } catch {
+        // ignore
+      }
+      remoteBcRef.current = null;
+    };
+  }, [presenting, remoteRoomCode]);
+
+  useEffect(() => {
+    if (!presenting) return;
+    broadcastSlideState();
+  }, [presenting, activeIdx, slides.length, activeSlide?.speakerNotes, timerRunning, Math.floor(presenterSeconds / 3)]);
 
   useEffect(() => {
     if (!presenting) {
@@ -1832,6 +1998,19 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => {
+                setPresenting(true);
+                setPresenterViewMode(true);
+                setShowQrRemoteCard(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 dark:bg-slate-100 hover:bg-slate-800 dark:hover:bg-white text-white dark:text-slate-900 text-[11px] font-semibold whitespace-nowrap shadow-2xs"
+              title={lang === 'vi' ? 'Mở Presenter Studio: Ghi chú diễn giả, Đồng hồ đếm ngược, Laser & Điều khiển QR bằng điện thoại' : 'Open Presenter Studio with QR Phone Remote'}
+            >
+              <QrCode className="w-3.5 h-3.5 text-orange-400 dark:text-orange-600" />
+              <span>Presenter Studio</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setPresenting(true)}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#C2410C] hover:bg-[#9A3412] text-white text-[11px] font-semibold whitespace-nowrap shadow-2xs"
               title={lang === 'vi' ? 'Bắt đầu trình chiếu toàn màn hình' : 'Start Slide Show'}
@@ -1839,44 +2018,47 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>{t(lang, 'pptPresent')}</span>
             </button>
-            <button
-              type="button"
-              onClick={togglePinRibbon}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap ${
-                ribbonPinned
-                  ? 'bg-orange-600 text-white border-orange-600'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
-              }`}
-              title={ribbonPinned ? 'Đang neo thanh công cụ (bấm để bỏ neo)' : 'Neo cố định thanh công cụ khi sử dụng'}
-            >
-              {ribbonPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
-              <span className="hidden 2xl:inline">{ribbonPinned ? 'Đang neo' : 'Neo'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={toggleAutoCollapseRibbon}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap ${
-                autoCollapseRibbon
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
-              }`}
-              title={lang === 'vi' ? 'Tự ẩn thanh công cụ khi gõ nội dung (rê chuột để hiện lại)' : 'Auto-hide ribbon while typing'}
-            >
-              <Focus className="w-3.5 h-3.5" />
-              <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn' : 'Auto'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={toggleManualRibbonCollapse}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap ${
-                ribbonCollapsed
-                  ? 'bg-amber-400 text-slate-950 border-amber-500'
-                  : 'border-slate-200 dark:border-slate-700 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300'
-              }`}
-              title={ribbonCollapsed ? 'Mở rộng thanh công cụ (Ctrl+F1)' : 'Thu gọn thanh công cụ (Ctrl+F1)'}
-            >
-              {ribbonCollapsed ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowUp className="w-3.5 h-3.5" />}
-            </button>
+            <div className="inline-flex items-center p-0.5 rounded-md bg-slate-200/75 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shrink-0">
+              <button
+                type="button"
+                onClick={togglePinRibbon}
+                className={`p-1 rounded transition-colors ${
+                  ribbonPinned
+                    ? 'bg-orange-600 text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-700'
+                }`}
+                title={ribbonPinned ? 'Đang neo thanh công cụ (bấm để bỏ neo)' : 'Neo cố định thanh công cụ khi sử dụng'}
+                aria-label={ribbonPinned ? 'Bỏ neo thanh công cụ' : 'Neo thanh công cụ'}
+              >
+                {ribbonPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleAutoCollapseRibbon}
+                className={`p-1 rounded transition-colors ${
+                  autoCollapseRibbon
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-700'
+                }`}
+                title={lang === 'vi' ? 'Tự ẩn thanh công cụ khi gõ nội dung (rê chuột để hiện lại)' : 'Auto-hide ribbon while typing'}
+                aria-label={lang === 'vi' ? 'Tự ẩn thanh công cụ khi gõ' : 'Auto-hide ribbon while typing'}
+              >
+                <Focus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleManualRibbonCollapse}
+                className={`p-1 rounded transition-colors ${
+                  ribbonCollapsed
+                    ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-white/80 dark:hover:bg-slate-700'
+                }`}
+                title={ribbonCollapsed ? 'Mở rộng thanh công cụ (Ctrl+F1)' : 'Thu gọn thanh công cụ (Ctrl+F1)'}
+                aria-label={ribbonCollapsed ? 'Mở rộng thanh công cụ' : 'Thu gọn thanh công cụ'}
+              >
+                {ribbonCollapsed ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowUp className="w-3.5 h-3.5" />}
+              </button>
+            </div>
             {onShareLink && (
               <button
                 type="button"
@@ -3278,6 +3460,12 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   style={{ left: `${laserPos.x}%`, top: `${laserPos.y}%` }}
                 />
               )}
+              {remoteLaserPing && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-50">
+                  <div className="w-16 h-16 rounded-full border-4 border-red-500 bg-red-500/20 animate-ping" />
+                  <div className="absolute w-5 h-5 rounded-full bg-red-500 shadow-[0_0_24px_8px_rgba(239,68,68,0.95)]" />
+                </div>
+              )}
               <PresenterDrawingOverlay
                 active={drawMode}
                 color={drawColor}
@@ -3312,63 +3500,186 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               })()}
             </div>
 
-            {presenterViewMode && (
-              <div className="w-full lg:w-80 shrink-0 flex flex-col gap-3 bg-slate-900 border border-slate-800 rounded-xl p-4 text-slate-200 max-h-full overflow-y-auto">
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
-                  <span className="text-xs font-bold text-orange-400">
-                    {lang === 'vi' ? 'Chế độ Diễn giả (Presenter)' : 'Presenter Console'}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono tabular-nums text-sm font-bold text-white">
-                      {String(Math.floor(presenterSeconds / 60)).padStart(2, '0')}:{String(presenterSeconds % 60).padStart(2, '0')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setTimerRunning((v) => !v)}
-                      className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] hover:bg-slate-700"
-                    >
-                      {timerRunning ? 'Tạm dừng' : 'Tiếp'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPresenterSeconds(0)}
-                      className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] hover:bg-slate-700"
-                    >
-                      00:00
-                    </button>
-                  </div>
-                </div>
+            {presenterViewMode && (() => {
+              const targetTotalSec = countdownTargetMin * 60;
+              const remainingSec = targetTotalSec > 0 ? targetTotalSec - presenterSeconds : presenterSeconds;
+              const isOvertime = targetTotalSec > 0 && remainingSec < 0;
+              const absSec = Math.abs(remainingSec);
+              const timerText = `${isOvertime ? '-' : ''}${String(Math.floor(absSec / 60)).padStart(2, '0')}:${String(absSec % 60).padStart(2, '0')}`;
+              const progressPct =
+                targetTotalSec > 0 ? Math.min(100, Math.round((presenterSeconds / targetTotalSec) * 100)) : 0;
 
-                <div>
-                  <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
-                    {lang === 'vi' ? 'Slide tiếp theo' : 'Next slide'}
-                  </div>
-                  {slides[activeIdx + 1] ? (
-                    <div
-                      className="w-full aspect-video rounded-lg border border-slate-700 p-3 flex flex-col justify-center overflow-hidden"
-                      style={{ backgroundColor: slides[activeIdx + 1].bgOverride || theme.bg }}
-                    >
-                      <div className="text-xs font-bold line-clamp-2" style={{ color: theme.headingColor }}>
-                        {slides[activeIdx + 1].elements.find((e) => e.type === 'heading')?.content || slides[activeIdx + 1].title}
+              return (
+                <div className="w-full lg:w-[340px] shrink-0 flex flex-col gap-3 bg-slate-900 border border-slate-800 rounded-xl p-4 text-slate-200 max-h-full overflow-y-auto">
+                  {/* Presenter Studio Header + Countdown Timer */}
+                  <div className="space-y-2 border-b border-slate-800 pb-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-orange-400 flex items-center gap-1.5">
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Presenter Studio</span>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <span
+                          className={`font-mono tabular-nums text-sm font-extrabold px-2 py-0.5 rounded ${
+                            isOvertime
+                              ? 'bg-rose-600/30 text-rose-300 animate-pulse'
+                              : targetTotalSec > 0 && remainingSec <= 60
+                              ? 'bg-amber-600/30 text-amber-300'
+                              : 'bg-slate-800 text-white'
+                          }`}
+                        >
+                          {timerText}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setTimerRunning((v) => !v)}
+                          className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] hover:bg-slate-700"
+                        >
+                          {timerRunning ? 'Dừng' : 'Chạy'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPresenterSeconds(0)}
+                          className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] hover:bg-slate-700"
+                        >
+                          Reset
+                        </button>
                       </div>
                     </div>
-                  ) : (
-                    <div className="p-4 rounded-lg border border-dashed border-slate-700 text-center text-xs text-slate-500">
-                      {lang === 'vi' ? 'Đây là slide cuối cùng' : 'End of presentation'}
+
+                    <div className="flex items-center justify-between gap-1 text-[10px]">
+                      <span className="text-slate-400">Đếm ngược:</span>
+                      <div className="flex items-center gap-1">
+                        {[5, 10, 15, 30, 0].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => {
+                              setCountdownTargetMin(m);
+                              setPresenterSeconds(0);
+                            }}
+                            className={`px-1.5 py-0.5 rounded font-semibold ${
+                              countdownTargetMin === m
+                                ? 'bg-orange-600 text-white'
+                                : 'bg-slate-800 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {m === 0 ? 'Tự do' : `${m}p`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {targetTotalSec > 0 && (
+                      <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-300 ${
+                            isOvertime ? 'bg-rose-500' : progressPct > 80 ? 'bg-amber-400' : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* QR Phone Remote Card */}
+                  {showQrRemoteCard && (
+                    <div className="rounded-xl bg-slate-950 border border-orange-500/40 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-orange-300 flex items-center gap-1">
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Điều khiển bằng Điện thoại</span>
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            remoteConnectedCount > 0
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          {remoteConnectedCount > 0 ? `${remoteConnectedCount} thiết bị` : `Mã ${remoteRoomCode}`}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {remoteQrDataUrl ? (
+                          <img
+                            src={remoteQrDataUrl}
+                            alt="QR Remote VinaSlide"
+                            className="w-24 h-24 rounded-lg bg-white p-1 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-24 h-24 rounded-lg bg-slate-800 animate-pulse shrink-0" />
+                        )}
+                        <div className="space-y-1.5 min-w-0">
+                          <p className="text-[11px] text-slate-300 leading-snug">
+                            Quét mã QR bằng camera điện thoại để chuyển slide, xem ghi chú & bật tia Laser từ xa.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(remoteUrl).catch(() => {});
+                              setRemoteLinkCopied(true);
+                              window.setTimeout(() => setRemoteLinkCopied(false), 2000);
+                            }}
+                            className="w-full px-2 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold"
+                          >
+                            {remoteLinkCopied ? '✓ Đã sao chép link Remote' : 'Sao chép link Remote'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   )}
-                </div>
 
-                <div className="flex-1">
-                  <div className="text-[11px] font-semibold text-slate-400 mb-1">
-                    {t(lang, 'pptSpeakerNotes')}
+                  {/* Next Slide Preview */}
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-400 mb-1.5">
+                      {lang === 'vi' ? 'Slide tiếp theo' : 'Next slide'}
+                    </div>
+                    {slides[activeIdx + 1] ? (
+                      <div
+                        className="w-full aspect-video rounded-lg border border-slate-700 p-3 flex flex-col justify-center overflow-hidden"
+                        style={{
+                          background: slides[activeIdx + 1].bgGradient || slides[activeIdx + 1].bgOverride || theme.bg,
+                        }}
+                      >
+                        <div className="text-xs font-bold line-clamp-2" style={{ color: theme.headingColor }}>
+                          {slides[activeIdx + 1].elements.find((e) => e.type === 'heading')?.content || slides[activeIdx + 1].title}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-lg border border-dashed border-slate-700 text-center text-xs text-slate-500">
+                        {lang === 'vi' ? 'Đây là slide cuối cùng' : 'End of presentation'}
+                      </div>
+                    )}
                   </div>
-                  <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs leading-relaxed text-slate-200 min-h-[110px] whitespace-pre-wrap">
-                    {activeSlide.speakerNotes || (lang === 'vi' ? 'Chưa có ghi chú lời nói cho slide này.' : 'No speaker notes for this slide.')}
+
+                  {/* Live Editable Speaker Notes */}
+                  <div className="flex-1 flex flex-col min-h-[110px]">
+                    <div className="text-[11px] font-semibold text-slate-400 mb-1 flex items-center justify-between">
+                      <span>{t(lang, 'pptSpeakerNotes')}</span>
+                      <span className="text-[10px] text-slate-500">Đồng bộ về điện thoại</span>
+                    </div>
+                    <textarea
+                      value={activeSlide.speakerNotes || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        onChange({
+                          ...payload,
+                          slides: slides.map((s) =>
+                            s.id === activeSlide.id ? { ...s, speakerNotes: val } : s
+                          ),
+                        });
+                      }}
+                      placeholder={
+                        lang === 'vi'
+                          ? 'Gõ ghi chú lời nói cho trang này (tự hiện trên Remote điện thoại)...'
+                          : 'Type speaker notes here...'
+                      }
+                      className="flex-1 w-full p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-xs leading-relaxed text-slate-100 min-h-[100px] resize-none focus:outline-none focus:border-orange-500"
+                    />
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
 
           {!presenterViewMode && showPresenterNotes && activeSlide.speakerNotes && (
@@ -3405,7 +3716,20 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               onClick={() => setPresenterViewMode((v) => !v)}
               className={`px-2.5 py-1 rounded font-semibold ${presenterViewMode ? 'bg-orange-600 text-white' : 'hover:bg-slate-800'}`}
             >
-              {lang === 'vi' ? 'Chế độ Diễn giả' : 'Presenter View'}
+              {lang === 'vi' ? 'Presenter Studio' : 'Presenter Studio'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPresenterViewMode(true);
+                setShowQrRemoteCard((v) => !v);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold ${
+                showQrRemoteCard && presenterViewMode ? 'bg-emerald-600 text-white' : 'hover:bg-slate-800'
+              }`}
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>{remoteConnectedCount > 0 ? `QR Remote (${remoteConnectedCount})` : 'QR Remote'}</span>
             </button>
             <button
               type="button"

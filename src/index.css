@@ -833,3 +833,27 @@
   }
 }
 
+/* VinaDoc Track Changes Enhanced Markup & Final Preview */
+.word-editor-canvas ins.track-ins {
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+  cursor: pointer;
+}
+.word-editor-canvas del.track-del {
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+  cursor: pointer;
+}
+.word-editor-canvas .tc-focused-ring {
+  box-shadow: 0 0 0 2.5px #2563eb;
+  border-radius: 3px;
+}
+.word-editor-canvas.tc-final-preview ins.track-ins {
+  background-color: transparent !important;
+  color: inherit !important;
+  text-decoration: none !important;
+  padding: 0 !important;
+}
+.word-editor-canvas.tc-final-preview del.track-del {
+  display: none !important;
+}
+
+

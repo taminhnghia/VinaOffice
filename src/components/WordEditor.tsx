@@ -784,6 +784,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showExcelLinkModal, setShowExcelLinkModal] = useState(false);
   const [showRedlineModal, setShowRedlineModal] = useState(false);
   const [showTrackDrawer, setShowTrackDrawer] = useState(false);
+  const [trackMarkupMode, setTrackMarkupMode] = useState<'all' | 'final'>('all');
   // Word Pro+ (A1–A10) modals & drawers
   const [showEquationModal, setShowEquationModal] = useState(false);
   const [showInlineComments, setShowInlineComments] = useState(false);
@@ -831,6 +832,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [strictCollabMode, setStrictCollabMode] = useState(false);
   const [showNavigatorDrawer, setShowNavigatorDrawer] = useState(false);
   const [showGoogleProMenu, setShowGoogleProMenu] = useState(false);
+  const proMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const exportMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [proMenuAnchor, setProMenuAnchor] = useState<{ top: number; left: number; isMobile: boolean } | null>(null);
+  const [exportMenuAnchor, setExportMenuAnchor] = useState<{ top: number; left: number; isMobile: boolean } | null>(null);
   const [showCustomBlocksModal, setShowCustomBlocksModal] = useState(false);
   const [showCoverPickerModal, setShowCoverPickerModal] = useState(false);
   const [assignTaskText, setAssignTaskText] = useState<string | null>(null);
@@ -1571,9 +1576,12 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   };
 
   const addTrackedChange = (originalText: string, newText: string, reason = '', severity?: 'high' | 'medium' | 'low') => {
+    const id = `tc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const kind: WordTrackedChange['kind'] =
+      originalText && newText ? 'redline' : originalText ? 'delete' : 'insert';
     const item: WordTrackedChange = {
-      id: `tc_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      kind: originalText ? 'redline' : 'insert',
+      id,
+      kind,
       originalText,
       newText,
       author: lang === 'vi' ? 'Bạn' : 'You',
@@ -1582,25 +1590,90 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       status: 'pending',
       timestamp: Date.now(),
     };
+
+    let updatedHtml = editorRef.current?.innerHTML ?? payload.html;
+    if (editorRef.current) {
+      const esc = (s: string) =>
+        s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      if (originalText && updatedHtml.includes(originalText)) {
+        const replacementMarkup = `${
+          originalText ? `<del class="track-del" data-tc-id="${id}">${esc(originalText)}</del>` : ''
+        }${newText ? `<ins class="track-ins" data-tc-id="${id}">${esc(newText)}</ins>` : ''}`;
+        updatedHtml = updatedHtml.replace(originalText, replacementMarkup);
+        editorRef.current.innerHTML = sanitizeDocumentHtml(updatedHtml);
+        lastHtmlRef.current = editorRef.current.innerHTML;
+        updatedHtml = editorRef.current.innerHTML;
+      } else if (!originalText && newText) {
+        updatedHtml = `${updatedHtml}<p><ins class="track-ins" data-tc-id="${id}">${esc(newText)}</ins></p>`;
+        editorRef.current.innerHTML = sanitizeDocumentHtml(updatedHtml);
+        lastHtmlRef.current = editorRef.current.innerHTML;
+        updatedHtml = editorRef.current.innerHTML;
+      }
+    }
+
     onChange({
       ...payload,
+      html: updatedHtml,
       trackChangesEnabled: true,
       trackedChanges: [item, ...(payload.trackedChanges || [])],
     });
     setShowTrackDrawer(true);
-    notify(lang === 'vi' ? 'Đã ghi nhận đề xuất vào Track Changes!' : 'Added change to Track Changes!');
+    notify(lang === 'vi' ? 'Đã ghi nhận đề xuất vào Theo dõi Sửa đổi!' : 'Added change to Track Changes!');
+  };
+
+  const applySingleTrackedResolutionInDom = (
+    container: HTMLElement,
+    target: WordTrackedChange,
+    decision: 'accept' | 'reject'
+  ) => {
+    const safeSelector = `[data-tc-id="${CSS.escape ? CSS.escape(target.id) : target.id}"]`;
+    const matchedNodes = Array.from(container.querySelectorAll(safeSelector));
+
+    if (matchedNodes.length > 0) {
+      matchedNodes.forEach((node) => {
+        const tag = node.tagName.toUpperCase();
+        if (decision === 'accept') {
+          if (tag === 'DEL') {
+            node.remove();
+          } else {
+            // Unwrap INS keeping its content
+            const parent = node.parentNode;
+            if (parent) {
+              while (node.firstChild) parent.insertBefore(node.firstChild, node);
+              parent.removeChild(node);
+            }
+          }
+        } else {
+          // Reject: drop INS, unwrap DEL restoring original text
+          if (tag === 'INS') {
+            node.remove();
+          } else {
+            const parent = node.parentNode;
+            if (parent) {
+              while (node.firstChild) parent.insertBefore(node.firstChild, node);
+              parent.removeChild(node);
+            }
+          }
+        }
+      });
+      return;
+    }
+
+    // Fallback for text-only redlines without DOM markers
+    if (decision === 'accept') {
+      if (target.originalText && container.innerHTML.includes(target.originalText)) {
+        container.innerHTML = container.innerHTML.replace(target.originalText, target.newText || '');
+      } else if (target.newText && !target.originalText) {
+        container.innerHTML += `<p>${target.newText}</p>`;
+      }
+    }
   };
 
   const handleAcceptTrackedChange = (id: string) => {
     const target = (payload.trackedChanges || []).find((c) => c.id === id);
     if (!target || !editorRef.current) return;
-    let nextHtml = editorRef.current.innerHTML;
-    if (target.originalText && nextHtml.includes(target.originalText)) {
-      nextHtml = nextHtml.replace(target.originalText, target.newText);
-    } else if (target.newText) {
-      nextHtml += `<p>${target.newText}</p>`;
-    }
-    editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+    applySingleTrackedResolutionInDom(editorRef.current, target, 'accept');
+    editorRef.current.innerHTML = sanitizeDocumentHtml(editorRef.current.innerHTML);
     lastHtmlRef.current = editorRef.current.innerHTML;
     onChange({
       ...payload,
@@ -1610,8 +1683,20 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   };
 
   const handleRejectTrackedChange = (id: string) => {
+    const target = (payload.trackedChanges || []).find((c) => c.id === id);
+    if (!target || !editorRef.current) {
+      onChange({
+        ...payload,
+        trackedChanges: (payload.trackedChanges || []).map((c) => (c.id === id ? { ...c, status: 'rejected' } : c)),
+      });
+      return;
+    }
+    applySingleTrackedResolutionInDom(editorRef.current, target, 'reject');
+    editorRef.current.innerHTML = sanitizeDocumentHtml(editorRef.current.innerHTML);
+    lastHtmlRef.current = editorRef.current.innerHTML;
     onChange({
       ...payload,
+      html: editorRef.current.innerHTML,
       trackedChanges: (payload.trackedChanges || []).map((c) => (c.id === id ? { ...c, status: 'rejected' } : c)),
     });
   };
@@ -1619,15 +1704,17 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const handleAcceptAllTracked = () => {
     const pending = (payload.trackedChanges || []).filter((c) => c.status === 'pending');
     if (!editorRef.current) return;
-    let nextHtml = editorRef.current.innerHTML;
-    pending.forEach((t) => {
-      if (t.originalText && nextHtml.includes(t.originalText)) {
-        nextHtml = nextHtml.replace(t.originalText, t.newText);
-      } else if (t.newText) {
-        nextHtml += `<p>${t.newText}</p>`;
+    pending.forEach((t) => applySingleTrackedResolutionInDom(editorRef.current!, t, 'accept'));
+    // Also clean any stray unmarked ins/del elements
+    editorRef.current.querySelectorAll('del.track-del').forEach((n) => n.remove());
+    editorRef.current.querySelectorAll('ins.track-ins').forEach((node) => {
+      const parent = node.parentNode;
+      if (parent) {
+        while (node.firstChild) parent.insertBefore(node.firstChild, node);
+        parent.removeChild(node);
       }
     });
-    editorRef.current.innerHTML = sanitizeDocumentHtml(nextHtml);
+    editorRef.current.innerHTML = sanitizeDocumentHtml(editorRef.current.innerHTML);
     lastHtmlRef.current = editorRef.current.innerHTML;
     onChange({
       ...payload,
@@ -1635,6 +1722,286 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       trackedChanges: (payload.trackedChanges || []).map((c) => (c.status === 'pending' ? { ...c, status: 'accepted' } : c)),
     });
     notify(`Đã chấp nhận tất cả ${pending.length} thay đổi!`);
+  };
+
+  const handleRejectAllTracked = () => {
+    const pending = (payload.trackedChanges || []).filter((c) => c.status === 'pending');
+    if (!editorRef.current) return;
+    pending.forEach((t) => applySingleTrackedResolutionInDom(editorRef.current!, t, 'reject'));
+    editorRef.current.querySelectorAll('ins.track-ins').forEach((n) => n.remove());
+    editorRef.current.querySelectorAll('del.track-del').forEach((node) => {
+      const parent = node.parentNode;
+      if (parent) {
+        while (node.firstChild) parent.insertBefore(node.firstChild, node);
+        parent.removeChild(node);
+      }
+    });
+    editorRef.current.innerHTML = sanitizeDocumentHtml(editorRef.current.innerHTML);
+    lastHtmlRef.current = editorRef.current.innerHTML;
+    onChange({
+      ...payload,
+      html: editorRef.current.innerHTML,
+      trackedChanges: (payload.trackedChanges || []).map((c) => (c.status === 'pending' ? { ...c, status: 'rejected' } : c)),
+    });
+    notify(`Đã từ chối tất cả ${pending.length} thay đổi!`);
+  };
+
+  const handleFocusTrackedChange = (id: string) => {
+    if (!editorRef.current) return;
+    const selector = `[data-tc-id="${CSS.escape ? CSS.escape(id) : id}"]`;
+    const targetEl = editorRef.current.querySelector(selector) as HTMLElement | null;
+    if (!targetEl) {
+      notify(lang === 'vi' ? 'Không tìm thấy vị trí đánh dấu tương ứng trên trang.' : 'Marked position not found in document.');
+      return;
+    }
+    if (trackMarkupMode === 'final') {
+      setTrackMarkupMode('all');
+    }
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    editorRef.current.querySelectorAll('.tc-focused-ring').forEach((el) => el.classList.remove('tc-focused-ring'));
+    targetEl.classList.add('tc-focused-ring');
+    window.setTimeout(() => {
+      targetEl.classList.remove('tc-focused-ring');
+    }, 1800);
+  };
+
+  const syncLiveTrackedInsNode = (insEl: HTMLElement) => {
+    const tcId = insEl.getAttribute('data-tc-id');
+    if (!tcId || !editorRef.current) return;
+    const textNow = insEl.textContent || '';
+    const existingList = payload.trackedChanges || [];
+    const found = existingList.some((c) => c.id === tcId);
+    const nextChanges: WordTrackedChange[] = found
+      ? existingList.map((c) => (c.id === tcId ? { ...c, newText: textNow, timestamp: Date.now() } : c))
+      : [
+          {
+            id: tcId,
+            kind: 'insert',
+            originalText: '',
+            newText: textNow,
+            author: lang === 'vi' ? 'Bạn' : 'You',
+            status: 'pending',
+            timestamp: Date.now(),
+          },
+          ...existingList,
+        ];
+    lastHtmlRef.current = editorRef.current.innerHTML;
+    onChange({
+      ...payload,
+      html: editorRef.current.innerHTML,
+      trackedChanges: nextChanges,
+    });
+  };
+
+  const handleTrackChangesLiveKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): boolean => {
+    if (!payload.trackChangesEnabled || !editorRef.current || isComposing) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return false;
+    const range = sel.getRangeAt(0);
+    if (!editorRef.current.contains(range.commonAncestorContainer)) return false;
+
+    const anchorEl =
+      range.startContainer.nodeType === Node.ELEMENT_NODE
+        ? (range.startContainer as HTMLElement)
+        : range.startContainer.parentElement;
+    const insideIns = anchorEl?.closest('ins.track-ins') as HTMLElement | null;
+    const insideDel = anchorEl?.closest('del.track-del') as HTMLElement | null;
+
+    // 1. Intercept Backspace / Delete to mark deletions instead of erasing text
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      // If editing inside our own newly-inserted <ins>, allow normal Backspace so user can fix typos in their addition
+      if (insideIns && range.collapsed) {
+        window.setTimeout(() => {
+          if (insideIns.isConnected) {
+            if (!insideIns.textContent) {
+              const tcId = insideIns.getAttribute('data-tc-id');
+              insideIns.remove();
+              if (editorRef.current) {
+                lastHtmlRef.current = editorRef.current.innerHTML;
+                onChange({
+                  ...payload,
+                  html: editorRef.current.innerHTML,
+                  trackedChanges: (payload.trackedChanges || []).filter((c) => c.id !== tcId),
+                });
+              }
+            } else {
+              syncLiveTrackedInsNode(insideIns);
+            }
+          }
+        }, 10);
+        return false;
+      }
+
+      // Non-collapsed selection -> wrap deleted text in <del class="track-del">
+      if (!range.collapsed) {
+        const selectedText = range.toString();
+        if (!selectedText.trim()) return false;
+        e.preventDefault();
+        const tcId = `tc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const delEl = document.createElement('del');
+        delEl.className = 'track-del';
+        delEl.setAttribute('data-tc-id', tcId);
+        delEl.setAttribute('title', lang === 'vi' ? 'Đã xóa (Track Changes)' : 'Deleted (Track Changes)');
+        delEl.textContent = selectedText;
+        range.deleteContents();
+        range.insertNode(delEl);
+        const afterRange = document.createRange();
+        afterRange.setStartAfter(delEl);
+        afterRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(afterRange);
+
+        const nextItem: WordTrackedChange = {
+          id: tcId,
+          kind: 'delete',
+          originalText: selectedText,
+          newText: '',
+          author: lang === 'vi' ? 'Bạn' : 'You',
+          status: 'pending',
+          timestamp: Date.now(),
+        };
+        lastHtmlRef.current = editorRef.current.innerHTML;
+        onChange({
+          ...payload,
+          html: editorRef.current.innerHTML,
+          trackedChanges: [nextItem, ...(payload.trackedChanges || [])],
+        });
+        return true;
+      }
+
+      // Collapsed Backspace inside normal text node -> mark preceding character as deleted
+      if (e.key === 'Backspace' && !insideDel && range.startContainer.nodeType === Node.TEXT_NODE && range.startOffset > 0) {
+        e.preventDefault();
+        const textNode = range.startContainer as Text;
+        const charIdx = range.startOffset - 1;
+        const deletedChar = textNode.data.charAt(charIdx);
+        const charRange = document.createRange();
+        charRange.setStart(textNode, charIdx);
+        charRange.setEnd(textNode, range.startOffset);
+
+        // If right next to an existing <del class="track-del">, prepend into it to group smoothly
+        const nextSiblingEl = textNode.nextSibling as HTMLElement | null;
+        if (
+          charIdx + 1 === textNode.data.length &&
+          nextSiblingEl &&
+          nextSiblingEl.nodeType === Node.ELEMENT_NODE &&
+          nextSiblingEl.tagName === 'DEL' &&
+          nextSiblingEl.classList.contains('track-del')
+        ) {
+          charRange.deleteContents();
+          nextSiblingEl.textContent = deletedChar + (nextSiblingEl.textContent || '');
+          const tcId = nextSiblingEl.getAttribute('data-tc-id') || '';
+          const caretRange = document.createRange();
+          caretRange.setStart(textNode, charIdx);
+          caretRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(caretRange);
+          lastHtmlRef.current = editorRef.current.innerHTML;
+          onChange({
+            ...payload,
+            html: editorRef.current.innerHTML,
+            trackedChanges: (payload.trackedChanges || []).map((c) =>
+              c.id === tcId ? { ...c, originalText: nextSiblingEl.textContent || '', timestamp: Date.now() } : c
+            ),
+          });
+          return true;
+        }
+
+        const tcId = `tc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const delEl = document.createElement('del');
+        delEl.className = 'track-del';
+        delEl.setAttribute('data-tc-id', tcId);
+        delEl.textContent = deletedChar;
+        charRange.deleteContents();
+        charRange.insertNode(delEl);
+        const beforeDel = document.createRange();
+        beforeDel.setStartBefore(delEl);
+        beforeDel.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(beforeDel);
+
+        const nextItem: WordTrackedChange = {
+          id: tcId,
+          kind: 'delete',
+          originalText: deletedChar,
+          newText: '',
+          author: lang === 'vi' ? 'Bạn' : 'You',
+          status: 'pending',
+          timestamp: Date.now(),
+        };
+        lastHtmlRef.current = editorRef.current.innerHTML;
+        onChange({
+          ...payload,
+          html: editorRef.current.innerHTML,
+          trackedChanges: [nextItem, ...(payload.trackedChanges || [])],
+        });
+        return true;
+      }
+      return false;
+    }
+
+    // 2. Intercept printable single-character insertions to wrap in <ins class="track-ins">
+    if (e.key.length === 1) {
+      if (insideIns && range.collapsed) {
+        // Already inside an <ins>, let native typing happen and sync tracked change text after tick
+        window.setTimeout(() => {
+          if (insideIns.isConnected) syncLiveTrackedInsNode(insideIns);
+        }, 10);
+        return false;
+      }
+
+      e.preventDefault();
+      const replacedText = range.collapsed ? '' : range.toString();
+      const tcId = `tc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (!range.collapsed) {
+        range.deleteContents();
+      }
+
+      if (replacedText) {
+        const delEl = document.createElement('del');
+        delEl.className = 'track-del';
+        delEl.setAttribute('data-tc-id', tcId);
+        delEl.textContent = replacedText;
+        range.insertNode(delEl);
+        range.setStartAfter(delEl);
+        range.collapse(true);
+      }
+
+      // If cursor is right after an existing <ins> (and not replacing), append into it seamlessly
+      const insEl = document.createElement('ins');
+      insEl.className = 'track-ins';
+      insEl.setAttribute('data-tc-id', tcId);
+      insEl.setAttribute('title', lang === 'vi' ? 'Đã thêm (Track Changes)' : 'Inserted (Track Changes)');
+      const textNode = document.createTextNode(e.key);
+      insEl.appendChild(textNode);
+      range.insertNode(insEl);
+
+      const nextRange = document.createRange();
+      nextRange.setStart(textNode, textNode.length);
+      nextRange.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nextRange);
+
+      const nextItem: WordTrackedChange = {
+        id: tcId,
+        kind: replacedText ? 'redline' : 'insert',
+        originalText: replacedText,
+        newText: e.key,
+        author: lang === 'vi' ? 'Bạn' : 'You',
+        status: 'pending',
+        timestamp: Date.now(),
+      };
+      lastHtmlRef.current = editorRef.current.innerHTML;
+      onChange({
+        ...payload,
+        html: editorRef.current.innerHTML,
+        trackedChanges: [nextItem, ...(payload.trackedChanges || [])],
+      });
+      return true;
+    }
+
+    return false;
   };
 
   const applyFontFamily = (fontId: string) => {
@@ -5236,7 +5603,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         onMouseLeave={handleRibbonZoneLeave}
       >
       {/* Authentic VinaDoc Blue Ribbon Tab Bar — Compact & Hover-Triggered */}
-      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center justify-between gap-1.5 px-2 sm:px-3 pt-1 bg-[#2B579A] text-white shrink-0 relative z-[45]`}>
+      <div className={`no-print ${deepFocusMode ? 'hidden' : 'flex'} items-center justify-between gap-1.5 px-2 sm:px-3 pt-1 bg-[#2B579A] text-white shrink-0 relative z-[60]`}>
         <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar min-w-0 flex-1">
           {/* Quick Access Toolbar (Undo / Redo / Page Break — always accessible on every Ribbon tab!) */}
           <div
@@ -5379,8 +5746,22 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         <div className="flex items-center gap-1 pb-1 pl-2 border-l border-white/15 shrink-0">
           <div className="relative">
             <button
+              ref={proMenuBtnRef}
               type="button"
-              onClick={() => setShowGoogleProMenu((v) => !v)}
+              onClick={() => {
+                setShowExportMenu(false);
+                setShowGoogleProMenu((prev) => {
+                  const next = !prev;
+                  if (next && proMenuBtnRef.current) {
+                    const rect = proMenuBtnRef.current.getBoundingClientRect();
+                    const isMobile = window.innerWidth < 640;
+                    const menuW = 296;
+                    const clampedLeft = Math.max(12, Math.min(window.innerWidth - menuW - 12, rect.right - menuW));
+                    setProMenuAnchor({ top: Math.min(window.innerHeight - 160, rect.bottom + 6), left: clampedLeft, isMobile });
+                  }
+                  return next;
+                });
+              }}
               className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
                 showGoogleProMenu ? 'bg-white text-[#2B579A]' : 'bg-white/15 hover:bg-white/25 text-white'
               }`}
@@ -5391,10 +5772,32 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
             {showGoogleProMenu && (
-              <div className="absolute right-0 top-full mt-1 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-50 text-slate-800 dark:text-slate-100 text-xs max-h-[75vh] overflow-y-auto">
-                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                  {lang === 'vi' ? 'VinaDoc Pro Max · Pháp chế & Tự động hóa' : 'VinaDoc Pro Max'}
-                </div>
+              <>
+                <div
+                  className="fixed inset-0 z-[119] bg-slate-950/20 sm:bg-transparent"
+                  onClick={() => setShowGoogleProMenu(false)}
+                />
+                <div
+                  style={
+                    proMenuAnchor && !proMenuAnchor.isMobile
+                      ? { top: `${proMenuAnchor.top}px`, left: `${proMenuAnchor.left}px`, width: '296px' }
+                      : { top: `${Math.max(88, (proMenuAnchor?.top ?? 96))}px` }
+                  }
+                  className="fixed inset-x-3 sm:inset-x-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-[120] text-slate-800 dark:text-slate-100 text-xs max-h-[74vh] overflow-y-auto"
+                >
+                  <div className="px-3 py-1.5 flex items-center justify-between border-b border-slate-100 dark:border-slate-800 sm:hidden">
+                    <span className="text-xs font-extrabold text-blue-700 dark:text-blue-400">VinaDoc Pro</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowGoogleProMenu(false)}
+                      className="p-1 rounded-md text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                    {lang === 'vi' ? 'VinaDoc Pro Max · Pháp chế & Tự động hóa' : 'VinaDoc Pro Max'}
+                  </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -5625,6 +6028,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   <span>{lang === 'vi' ? 'Cây Điều hướng Navigator Pro' : 'Navigator Pro Tree'}</span>
                 </button>
               </div>
+              </>
             )}
           </div>
 
@@ -5652,9 +6056,23 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
           <div className="relative">
             <button
+              ref={exportMenuBtnRef}
               type="button"
               disabled={busyExport}
-              onClick={() => setShowExportMenu((v) => !v)}
+              onClick={() => {
+                setShowGoogleProMenu(false);
+                setShowExportMenu((prev) => {
+                  const next = !prev;
+                  if (next && exportMenuBtnRef.current) {
+                    const rect = exportMenuBtnRef.current.getBoundingClientRect();
+                    const isMobile = window.innerWidth < 640;
+                    const menuW = 264;
+                    const clampedLeft = Math.max(12, Math.min(window.innerWidth - menuW - 12, rect.right - menuW));
+                    setExportMenuAnchor({ top: Math.min(window.innerHeight - 160, rect.bottom + 6), left: clampedLeft, isMobile });
+                  }
+                  return next;
+                });
+              }}
               className="flex items-center gap-1 px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold rounded bg-white text-[#2B579A] hover:bg-blue-50 whitespace-nowrap"
             >
               {busyExport ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
@@ -5663,7 +6081,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               <ChevronDown className="w-3 h-3" />
             </button>
             {showExportMenu && (
-              <div className="absolute right-0 top-full mt-1 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl py-1 z-50 text-slate-800 dark:text-slate-100">
+              <>
+                <div
+                  className="fixed inset-0 z-[119] bg-slate-950/20 sm:bg-transparent"
+                  onClick={() => setShowExportMenu(false)}
+                />
+                <div
+                  style={
+                    exportMenuAnchor && !exportMenuAnchor.isMobile
+                      ? { top: `${exportMenuAnchor.top}px`, left: `${exportMenuAnchor.left}px`, width: '264px' }
+                      : { top: `${Math.max(88, exportMenuAnchor?.top ?? 96)}px` }
+                  }
+                  className="fixed inset-x-3 sm:inset-x-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-[120] text-slate-800 dark:text-slate-100 max-h-[74vh] overflow-y-auto"
+                >
                 <button type="button" onClick={() => exportDocument('docx')} className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center justify-between font-semibold text-blue-700 dark:text-blue-400">
                   <span>Tài liệu chuẩn (.docx)</span>
                   <span className="text-[10px] opacity-75">Chuẩn gốc</span>
@@ -5715,70 +6145,73 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   Plain Text (.txt)
                 </button>
               </div>
+              </>
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={toggleRibbonPin}
-            title={
-              ribbonPinned
-                ? lang === 'vi'
-                  ? 'Đang neo thanh công cụ cố định (bấm để bỏ neo và cho phép tự ẩn khi gõ)'
-                  : 'Ribbon pinned (click to unpin)'
-                : lang === 'vi'
-                ? 'Neo / Ghim thanh công cụ cố định khi sử dụng liên tục'
-                : 'Pin ribbon open while formatting'
-            }
-            className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
-              ribbonPinned
-                ? 'bg-amber-400 text-slate-950 shadow-xs'
-                : 'bg-white/15 hover:bg-white/25 text-white'
-            }`}
-          >
-            {ribbonPinned ? <Pin className="w-3 h-3 shrink-0" /> : <PinOff className="w-3 h-3 shrink-0" />}
-            <span className="hidden lg:inline">{ribbonPinned ? (lang === 'vi' ? 'Đã neo' : 'Pinned') : (lang === 'vi' ? 'Neo' : 'Pin')}</span>
-          </button>
+          <div className="inline-flex items-center rounded bg-white/10 p-0.5 gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleRibbonPin}
+              title={
+                ribbonPinned
+                  ? lang === 'vi'
+                    ? 'Đang neo thanh công cụ cố định (bấm để bỏ neo)'
+                    : 'Ribbon pinned (click to unpin)'
+                  : lang === 'vi'
+                  ? 'Neo / Ghim thanh công cụ cố định'
+                  : 'Pin ribbon open'
+              }
+              aria-label="Neo thanh công cụ"
+              className={`hidden md:inline-flex items-center justify-center p-1 rounded transition-colors ${
+                ribbonPinned
+                  ? 'bg-amber-400 text-slate-950 shadow-xs'
+                  : 'hover:bg-white/20 text-white/90'
+              }`}
+            >
+              {ribbonPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleAutoCollapseRibbon}
-            title={
-              lang === 'vi'
-                ? 'Tự động ẩn thanh công cụ khi gõ văn bản — rê chuột lên thanh tab để hiện lại'
-                : 'Auto-hide ribbon while typing (hover tab bar to reveal)'
-            }
-            className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
-              autoCollapseRibbon && !ribbonPinned
-                ? 'bg-emerald-500 text-white'
-                : 'bg-white/15 hover:bg-white/25 text-white'
-            }`}
-          >
-            <Focus className="w-3 h-3 shrink-0" />
-            <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleAutoCollapseRibbon}
+              title={
+                lang === 'vi'
+                  ? `Tự ẩn khi gõ (${autoCollapseRibbon && !ribbonPinned ? 'Đang bật' : 'Đang tắt'}) — rê chuột lên tab để hiện lại`
+                  : 'Auto-hide ribbon while typing'
+              }
+              aria-label="Tự ẩn khi gõ"
+              className={`hidden md:inline-flex items-center justify-center p-1 rounded transition-colors ${
+                autoCollapseRibbon && !ribbonPinned
+                  ? 'bg-emerald-500 text-white'
+                  : 'hover:bg-white/20 text-white/90'
+              }`}
+            >
+              <Focus className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleManualRibbonCollapse}
-            title={
-              ribbonCollapsed
-                ? lang === 'vi'
-                  ? 'Mở cố định thanh Ribbon (Ctrl+F1) · Hoặc rê chuột vào tab để xem nhanh'
-                  : 'Expand Ribbon (Ctrl+F1)'
-                : lang === 'vi'
-                ? 'Thu gọn thanh Ribbon (Ctrl+F1)'
-                : 'Collapse Ribbon (Ctrl+F1)'
-            }
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
-              ribbonCollapsed && !ribbonHoverOpen
-                ? 'bg-sky-400 text-slate-950'
-                : 'bg-white/15 hover:bg-white/25 text-white'
-            }`}
-          >
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isRibbonVisible ? 'rotate-180' : ''}`} />
-            <span className="hidden xl:inline">{isRibbonVisible ? (lang === 'vi' ? 'Thu gọn' : 'Hide') : (lang === 'vi' ? 'Hiện' : 'Show')}</span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleManualRibbonCollapse}
+              title={
+                isRibbonVisible
+                  ? lang === 'vi'
+                    ? 'Thu gọn thanh Ribbon (Ctrl+F1)'
+                    : 'Collapse Ribbon (Ctrl+F1)'
+                  : lang === 'vi'
+                  ? 'Mở thanh Ribbon (Ctrl+F1)'
+                  : 'Show Ribbon (Ctrl+F1)'
+              }
+              aria-label="Thu gọn / Mở Ribbon"
+              className={`inline-flex items-center justify-center p-1 rounded transition-colors ${
+                ribbonCollapsed && !ribbonHoverOpen
+                  ? 'bg-sky-400 text-slate-950'
+                  : 'hover:bg-white/20 text-white/90'
+              }`}
+            >
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isRibbonVisible ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
 
           {onShareLink && (
             <button
@@ -10102,6 +10535,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     ) {
                       setIsEditorEmpty(false);
                     }
+                    if (payload.trackChangesEnabled && handleTrackChangesLiveKeyDown(e)) {
+                      return;
+                    }
                     handleCanvasKeyDown(e);
                   }}
                   onMouseUp={() => {
@@ -10151,6 +10587,8 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   className={`word-editor-canvas word-theme-${payload.documentTheme || 'default'} ${
                     payload.showFormattingMarks ? 'show-formatting-marks' : ''
                   } ${payload.hyphenation ? 'word-hyphenation' : ''} ${
+                    trackMarkupMode === 'final' ? 'tc-final-preview' : ''
+                  } ${
                     tableHoverEdge === 'col' ? 'table-hover-col' : tableHoverEdge === 'row' ? 'table-hover-row' : ''
                   } ${tableResizeGuide ? 'table-resizing' : ''} relative z-10 text-[15px]`}
                 />
@@ -10432,11 +10870,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             lang={lang}
             enabled={Boolean(payload.trackChangesEnabled)}
             changes={payload.trackedChanges || []}
+            markupViewMode={trackMarkupMode}
+            onChangeMarkupViewMode={setTrackMarkupMode}
             onToggleEnabled={() => onChange({ ...payload, trackChangesEnabled: !payload.trackChangesEnabled })}
             onAddProposedEdit={(orig, nextTxt, reason) => addTrackedChange(orig, nextTxt, reason)}
             onAccept={handleAcceptTrackedChange}
             onReject={handleRejectTrackedChange}
             onAcceptAll={handleAcceptAllTracked}
+            onRejectAll={handleRejectAllTracked}
+            onFocusChange={handleFocusTrackedChange}
             onClose={() => setShowTrackDrawer(false)}
           />
         )}

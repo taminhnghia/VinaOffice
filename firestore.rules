@@ -404,7 +404,7 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
         && data.authorPhoto is string && data.authorPhoto.size() <= 500
         && data.category in ['general', 'template_share', 'qa_office', 'student_corner', 'announcement']
-        && data.content is string && data.content.size() >= 1 && data.content.size() <= 5000
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 450000
         && data.mediaType in ['none', 'image', 'video_link', 'audio_link', 'doc_link']
         && data.mediaUrl is string && data.mediaUrl.size() <= 800
         && data.mediaDataUrl is string && data.mediaDataUrl.size() <= 450000
@@ -484,6 +484,33 @@ service cloud.firestore {
         && isValidId(data.userId)
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
         && data.reactionType in ['like', 'love', 'haha', 'wow', 'sad', 'angry']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityTemplate(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'authorPhoto', 'title', 'description',
+          'docType', 'category', 'tags', 'payloadJson', 'cloneCount',
+          'likesCount', 'likedByUids', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorPhoto', 'title', 'description',
+          'docType', 'category', 'tags', 'payloadJson', 'cloneCount',
+          'likesCount', 'likedByUids', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.description is string && data.description.size() <= 600
+        && data.docType in ['word', 'excel', 'ppt']
+        && data.category in ['office', 'accounting', 'student', 'hr', 'sales', 'design']
+        && data.tags is list && data.tags.size() <= 6 && (data.tags.size() == 0 || data.tags[0] is string)
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 450000
+        && data.cloneCount is number && data.cloneCount >= 0 && data.cloneCount <= 10000000
+        && data.likesCount is number && data.likesCount >= 0 && data.likesCount <= 10000000
+        && data.likedByUids is list && data.likedByUids.size() <= 200 && (data.likedByUids.size() == 0 || data.likedByUids[0] is string)
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -984,8 +1011,10 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            // Author edits post content/caption
+            // Author edits post content/caption only before any comment is posted & within 30 minutes
             existing().authorId == request.auth.uid
+            && existing().commentsCount == 0
+            && request.time <= existing().createdAt + duration.value(30, 'm')
             && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'mediaCaption', 'updatedAt'])
           )
           || (
@@ -1105,6 +1134,56 @@ service cloud.firestore {
         || existing().toUid == request.auth.uid
         || isAdmin()
       );
+    }
+
+    // --- Collection: /communityTemplates/{templateId} (1-Click Cloneable VinaBook Templates) ---
+    match /communityTemplates/{templateId} {
+      allow get: if isSignedIn() && isValidId(templateId);
+      allow list: if isSignedIn();
+      allow create: if isVerified()
+        && isValidId(templateId)
+        && isValidCommunityTemplate(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().cloneCount == 0
+        && incoming().likesCount == 0
+        && incoming().likedByUids.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(templateId)
+        && isValidCommunityTemplate(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'tags', 'updatedAt'])
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['cloneCount', 'updatedAt'])
+            && incoming().cloneCount == existing().cloneCount + 1
+          )
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'likedByUids', 'updatedAt'])
+            && (
+              (
+                !(request.auth.uid in existing().likedByUids)
+                && request.auth.uid in incoming().likedByUids
+                && incoming().likesCount == existing().likesCount + 1
+                && incoming().likedByUids.size() == existing().likedByUids.size() + 1
+              )
+              || (
+                request.auth.uid in existing().likedByUids
+                && !(request.auth.uid in incoming().likedByUids)
+                && incoming().likesCount == existing().likesCount - 1
+                && incoming().likedByUids.size() == existing().likedByUids.size() - 1
+              )
+            )
+          )
+          || isAdmin()
+        );
+      allow delete: if isVerified() && isValidId(templateId) && (existing().authorId == request.auth.uid || isAdmin());
     }
 
     // --- Collection: /chatMessages/{msgId} (VinaChat Real-Time Community & Direct Messages) ---

@@ -6,6 +6,7 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  AlertTriangle,
   ArrowDown,
   ArrowDownAZ,
   ArrowRight,
@@ -163,6 +164,7 @@ import {
 import { BackstageTab, OfficeBackstageModal } from './OfficeBackstageModal';
 import { ExcelPowerCleanModal } from './ExcelPowerCleanModal';
 import { PdfStudioModal, VietQrBarcodeModal } from './PdfAndQrStudioModals';
+import { detectSheetAnomalies, VinaSheetPivotAnomalyModal } from './VinaSheetPivotAnomalyModal';
 import { VnCalculatorsModal } from './VnOfficeToolsModals';
 import { ExcelConsolidateAndSparklineModal } from './ExcelConsolidateAndSparklineModal';
 import { VnEncodingModal } from './WordBusinessToolsModals';
@@ -400,6 +402,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [printOrientation, setPrintOrientation] = useState<'landscape' | 'portrait'>('landscape');
   const [printPaperSize, setPrintPaperSize] = useState<'a4' | 'a3'>('a4');
   const [showPivotModal, setShowPivotModal] = useState(false);
+  const [pivotAnomalyTab, setPivotAnomalyTab] = useState<'pivot' | 'anomaly' | null>(null);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
   const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
@@ -775,6 +778,11 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     }
     return map;
   }, [activeSheet.cells, activeSheet.namedRanges, activeSheet.name, allSheetsCellsMap]);
+
+  const liveAnomalyCount = useMemo(
+    () => detectSheetAnomalies(activeSheet, evaluatedMap, 'standard').length,
+    [activeSheet, evaluatedMap]
+  );
 
   const printAreaSet = useMemo(() => {
     const pa = activeSheet.printArea?.trim();
@@ -2687,47 +2695,49 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             <span>.XLSX</span>
           </button>
 
-          <button
-            type="button"
-            onClick={toggleRibbonPin}
-            title={ribbonPinned ? (lang === 'vi' ? 'Đang neo thanh công cụ (bấm để bỏ neo)' : 'Pinned') : (lang === 'vi' ? 'Neo thanh công cụ cố định khi thao tác' : 'Pin Ribbon')}
-            className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap transition-colors ${
-              ribbonPinned
-                ? 'bg-amber-400 text-slate-950 border-amber-500'
-                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            {ribbonPinned ? <Pin className="w-3 h-3 shrink-0" /> : <PinOff className="w-3 h-3 shrink-0" />}
-            <span className="hidden lg:inline">{ribbonPinned ? (lang === 'vi' ? 'Đã neo' : 'Pinned') : (lang === 'vi' ? 'Neo' : 'Pin')}</span>
-          </button>
+          <div className="inline-flex items-center rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-0.5 gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleRibbonPin}
+              title={ribbonPinned ? (lang === 'vi' ? 'Đang neo thanh công cụ (bấm để bỏ neo)' : 'Pinned') : (lang === 'vi' ? 'Neo thanh công cụ cố định' : 'Pin Ribbon')}
+              aria-label="Neo thanh công cụ"
+              className={`hidden md:inline-flex items-center justify-center p-1 rounded transition-colors ${
+                ribbonPinned
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {ribbonPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleAutoCollapseRibbon}
-            title={lang === 'vi' ? 'Tự động ẩn thanh công cụ khi nhập liệu — rê chuột lên tab để hiện lại' : 'Auto-hide ribbon while typing in cells'}
-            className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap transition-colors ${
-              autoCollapseRibbon && !ribbonPinned
-                ? 'bg-emerald-600 text-white border-emerald-600'
-                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <Eye className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden 2xl:inline">{lang === 'vi' ? 'Tự ẩn khi gõ' : 'Auto-hide'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleAutoCollapseRibbon}
+              title={lang === 'vi' ? `Tự ẩn khi gõ (${autoCollapseRibbon && !ribbonPinned ? 'Đang bật' : 'Đang tắt'})` : 'Auto-hide ribbon while typing'}
+              aria-label="Tự ẩn khi gõ"
+              className={`hidden md:inline-flex items-center justify-center p-1 rounded transition-colors ${
+                autoCollapseRibbon && !ribbonPinned
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleManualRibbonCollapse}
-            title={ribbonCollapsed ? (lang === 'vi' ? 'Mở rộng Ribbon (Ctrl+F1)' : 'Show Ribbon (Ctrl+F1)') : (lang === 'vi' ? 'Thu gọn Ribbon (Ctrl+F1)' : 'Collapse Ribbon (Ctrl+F1)')}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap transition-colors ${
-              ribbonCollapsed && !ribbonHoverOpen
-                ? 'bg-sky-400 text-slate-950 border-sky-500'
-                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100'
-            }`}
-          >
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isRibbonVisible ? 'rotate-180' : ''}`} />
-            <span className="hidden xl:inline">{isRibbonVisible ? (lang === 'vi' ? 'Thu gọn' : 'Hide') : (lang === 'vi' ? 'Hiện' : 'Show')}</span>
-          </button>
+            <button
+              type="button"
+              onClick={toggleManualRibbonCollapse}
+              title={isRibbonVisible ? (lang === 'vi' ? 'Thu gọn Ribbon (Ctrl+F1)' : 'Collapse Ribbon (Ctrl+F1)') : (lang === 'vi' ? 'Mở rộng Ribbon (Ctrl+F1)' : 'Show Ribbon (Ctrl+F1)')}
+              aria-label="Thu gọn / Mở Ribbon"
+              className={`inline-flex items-center justify-center p-1 rounded transition-colors ${
+                ribbonCollapsed && !ribbonHoverOpen
+                  ? 'bg-sky-400 text-slate-950'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isRibbonVisible ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
 
           {onShareLink && (
             <button
@@ -2785,6 +2795,33 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         >
           <Table2 className="w-3.5 h-3.5 shrink-0" />
           <span>{lang === 'vi' ? 'Pivot & Slicer' : 'Pivot & Slicer'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setPivotAnomalyTab('pivot')}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors"
+          title={lang === 'vi' ? 'Tổng hợp Bảng & Biểu đồ Pivot tương tác, xuất 1 chạm sang Sheet mới' : 'Interactive Pivot Table & Charts'}
+        >
+          <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+          <span>{lang === 'vi' ? 'Biểu đồ Pivot' : 'Pivot Chart'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setPivotAnomalyTab('anomaly')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+            liveAnomalyCount > 0
+              ? 'bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+              : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
+          }`}
+          title={lang === 'vi' ? 'Tự động phát hiện số liệu tăng/giảm đột biến (Z-Score & IQR)' : 'Automatic Anomaly Detection'}
+        >
+          <AlertTriangle className={`w-3.5 h-3.5 shrink-0 ${liveAnomalyCount > 0 ? 'text-rose-600' : 'text-amber-500'}`} />
+          <span>{lang === 'vi' ? 'Cảnh báo Bất thường' : 'Anomalies'}</span>
+          {liveAnomalyCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+              {liveAnomalyCount}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -6671,6 +6708,87 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             setNameBoxDraft(cellId);
           }}
           onClose={() => setShowSheetProMaxModal(false)}
+        />
+      )}
+      {pivotAnomalyTab && (
+        <VinaSheetPivotAnomalyModal
+          lang={lang}
+          sheet={activeSheet}
+          evaluatedMap={evaluatedMap}
+          initialTab={pivotAnomalyTab}
+          onJumpToCell={(cellRef) => {
+            setAnchorCell(cellRef);
+            setFocusCell(cellRef);
+            setNameBoxDraft(cellRef);
+            notify(lang === 'vi' ? `Đã chọn ô bất thường ${cellRef}` : `Jumped to ${cellRef}`);
+          }}
+          onHighlightAnomalies={(cellRefs) => {
+            if (!cellRefs.length) return;
+            updateActiveSheet((s) => {
+              const nextStyles = { ...s.styles };
+              const nextNotes = { ...(s.notes || {}) };
+              cellRefs.forEach((ref) => {
+                nextStyles[ref] = {
+                  ...(nextStyles[ref] || {}),
+                  bg: '#ffe4e6',
+                  color: '#be123c',
+                  bold: true,
+                };
+                if (!nextNotes[ref]) {
+                  nextNotes[ref] = '⚠️ Cảnh báo số liệu bất thường (VinaSheet Anomaly Detector)';
+                }
+              });
+              return { ...s, styles: nextStyles, notes: nextNotes };
+            });
+            notify(
+              lang === 'vi'
+                ? `Đã tô màu đỏ cảnh báo & gắn ghi chú cho ${cellRefs.length} ô bất thường!`
+                : `Highlighted ${cellRefs.length} anomaly cells!`
+            );
+          }}
+          onInsertPivotSheet={(sheetName, rows) => {
+            const cells: Record<string, string> = {};
+            const styles: Record<string, CellStyle> = {};
+            const colLetters = ['A', 'B', 'C', 'D', 'E', 'F'];
+            rows.forEach((row, rIdx) => {
+              const rn = rIdx + 1;
+              const isHeader = rIdx === 0;
+              const isTotal = rIdx === rows.length - 1;
+              row.forEach((val, cIdx) => {
+                const col = colLetters[cIdx] || String.fromCharCode(65 + cIdx);
+                const ref = `${col}${rn}`;
+                cells[ref] = val;
+                if (isHeader) {
+                  styles[ref] = { bold: true, bg: '#ecfdf5', color: '#065f46', align: cIdx === 0 ? 'left' : 'right' };
+                } else if (isTotal) {
+                  styles[ref] = { bold: true, bg: '#eff6ff', color: '#1e3a8a', align: cIdx === 0 ? 'left' : 'right' };
+                } else if (cIdx > 0) {
+                  styles[ref] = { align: 'right' };
+                }
+              });
+            });
+            const newId = `sh_pivot_${Date.now()}`;
+            const newSheet: ExcelSheet = {
+              id: newId,
+              name: sheetName,
+              cells,
+              styles,
+              colWidths: { A: 210, B: 165, C: 110, D: 115 },
+              freezeRow1: true,
+              colCount: 8,
+            };
+            commitChange({
+              ...payload,
+              activeSheetId: newId,
+              sheets: [...payload.sheets, newSheet],
+            });
+            notify(
+              lang === 'vi'
+                ? `Đã chèn Bảng tổng hợp Pivot vào sheet mới "${sheetName}"!`
+                : `Inserted Pivot sheet "${sheetName}"!`
+            );
+          }}
+          onClose={() => setPivotAnomalyTab(null)}
         />
       )}
     </div>

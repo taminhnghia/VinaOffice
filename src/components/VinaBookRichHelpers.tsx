@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Globe,
@@ -261,6 +261,7 @@ export const VinaBookRichText: React.FC<{
   meta: VinaBookRichMeta;
   compact?: boolean;
 }> = ({ body, meta, compact = false }) => {
+  const [expanded, setExpanded] = useState(false);
   const bgOption = STATUS_CARD_BACKGROUNDS.find((b) => b.id === meta.bg) || STATUS_CARD_BACKGROUNDS[0];
   const isCardBg = bgOption.id !== 'none';
   const fontClass =
@@ -281,12 +282,29 @@ export const VinaBookRichText: React.FC<{
     }
   }
 
+  const isLongPost = !compact && (body.length > 1500 || lines.length > 18);
+  const displayLines = useMemo(() => {
+    if (!isLongPost || expanded) return lines;
+    const out: string[] = [];
+    let charBudget = 1200;
+    for (const ln of lines) {
+      if (out.length >= 14 || charBudget <= 0) break;
+      if (ln.length > charBudget && out.length > 0) {
+        out.push(`${ln.slice(0, Math.max(80, charBudget)).trimEnd()}…`);
+        break;
+      }
+      out.push(ln);
+      charBudget -= ln.length + 1;
+    }
+    return out;
+  }, [lines, isLongPost, expanded]);
+
   if (isCardBg) {
     return (
       <div
         className={`rounded-xl px-5 py-7 sm:py-9 shadow-sm ${bgOption.cardClass} ${fontClass} ${alignClass} space-y-1`}
       >
-        {lines.map((ln, idx) =>
+        {displayLines.map((ln, idx) =>
           ln === '' ? (
             <div key={idx} className="h-1.5" />
           ) : (
@@ -294,6 +312,15 @@ export const VinaBookRichText: React.FC<{
               {renderInlineRichTokens(ln.replace(/^##\s+/, ''), true)}
             </div>
           )
+        )}
+        {isLongPost && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-2 inline-block text-xs font-bold underline underline-offset-2 opacity-90 hover:opacity-100"
+          >
+            {expanded ? 'Thu gọn' : 'Xem toàn bộ bài viết'}
+          </button>
         )}
       </div>
     );
@@ -305,7 +332,7 @@ export const VinaBookRichText: React.FC<{
         compact ? 'text-xs' : 'text-[13.5px]'
       } text-slate-800 dark:text-slate-100 space-y-0.5 break-words`}
     >
-      {lines.map((ln, idx) => {
+      {displayLines.map((ln, idx) => {
         if (ln === '') {
           // Compact single paragraph break (6px) — strictly avoids double-line empty gap
           return <div key={idx} className="h-1.5" aria-hidden="true" />;
@@ -350,6 +377,17 @@ export const VinaBookRichText: React.FC<{
           </div>
         );
       })}
+      {isLongPost && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="pt-1 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
+        >
+          {expanded
+            ? 'Thu gọn bài viết'
+            : `Xem thêm toàn bộ (${body.length.toLocaleString('vi-VN')} ký tự)…`}
+        </button>
+      )}
     </div>
   );
 };
