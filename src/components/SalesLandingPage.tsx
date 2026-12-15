@@ -1427,25 +1427,25 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 1: EDITORIAL HERO (2-COLUMN SPLIT, ITEMS-STRETCH)
         ============================================================ */}
-        <section className="relative pt-10 pb-14 lg:pt-16 lg:pb-20 border-b border-slate-200/80 dark:border-slate-800/80">
+        <section className="relative pt-6 pb-8 lg:pt-8 lg:pb-10 border-b border-slate-200/80 dark:border-slate-800/80">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-stretch">
               {/* Left Column: Typography + 1-Tap Launch */}
-              <div className="lg:col-span-6 flex flex-col justify-between space-y-8">
-                <div className="space-y-5">
+              <div className="lg:col-span-6 flex flex-col justify-between space-y-5">
+                <div className="space-y-3">
                   <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                     {isEn
                       ? 'VINAOFFICE AI · VIETNAMESE ALL-IN-ONE OFFICE ECOSYSTEM'
                       : 'VINAOFFICE AI · HỆ SINH THÁI VĂN PHÒNG TOÀN DIỆN CHO NGƯỜI VIỆT'}
                   </p>
 
-                  <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.08] text-slate-950 dark:text-white">
+                  <h1 className="text-3xl sm:text-4xl lg:text-[46px] font-extrabold tracking-tight leading-[1.1] text-slate-950 dark:text-white">
                     {isEn
                       ? 'Nine office & team systems unified in one workspace.'
                       : 'Một nền tảng hợp nhất 9 phân hệ văn phòng & kết nối đội ngũ.'}
                   </h1>
 
-                  <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
                     {isEn
                       ? 'Draft Decree 30 documents, run AI financial forecasts, present with Studio Pro slides, process confidential PDFs 100% locally, route SHA-256 approvals, scan VAT invoices, and collaborate via VinaBook, VinaChat & VinaCall—without switching apps.'
                       : 'Soạn thảo chuẩn Nghị định 30, dự báo bảng tính AI, thuyết trình VinaSlide Studio Pro, xử lý PDF 100% tại máy, trình ký SHA-256, quét OCR hóa đơn VAT và trao đổi ngay trên VinaBook · VinaChat · VinaCall — không cần mua lẻ 5 phần mềm.'}
@@ -1453,7 +1453,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 </div>
 
                 {/* 1-Tap Email Trial or Instant Enter */}
-                <div className="space-y-3.5 max-w-xl">
+                <div className="space-y-2.5 max-w-xl">
                   {isSignedIn ? (
                     <div className="flex flex-wrap items-center gap-3">
                       <button
@@ -1525,7 +1525,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 </div>
 
                 {/* Unboxed inline capability metadata line */}
-                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-slate-600 dark:text-slate-400">
                   <span>VinaDoc NĐ 30</span>
                   <span className="text-slate-300 dark:text-slate-700">·</span>
                   <span>VinaSheet AI</span>
@@ -1542,7 +1542,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 
               {/* Right Column: Full-bleed Editorial Studio Visual */}
               <div className="lg:col-span-6 flex flex-col">
-                <div className="relative flex-1 min-h-[320px] sm:min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                <div className="relative flex-1 min-h-[250px] sm:min-h-[300px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
                   <EditorialImage
                     src={heroBoardroomImg}
                     alt={
@@ -1552,7 +1552,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     }
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/55 to-transparent p-5 sm:p-6">
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/55 to-transparent p-4 sm:p-5">
                     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 text-white">
                       <div>
                         <p className="text-[11px] font-bold uppercase tracking-widest text-blue-300">
@@ -1567,7 +1567,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                       <button
                         type="button"
                         onClick={() => scrollToSection('ecosystem')}
-                        className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors shrink-0"
+                        className="self-start sm:self-auto px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors shrink-0"
                       >
                         <span>{isEn ? 'Explore 9 Modules' : 'Xem 9 Phân hệ'}</span>
                         <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1579,7 +1579,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             </div>
 
             {/* 4-Column Quantitative Proof Strip */}
-            <div className="mt-12 pt-8 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
+            <div className="mt-7 pt-5 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
               {[
                 {
                   value: '09',
@@ -1621,18 +1621,18 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 2: INTERACTIVE 9-MODULE DEEP-DIVE EXPLORER
         ============================================================ */}
-        <section id="ecosystem" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="max-w-3xl space-y-3">
+        <section id="ecosystem" className="py-9 lg:py-12 scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="max-w-3xl space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                 {isEn ? 'COMPLETE PRODUCT ARCHITECTURE' : 'TOÀN CẢNH 9 PHÂN HỆ TRONG VINAOFFICE AI'}
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                 {isEn
                   ? 'Every tool your organization runs on—engineered to work as one.'
                   : 'Mọi công cụ doanh nghiệp và cá nhân cần — thiết kế liền mạch trong một phần mềm.'}
               </h2>
-              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {isEn
                   ? 'Select any module below to inspect its exact capabilities, Vietnamese standards, and launch a live template immediately.'
                   : 'Chọn từng phân hệ bên dưới để xem chi tiết tính năng thực tế, tiêu chuẩn Việt Nam được tích hợp sẵn và mở dùng thử ngay.'}
@@ -1656,7 +1656,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveModule(modId)}
-                    className={`px-3 py-3 rounded-xl border text-left transition-all flex flex-col gap-2 ${
+                    className={`px-2.5 py-2 rounded-xl border text-left transition-all flex flex-col gap-1.5 ${
                       active
                         ? 'bg-slate-950 dark:bg-white text-white dark:text-slate-950 border-slate-950 dark:border-white shadow-sm'
                         : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -1677,31 +1677,31 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             <div className="rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
               <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
                 {/* Left: Deep-Dive Details */}
-                <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-8">
-                  <div className="space-y-4">
+                <div className="lg:col-span-7 p-5 sm:p-6 lg:p-7 flex flex-col justify-between gap-5">
+                  <div className="space-y-2.5">
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600 dark:text-blue-400">
                       {currentModule.eyebrow}
                     </p>
-                    <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white leading-tight">
+                    <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white leading-tight">
                       {currentModule.title}
                     </h3>
-                    <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                       {currentModule.summary}
                     </p>
                   </div>
 
                   {/* 4 Concrete Capability Blocks */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {currentModule.features.map((feat) => (
                       <div
                         key={feat.title}
-                        className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 space-y-1.5"
+                        className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 space-y-1"
                       >
-                        <h4 className="text-sm font-bold text-slate-950 dark:text-white flex items-start gap-2">
-                          <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                        <h4 className="text-xs sm:text-sm font-bold text-slate-950 dark:text-white flex items-start gap-1.5">
+                          <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                           <span>{feat.title}</span>
                         </h4>
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pl-6">
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pl-5">
                           {feat.detail}
                         </p>
                       </div>
@@ -1709,11 +1709,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   </div>
 
                   {/* Action Row */}
-                  <div className="flex flex-wrap items-center gap-4 pt-2">
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
                     <button
                       type="button"
                       onClick={() => requestOneTapTrial(currentModule.templateId)}
-                      className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors"
+                      className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors"
                     >
                       <span>{currentModule.ctaLabel}</span>
                       <ArrowRight className="w-4 h-4" />
@@ -1730,18 +1730,18 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 
                 {/* Right: Studio Visual + 3 Key Specs */}
                 <div className="lg:col-span-5 bg-slate-100 dark:bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col justify-between">
-                  <div className="relative flex-1 min-h-[260px]">
+                  <div className="relative flex-1 min-h-[210px]">
                     <EditorialImage
                       src={currentModule.image}
                       alt={currentModule.title}
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="p-6 bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                  <div className="p-4 sm:p-5 bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 space-y-3">
                     <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                       {currentModule.imageCaption}
                     </p>
-                    <div className="grid grid-cols-3 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <div className="grid grid-cols-3 gap-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
                       {currentModule.metrics.map((m) => (
                         <div key={m.label}>
                           <div className="text-xs sm:text-sm font-extrabold text-slate-950 dark:text-white tabular-nums">
@@ -1763,27 +1763,27 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 3: END-TO-END CONNECTED WORKFLOW (01 -> 04)
         ============================================================ */}
-        <section id="workflow" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
-              <div className="lg:col-span-7 space-y-3">
+        <section id="workflow" className="py-9 lg:py-12 scroll-mt-16 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+              <div className="lg:col-span-7 space-y-2">
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                   {isEn ? 'CONNECTED OFFICE PIPELINE' : 'QUY TRÌNH KHÉP KÍN KHÔNG ĐỨT GÃY'}
                 </p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                   {isEn
                     ? 'From raw invoice scan to boardroom deck and signed archive in one continuous flow.'
                     : 'Từ lúc quét hóa đơn đến khi trình bày slide, ký số và lưu trữ nội bộ — tất cả trên một đường thẳng.'}
                 </h2>
               </div>
-              <p className="lg:col-span-5 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="lg:col-span-5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                 {isEn
                   ? 'Instead of copying files between disconnected apps and chat groups, every VinaOffice module shares live numbers, approval status, and cloud archives.'
                   : 'Thay vì tải lên tải xuống qua hàng loạt phần mềm rời rạc và nhóm chat trôi file, mọi phân hệ của VinaOffice chia sẻ chung số liệu sống, trạng thái trình ký và kho lưu trữ bảo mật.'}
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
                 {
                   step: '01.',
@@ -1820,21 +1820,21 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               ].map((item) => (
                 <div
                   key={item.step}
-                  className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between gap-5"
+                  className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between gap-3"
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-2">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-3xl font-extrabold tracking-tight text-blue-600 dark:text-blue-400 tabular-nums">
+                      <span className="text-2xl font-extrabold tracking-tight text-blue-600 dark:text-blue-400 tabular-nums">
                         {item.step}
                       </span>
                       <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                         {item.modules}
                       </span>
                     </div>
-                    <h3 className="text-lg font-bold text-slate-950 dark:text-white leading-snug">
+                    <h3 className="text-base font-bold text-slate-950 dark:text-white leading-snug">
                       {item.title}
                     </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                       {item.desc}
                     </p>
                   </div>
@@ -1847,13 +1847,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 4: DETAILED COMPARISON MATRIX
         ============================================================ */}
-        <section id="compare" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="max-w-3xl space-y-3">
+        <section id="compare" className="py-9 lg:py-12 scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="max-w-3xl space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                 {isEn ? 'TRANSPARENT COMPARISON' : 'BẢNG SO SÁNH THỰC TẾ'}
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                 {isEn
                   ? 'Why Vietnamese teams replace 5 fragmented subscriptions with VinaOffice AI.'
                   : 'Vì sao đội ngũ Việt Nam chuyển từ 5 phần mềm rời rạc sang VinaOffice AI.'}
@@ -1865,42 +1865,42 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 <table className="w-full text-left border-collapse min-w-[720px]">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80">
-                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 w-[38%]">
+                      <th className="py-3 px-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 w-[38%]">
                         {isEn ? 'Capability / Criterion' : 'Tiêu chí đánh giá'}
                       </th>
-                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/30 w-[22%]">
+                      <th className="py-3 px-4 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/30 w-[22%]">
                         VinaOffice AI
                       </th>
-                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 w-[20%]">
+                      <th className="py-3 px-4 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 w-[20%]">
                         {isEn ? 'Traditional Office' : 'Bộ văn phòng truyền thống'}
                       </th>
-                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 w-[20%]">
+                      <th className="py-3 px-4 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 w-[20%]">
                         {isEn ? 'Fragmented SaaS Tools' : 'Mua lẻ nhiều công cụ'}
                       </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80 text-sm">
+                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80 text-xs sm:text-sm">
                     {comparisonRows.map((row) => (
                       <tr
                         key={row.criterion}
                         className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition-colors"
                       >
-                        <td className="py-3.5 px-5 font-medium text-slate-900 dark:text-slate-100">
+                        <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100">
                           {row.criterion}
                         </td>
-                        <td className="py-3.5 px-5 font-bold text-blue-700 dark:text-blue-300 bg-blue-50/40 dark:bg-blue-950/20">
+                        <td className="py-2.5 px-4 font-bold text-blue-700 dark:text-blue-300 bg-blue-50/40 dark:bg-blue-950/20">
                           <span className="inline-flex items-center gap-1.5">
-                            <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                            <Check className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
                             <span>{row.vina}</span>
                           </span>
                         </td>
-                        <td className="py-3.5 px-5 text-slate-600 dark:text-slate-400">
+                        <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">
                           <span className="inline-flex items-center gap-1.5">
                             <Minus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                             <span>{row.traditional}</span>
                           </span>
                         </td>
-                        <td className="py-3.5 px-5 text-slate-500 dark:text-slate-400">
+                        <td className="py-2.5 px-4 text-slate-500 dark:text-slate-400">
                           {row.fragmented}
                         </td>
                       </tr>
@@ -1915,13 +1915,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 5: ROLE-BASED PLAYBOOKS (5 REAL PERSONAS)
         ============================================================ */}
-        <section id="roles" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="max-w-3xl space-y-3">
+        <section id="roles" className="py-9 lg:py-12 scroll-mt-16 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+            <div className="max-w-3xl space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                 {isEn ? 'TAILORED BY DEPARTMENT & ROLE' : 'ỨNG DỤNG THỰC TẾ THEO TỪNG VAI TRÒ'}
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                 {isEn
                   ? 'Built for every desk—from accounting and legal to university students.'
                   : 'Tối ưu cho từng vị trí — từ kế toán, pháp chế, quản lý đến sinh viên.'}
@@ -1938,35 +1938,35 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     key={roleId}
                     type="button"
                     onClick={() => setActiveRole(roleId)}
-                    className={`h-10 px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 border transition-colors ${
+                    className={`h-9 px-3.5 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 border transition-colors ${
                       active
                         ? 'bg-blue-600 text-white border-blue-600'
                         : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
                     }`}
                   >
-                    <IconComp className="w-4 h-4 shrink-0" />
+                    <IconComp className="w-3.5 h-3.5 shrink-0" />
                     <span>{role.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden">
-              <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6">
-                <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 lg:gap-6 items-stretch rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden">
+              <div className="lg:col-span-7 p-5 sm:p-6 lg:p-7 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
                   <div className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
                     {currentRole.label} · {currentRole.timeSaved}
                   </div>
-                  <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-950 dark:text-white leading-tight">
+                  <h3 className="text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-tight">
                     {currentRole.title}
                   </h3>
-                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                     {currentRole.summary}
                   </p>
-                  <ul className="space-y-3 pt-2">
+                  <ul className="space-y-2 pt-1">
                     {currentRole.bullets.map((b) => (
-                      <li key={b} className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-200">
-                        <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-1" />
+                      <li key={b} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
+                        <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
                         <span>{b}</span>
                       </li>
                     ))}
@@ -1977,7 +1977,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => requestOneTapTrial(currentRole.templateId)}
-                    className="h-11 px-5 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-sm font-bold inline-flex items-center gap-2 transition-colors"
+                    className="h-10 px-4 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-sm font-bold inline-flex items-center gap-2 transition-colors"
                   >
                     <span>{currentRole.cta}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -1985,7 +1985,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 </div>
               </div>
 
-              <div className="lg:col-span-5 min-h-[260px] bg-slate-100 dark:bg-slate-900">
+              <div className="lg:col-span-5 min-h-[220px] bg-slate-100 dark:bg-slate-900">
                 <EditorialImage
                   src={currentRole.image}
                   alt={currentRole.title}
@@ -1999,30 +1999,30 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 6: INTERACTIVE ROI & SAVINGS CALCULATOR
         ============================================================ */}
-        <section id="roi" className="py-16 lg:py-24 bg-slate-950 text-white border-b border-slate-800">
+        <section id="roi" className="py-9 lg:py-12 scroll-mt-16 bg-slate-950 text-white border-b border-slate-800">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-              <div className="lg:col-span-6 space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+              <div className="lg:col-span-6 space-y-3.5">
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-400">
                   {isEn ? 'INTERACTIVE ROI CALCULATOR' : 'TÍNH TOÁN CHI PHÍ TIẾT KIỆM THỰC TẾ'}
                 </p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
                   {isEn
                     ? 'Calculate how much your team saves each year.'
                     : 'Ước tính ngay ngân sách bản quyền doanh nghiệp tiết kiệm mỗi năm.'}
                 </h2>
-                <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                <p className="text-sm text-slate-300 leading-relaxed">
                   {isEn
                     ? 'Slide to your team size to compare VinaOffice Pro annual pricing against paying separately for traditional office, PDF editor, e-signature, and internal chat tools.'
                     : 'Kéo thanh quy mô nhân sự để so sánh gói VinaOffice Pro năm với chi phí mua lẻ bộ văn phòng ngoại, phần mềm PDF, ký số và ứng dụng chat nội bộ.'}
                 </p>
 
-                <div className="pt-4 space-y-3">
+                <div className="pt-2 space-y-2">
                   <div className="flex items-center justify-between text-sm">
                     <span className="font-semibold text-slate-300">
                       {isEn ? 'Team Size' : 'Quy mô nhân sự'}
                     </span>
-                    <span className="text-2xl font-extrabold text-white tabular-nums">
+                    <span className="text-xl font-extrabold text-white tabular-nums">
                       {roiTeamSeats} {isEn ? 'members' : 'nhân sự'}
                     </span>
                   </div>
@@ -2045,12 +2045,12 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 </div>
               </div>
 
-              <div className="lg:col-span-6 rounded-2xl bg-slate-900 border border-slate-800 p-6 sm:p-8 space-y-6">
+              <div className="lg:col-span-6 rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-6 space-y-4">
                 <div className="space-y-1">
                   <div className="text-xs font-bold uppercase tracking-wider text-blue-400">
                     {isEn ? 'Estimated Annual Savings' : 'Tiết kiệm ước tính mỗi năm'}
                   </div>
-                  <div className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white tabular-nums">
+                  <div className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white tabular-nums">
                     {formatVnd(roiMetrics.annualSavings, isEn)}
                   </div>
                   <p className="text-xs text-emerald-400 font-semibold">
@@ -2060,30 +2060,30 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800">
-                  <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800">
+                  <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
                     <div className="text-xs text-slate-400">
                       {isEn ? 'Fragmented 4–5 tools / year' : 'Mua lẻ 4–5 phần mềm / năm'}
                     </div>
-                    <div className="text-lg font-bold text-slate-300 line-through mt-1 tabular-nums">
+                    <div className="text-base sm:text-lg font-bold text-slate-300 line-through mt-0.5 tabular-nums">
                       {formatVnd(roiMetrics.legacyAnnual, isEn)}
                     </div>
                   </div>
-                  <div className="p-4 rounded-xl bg-blue-600/15 border border-blue-500/30">
+                  <div className="p-3.5 rounded-xl bg-blue-600/15 border border-blue-500/30">
                     <div className="text-xs text-blue-300">
                       {isEn ? 'VinaOffice Pro (Annual) / year' : 'VinaOffice Pro (Gói năm) / năm'}
                     </div>
-                    <div className="text-lg font-extrabold text-white mt-1 tabular-nums">
+                    <div className="text-base sm:text-lg font-extrabold text-white mt-0.5 tabular-nums">
                       {formatVnd(roiMetrics.vinaAnnual, isEn)}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => scrollToSection('consultation')}
-                    className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors"
+                    className="h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors"
                   >
                     <span>{isEn ? 'Get Custom Enterprise Quote' : 'Nhận báo giá theo quy mô này'}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -2091,7 +2091,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => requestOneTapTrial()}
-                    className="h-11 px-5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-200 text-sm font-semibold transition-colors"
+                    className="h-10 px-4 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-200 text-sm font-semibold transition-colors"
                   >
                     {isEn ? 'Try Free First' : 'Dùng thử miễn phí trước'}
                   </button>
@@ -2104,20 +2104,20 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 7: SECURITY, LOCAL-FIRST PRIVACY & ARCHIVE SAFETY
         ============================================================ */}
-        <section id="security" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-            <div className="max-w-3xl space-y-3">
+        <section id="security" className="py-9 lg:py-12 scroll-mt-16 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="max-w-3xl space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                 {isEn ? 'SECURITY & DATA OWNERSHIP' : 'KIẾN TRÚC BẢO MẬT & CHỦ QUYỀN DỮ LIỆU'}
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                 {isEn
                   ? 'Engineered so confidential files stay under your control.'
                   : 'Thiết kế để tài liệu mật và dữ liệu nội bộ luôn nằm trong tầm kiểm soát của bạn.'}
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {[
                 {
                   icon: Lock,
@@ -2152,15 +2152,15 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 return (
                   <div
                     key={pillar.title}
-                    className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3"
+                    className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2"
                   >
-                    <div className="w-10 h-10 rounded-xl bg-blue-600/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                      <IconComp className="w-5 h-5" />
+                    <div className="w-9 h-9 rounded-xl bg-blue-600/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                      <IconComp className="w-4 h-4" />
                     </div>
-                    <h3 className="text-base font-bold text-slate-950 dark:text-white">
+                    <h3 className="text-sm sm:text-base font-bold text-slate-950 dark:text-white">
                       {pillar.title}
                     </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                       {pillar.desc}
                     </p>
                   </div>
@@ -2173,14 +2173,14 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 8: TRANSPARENT PRICING (LIVE CMS SYNC)
         ============================================================ */}
-        <section id="pricing" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-              <div className="max-w-2xl space-y-3">
+        <section id="pricing" className="py-9 lg:py-12 scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="max-w-2xl space-y-2">
                 <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                   {isEn ? 'SIMPLE, TRANSPARENT PRICING' : 'BẢNG GIÁ MINH BẠCH THEO CHU KỲ'}
                 </p>
-                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                   {isEn
                     ? 'Free for students. Predictable pricing for teams.'
                     : 'Miễn phí 0đ cho sinh viên. Tối ưu chi phí cho cá nhân và doanh nghiệp.'}
@@ -2206,7 +2206,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     key={cycle.id}
                     type="button"
                     onClick={() => setBillingCycle(cycle.id)}
-                    className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
                       billingCycle === cycle.id
                         ? 'bg-white dark:bg-slate-950 text-slate-950 dark:text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
@@ -2218,21 +2218,21 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
               {plans.map((plan) => {
                 const totalCycleAmount = plan.monthlyPrice * billingMonths;
                 return (
                   <div
                     key={plan.code}
-                    className={`rounded-2xl p-6 flex flex-col justify-between gap-6 border ${
+                    className={`rounded-2xl p-5 flex flex-col justify-between gap-4 border ${
                       plan.featured
                         ? 'bg-slate-950 dark:bg-slate-900 text-white border-blue-500 shadow-lg'
                         : 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    <div className="space-y-4">
+                    <div className="space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-lg font-extrabold">{plan.name}</h3>
+                        <h3 className="text-base sm:text-lg font-extrabold">{plan.name}</h3>
                         {plan.featured && (
                           <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
                             {isEn ? 'Most Popular' : 'Phổ biến nhất'}
@@ -2249,7 +2249,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 
                       <div className="pt-2 border-t border-slate-200/20 dark:border-slate-800">
                         <div className="flex items-baseline gap-1.5">
-                          <span className="text-3xl font-extrabold tracking-tight tabular-nums">
+                          <span className="text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums">
                             {formatVnd(plan.monthlyPrice, isEn)}
                           </span>
                           <span
@@ -2261,7 +2261,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                           </span>
                         </div>
                         <p
-                          className={`text-[11px] mt-1 tabular-nums ${
+                          className={`text-[11px] mt-0.5 tabular-nums ${
                             plan.featured ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
@@ -2275,11 +2275,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                         </p>
                       </div>
 
-                      <ul className="space-y-2.5 pt-2">
+                      <ul className="space-y-1.5 pt-1">
                         {plan.highlights.map((item) => (
                           <li key={item} className="flex items-start gap-2 text-xs leading-relaxed">
                             <Check
-                              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
                                 plan.featured ? 'text-blue-400' : 'text-blue-600 dark:text-blue-400'
                               }`}
                             />
@@ -2307,7 +2307,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                           requestOneTapTrial();
                         }
                       }}
-                      className={`w-full h-11 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                      className={`w-full h-10 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
                         plan.featured
                           ? 'bg-blue-600 hover:bg-blue-500 text-white'
                           : 'bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950'
@@ -2326,13 +2326,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 9: COMPREHENSIVE FAQ ACCORDION
         ============================================================ */}
-        <section id="faq" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-            <div className="space-y-3">
+        <section id="faq" className="py-9 lg:py-12 scroll-mt-16 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+            <div className="space-y-2">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                 {isEn ? 'FREQUENTLY ASKED QUESTIONS' : 'CÂU HỎI THƯỜNG GẶP'}
               </p>
-              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                 {isEn
                   ? 'Clear answers before your team gets started.'
                   : 'Giải đáp chi tiết trước khi đội ngũ bắt đầu sử dụng.'}
@@ -2343,24 +2343,24 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               {faqItems.map((item, idx) => {
                 const isOpen = openFaqIndex === idx;
                 return (
-                  <div key={item.q} className="py-4">
+                  <div key={item.q} className="py-3">
                     <button
                       type="button"
                       onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
                       aria-expanded={isOpen}
-                      className="w-full flex items-center justify-between gap-4 text-left py-1"
+                      className="w-full flex items-center justify-between gap-4 text-left py-0.5"
                     >
-                      <span className="text-base font-bold text-slate-950 dark:text-white">
+                      <span className="text-sm sm:text-base font-bold text-slate-950 dark:text-white">
                         {item.q}
                       </span>
                       <ChevronDown
-                        className={`w-5 h-5 text-slate-400 shrink-0 transition-transform ${
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
                           isOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed pr-8">
+                      <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed pr-8">
                         {item.a}
                       </p>
                     )}
@@ -2374,28 +2374,28 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
         {/* ============================================================
             SECTION 10: CONSULTATION, DEMO & VAT QUOTE FORM
         ============================================================ */}
-        <section id="consultation" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40">
+        <section id="consultation" className="py-9 lg:py-12 scroll-mt-16 bg-slate-50/70 dark:bg-slate-900/40">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
               {/* Left info */}
-              <div className="lg:col-span-5 space-y-6">
-                <div className="space-y-3">
+              <div className="lg:col-span-5 space-y-4">
+                <div className="space-y-2">
                   <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
                     {isEn ? 'DIRECT ADVISORY & VAT INVOICE' : 'TƯ VẤN TRIỂN KHAI & BÁO GIÁ VAT'}
                   </p>
-                  <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                  <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white">
                     {isEn
                       ? 'Need a guided demo or official VAT quotation?'
                       : 'Cần demo trực tiếp cho phòng ban hoặc báo giá hóa đơn đỏ VAT?'}
                   </h2>
-                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                     {isEn
                       ? 'Leave your contact details and our specialist team will send a tailored proposal, setup plan, and VAT invoice schedule.'
                       : 'Để lại thông tin liên hệ, đội ngũ VinaOffice AI sẽ gửi báo giá theo đúng quy mô nhân sự, lịch hướng dẫn sử dụng và hồ sơ xuất hóa đơn điện tử VAT.'}
                   </p>
                 </div>
 
-                <div className="space-y-3 pt-2 text-sm text-slate-700 dark:text-slate-300">
+                <div className="space-y-2 pt-1 text-sm text-slate-700 dark:text-slate-300">
                   <div className="flex items-center gap-3">
                     <Phone className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     <span>
@@ -2423,11 +2423,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                   </div>
                 </div>
 
-                <div className="pt-2">
+                <div className="pt-1">
                   <button
                     type="button"
                     onClick={handleCopyShareLink}
-                    className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 inline-flex items-center gap-2 transition-colors"
+                    className="h-9 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 inline-flex items-center gap-2 transition-colors"
                   >
                     {copiedShareLink ? (
                       <>
@@ -2445,13 +2445,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </div>
 
               {/* Right form */}
-              <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm">
+              <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm">
                 {leadSubmitted ? (
-                  <div className="py-10 text-center space-y-4">
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center">
-                      <Check className="w-6 h-6" />
+                  <div className="py-8 text-center space-y-3">
+                    <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center">
+                      <Check className="w-5 h-5" />
                     </div>
-                    <h3 className="text-xl font-extrabold text-slate-950 dark:text-white">
+                    <h3 className="text-lg font-extrabold text-slate-950 dark:text-white">
                       {isEn ? 'Request Received!' : 'Đã tiếp nhận yêu cầu tư vấn!'}
                     </h3>
                     <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
@@ -2462,15 +2462,15 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     <button
                       type="button"
                       onClick={() => setLeadSubmitted(false)}
-                      className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900"
+                      className="h-9 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900"
                     >
                       {isEn ? 'Submit Another Request' : 'Gửi thêm yêu cầu khác'}
                     </button>
                   </div>
                 ) : (
-                  <form onSubmit={handleLeadSubmit} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
+                  <form onSubmit={handleLeadSubmit} className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           {isEn ? 'Full Name *' : 'Họ và tên *'}
                         </label>
@@ -2480,10 +2480,10 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                           value={contactName}
                           onChange={(e) => setContactName(e.target.value)}
                           placeholder={isEn ? 'Nguyen Minh Anh' : 'Nguyễn Minh Anh'}
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                          className="w-full h-10 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                         />
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           {isEn ? 'Phone / Zalo *' : 'Số điện thoại / Zalo *'}
                         </label>
@@ -2493,13 +2493,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                           value={contactPhone}
                           onChange={(e) => setContactPhone(e.target.value)}
                           placeholder="09xx xxx xxx"
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                          className="w-full h-10 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                         />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           {isEn ? 'Work Email' : 'Email công việc'}
                         </label>
@@ -2508,10 +2508,10 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                           value={contactEmail}
                           onChange={(e) => setContactEmail(e.target.value)}
                           placeholder="ten@congty.vn"
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                          className="w-full h-10 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                         />
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           {isEn ? 'Company / Organization' : 'Công ty / Đơn vị'}
                         </label>
@@ -2520,12 +2520,12 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                           value={contactCompany}
                           onChange={(e) => setContactCompany(e.target.value)}
                           placeholder={isEn ? 'ABC Corporation' : 'Công ty TNHH / Tổ chức...'}
-                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                          className="w-full h-10 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
                         />
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                         {isEn ? 'Interested Plan' : 'Gói dịch vụ quan tâm'}
                       </label>
@@ -2542,7 +2542,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                             key={opt.code}
                             type="button"
                             onClick={() => setContactPlan(opt.code)}
-                            className={`h-10 px-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                            className={`h-9 px-2.5 rounded-xl text-xs font-bold border transition-colors ${
                               contactPlan === opt.code
                                 ? 'bg-blue-600 text-white border-blue-600'
                                 : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
@@ -2554,12 +2554,12 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
+                    <div className="space-y-1">
                       <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
                         {isEn ? 'Notes / Deployment Requirements' : 'Ghi chú nhu cầu (tùy chọn)'}
                       </label>
                       <textarea
-                        rows={3}
+                        rows={2}
                         value={contactNote}
                         onChange={(e) => setContactNote(e.target.value)}
                         placeholder={
@@ -2567,7 +2567,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                             ? 'E.g. 50 seats, VAT invoice needed, demo for accounting & legal teams...'
                             : 'Ví dụ: Cần triển khai cho 50 nhân sự, xuất hóa đơn VAT, demo VinaFlow & VinaSheet...'
                         }
-                        className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600 resize-none"
+                        className="w-full p-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600 resize-none"
                       />
                     </div>
 
@@ -2580,7 +2580,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     <button
                       type="submit"
                       disabled={submittingLead}
-                      className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                      className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
                     >
                       {submittingLead ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -2606,10 +2606,10 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       </main>
 
       {/* QUIET EDITORIAL FOOTER */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 pt-12 pb-24 md:pb-12">
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 pt-8 pb-20 md:pb-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-slate-200/80 dark:border-slate-800">
-            <div className="md:col-span-5 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 pb-6 border-b border-slate-200/80 dark:border-slate-800">
+            <div className="md:col-span-5 space-y-2.5">
               <div className="flex items-center gap-2.5">
                 <img
                   src={BRAND_LOGO_URL}
@@ -2627,11 +2627,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </p>
             </div>
 
-            <div className="md:col-span-3 space-y-2.5">
+            <div className="md:col-span-3 space-y-2">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
                 {isEn ? 'Ecosystem' : 'Hệ sinh thái'}
               </div>
-              <div className="flex flex-col gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex flex-col gap-1 text-xs text-slate-500 dark:text-slate-400">
                 <button type="button" onClick={() => { setActiveModule('doc'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaDoc · Nghị định 30</button>
                 <button type="button" onClick={() => { setActiveModule('sheet'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaSheet · Dự báo AI</button>
                 <button type="button" onClick={() => { setActiveModule('slide'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaSlide Studio Pro</button>
@@ -2640,7 +2640,7 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </div>
             </div>
 
-            <div className="md:col-span-4 space-y-2.5">
+            <div className="md:col-span-4 space-y-2">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
                 {isEn ? 'Quick Actions' : 'Truy cập nhanh'}
               </div>
@@ -2666,13 +2666,13 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                     : 'Đăng nhập'}
                 </button>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
+              <p className="text-xs text-slate-500 dark:text-slate-400 pt-0.5">
                 Hotline: {cmsConfig.supportHotline || '1900 6868'}
               </p>
             </div>
           </div>
 
-          <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span>© {new Date().getFullYear()} VinaOffice AI. {isEn ? 'All rights reserved.' : 'Bản quyền đã được bảo hộ.'}</span>
             <div className="flex items-center gap-4">
               <button type="button" onClick={() => scrollToSection('security')} className="hover:text-slate-900 dark:hover:text-white">
