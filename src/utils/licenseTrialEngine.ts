@@ -157,24 +157,38 @@ export function buildToolShareUrl(target: DeepLinkTarget): string {
   return url.toString();
 }
 
-export async function copyToolShareUrl(target: DeepLinkTarget): Promise<string> {
-  const link = buildToolShareUrl(target);
+export async function copyTextReliably(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(link);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = link;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
+      await navigator.clipboard.writeText(text);
+      return true;
     }
   } catch {
-    // clipboard unavailable, return link for manual copy
+    // Clipboard API may be blocked in sandboxed iframes — fall through to execCommand fallback
   }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.left = '-9999px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function copyToolShareUrl(target: DeepLinkTarget): Promise<string> {
+  const link = buildToolShareUrl(target);
+  await copyTextReliably(link);
   return link;
 }
 

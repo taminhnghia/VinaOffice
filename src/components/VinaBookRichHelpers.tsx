@@ -20,11 +20,24 @@ export type VinaBookAudience = 'public' | 'friends' | 'private';
 export type VinaBookFont = 'sans' | 'serif' | 'mono';
 export type VinaBookAlign = 'left' | 'center';
 
+export interface VinaBookTaggedPerson {
+  uid: string;
+  name: string;
+}
+
 export interface VinaBookRichMeta {
   audience: VinaBookAudience;
   bg: string;
   font: VinaBookFont;
   align: VinaBookAlign;
+  feeling?: string;
+  checkin?: string;
+  taggedUsers?: VinaBookTaggedPerson[];
+  gifUrl?: string;
+  ctaMessage?: boolean;
+  ctaWhatsApp?: string;
+  ctaCall?: boolean;
+  ctaCallPhone?: string;
 }
 
 export const DEFAULT_VINABOOK_META: VinaBookRichMeta = {
@@ -98,6 +111,29 @@ export const AUDIENCE_OPTIONS: Array<{
 ];
 
 const VB_META_PREFIX_RE = /^\[\[vb:([a-z0-9=;_\-]+)\]\]\n?/i;
+const VB_EXT_PREFIX_RE = /^\[\[vbext:([A-Za-z0-9+/=]+)\]\]\n?/;
+
+function encodeUtf8Base64(str: string): string {
+  try {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  } catch {
+    return '';
+  }
+}
+
+function decodeUtf8Base64(b64: string): string {
+  try {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return '';
+  }
+}
 
 export function normalizeCompactLines(raw: string): string {
   return raw
@@ -110,37 +146,80 @@ export function normalizeCompactLines(raw: string): string {
 
 export function encodeVinaBookContent(meta: VinaBookRichMeta, body: string): string {
   const cleanBody = normalizeCompactLines(body);
-  const isDefault =
+  const extObj: Record<string, unknown> = {};
+  if (meta.feeling) extObj.feeling = meta.feeling;
+  if (meta.checkin) extObj.checkin = meta.checkin;
+  if (meta.taggedUsers && meta.taggedUsers.length > 0) extObj.taggedUsers = meta.taggedUsers.slice(0, 15);
+  if (meta.gifUrl) extObj.gifUrl = meta.gifUrl;
+  if (meta.ctaMessage) extObj.ctaMessage = true;
+  if (meta.ctaWhatsApp) extObj.ctaWhatsApp = meta.ctaWhatsApp;
+  if (meta.ctaCall) extObj.ctaCall = true;
+  if (meta.ctaCallPhone) extObj.ctaCallPhone = meta.ctaCallPhone;
+
+  const hasExt = Object.keys(extObj).length > 0;
+  const isDefaultBase =
     meta.audience === 'public' &&
     meta.bg === 'none' &&
     meta.font === 'sans' &&
     meta.align === 'left';
-  if (isDefault) return cleanBody;
-  return `[[vb:audience=${meta.audience};bg=${meta.bg};font=${meta.font};align=${meta.align}]]\n${cleanBody}`;
+
+  const prefixes: string[] = [];
+  if (!isDefaultBase) {
+    prefixes.push(`[[vb:audience=${meta.audience};bg=${meta.bg};font=${meta.font};align=${meta.align}]]`);
+  }
+  if (hasExt) {
+    const encoded = encodeUtf8Base64(JSON.stringify(extObj));
+    if (encoded) prefixes.push(`[[vbext:${encoded}]]`);
+  }
+  if (prefixes.length === 0) return cleanBody;
+  return `${prefixes.join('\n')}\n${cleanBody}`;
 }
 
 export function parseVinaBookContent(raw: string): { meta: VinaBookRichMeta; body: string } {
-  const safeRaw = String(raw || '');
-  const match = safeRaw.match(VB_META_PREFIX_RE);
-  if (!match) {
-    return { meta: { ...DEFAULT_VINABOOK_META }, body: normalizeCompactLines(safeRaw) };
-  }
+  let cursor = String(raw || '');
   const meta: VinaBookRichMeta = { ...DEFAULT_VINABOOK_META };
-  const pairs = match[1].split(';');
-  for (const pair of pairs) {
-    const [k, v] = pair.split('=');
-    if (k === 'audience' && (v === 'public' || v === 'friends' || v === 'private')) {
-      meta.audience = v;
-    } else if (k === 'bg' && STATUS_CARD_BACKGROUNDS.some((b) => b.id === v)) {
-      meta.bg = v;
-    } else if (k === 'font' && (v === 'sans' || v === 'serif' || v === 'mono')) {
-      meta.font = v;
-    } else if (k === 'align' && (v === 'left' || v === 'center')) {
-      meta.align = v;
+
+  const baseMatch = cursor.match(VB_META_PREFIX_RE);
+  if (baseMatch) {
+    const pairs = baseMatch[1].split(';');
+    for (const pair of pairs) {
+      const [k, v] = pair.split('=');
+      if (k === 'audience' && (v === 'public' || v === 'friends' || v === 'private')) {
+        meta.audience = v;
+      } else if (k === 'bg' && STATUS_CARD_BACKGROUNDS.some((b) => b.id === v)) {
+        meta.bg = v;
+      } else if (k === 'font' && (v === 'sans' || v === 'serif' || v === 'mono')) {
+        meta.font = v;
+      } else if (k === 'align' && (v === 'left' || v === 'center')) {
+        meta.align = v;
+      }
     }
+    cursor = cursor.slice(baseMatch[0].length);
   }
-  const body = normalizeCompactLines(safeRaw.slice(match[0].length));
-  return { meta, body };
+
+  const extMatch = cursor.match(VB_EXT_PREFIX_RE);
+  if (extMatch) {
+    try {
+      const parsed = JSON.parse(decodeUtf8Base64(extMatch[1])) as Partial<VinaBookRichMeta>;
+      if (typeof parsed.feeling === 'string') meta.feeling = parsed.feeling;
+      if (typeof parsed.checkin === 'string') meta.checkin = parsed.checkin;
+      if (Array.isArray(parsed.taggedUsers)) {
+        meta.taggedUsers = parsed.taggedUsers.filter(
+          (u): u is VinaBookTaggedPerson => Boolean(u && typeof u.name === 'string')
+        );
+      }
+      if (typeof parsed.gifUrl === 'string') meta.gifUrl = parsed.gifUrl;
+      if (parsed.ctaMessage) meta.ctaMessage = true;
+      if (typeof parsed.ctaWhatsApp === 'string') meta.ctaWhatsApp = parsed.ctaWhatsApp;
+      if (parsed.ctaCall) meta.ctaCall = true;
+      if (typeof parsed.ctaCallPhone === 'string') meta.ctaCallPhone = parsed.ctaCallPhone;
+    } catch {
+      // ignore malformed ext
+    }
+    cursor = cursor.slice(extMatch[0].length);
+  }
+
+  return { meta, body: normalizeCompactLines(cursor) };
 }
 
 /* ============================================================================
@@ -173,9 +252,124 @@ export function parseCommentReply(raw: string): {
  * 3. XSS-Safe Rich Text Renderer (STRICT Single-Line Rhythm — No Double Spacing)
  * ========================================================================== */
 
-function renderInlineRichTokens(line: string, isOnDarkBg: boolean): React.ReactNode[] {
+export function hasRichMarkdownTokens(text: string): boolean {
+  return /(\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|^##\s+|^-\s+|^>\s+)/m.test(
+    text || ''
+  );
+}
+
+export function applySmartMarkdownFormat(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  prefix: string,
+  suffix = '',
+  linePrefix = false
+): { nextValue: string; selStart: number; selEnd: number } {
+  const start = Math.max(0, Math.min(selectionStart, value.length));
+  const end = Math.max(start, Math.min(selectionEnd, value.length));
+  const selected = value.slice(start, end);
+
+  if (linePrefix) {
+    const target = selected || 'Nội dung';
+    const lines = target.split('\n');
+    const allHavePrefix = lines.every((ln) => !ln.trim() || ln.startsWith(prefix));
+    const formatted = lines
+      .map((ln) => {
+        if (!ln.trim()) return ln;
+        return allHavePrefix ? ln.slice(prefix.length) : ln.startsWith(prefix) ? ln : `${prefix}${ln}`;
+      })
+      .join('\n');
+    const nextValue = value.slice(0, start) + formatted + value.slice(end);
+    return {
+      nextValue,
+      selStart: selected ? start : start + prefix.length,
+      selEnd: start + formatted.length,
+    };
+  }
+
+  const placeholderMap: Record<string, string> = {
+    '**': 'chữ in đậm',
+    '*': 'chữ in nghiêng',
+    __: 'chữ gạch chân',
+    '==': 'chữ tô sáng',
+    '`': 'mã lệnh',
+  };
+
+  if (!selected) {
+    const placeholder = placeholderMap[prefix] || 'chữ nổi bật';
+    const nextValue = value.slice(0, start) + prefix + placeholder + suffix + value.slice(end);
+    return {
+      nextValue,
+      selStart: start + prefix.length,
+      selEnd: start + prefix.length + placeholder.length,
+    };
+  }
+
+  // Case 1: Selected text is immediately surrounded by prefix/suffix outside the selection -> toggle OFF
+  if (
+    start >= prefix.length &&
+    value.slice(start - prefix.length, start) === prefix &&
+    value.slice(end, end + suffix.length) === suffix
+  ) {
+    const nextValue =
+      value.slice(0, start - prefix.length) + selected + value.slice(end + suffix.length);
+    return {
+      nextValue,
+      selStart: start - prefix.length,
+      selEnd: end - prefix.length,
+    };
+  }
+
+  // Case 2: Selection itself starts with prefix & ends with suffix -> toggle OFF
+  if (
+    selected.length > prefix.length + suffix.length &&
+    selected.startsWith(prefix) &&
+    selected.endsWith(suffix)
+  ) {
+    const unwrapped = selected.slice(prefix.length, selected.length - suffix.length);
+    const nextValue = value.slice(0, start) + unwrapped + value.slice(end);
+    return {
+      nextValue,
+      selStart: start,
+      selEnd: start + unwrapped.length,
+    };
+  }
+
+  // Case 3: Multi-line or single-line wrap — wrap each non-empty line independently keeping outer spaces outside markers
+  const wrappedLines = selected.split('\n').map((ln) => {
+    if (!ln.trim()) return ln;
+    const leadMatch = ln.match(/^(\s*)/);
+    const trailMatch = ln.match(/(\s*)$/);
+    const lead = leadMatch ? leadMatch[1] : '';
+    const trail = trailMatch ? trailMatch[1] : '';
+    const core = ln.slice(lead.length, ln.length - trail.length);
+    if (
+      core.length > prefix.length + suffix.length &&
+      core.startsWith(prefix) &&
+      core.endsWith(suffix)
+    ) {
+      return `${lead}${core.slice(prefix.length, core.length - suffix.length)}${trail}`;
+    }
+    return `${lead}${prefix}${core}${suffix}${trail}`;
+  });
+  const formatted = wrappedLines.join('\n');
+  const nextValue = value.slice(0, start) + formatted + value.slice(end);
+  return {
+    nextValue,
+    selStart: start,
+    selEnd: start + formatted.length,
+  };
+}
+
+function renderInlineRichTokens(
+  line: string,
+  isOnDarkBg: boolean,
+  depth = 0
+): React.ReactNode[] {
+  if (depth > 4) return [line];
   const tokenRegex =
-    /(\*\*[^*]+\*\*|__[^_]+__|==[^=]+==|`[^`]+`|\*[^*\n]+\*|#[A-Za-zÀ-ỹ0-9_]+)/g;
+    /(\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|#[A-Za-zÀ-ỹ0-9_]+)/g;
   const parts: React.ReactNode[] = [];
   let lastIdx = 0;
   let match: RegExpExecArray | null;
@@ -186,33 +380,46 @@ function renderInlineRichTokens(line: string, isOnDarkBg: boolean): React.ReactN
       parts.push(line.slice(lastIdx, match.index));
     }
     const token = match[0];
-    const k = `rt_${keyIdx++}`;
-    if (token.startsWith('**') && token.endsWith('**')) {
+    const k = `rt_${depth}_${keyIdx++}`;
+    if (token.startsWith('***') && token.endsWith('***') && token.length > 6) {
       parts.push(
-        <strong key={k} className="font-bold">
-          {token.slice(2, -2)}
+        <strong key={k} className="font-extrabold italic">
+          {renderInlineRichTokens(token.slice(3, -3), isOnDarkBg, depth + 1)}
         </strong>
       );
-    } else if (token.startsWith('__') && token.endsWith('__')) {
+    } else if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {
       parts.push(
-        <span key={k} className="underline underline-offset-2">
-          {token.slice(2, -2)}
+        <strong
+          key={k}
+          className={
+            isOnDarkBg
+              ? 'font-black tracking-tight underline decoration-white/30 underline-offset-4'
+              : 'font-extrabold text-slate-950 dark:text-white'
+          }
+        >
+          {renderInlineRichTokens(token.slice(2, -2), isOnDarkBg, depth + 1)}
+        </strong>
+      );
+    } else if (token.startsWith('__') && token.endsWith('__') && token.length > 4) {
+      parts.push(
+        <span key={k} className="underline decoration-2 underline-offset-2">
+          {renderInlineRichTokens(token.slice(2, -2), isOnDarkBg, depth + 1)}
         </span>
       );
-    } else if (token.startsWith('==') && token.endsWith('==')) {
+    } else if (token.startsWith('==') && token.endsWith('==') && token.length > 4) {
       parts.push(
         <mark
           key={k}
           className={
             isOnDarkBg
-              ? 'px-1 rounded bg-white/25 text-white font-semibold'
-              : 'px-1 rounded bg-amber-200/80 dark:bg-amber-500/35 text-slate-900 dark:text-amber-100'
+              ? 'px-1.5 py-0.5 rounded bg-amber-300/90 text-slate-950 font-bold'
+              : 'px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-400/40 text-slate-950 dark:text-amber-50 font-semibold'
           }
         >
-          {token.slice(2, -2)}
+          {renderInlineRichTokens(token.slice(2, -2), isOnDarkBg, depth + 1)}
         </mark>
       );
-    } else if (token.startsWith('`') && token.endsWith('`')) {
+    } else if (token.startsWith('`') && token.endsWith('`') && token.length > 2) {
       parts.push(
         <code
           key={k}
@@ -225,10 +432,10 @@ function renderInlineRichTokens(line: string, isOnDarkBg: boolean): React.ReactN
           {token.slice(1, -1)}
         </code>
       );
-    } else if (token.startsWith('*') && token.endsWith('*')) {
+    } else if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
       parts.push(
         <em key={k} className="italic">
-          {token.slice(1, -1)}
+          {renderInlineRichTokens(token.slice(1, -1), isOnDarkBg, depth + 1)}
         </em>
       );
     } else if (token.startsWith('#')) {
@@ -308,7 +515,7 @@ export const VinaBookRichText: React.FC<{
           ln === '' ? (
             <div key={idx} className="h-1.5" />
           ) : (
-            <div key={idx} className="text-base sm:text-lg font-bold leading-[1.35] break-words">
+            <div key={idx} className="text-base sm:text-lg font-medium leading-[1.38] break-words">
               {renderInlineRichTokens(ln.replace(/^##\s+/, ''), true)}
             </div>
           )

@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+  Archive,
   ArrowRight,
   ArrowUpRight,
   Building2,
   Calculator,
   Check,
   ChevronDown,
+  Cloud,
   Copy,
   FileCheck2,
   FileSpreadsheet,
@@ -22,6 +24,8 @@ import {
   LogIn,
   Mail,
   Menu,
+  MessageSquare,
+  Minus,
   Moon,
   PenTool,
   Phone,
@@ -34,6 +38,8 @@ import {
   Stamp,
   Sun,
   User,
+  Users,
+  Video,
   Workflow,
   X,
 } from 'lucide-react';
@@ -41,11 +47,17 @@ import type { AppLanguage, CmsConfigData } from '../types';
 import { BRAND_LOGO_URL } from '../constants/branding';
 import { PWAInstallButton } from './PwaWidgets';
 import { VinaBottomNavBar } from './VinaBottomNavBar';
+import { copyTextReliably } from '../utils/licenseTrialEngine';
 import heroBoardroomImg from '../assets/images/vina_sales_hero_1797106056996.jpg';
 import tplProfileImg from '../assets/images/vina_template_profile_1797106058013.jpg';
 import tplFinanceDeskImg from '../assets/images/vina_template_finance_1797106056958.jpg';
 import salesTeamImg from '../assets/images/sales_team_collab_1796910597246.jpg';
 import tplStrategyImg from '../assets/images/tpl_strategy_meeting_1796908545732.jpg';
+import salesMobileImg from '../assets/images/sales_mobile_office_1796910597641.jpg';
+import tplExecutiveImg from '../assets/images/tpl_executive_report_1796908543847.jpg';
+import tplFinanceAnalyticsImg from '../assets/images/tpl_finance_analytics_1796908543231.jpg';
+import tplTechRoadmapImg from '../assets/images/tpl_tech_roadmap_1796908540004.jpg';
+import skylineImg from '../assets/images/slide_vietnam_skyline_1796829448419.jpg';
 
 interface SalesLandingPageProps {
   lang: AppLanguage;
@@ -68,8 +80,18 @@ interface SalesLandingPageProps {
   ) => Promise<void>;
 }
 
-type DemoTabId = 'doc' | 'sheet' | 'slide' | 'pdf' | 'flow' | 'hub' | 'data';
-type RoleTabId = 'hr' | 'finance' | 'legal' | 'student';
+type ModuleTabId =
+  | 'doc'
+  | 'sheet'
+  | 'slide'
+  | 'social'
+  | 'pdf'
+  | 'flow'
+  | 'hub'
+  | 'data'
+  | 'drive';
+
+type RoleTabId = 'hr' | 'finance' | 'legal' | 'team' | 'student';
 type PlanCode = 'student_free' | 'basic' | 'pro' | 'enterprise';
 
 function formatVnd(amount: number, isEn: boolean): string {
@@ -133,15 +155,17 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 }) => {
   const isEn = lang === 'en';
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [activeMobileTab, setActiveMobileTab] = useState<'home' | 'products' | 'pricing' | 'account'>('home');
-  const [activeTab, setActiveTab] = useState<DemoTabId>('doc');
+  const [activeMobileTab, setActiveMobileTab] = useState<
+    'home' | 'products' | 'pricing' | 'account'
+  >('home');
+  const [activeModule, setActiveModule] = useState<ModuleTabId>('doc');
   const [activeRole, setActiveRole] = useState<RoleTabId>('hr');
   const [billingCycle, setBillingCycle] = useState<'monthly' | '3m' | '6m' | 'annual'>('annual');
   const [openFaqIndex, setOpenFaqIndex] = useState<number>(0);
   const [copiedShareLink, setCopiedShareLink] = useState(false);
 
   // Interactive ROI Calculator State
-  const [roiTeamSeats, setRoiTeamSeats] = useState<number>(40);
+  const [roiTeamSeats, setRoiTeamSeats] = useState<number>(35);
 
   // 1-Tap Email Trial State
   const [heroEmail, setHeroEmail] = useState(initialTrialEmail);
@@ -158,96 +182,114 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
   const [googleSigningIn, setGoogleSigningIn] = useState(false);
   const [googleSignInError, setGoogleSignInError] = useState('');
 
-  // Consultation Form State
-  const [selectedPlan, setSelectedPlan] = useState<PlanCode>('pro');
-  const [fullName, setFullName] = useState('');
-  const [contact, setContact] = useState('');
-  const [company, setCompany] = useState('');
-  const [teamSize, setTeamSize] = useState('10 - 50');
-  const [note, setNote] = useState('');
-  const [formError, setFormError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [submittedRef, setSubmittedRef] = useState<string | null>(null);
+  // Consultation / VAT Quote Form State
+  const [contactName, setContactName] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactEmail, setContactEmail] = useState(initialTrialEmail);
+  const [contactCompany, setContactCompany] = useState('');
+  const [contactPlan, setContactPlan] = useState<PlanCode>('pro');
+  const [contactNote, setContactNote] = useState('');
+  const [submittingLead, setSubmittingLead] = useState(false);
+  const [leadSubmitted, setLeadSubmitted] = useState(false);
+  const [leadError, setLeadError] = useState('');
 
-  useEffect(() => {
-    document.documentElement.lang = lang;
-    document.title = isEn
-      ? 'VinaOffice AI – Cloud Office Suite & 65+ Free Tools'
-      : 'VinaOffice AI – Văn Phòng Đám Mây & 65+ Tiện Ích 0đ';
+  const discountRatio = useMemo(() => {
+    const annualPct = Math.max(0, Math.min(50, cmsConfig.annualDiscountPct || 20));
+    if (billingCycle === 'annual') return 1 - annualPct / 100;
+    if (billingCycle === '6m') return 0.9;
+    if (billingCycle === '3m') return 0.95;
+    return 1;
+  }, [billingCycle, cmsConfig.annualDiscountPct]);
 
-    const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
-    let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (!canonicalLink) {
-      canonicalLink = document.createElement('link');
-      canonicalLink.setAttribute('rel', 'canonical');
-      document.head.appendChild(canonicalLink);
-    }
-    canonicalLink.setAttribute('href', canonicalUrl);
+  const billingMonths = useMemo(() => {
+    if (billingCycle === 'annual') return 12;
+    if (billingCycle === '6m') return 6;
+    if (billingCycle === '3m') return 3;
+    return 1;
+  }, [billingCycle]);
 
-    let ogUrlMeta = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
-    if (!ogUrlMeta) {
-      ogUrlMeta = document.createElement('meta');
-      ogUrlMeta.setAttribute('property', 'og:url');
-      document.head.appendChild(ogUrlMeta);
-    }
-    ogUrlMeta.setAttribute('content', canonicalUrl);
-  }, [lang, isEn]);
+  const billingCycleLabel = useMemo(() => {
+    if (billingCycle === 'annual') return isEn ? '12 months' : '12 tháng';
+    if (billingCycle === '6m') return isEn ? '6 months' : '6 tháng';
+    if (billingCycle === '3m') return isEn ? '3 months' : '3 tháng';
+    return isEn ? '1 month' : '1 tháng';
+  }, [billingCycle, isEn]);
 
-  useEffect(() => {
-    if (!memberLoginOpen && !trialModalOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMemberLoginOpen(false);
-        setTrialModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [memberLoginOpen, trialModalOpen]);
+  // Pricing synchronized live with Admin CMS
+  const proPriceEffective = Math.round((cmsConfig.proPriceMonthly || 99000) * discountRatio);
+  const basicPriceEffective = Math.round((cmsConfig.basicPriceMonthly || 19000) * discountRatio);
+  const entPriceEffective = Math.round((cmsConfig.enterprisePriceMonthly || 249000) * discountRatio);
+  const studentPriceEffective = Math.max(0, Math.round(cmsConfig.studentPriceMonthly || 0));
 
-  const annualFactor = useMemo(
-    () => Math.max(0.5, 1 - (cmsConfig.annualDiscountPct || 20) / 100),
-    [cmsConfig.annualDiscountPct]
-  );
-
+  // ROI Calculator vs fragmented foreign office + PDF + e-sign + chat tools (~540,000 VND/seat/month)
   const roiMetrics = useMemo(() => {
-    const internationalMonthlyPerSeat = 260000;
-    const vinaProAnnualPerSeat = Math.round((cmsConfig.proPriceMonthly || 49000) * annualFactor);
-    const annualLegacyCost = roiTeamSeats * internationalMonthlyPerSeat * 12;
-    const annualVinaCost = roiTeamSeats * vinaProAnnualPerSeat * 12;
-    const annualSavingsVnd = Math.max(0, annualLegacyCost - annualVinaCost);
-    const hoursSavedPerMonth = Math.round(roiTeamSeats * 8.5);
-    const savingsPct = Math.round((annualSavingsVnd / Math.max(1, annualLegacyCost)) * 100);
+    const legacyPerSeatMonth = 540000;
+    const vinaPerSeatMonth = Math.round((cmsConfig.proPriceMonthly || 99000) * 0.8);
+    const legacyAnnual = legacyPerSeatMonth * roiTeamSeats * 12;
+    const vinaAnnual = vinaPerSeatMonth * roiTeamSeats * 12;
+    const annualSavings = Math.max(0, legacyAnnual - vinaAnnual);
+    const savingsPct = Math.round((annualSavings / Math.max(1, legacyAnnual)) * 100);
+    const hoursSavedMonthly = roiTeamSeats * 14;
     return {
-      vinaProAnnualPerSeat,
-      annualLegacyCost,
-      annualVinaCost,
-      annualSavingsVnd,
-      hoursSavedPerMonth,
+      legacyAnnual,
+      vinaAnnual,
+      annualSavings,
       savingsPct,
+      hoursSavedMonthly,
     };
-  }, [roiTeamSeats, cmsConfig.proPriceMonthly, annualFactor]);
+  }, [roiTeamSeats, cmsConfig.proPriceMonthly]);
+
+  const scrollToSection = (sectionId: string) => {
+    setMobileNavOpen(false);
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const requestOneTapTrial = (templateId?: string) => {
-    const readyEmail = heroEmail.trim() || initialTrialEmail.trim();
-    if (isSignedIn || isValidEmail(readyEmail)) {
-      onStartTrial(readyEmail, templateId);
+    if (isSignedIn) {
+      if (templateId) {
+        onStartTrial(initialTrialEmail || 'member@vinaoffice.vn', templateId);
+      } else {
+        onEnterWorkspace();
+      }
+      return;
+    }
+    const candidate = heroEmail.trim() || trialModalEmail.trim() || initialTrialEmail.trim();
+    if (candidate && isValidEmail(candidate)) {
+      onStartTrial(candidate, templateId);
       return;
     }
     setPendingTemplateId(templateId);
-    setTrialModalEmail(readyEmail);
     setTrialModalError('');
     setTrialModalOpen(true);
   };
 
+  const openMemberLoginModal = () => {
+    if (isSignedIn) {
+      onEnterWorkspace();
+      return;
+    }
+    setTrialModalOpen(false);
+    setMobileNavOpen(false);
+    setMemberEmailError('');
+    setGoogleSignInError('');
+    setMemberLoginOpen(true);
+  };
+
   const handleHeroTrialSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSignedIn) {
+      onEnterWorkspace();
+      return;
+    }
     const cleaned = heroEmail.trim();
     if (!isValidEmail(cleaned)) {
       setHeroEmailError(
         isEn
           ? 'Please enter a valid email address (e.g. name@company.vn).'
-          : 'Vui lòng nhập email hợp lệ (vd: ten@congty.vn hoặc sinhvien@edu.vn).'
+          : 'Vui lòng nhập email hợp lệ (ví dụ: ten@congty.vn).'
       );
       return;
     }
@@ -265,22 +307,25 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       return;
     }
     setTrialModalError('');
-    setHeroEmail(cleaned);
     setTrialModalOpen(false);
     onStartTrial(cleaned, pendingTemplateId);
+    setPendingTemplateId(undefined);
   };
 
-  const openMemberLoginModal = () => {
-    if (isSignedIn) {
-      onEnterWorkspace();
+  const handleMemberEmailSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = memberEmail.trim();
+    if (!isValidEmail(cleaned)) {
+      setMemberEmailError(
+        isEn
+          ? 'Please enter the email address you previously registered.'
+          : 'Vui lòng nhập đúng địa chỉ email đã đăng ký trước đó.'
+      );
       return;
     }
-    setMemberEmail((prev) => prev || heroEmail || initialTrialEmail);
     setMemberEmailError('');
-    setGoogleSignInError('');
-    setTrialModalOpen(false);
-    setMobileNavOpen(false);
-    setMemberLoginOpen(true);
+    setMemberLoginOpen(false);
+    onMemberEmailLogin(cleaned);
   };
 
   const handleGoogleSignInClick = async () => {
@@ -298,758 +343,994 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     }
   };
 
-  const handleMemberEmailSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = memberEmail.trim();
-    if (!isValidEmail(cleaned)) {
-      setMemberEmailError(
-        isEn
-          ? 'Please enter the email you registered with.'
-          : 'Vui lòng nhập đúng email bạn đã đăng ký trước đó.'
-      );
-      return;
-    }
-    setMemberEmailError('');
-    setHeroEmail(cleaned);
-    setMemberLoginOpen(false);
-    onMemberEmailLogin(cleaned);
-  };
-
   const handleCopyShareLink = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
+    const url = typeof window !== 'undefined' ? window.location.href : 'https://vinaoffice.vn';
+    const ok = await copyTextReliably(url);
+    if (ok) {
       setCopiedShareLink(true);
-      setTimeout(() => setCopiedShareLink(false), 2200);
-    } catch {
-      // Ignore clipboard error
+      window.setTimeout(() => setCopiedShareLink(false), 2400);
     }
   };
 
-  const handleSelectPlan = (code: PlanCode) => {
-    if (code === 'student_free') {
-      requestOneTapTrial();
-      return;
-    }
-    setSelectedPlan(code);
-    const el = document.getElementById('consultation');
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
-  const handleConsultationSubmit = async (e: React.FormEvent) => {
+  const handleLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !contact.trim()) {
-      setFormError(
+    if (!contactName.trim() || !contactPhone.trim()) {
+      setLeadError(
         isEn
-          ? 'Please provide your name and phone number or email.'
-          : 'Vui lòng nhập họ tên và số điện thoại hoặc email liên hệ.'
+          ? 'Please enter your name and phone number.'
+          : 'Vui lòng nhập họ tên và số điện thoại liên hệ.'
       );
       return;
     }
-    setFormError('');
-    setSubmitting(true);
+    setLeadError('');
+    setSubmittingLead(true);
     try {
-      const planLabelMap: Record<PlanCode, string> = isEn
-        ? {
-            student_free: 'Students & Pupils (0đ)',
-            basic: 'Individual & Freelancer (from 19k/mo)',
-            pro: 'VinaOffice Pro',
-            enterprise: 'Enterprise Plan',
-          }
-        : {
-            student_free: 'Học sinh & Sinh viên (0đ)',
-            basic: 'Cá nhân đi làm & Freelancer (từ 19k/tháng)',
-            pro: 'Gói VinaOffice Pro',
-            enterprise: 'Gói Doanh nghiệp',
-          };
-      const cycleLabel = isEn
-        ? billingCycle === '3m'
-          ? '3-Month Promo (-10%)'
-          : billingCycle === '6m'
-          ? '6-Month Promo (-18%)'
-          : billingCycle === 'annual'
-          ? '1-Year Promo (-28%)'
-          : 'Monthly'
-        : billingCycle === '3m'
-        ? 'Khuyến mãi 3 tháng (-10%)'
-        : billingCycle === '6m'
-        ? 'Khuyến mãi 6 tháng (-18%)'
-        : billingCycle === 'annual'
-        ? 'Khuyến mãi 1 năm (-28%)'
-        : 'Thanh toán 1 tháng';
-      const subject = isEn
-        ? `[Sales Inquiry] ${planLabelMap[selectedPlan]} — ${company.trim() || fullName.trim()}`
-        : `[Tư vấn Bán hàng] ${planLabelMap[selectedPlan]} — ${company.trim() || fullName.trim()}`;
-      const message = isEn
-        ? [
-            `Full Name: ${fullName.trim()}`,
-            `Contact: ${contact.trim()}`,
-            `Company: ${company.trim() || 'Not provided'}`,
-            `Team Size: ${teamSize}`,
-            `Selected Plan: ${planLabelMap[selectedPlan]} (${cycleLabel})`,
-            `Notes: ${note.trim() || 'Deployment consultation & VAT invoice quote'}`,
-          ].join('\n')
-        : [
-            `Họ tên: ${fullName.trim()}`,
-            `Liên hệ: ${contact.trim()}`,
-            `Đơn vị / Công ty: ${company.trim() || 'Chưa cung cấp'}`,
-            `Quy mô nhân sự: ${teamSize}`,
-            `Gói quan tâm: ${planLabelMap[selectedPlan]} (${cycleLabel})`,
-            `Nhu cầu chi tiết: ${note.trim() || 'Tư vấn triển khai và báo giá VAT'}`,
-          ].join('\n');
-
-      await onSubmitTicket(subject, message, selectedPlan === 'enterprise' ? 'high' : 'normal');
-      const refCode = `VO-${String(Date.now()).slice(-6)}`;
-      setSubmittedRef(refCode);
-      setFullName('');
-      setContact('');
-      setCompany('');
-      setNote('');
+      const subject = `[Tư vấn & Báo giá ${contactPlan.toUpperCase()}] ${contactCompany.trim() || contactName.trim()}`;
+      const message = [
+        `Họ tên: ${contactName.trim()}`,
+        `Điện thoại: ${contactPhone.trim()}`,
+        `Email: ${contactEmail.trim() || 'Chưa cung cấp'}`,
+        `Đơn vị / Công ty: ${contactCompany.trim() || 'Cá nhân'}`,
+        `Gói quan tâm: ${contactPlan} (${billingCycleLabel})`,
+        `Quy mô ước tính: ${roiTeamSeats} nhân sự`,
+        `Nhu cầu chi tiết: ${contactNote.trim() || 'Cần tư vấn triển khai & xuất hóa đơn VAT'}`,
+      ].join('\n');
+      await onSubmitTicket(subject, message, contactPlan === 'enterprise' ? 'high' : 'normal');
+      setLeadSubmitted(true);
+      setContactNote('');
     } catch {
-      setFormError(
+      setLeadError(
         isEn
-          ? 'Could not send request right now. Please try again or call our hotline.'
-          : 'Chưa gửi được yêu cầu lúc này. Vui lòng thử lại hoặc liên hệ trực tiếp qua Hotline.'
+          ? 'Could not send request right now. Please try again.'
+          : 'Không thể gửi yêu cầu lúc này. Vui lòng thử lại.'
       );
     } finally {
-      setSubmitting(false);
+      setSubmittingLead(false);
     }
   };
 
-  const demoTabs = useMemo(
+  // All 9 core ecosystems with real capabilities implemented in VinaOffice AI
+  const modulesData: Record<
+    ModuleTabId,
+    {
+      id: ModuleTabId;
+      shortName: string;
+      eyebrow: string;
+      title: string;
+      summary: string;
+      icon: React.ComponentType<{ className?: string }>;
+      image: string;
+      imageCaption: string;
+      metrics: Array<{ label: string; value: string }>;
+      features: Array<{ title: string; detail: string }>;
+      templateId?: string;
+      ctaLabel: string;
+    }
+  > = {
+    doc: {
+      id: 'doc',
+      shortName: 'VinaDoc',
+      eyebrow: isEn ? '01 · WORD & DECREE 30' : '01 · SOẠN THẢO CHUẨN NGHỊ ĐỊNH 30',
+      title: isEn
+        ? 'Decree 30 administrative documents, legal contract radar & bilingual AI studio'
+        : 'Văn bản hành chính chuẩn Nghị định 30, Radar Pháp lý & Đọc giọng Studio AI',
+      summary: isEn
+        ? 'Draft official dispatches, bilingual contracts, and SOP manuals with automated Decree 30/2020 margins, 2-column redline comparison, legal risk audit, and real-time voice-to-text dictation.'
+        : 'Soạn công văn, tờ trình, quyết định và hợp đồng thương mại tự động căn lề chuẩn Nghị định 30/2020/NĐ-CP. Tích hợp Radar rà soát rủi ro pháp lý, so sánh 2 phiên bản Redline, đọc số tiền thành chữ song ngữ và đọc văn bản bằng giọng Studio AI.',
+      icon: FileText,
+      image: tplExecutiveImg,
+      imageCaption: isEn
+        ? 'Standard Decree 30 header, Times New Roman 13-14pt, and one-click DOCX/PDF export.'
+        : 'Tự động căn Quốc hiệu, tiêu ngữ, phông Times New Roman và xuất .DOCX / PDF chuẩn in.',
+      metrics: [
+        { label: isEn ? 'Formatting speed' : 'Tốc độ chuẩn hóa NĐ30', value: '1 chạm' },
+        { label: isEn ? 'Compatibility' : 'Định dạng tương thích', value: '.DOCX · PDF' },
+        { label: isEn ? 'Legal checks' : 'Tiêu chí Radar Pháp lý', value: '18+ mục' },
+      ],
+      features: [
+        {
+          title: isEn ? '1-Click Decree 30/2020 Formatting' : 'Chuẩn hóa Nghị định 30/2020 tự động',
+          detail: isEn
+            ? 'Automatic top/bottom/left/right margins, national motto table, document numbering, and signature block.'
+            : 'Tự động dựng bảng Quốc hiệu, số ký hiệu, căn lề 2-2-3-1.5cm và khung nơi nhận – chữ ký đúng quy định.',
+        },
+        {
+          title: isEn ? 'Contract Legal Radar & 2-Column Redline' : 'Radar Pháp lý & So sánh Redline 2 cột',
+          detail: isEn
+            ? 'Flags one-sided penalty clauses, missing jurisdiction, or payment gaps and compares two revisions side by side.'
+            : 'Chỉ điểm điều khoản phạt bất lợi, thiếu điều khoản bất khả kháng và đối chiếu từng dòng khác biệt giữa 2 bản hợp đồng.',
+        },
+        {
+          title: isEn ? 'Studio AI Reader & Voice Dictation' : 'Giọng đọc Studio AI & Nói viết thành chữ',
+          detail: isEn
+            ? 'Proofread long documents by listening or dictate meeting drafts directly in Vietnamese and English.'
+            : 'Nghe soát lỗi chính tả bằng giọng đọc tự nhiên hoặc đọc bằng micro để tự động chuyển thành văn bản.',
+        },
+        {
+          title: isEn ? 'Live Sync from VinaSheet' : 'Đồng bộ số liệu sống từ VinaSheet',
+          detail: isEn
+            ? 'Linked revenue figures and tables update automatically without manual copy-paste errors.'
+            : 'Các con số doanh thu, bảng báo giá gắn từ VinaSheet tự động cập nhật đồng loạt khi bảng tính thay đổi.',
+        },
+      ],
+      templateId: 'ws_word_decree30_dispatch',
+      ctaLabel: isEn ? 'Try Decree 30 Template' : 'Mở mẫu Công văn Nghị định 30',
+    },
+    sheet: {
+      id: 'sheet',
+      shortName: 'VinaSheet',
+      eyebrow: isEn ? '02 · AI SPREADSHEET & FINANCE' : '02 · BẢNG TÍNH TÀI CHÍNH & DỰ BÁO AI',
+      title: isEn
+        ? 'Excel-compatible spreadsheets with AI Forecast, Goal Seek & Vietnamese tax functions'
+        : 'Bảng tính chuẩn Excel tích hợp Dự báo AI, 3 Kịch bản tài chính & Hàm thuế Việt Nam',
+      summary: isEn
+        ? 'Build P&L budgets, payroll, and project ROI models with built-in Vietnamese functions (=THUETNCN, =DOCSO, =XLOOKUP), pivot tables, formula auditing, outlier alerts, and automatic 3-scenario forecasting.'
+        : 'Xây dựng bảng lương, dòng tiền và báo cáo ROI nhanh gấp nhiều lần với bộ hàm chuyên biệt Việt Nam (=THUETNCN, =DOCSO, =XLOOKUP), Pivot Table, Kiểm toán công thức phát hiện lỗi/ngoại lai và mô phỏng 3 kịch bản tài chính tự động.',
+      icon: FileSpreadsheet,
+      image: tplFinanceAnalyticsImg,
+      imageCaption: isEn
+        ? 'Financial modeling with Pivot tables, Goal Seek, and instant .XLSX import/export.'
+        : 'Phân tích tài chính chuyên sâu, biểu đồ động và mở/xuất file .XLSX giữ nguyên công thức.',
+      metrics: [
+        { label: isEn ? 'VN built-in formulas' : 'Hàm chuyên dụng VN', value: 'THUETNCN · DOCSO' },
+        { label: isEn ? 'Forecast models' : 'Kịch bản dự báo', value: '3 kịch bản AI' },
+        { label: isEn ? 'Excel roundtrip' : 'Tương thích Excel', value: '100% .XLSX' },
+      ],
+      features: [
+        {
+          title: isEn ? 'AI Forecast & 3-Scenario Planner' : 'Dự báo AI Forecast & 3 Kịch bản',
+          detail: isEn
+            ? 'Projects conservative, base, and optimistic revenue trends directly from historical rows.'
+            : 'Tự tính xu hướng doanh thu theo 3 kịch bản Thận trọng – Cơ sở – Tăng trưởng ngay từ dữ liệu quá khứ.',
+        },
+        {
+          title: isEn ? 'Goal Seek & Formula Audit' : 'Goal Seek tìm mục tiêu & Kiểm toán công thức',
+          detail: isEn
+            ? 'Reverse-solve target profit inputs and instantly highlight broken formulas or statistical outliers.'
+            : 'Tìm ngược doanh số cần đạt để hòa vốn/đạt lãi mục tiêu và khoanh vùng ô lỗi công thức hoặc số liệu bất thường.',
+        },
+        {
+          title: isEn ? 'Vietnamese Data Cleaner & Pivot' : 'Chuẩn hóa dữ liệu VN & Pivot Table',
+          detail: isEn
+            ? 'Normalizes phone numbers, dates, uppercase names, removes duplicates, and summarizes by department.'
+            : 'Tự chuẩn hóa tên riêng, số điện thoại 10 số, lọc trùng và tổng hợp báo cáo chéo chỉ trong vài giây.',
+        },
+        {
+          title: isEn ? 'Smart Tables, Sparklines & Filters' : 'Smart Table, Biểu đồ mini & Khóa vùng ô',
+          detail: isEn
+            ? 'Protect locked formula ranges, add conditional color scales, dropdown chips, and cell history.'
+            : 'Khóa bảo vệ vùng công thức, tô màu điều kiện, danh sách chọn màu và theo dõi lịch sử sửa từng ô.',
+        },
+      ],
+      templateId: 'ws_excel_project_roi',
+      ctaLabel: isEn ? 'Try Project ROI Sheet' : 'Mở mẫu Bảng tính ROI Dự án',
+    },
+    slide: {
+      id: 'slide',
+      shortName: 'VinaSlide Pro',
+      eyebrow: isEn ? '03 · PRESENTATION STUDIO PRO' : '03 · TRÌNH CHIẾU VINASLIDE STUDIO PRO',
+      title: isEn
+        ? 'Agency-grade slides with SmartArt, Presenter Studio, Live Audience Q&A & Phone Remote'
+        : 'Thiết kế slide chuẩn Agency kèm Phòng Diễn giả, Ghi hình, Hỏi đáp QR & Remote điện thoại',
+      summary: isEn
+        ? 'Go beyond static slide decks: generate SmartArt diagrams and investor pitch decks automatically, polish layouts with one click, present with laser pointer & webcam recording, measure speaking pace via AI Speaker Coach, and let audiences submit live Q&A via QR.'
+        : 'Vượt trội hơn phần mềm slide truyền thống: tự tạo sơ đồ SmartArt và Pitch Deck bằng AI, căn chỉnh bố cục 1 chạm, trình chiếu trong Phòng Diễn giả có tia laser, bút vẽ & ghi hình webcam/màn hình, AI Speaker Coach đo tốc độ nói và QR Hỏi đáp khán giả trực tiếp.',
+      icon: Presentation,
+      image: tplStrategyImg,
+      imageCaption: isEn
+        ? 'Full Presenter Studio: laser pointer, drawing ink, speaker notes, live Q&A QR, and .PPTX export.'
+        : 'Phòng Diễn giả toàn diện: tia laser, bút ghi chú, đồng hồ tốc độ nói, QR Q&A và xuất .PPTX.',
+      metrics: [
+        { label: isEn ? 'Studio presenter' : 'Phòng Diễn giả', value: 'Laser · Ghi hình' },
+        { label: isEn ? 'Audience engagement' : 'Tương tác khán giả', value: 'QR Q&A Live' },
+        { label: isEn ? 'Deck export' : 'Xuất file chuẩn', value: '.PPTX · PDF · Video' },
+      ],
+      features: [
+        {
+          title: isEn ? 'SmartArt Auto-Diagrams & Agency Layout' : 'SmartArt tự động & Auto-Layout Agency',
+          detail: isEn
+            ? 'Turn plain bullet points into timelines, funnels, org charts, and balanced executive grids immediately.'
+            : 'Biến gạch đầu dòng thành sơ đồ quy trình, phễu tăng trưởng, biểu đồ KPI và lưới trình bày cân đối tức thì.',
+        },
+        {
+          title: isEn ? 'Presenter Studio with Laser & Recording' : 'Phòng Diễn giả: Tia Laser, Bút vẽ & Ghi hình',
+          detail: isEn
+            ? 'Highlight points with laser ink, view private speaker notes, and record screen + webcam presentations.'
+            : 'Chỉ điểm bằng tia laser, vẽ trực tiếp lên slide, xem ghi chú kín và xuất video thuyết trình kèm webcam.',
+        },
+        {
+          title: isEn ? 'AI Speaker Coach & Rehearsal Timer' : 'AI Speaker Coach chấm tốc độ thuyết trình',
+          detail: isEn
+            ? 'Monitors words-per-minute pace, filler pauses, and slide timing so your pitch finishes right on cue.'
+            : 'Đo tốc độ nói theo phút, cảnh báo nói quá nhanh/lặp từ và canh giờ từng slide giúp thuyết trình tự tin.',
+        },
+        {
+          title: isEn ? 'Live Audience QR Q&A & Mobile Remote' : 'QR Hỏi đáp khán giả & Remote điện thoại',
+          detail: isEn
+            ? 'Display a QR code for live audience questions/polls and control next/previous slides from your phone.'
+            : 'Khán giả quét QR gửi câu hỏi/bình chọn lên màn hình; diễn giả điều khiển chuyển slide ngay từ điện thoại.',
+        },
+      ],
+      templateId: 'ws_ppt_investor_pitch_pro',
+      ctaLabel: isEn ? 'Try Investor Pitch Deck' : 'Mở mẫu Pitch Deck Studio Pro',
+    },
+    social: {
+      id: 'social',
+      shortName: 'VinaBook · Chat · Call',
+      eyebrow: isEn ? '04 · INTERNAL SOCIAL, CHAT & WEBRTC CALL' : '04 · MẠNG XÃ HỘI NỘI BỘ, CHAT & GỌI VIDEO',
+      title: isEn
+        ? 'Company feed, rich posts & videos, private Archive Vault, 1-1 VinaChat & WebRTC VinaCall'
+        : 'Bảng tin nội bộ chuẩn Facebook, Video & Kho lưu trữ, VinaChat 1-1 và Gọi Video trực tiếp',
+      summary: isEn
+        ? 'Keep internal communication inside your workspace. Publish formatted posts with bold/highlight/font styles, attach feelings, check-ins, tags, GIFs, live video, or direct Message/WhatsApp/Call buttons, edit posts & videos within 24 hours, archive safely instead of losing data, chat offline 1-1 with voice notes, and launch instant voice/video calls.'
+        : 'Kết nối toàn bộ đội ngũ ngay trong phần mềm văn phòng: đăng bài viết có định dạng in đậm/tô sáng/đổi kiểu chữ, đăng video trực tiếp, gắn cảm xúc/check-in/gắn thẻ/GIF/nút Nhắn tin-WhatsApp-Gọi, chỉnh sửa bài viết & video trong 24 giờ, xác nhận trước khi xóa kèm Kho lưu trữ riêng tư, nhắn tin 1-1 & gọi Video WebRTC.',
+      icon: MessageSquare,
+      image: salesTeamImg,
+      imageCaption: isEn
+        ? 'VinaBook Feed & Profile, 24h Post/Video Editing, Private Archive Vault, VinaChat & VinaCall.'
+        : 'VinaBook đa tab, sửa bài/video 24h, Kho lưu trữ riêng tư, VinaChat gửi thẻ tài liệu & VinaCall.',
+      metrics: [
+        { label: isEn ? 'Post & video edits' : 'Chỉnh sửa bài & video', value: 'Duy trì 24h' },
+        { label: isEn ? 'Safe archive vault' : 'An toàn dữ liệu', value: 'Kho lưu trữ riêng' },
+        { label: isEn ? 'Realtime comms' : 'Liên lạc trực tiếp', value: 'Chat · Voice · Video' },
+      ],
+      features: [
+        {
+          title: isEn ? 'Rich Post Composer, Videos & Facebook-style Attachments' : 'Đăng bài, Video & Gắn tiện ích chuẩn Facebook',
+          detail: isEn
+            ? 'Live formatted preview (bold, highlight, serif/mono fonts), direct video upload, Stories 24h, feelings, check-in, tags, GIFs, and CTA buttons (Message, WhatsApp, Call).'
+            : 'Hỗ trợ xem trước trực tiếp chữ in đậm/tô sáng/font báo chí, đăng video, Stories 24h, gắn cảm xúc, check-in, gắn thẻ, GIF và nút nhận tin nhắn/cuộc gọi.',
+        },
+        {
+          title: isEn ? '24h Editing, Delete Confirmation & Private Archive' : 'Sửa bài/video 24h, Xác nhận xóa & Kho lưu trữ',
+          detail: isEn
+            ? 'Edit text, formatting, or replace video within 24 hours. Deleting always asks confirmation and lets you move items to your personal Archive Vault to restore anytime.'
+            : 'Chỉnh sửa nội dung hoặc thay video trong 24h; mọi thao tác xóa đều hỏi xác nhận và cho phép chuyển vào Kho lưu trữ riêng để khôi phục bất cứ lúc nào.',
+        },
+        {
+          title: isEn ? 'Multi-Channel Sharing & Personal Profiles' : 'Chia sẻ đa kênh & Trang cá nhân chuyên nghiệp',
+          detail: isEn
+            ? 'Share posts back to Feed, send straight into VinaChat, copy link, or share externally; browse profiles with Posts, About, Friends, and Photos/Videos tabs.'
+            : 'Chia sẻ ngay lên Bảng tin, gửi trực tiếp qua VinaChat, sao chép liên kết hoặc chia sẻ ra ngoài; trang cá nhân đủ tab Bài viết, Giới thiệu, Bạn bè, Ảnh/Video.',
+        },
+        {
+          title: isEn ? '1-1 VinaChat & Global WebRTC VinaCall' : 'VinaChat 1-1 & Gọi Thoại/Video toàn cục',
+          detail: isEn
+            ? 'Send voice messages, office document cards, and reactions even offline; ring colleagues for audio or HD video calls from any screen.'
+            : 'Gửi tin nhắn thoại, đính kèm thẻ tài liệu văn phòng để mở duyệt ngay và gọi Thoại/Video WebRTC từ bất kỳ màn hình nào.',
+        },
+      ],
+      ctaLabel: isEn ? 'Open VinaBook & VinaChat' : 'Trải nghiệm VinaBook · Chat · Call',
+    },
+    pdf: {
+      id: 'pdf',
+      shortName: 'VinaPDF Pro',
+      eyebrow: isEn ? '05 · 100% BROWSER-LOCAL PDF STUDIO' : '05 · XỬ LÝ PDF 100% TẠI MÁY (ZERO UPLOAD)',
+      title: isEn
+        ? 'Fill PDF forms, stamp 3.6cm red corporate seals & watermark confidential files locally'
+        : 'Điền Form PDF, Đóng mộc đỏ 3.6cm & Chống rò rỉ Watermark không tải file lên máy chủ',
+      summary: isEn
+        ? 'Process sensitive contracts, tax filings, and ID scans completely inside your browser memory. Fill interactive forms, stamp 3.6cm red corporate seals & overlap stamps, apply recipient-specific watermarks, compare two PDFs, and compress under 2MB for public portals.'
+        : 'Xử lý hồ sơ mật, hợp đồng giá trị cao ngay trên bộ nhớ trình duyệt mà không cần đẩy file lên server bên thứ ba. Hỗ trợ điền trực tiếp PDF Form, đóng mộc tròn 3.6cm & giáp lai, đóng Watermark định danh người nhận, ký tay, so sánh 2 bản PDF và nén dưới 2MB nộp Cổng Dịch vụ công.',
+      icon: Stamp,
+      image: tplProfileImg,
+      imageCaption: isEn
+        ? 'Zero server upload for local PDF tools: fill, stamp, merge, split, compare, and compress.'
+        : 'An toàn tuyệt đối tại trình duyệt: điền form, đóng mộc đỏ, gộp/tách trang và nén nộp DVC.',
+      metrics: [
+        { label: isEn ? 'Server upload' : 'Tải file mật lên mạng', value: '0% (Tại máy)' },
+        { label: isEn ? 'Seal standard' : 'Mộc đỏ & Giáp lai', value: '3.6cm chuẩn VN' },
+        { label: isEn ? 'Portal compress' : 'Nén nộp Cổng DVC', value: '< 2 MB' },
+      ],
+      features: [
+        {
+          title: isEn ? 'Direct PDF Form Filling & Handwritten Signing' : 'Điền trực tiếp Form PDF & Ký tay mượt mà',
+          detail: isEn
+            ? 'Click any field on scanned or fillable PDFs to type Vietnamese Unicode text and place vector signatures.'
+            : 'Gõ tiếng Việt Unicode trực tiếp lên biểu mẫu PDF, chèn chữ ký tay vẽ mượt hoặc ảnh chữ ký tách nền.',
+        },
+        {
+          title: isEn ? '3.6cm Red Seal & Overlapping Page Stamp' : 'Mộc tròn đỏ 3.6cm & Đóng dấu giáp lai',
+          detail: isEn
+            ? 'Generates compliant Vietnamese corporate red seals and applies consistent margin overlap stamps across multi-page contracts.'
+            : 'Tạo mộc đỏ chuẩn kích thước 3.6cm và tự chia đều dấu giáp lai mép trang cho hợp đồng nhiều tờ.',
+        },
+        {
+          title: isEn ? 'Anti-Leak Recipient Watermark' : 'Watermark chống rò rỉ theo từng người nhận',
+          detail: isEn
+            ? 'Stamp dynamic recipient name, email, and timestamp diagonally across every page before sending.'
+            : 'Đóng chìm tên đối tác, email và ngày gửi lên toàn bộ trang PDF để truy vết nếu tài liệu bị lộ.',
+        },
+        {
+          title: isEn ? 'Merge, Split, Reorder, Compare & Compress' : 'Gộp, Tách, So sánh 2 bản PDF & Nén <2MB',
+          detail: isEn
+            ? 'Rearrange pages visually, inspect changes between two revisions, and shrink heavy scans for instant submission.'
+            : 'Kéo thả đảo trang trực quan, so sánh đối chiếu 2 phiên bản PDF và nén file scan nặng xuống dưới 2MB.',
+        },
+      ],
+      ctaLabel: isEn ? 'Launch Local VinaPDF' : 'Mở VinaPDF Pro tại máy',
+    },
+    flow: {
+      id: 'flow',
+      shortName: 'VinaFlow',
+      eyebrow: isEn ? '06 · E-APPROVAL & CRYPTOGRAPHIC VERIFICATION' : '06 · TRÌNH KÝ ĐA CẤP & NIÊM PHONG SHA-256',
+      title: isEn
+        ? '4-stage digital approval workflow with SHA-256 integrity seal & anti-counterfeit QR'
+        : 'Quy trình trình ký 4 bước kèm niêm phong SHA-256 thật & tem QR chống giả mạo',
+      summary: isEn
+        ? 'Eliminate printing and chasing paper signatures. Route documents across Drafter, Reviewer, Approver, and Archivist with complete audit logs, real SHA-256 cryptographic hashes, and verifiable QR stamps.'
+        : 'Chấm dứt cảnh in giấy chạy xin chữ ký giữa các phòng ban. Điều phối luồng trình ký 4 cấp Soạn thảo → Kiểm duyệt → Phê duyệt → Lưu trữ kèm nhật ký minh bạch, niêm phong mã băm SHA-256 thật và đóng tem QR kiểm tra tính nguyên vẹn bằng điện thoại.',
+      icon: Workflow,
+      image: skylineImg,
+      imageCaption: isEn
+        ? 'Every approved record receives a tamper-evident SHA-256 hash and scannable QR stamp.'
+        : 'Mỗi văn bản duyệt xong được cấp mã băm SHA-256 chống sửa đổi và tem QR tra cứu tức thì.',
+      metrics: [
+        { label: isEn ? 'Approval stages' : 'Luồng trình ký', value: '4 bước chuẩn' },
+        { label: isEn ? 'Tamper proof' : 'Niêm phong điện tử', value: 'SHA-256 thật' },
+        { label: isEn ? 'Verification' : 'Kiểm chứng bản in', value: 'Tem QR tức thì' },
+      ],
+      features: [
+        {
+          title: isEn ? 'Structured 4-Step Routing' : 'Luồng duyệt 4 bước rõ trách nhiệm',
+          detail: isEn
+            ? 'Tracks who drafted, reviewed, requested edits, or gave final sign-off with exact timestamps.'
+            : 'Ghi nhận chi tiết ai soạn, ai kiểm tra, ai yêu cầu chỉnh sửa và thời điểm lãnh đạo ký duyệt cuối.',
+        },
+        {
+          title: isEn ? 'Real SHA-256 Cryptographic Seal' : 'Niêm phong hàm băm SHA-256 thực tế',
+          detail: isEn
+            ? 'Generates a deterministic digest of the approved content so any unauthorized edit is immediately detectable.'
+            : 'Sinh mã băm SHA-256 trực tiếp từ nội dung đã duyệt; chỉ cần sửa 1 dấu chấm là phát hiện sai lệch ngay.',
+        },
+        {
+          title: isEn ? 'Anti-Counterfeit QR Stamp on Exports' : 'Tem QR chống giả mạo trên bản xuất',
+          detail: isEn
+            ? 'Recipients scan the printed QR code to verify document status, signer identity, and approval date.'
+            : 'Đối tác quét mã QR trên bản in hoặc file PDF để kiểm chứng văn bản chính chủ và ngày ban hành.',
+        },
+        {
+          title: isEn ? 'Direct Integration with VinaDoc & VinaChat' : 'Gắn liền với VinaDoc & VinaChat',
+          detail: isEn
+            ? 'Send approval cards straight into team conversations so managers can review and approve in seconds.'
+            : 'Đẩy thẳng thẻ tài liệu trình ký sang VinaChat để quản lý mở xem và bấm phê duyệt ngay trên điện thoại.',
+        },
+      ],
+      templateId: 'ws_word_sla_contract',
+      ctaLabel: isEn ? 'Try Approval Workflow' : 'Thử quy trình Trình ký VinaFlow',
+    },
+    hub: {
+      id: 'hub',
+      shortName: 'VinaHub',
+      eyebrow: isEn ? '07 · PROJECT HUB & LIVE DATA SYNC' : '07 · HỒ SƠ DỰ ÁN & ĐỒNG BỘ SỐ LIỆU SỐNG',
+      title: isEn
+        ? 'Unify project docs, spreadsheets & slides with 1-click Live Sync across every file'
+        : 'Gom toàn bộ hồ sơ dự án về một chỗ & Đồng bộ số liệu sống 1-chạm giữa 3 ứng dụng',
+      summary: isEn
+        ? 'Stop hunting through scattered folders and outdated versions. Group every Word contract, Excel budget, Slide deck, and PDF appendix by project, and sync live KPIs from VinaSheet directly into VinaDoc and VinaSlide with one click.'
+        : 'Không còn cảnh tìm file rải rác hay nhầm phiên bản cũ-mới. VinaHub gom toàn bộ Hợp đồng (VinaDoc), Dự toán (VinaSheet), Slide báo cáo (VinaSlide) và Phụ lục PDF theo từng Dự án, đồng thời đồng bộ số liệu sống từ bảng tính sang văn bản & slide chỉ với 1 cú bấm.',
+      icon: FolderKanban,
+      image: tplTechRoadmapImg,
+      imageCaption: isEn
+        ? 'One source of truth: update numbers once in VinaSheet and refresh reports everywhere.'
+        : 'Một nguồn số liệu duy nhất: sửa 1 lần ở VinaSheet, toàn bộ báo cáo và slide tự cập nhật.',
+      metrics: [
+        { label: isEn ? 'Cross-app sync' : 'Đồng bộ liên ứng dụng', value: 'Sheet → Doc & Slide' },
+        { label: isEn ? 'Project dossier' : 'Quản lý hồ sơ', value: 'Tập trung 1 nơi' },
+        { label: isEn ? 'Version errors' : 'Giảm sai lệch số liệu', value: 'Về 0' },
+      ],
+      features: [
+        {
+          title: isEn ? 'Centralized Project Dossiers' : 'Hồ sơ Dự án gom đủ mọi loại tệp',
+          detail: isEn
+            ? 'Organize contracts, budgets, meeting minutes, and decks under a single project timeline.'
+            : 'Quản lý hợp đồng, bảng tính chi phí, biên bản họp và slide trình bày chung một không gian theo dự án.',
+        },
+        {
+          title: isEn ? '1-Click Live Metric Synchronization' : 'Đồng bộ số liệu sống 1-chạm (Live Sync)',
+          detail: isEn
+            ? 'Update a revenue or cost cell in VinaSheet and push the exact figure to all linked paragraphs and slide KPIs.'
+            : 'Thay đổi doanh thu hoặc chi phí ở VinaSheet, bấm đồng bộ để mọi đoạn văn báo cáo và thẻ KPI trên slide cập nhật tức thì.',
+        },
+        {
+          title: isEn ? 'Deadline & Owner Visibility' : 'Theo dõi đầu việc & tiến độ rõ ràng',
+          detail: isEn
+            ? 'Track pending approvals, assigned owners, and upcoming milestones without leaving the office suite.'
+            : 'Nhìn rõ tài liệu nào đang chờ duyệt, ai phụ trách và hạn hoàn thành ngay tại màn hình dự án.',
+        },
+        {
+          title: isEn ? 'Ready-Made Corporate Templates' : 'Kho biểu mẫu doanh nghiệp có sẵn',
+          detail: isEn
+            ? 'Launch complete project kits including SOP handbooks, SLA agreements, and executive reports.'
+            : 'Khởi tạo nhanh bộ hồ sơ chuẩn gồm Quy trình SOP, Hợp đồng SLA và Báo cáo quản trị.',
+        },
+      ],
+      templateId: 'ws_word_sop_handbook',
+      ctaLabel: isEn ? 'Explore Project Hub' : 'Mở mẫu Hồ sơ Dự án VinaHub',
+    },
+    data: {
+      id: 'data',
+      shortName: 'VinaData',
+      eyebrow: isEn ? '08 · OCR VAT INVOICES & MEETING MINUTES AI' : '08 · QUÉT OCR HÓA ĐƠN VAT & BIÊN BẢN HỌP AI',
+      title: isEn
+        ? 'Batch-scan VAT invoices with duplicate guard & auto-draft Decree 30 meeting minutes'
+        : 'Quét OCR hóa đơn VAT hàng loạt chống trùng số & Soạn Biên bản Họp NĐ 30 tự động',
+      summary: isEn
+        ? 'Save hours of manual bookkeeping and note-taking. Extract vendor tax codes, invoice numbers, VAT rates, and totals straight into VinaSheet while automatically flagging duplicate invoices, or convert meeting transcripts into structured Decree 30 minutes with action items.'
+        : 'Giải phóng kế toán và thư ký khỏi thao tác nhập tay lặp lại: quét OCR hàng loạt hóa đơn VAT tách mã số thuế, ký hiệu, tiền thuế và tự cảnh báo hóa đơn bị nhập trùng trước khi đẩy sang VinaSheet; kèm Trợ lý Biên bản Họp chuẩn NĐ 30 tự bóc tách đầu việc và hạn chót.',
+      icon: ScanLine,
+      image: tplFinanceDeskImg,
+      imageCaption: isEn
+        ? 'Structured VAT table output with duplicate-invoice detection ready for accounting.'
+        : 'Bảng kê hóa đơn VAT tự động bóc tách, cảnh báo trùng mã và xuất thẳng ra VinaSheet.',
+      metrics: [
+        { label: isEn ? 'Duplicate guard' : 'Chống nhập trùng VAT', value: 'Tự động 100%' },
+        { label: isEn ? 'Minutes standard' : 'Biên bản họp AI', value: 'Chuẩn NĐ 30' },
+        { label: isEn ? 'Direct handoff' : 'Đẩy dữ liệu thẳng', value: 'VinaSheet · VinaDoc' },
+      ],
+      features: [
+        {
+          title: isEn ? 'Batch VAT Invoice OCR Extraction' : 'Quét OCR hóa đơn VAT nhiều tờ cùng lúc',
+          detail: isEn
+            ? 'Reads seller tax ID, invoice series, date, pre-tax subtotal, VAT percentage, and grand total accurately.'
+            : 'Tự đọc Mã số thuế người bán, ký hiệu hóa đơn, ngày lập, tiền hàng, thuế suất VAT và tổng thanh toán.',
+        },
+        {
+          title: isEn ? 'Smart Duplicate Invoice Detection' : 'Phát hiện hóa đơn trùng lặp tức thì',
+          detail: isEn
+            ? 'Prevents double-reimbursement by checking invoice number + tax code combinations automatically.'
+            : 'Tự động đối chiếu cặp Mã số thuế + Số hóa đơn để chặn chi trùng trước khi hạch toán.',
+        },
+        {
+          title: isEn ? 'Decree 30 Meeting Minutes Assistant' : 'Trợ lý Biên bản Họp chuẩn Nghị định 30',
+          detail: isEn
+            ? 'Turns rough meeting notes or voice transcripts into formal minutes with decisions, owners, and deadlines.'
+            : 'Chuyển ghi chép nhanh hoặc nội dung cuộc họp thành Biên bản chuẩn hành chính có bảng giao việc rõ ràng.',
+        },
+        {
+          title: isEn ? 'One-Click Export to VinaSheet & VinaDoc' : 'Xuất thẳng sang VinaSheet & VinaDoc',
+          detail: isEn
+            ? 'No messy CSV cleanup—send clean tables to spreadsheets or formatted minutes to Word immediately.'
+            : 'Bấm 1 nút để đổ toàn bộ bảng kê sang VinaSheet hoặc mở biên bản hoàn chỉnh bên VinaDoc để trình ký.',
+        },
+      ],
+      templateId: 'ws_word_bilingual_commercial_contract',
+      ctaLabel: isEn ? 'Try VinaData Tools' : 'Dùng thử VinaData OCR & Họp',
+    },
+    drive: {
+      id: 'drive',
+      shortName: 'VinaDrive & 65+ Tools',
+      eyebrow: isEn ? '09 · PRIVATE CLOUD DRIVE & 65+ FREE UTILITIES' : '09 · Ổ ĐĨA ĐÁM MÂY VINADRIVE & 65+ TIỆN ÍCH 0Đ',
+      title: isEn
+        ? 'Private per-account Cloud Drive, Google Backup & 65+ everyday Vietnamese office tools'
+        : 'Ổ đĩa đám mây riêng tư, Sao lưu Google cá nhân & Kho 65+ tiện ích văn phòng miễn phí',
+      summary: isEn
+        ? 'Store and organize files securely in VinaDrive with PIN-protected share links, back up your entire workspace to your personal account anytime, and access 65+ built-in utilities: VietQR invoice generator, live Vietcombank exchange rates, PIT/SI/Loan calculators, and format converters.'
+        : 'Lưu trữ tài liệu gọn gàng trên VinaDrive có chia sẻ mã PIN an toàn, sao lưu toàn bộ dữ liệu theo tài khoản Google cá nhân, đi kèm hơn 65 tiện ích dùng hàng ngày hoàn toàn 0đ: tạo mã chuyển khoản VietQR, xem tỷ giá Vietcombank trực tiếp, tính thuế TNCN – BHXH – lãi vay và chuyển đổi định dạng.',
+      icon: Cloud,
+      image: salesMobileImg,
+      imageCaption: isEn
+        ? 'Desktop & mobile PWA ready: access VinaDrive, backups, and 65+ Vietnamese office utilities anywhere.'
+        : 'Cài đặt như ứng dụng di động PWA: mở VinaDrive, sao lưu và 65+ tiện ích mọi lúc mọi nơi.',
+      metrics: [
+        { label: isEn ? 'Built-in utilities' : 'Kho tiện ích văn phòng', value: '65+ công cụ 0đ' },
+        { label: isEn ? 'Cloud sharing' : 'Chia sẻ VinaDrive', value: 'Mã PIN bảo vệ' },
+        { label: isEn ? 'Offline PWA' : 'Cài đặt App', value: 'PC · iOS · Android' },
+      ],
+      features: [
+        {
+          title: isEn ? 'VinaDrive with Folder & PIN Sharing' : 'VinaDrive phân thư mục & Chia sẻ mã PIN',
+          detail: isEn
+            ? 'Organize files by department, star important records, and protect external links with custom PIN codes.'
+            : 'Phân loại theo thư mục, gắn sao hồ sơ quan trọng, thùng rác khôi phục và đặt mã PIN khi gửi đối tác.',
+        },
+        {
+          title: isEn ? 'Personal Google Account Backup & JSON Export' : 'Sao lưu theo tài khoản Google & Xuất dữ liệu',
+          detail: isEn
+            ? 'Sync documents across devices automatically and download full portable backups whenever you want.'
+            : 'Đồng bộ xuyên suốt máy tính – điện thoại theo tài khoản Google và chủ động tải bản sao lưu bất cứ lúc nào.',
+        },
+        {
+          title: isEn ? 'VietQR Payment, Retail Invoices & Live VCB Rates' : 'Tạo VietQR, Hóa đơn bán lẻ & Tỷ giá VCB live',
+          detail: isEn
+            ? 'Generate scannable bank transfer VietQR codes, print clean receipts, and convert currencies using live bank rates.'
+            : 'Tạo mã QR chuyển khoản chuẩn Napas 247, in phiếu thu/hóa đơn nhanh và quy đổi tỷ giá ngân hàng trực tiếp.',
+        },
+        {
+          title: isEn ? 'PIT, Social Insurance & Loan Calculators' : 'Tính thuế TNCN, BHXH, Lãi vay & Đọc số tiền',
+          detail: isEn
+            ? 'Up-to-date Vietnamese payroll Gross-to-Net, social insurance, bank loan schedules, and lunar-solar calendar tools.'
+            : 'Tính lương Gross-Net chuẩn quy định mới nhất, bảng trả góp ngân hàng, đổi ngày âm dương và xử lý ảnh/QR.',
+        },
+      ],
+      ctaLabel: isEn ? 'Explore VinaDrive & 65+ Tools' : 'Khám phá VinaDrive & 65+ Tiện ích',
+    },
+  };
+
+  const moduleList: ModuleTabId[] = [
+    'doc',
+    'sheet',
+    'slide',
+    'social',
+    'pdf',
+    'flow',
+    'hub',
+    'data',
+    'drive',
+  ];
+
+  const currentModule = modulesData[activeModule];
+
+  // Comparison table rows
+  const comparisonRows = useMemo(
     () => [
       {
-        id: 'doc' as const,
-        icon: FileText,
-        shortLabel: 'VinaDoc',
-        label: isEn ? 'VinaDoc · Decree 30' : 'VinaDoc · NĐ 30',
-        headline: isEn
-          ? 'Full-page A4 editor with Legal Risk Radar, Smart Fields, Bilingual Redline & Studio Voice'
-          : 'Soạn thảo A4 chuẩn Nghị định 30 tích hợp Radar Pháp lý, Trường thông minh & Giọng đọc Studio',
-        description: isEn
-          ? 'Every page prints exactly as designed with per-page footers, 1-click Decree 30 Auto-Fix, instant Vietnamese legal clause audit, auto bilingual amount-in-words, customizable Studio AI Read Aloud voices, and live Voice Dictation.'
-          : 'Mỗi trang A4 hiển thị và in ra chuẩn từng milimet kèm Footer đánh số trang, tự chuẩn hóa Nghị định 30/2020 chỉ 1 chạm, quét rủi ro điều khoản hợp đồng, tự đọc tiền bằng chữ song ngữ Việt-Anh, Đọc to tùy biến giọng Studio và Nói viết chữ.',
-        bullets: isEn
-          ? [
-              'Legal Risk Radar & Side-by-Side Redline Diff with 1-click clause merge',
-              'Smart Fields auto-converting numeric totals into Vietnamese & English words',
-              'Customizable Studio AI Read Aloud voices + live Voice-to-Text dictation',
-            ]
-          : [
-              'Radar Rà soát Rủi ro Pháp lý, Kho Điều khoản chuẩn & So sánh Redline 2 cột',
-              'Trường thông minh tự động đổi tiền số sang tiền bằng chữ song ngữ Việt – Anh',
-              'Đọc to tùy biến giọng Nam/Nữ Studio AI, tải Audio & Nói viết chữ trực tiếp',
-            ],
-        templateId: 'ws_word_decree30_dispatch',
-        ctaLabel: isEn ? 'Open Decree 30 Template' : 'Mở thử Tờ trình Chuẩn NĐ 30',
-        image: tplProfileImg,
-        meta: isEn ? 'DOCX · Full A4 PDF · Legal Radar · Studio Voice' : 'DOCX · Chuẩn A4 PDF · Radar Pháp lý · Giọng Studio',
+        criterion: isEn
+          ? 'Decree 30/2020 VN document formatting & Legal Radar'
+          : 'Soạn thảo chuẩn Nghị định 30/2020 & Radar Pháp lý',
+        vina: isEn ? 'Built-in 1-click' : 'Tích hợp sẵn 1 chạm',
+        traditional: isEn ? 'Manual setup' : 'Chỉnh tay từng lề',
+        fragmented: isEn ? 'Not supported' : 'Không hỗ trợ',
       },
       {
-        id: 'sheet' as const,
-        icon: FileSpreadsheet,
-        shortLabel: 'VinaSheet',
-        label: isEn ? 'VinaSheet · Finance' : 'VinaSheet · Bảng tính',
-        headline: isEn
-          ? '3-Scenario Modeling, Goal Seek Solver, Formula Anomaly Audit & Vietnamese Data Cleaning'
-          : 'Phân tích 3 Kịch bản, Goal Seek, Kiểm toán Lỗi công thức & Làm sạch Dữ liệu Việt Nam',
-        description: isEn
-          ? 'Built-in =THUETNCN(), =DOCSO(), =XLOOKUP(), 3-scenario financial comparison (-15% / Base / +20%), numerical Goal Seek solver, outlier & formula error audit with 1-click IFERROR wrap, and multi-sheet consolidation.'
-          : 'Tích hợp sẵn hàm =THUETNCN(), =DOCSO(), =XLOOKUP(), mô phỏng 3 kịch bản tài chính, giải ngược mục tiêu Goal Seek, kiểm toán phát hiện lỗi #REF!/#DIV/0! và số ngoại lai, chuẩn hóa tên/SĐT/ngày Việt Nam cùng gộp đa Sheet 1 chạm.',
-        bullets: isEn
-          ? [
-              '3-Scenario Manager & numerical Goal Seek solver for revenue/break-even targets',
-              'Formula & Statistical Outlier Audit with 1-click IFERROR protection',
-              'VN Data Cleaning Studio (Title Case, split names, phone & dd/mm/yyyy) + Multi-Sheet merge',
-            ]
-          : [
-              'Quản lý 3 Kịch bản (-15% / Cơ sở / +20%) & giải ngược mục tiêu Goal Seek',
-              'Kiểm toán công thức, phát hiện dữ liệu trùng/ngoại lai & bọc IFERROR 1 chạm',
-              'Chuẩn hóa Họ tên, SĐT, ngày dd/mm/yyyy Việt Nam & Gộp dữ liệu đa Sheet',
-            ],
-        templateId: 'ws_excel_project_roi',
-        ctaLabel: isEn ? 'Open Project ROI Sheet' : 'Mở thử Bảng tính ROI Dự án',
-        image: tplFinanceDeskImg,
-        meta: isEn ? 'XLSX · Goal Seek · Anomaly Audit · KPI Dashboard' : 'XLSX · Goal Seek · Kiểm toán lỗi · KPI Dashboard',
+        criterion: isEn
+          ? 'Vietnamese Excel formulas (=THUETNCN, =DOCSO) & AI Forecast'
+          : 'Hàm bảng tính VN (=THUETNCN, =DOCSO) & Dự báo AI',
+        vina: isEn ? 'Native + 3 scenarios' : 'Có sẵn + 3 kịch bản',
+        traditional: isEn ? 'Complex macros needed' : 'Phải viết hàm/VBA dài',
+        fragmented: isEn ? 'Basic tables only' : 'Chỉ có bảng cơ bản',
       },
       {
-        id: 'slide' as const,
-        icon: Presentation,
-        shortLabel: 'VinaSlide',
-        label: isEn ? 'VinaSlide · Studio' : 'VinaSlide · Trình chiếu',
-        headline: isEn
-          ? '1-Click Agency Auto-Layout Designer & Full-Screen Presenter Studio with Laser & Drawing Pen'
-          : 'Tự dàn trang Slide chuẩn Agency 1-Chạm & Phòng Diễn giả kèm Tia Laser, Bút vẽ trực tiếp',
-        description: isEn
-          ? 'Transform plain notes or any VinaDoc straight into visual Timeline, SWOT, Funnel, 2-Column Compare, or 3-Card KPI slides. Present full-screen with a virtual laser pointer, live annotation pen, countdown timer, and auto-generated talking scripts.'
-          : 'Biến ghi chú hoặc tệp VinaDoc thành bố cục Timeline, SWOT, Phễu bán hàng, So sánh 2 cột hay 3 thẻ KPI chỉ 1 chạm. Chế độ Diễn giả toàn màn hình tích hợp Tia Laser ảo, Bút vẽ ghi chú trực tiếp, đồng hồ đếm ngược và kịch bản lời thoại tự động.',
-        bullets: isEn
-          ? [
-              'Agency Auto-Layout: Timeline, SWOT, Funnel, Compare & KPI cards in 1 click',
-              'Presenter Studio: Virtual Laser Pointer, Live Drawing Pen & Countdown Timer',
-              'Slide Master Brand Kit, A4 Handout PDF (2/4/6 per page) & native .PPTX export',
-            ]
-          : [
-              'Tự dàn trang chuẩn Agency (Timeline, SWOT, Phễu, So sánh, KPI) từ nội dung thô',
-              'Phòng Diễn giả Studio: Tia Laser đỏ, Bút vẽ lên slide, Đồng hồ & Kịch bản nói',
-              'Slide Master đồng bộ thương hiệu, xuất Handout PDF A4 & tệp chuẩn .PPTX',
-            ],
-        templateId: 'ws_ppt_investor_pitch_pro',
-        ctaLabel: isEn ? 'Launch Pitch Deck Studio' : 'Mở thử Bộ Slide Thuyết trình',
-        image: tplStrategyImg,
-        meta: isEn ? 'PPTX · Auto-Layout · Presenter Laser · Handout A4' : 'PPTX · Auto-Layout · Diễn giả Laser · Handout A4',
+        criterion: isEn
+          ? 'Presenter Studio (Laser, Record, AI Coach, QR Q&A, Remote)'
+          : 'Trình chiếu Studio (Laser, Ghi hình, AI Coach, QR Q&A, Remote)',
+        vina: isEn ? 'All-in-one included' : 'Đủ trọn bộ trong app',
+        traditional: isEn ? 'No QR Q&A / no remote' : 'Thiếu QR Q&A & Remote',
+        fragmented: isEn ? 'Need 3 extra apps' : 'Phải mua thêm 3 app',
       },
       {
-        id: 'pdf' as const,
-        icon: FileCheck2,
-        shortLabel: 'VinaPDF',
-        label: isEn ? 'VinaPDF · Local Lab' : 'VinaPDF · Ký & Form',
-        headline: isEn
-          ? 'Interactive PDF Form Filler, Anti-Leak Watermarks, Red Stamps & Public Portal <2MB Optimizer'
-          : 'Điền Form PDF trực tiếp, Đóng dấu Chống rò rỉ, Mộc đỏ & Nén chuẩn Cổng Dịch vụ công <2MB',
-        description: isEn
-          ? '100% browser-local PDF subsystem so confidential files never leave your machine. Drop Text/Checkbox/Date fields onto scanned PDFs with 1-click company auto-fill, stamp anti-leak recipient watermarks, sign by hand, diff 2 versions, and compress for Vietnamese e-Government portals.'
-          : 'Phân hệ VinaPDF chạy 100% tại trình duyệt — tệp mật không bao giờ tải lên máy chủ ngoài. Click điền trực tiếp Text/Checkbox/Ngày lên biểu mẫu PDF từ hồ sơ công ty, đóng dấu chống rò rỉ theo tên người nhận, ký tay, mộc đỏ giáp lai và nén gọn <2MB nộp Cổng DVC.',
-        bullets: isEn
-          ? [
-              'Interactive PDF Form Filler + 1-click Company Profile quick-fill baked into PDF',
-              'Anti-Leak Recipient Watermark, Handwritten Sign, Circular Red Stamp & Redaction',
-              'Public Portal Size Optimizer (<2MB / <5MB) + Visual PDF Diff & Merge/Split',
-            ]
-          : [
-              'Điền biểu mẫu PDF trực tiếp (Text/Tick/Ngày) tự nạp từ Hồ sơ Công ty',
-              'Watermark chống rò rỉ theo người nhận, Ký tay, Mộc đỏ 3.6cm & Che mật',
-              'Tối ưu dung lượng <2MB / <5MB nộp Dịch vụ công + So sánh 2 bản PDF',
-            ],
-        templateId: 'ws_word_bilingual_commercial_contract',
-        ctaLabel: isEn ? 'Open Contract & VinaPDF' : 'Mở thử Hợp đồng & VinaPDF',
-        image: salesTeamImg,
-        meta: isEn ? '100% Local Privacy · Form Filler · Portal <2MB' : '100% Bảo mật tại máy · Điền Form · Nén <2MB',
+        criterion: isEn
+          ? 'Local-first PDF (Form Fill, 3.6cm Red Seal, Watermark, <2MB)'
+          : 'VinaPDF 100% tại máy (Điền form, Mộc đỏ 3.6cm, Nén <2MB)',
+        vina: isEn ? '100% local · Zero upload' : '100% tại máy · Bảo mật',
+        traditional: isEn ? 'Paid add-on required' : 'Phải mua thêm bản PDF',
+        fragmented: isEn ? 'Uploads files to web' : 'Đẩy file lên server lạ',
       },
       {
-        id: 'flow' as const,
-        icon: Workflow,
-        shortLabel: 'VinaFlow',
-        label: isEn ? 'VinaFlow · Approval' : 'VinaFlow · Trình ký',
-        headline: isEn
-          ? 'Multi-Level Approval Dossier Room with SHA-256 Tamper-Proof Digest & Printable QR Verification Seal'
-          : 'Phòng Trình ký Đa cấp với Mã băm SHA-256 Chống sửa đổi & Tem QR Xác thực Hồ sơ',
-        description: isEn
-          ? 'Bundle VinaDoc, VinaSheet, and VinaSlide files into one approval dossier routed across Draft → Manager → Finance/Legal → Director. Compute a real cryptographic SHA-256 hash, detect any post-approval edits, print an A4 cover sheet, or stamp the QR seal right into your document.'
-          : 'Gom trọn bộ Tờ trình, Bảng dự toán và Slide vào một hồ sơ trình ký 4 cấp (Soạn thảo → Trưởng phòng → Kế toán/Pháp chế → Giám đốc). Niêm phong toàn vẹn bằng mã băm SHA-256 thật, phát hiện ngay nếu nội dung bị chỉnh sửa và đóng tem QR trực tiếp lên văn bản.',
-        bullets: isEn
-          ? [
-              '4-stage internal approval workflow with immutable audit trail & return notes',
-              'Real browser SHA-256 integrity verification flagging any tampered content',
-              'Auto-generated QR verification seal printable as A4 cover or stamped into VinaDoc',
-            ]
-          : [
-              'Luồng duyệt 4 cấp rõ trách nhiệm kèm lịch sử kiểm toán không thể xóa sửa',
-              'Kiểm tra toàn vẹn mã băm SHA-256 thật — cảnh báo tức thì nếu hồ sơ bị sửa đổi',
-              'Sinh tem QR xác thực in Phiếu trình ký A4 hoặc đóng thẳng vào cuối VinaDoc',
-            ],
-        templateId: 'ws_word_decree30_dispatch',
-        ctaLabel: isEn ? 'Try Approval Workflow' : 'Mở thử Phòng Trình ký VinaFlow',
-        image: heroBoardroomImg,
-        meta: isEn ? 'SHA-256 Integrity · QR Seal · Multi-Level Audit' : 'Toàn vẹn SHA-256 · Tem QR · Duyệt đa cấp',
+        criterion: isEn
+          ? 'Internal Social (VinaBook), Archive Vault, 1-1 Chat & Video Call'
+          : 'Mạng nội bộ VinaBook, Kho lưu trữ, VinaChat & Gọi Video',
+        vina: isEn ? 'Unified in same suite' : 'Tích hợp ngay cùng chỗ',
+        traditional: isEn ? 'Separate costly license' : 'Mua riêng gói chat đắt',
+        fragmented: isEn ? 'Scattered across Zalo/FB' : 'Trôi file trên app ngoài',
       },
       {
-        id: 'hub' as const,
-        icon: FolderKanban,
-        shortLabel: 'VinaHub',
-        label: isEn ? 'VinaHub · Live Sync' : 'VinaHub · Sync sống',
-        headline: isEn
-          ? 'Project & Client Dossiers with 1-Click Cross-App Live Sync from VinaSheet to VinaDoc & VinaSlide'
-          : 'Hồ sơ Dự án Tập trung & Đồng bộ Số liệu Sống từ VinaSheet sang VinaDoc và VinaSlide',
-        description: isEn
-          ? 'Never manually copy-paste numbers across reports and pitch decks again. Link any VinaSheet formula cell to your VinaDoc contract or VinaSlide KPI cards — whenever spreadsheet numbers update, click Sync once to refresh every linked document simultaneously.'
-          : 'Chấm dứt cảnh sửa số ở bảng tính rồi quên sửa trong báo cáo và slide. Gắn liên kết sống từ bất kỳ ô công thức VinaSheet nào vào văn bản VinaDoc hoặc thẻ KPI trên VinaSlide — cập nhật 1 lần, đồng bộ toàn bộ hồ sơ dự án chỉ trong 1 giây.',
-        bullets: isEn
-          ? [
-              'Live Cross-App Sync: VinaSheet formula cells update VinaDoc & VinaSlide in 1 click',
-              'Unified Project & Client Dossier rooms grouping docs, sheets, decks & progress',
-              'Zero copy-paste discrepancies across quarterly board reports and client quotes',
-            ]
-          : [
-              'Sync sống liên phân hệ: 1 ô VinaSheet tự cập nhật sang VinaDoc & VinaSlide',
-              'Gom toàn bộ tài liệu, bảng tính, slide theo từng Dự án / Khách hàng kèm tiến độ',
-              'Loại bỏ 100% sai lệch số liệu giữa bảng tính tài chính và báo cáo trình Ban Giám đốc',
-            ],
-        templateId: 'ws_excel_project_roi',
-        ctaLabel: isEn ? 'Explore Live Sync Workspace' : 'Trải nghiệm VinaHub Sync sống',
-        image: tplFinanceDeskImg,
-        meta: isEn ? 'Cross-App Sync · Project Dossiers · Zero Drift' : 'Sync sống liên ứng dụng · Hồ sơ Dự án',
+        criterion: isEn
+          ? 'Live Data Sync (VinaSheet → VinaDoc & VinaSlide)'
+          : 'Đồng bộ số liệu sống 1-chạm (Sheet → Doc & Slide)',
+        vina: isEn ? '1-click live refresh' : 'Cập nhật đồng loạt 1 chạm',
+        traditional: isEn ? 'Broken links / copy-paste' : 'Copy-paste dễ lệch số',
+        fragmented: isEn ? 'Impossible across apps' : 'Không thể đồng bộ',
       },
       {
-        id: 'data' as const,
-        icon: ScanLine,
-        shortLabel: 'VinaData',
-        label: isEn ? 'VinaData · OCR & Meet' : 'VinaData · Quét HĐ',
-        headline: isEn
-          ? 'Batch VAT Invoice OCR to VinaSheet Ledger & Smart Meeting Minutes with Auto Action-Item Extraction'
-          : 'Quét OCR Hóa đơn VAT vào Bảng kê VinaSheet & Trợ lý Biên bản Họp tự tách Đầu việc',
-        description: isEn
-          ? 'Upload photos or PDFs of Vietnamese VAT invoices and receipts — VinaData extracts supplier, Tax ID, invoice number, VAT, and totals, flags duplicate invoices, and exports a live =SUM() ledger to VinaSheet. Plus turn meeting voice/notes into Decree 30 minutes and an action tracker.'
-          : 'Tải lên ảnh chụp hoặc PDF hóa đơn VAT, biên lai chi phí — VinaData tự bóc tách NCC, MST, số hóa đơn, VAT, cảnh báo trùng hóa đơn và xuất bảng kê có sẵn hàm =SUM() sang VinaSheet. Chuyển ngay ghi âm/ghi chú họp thành Biên bản chuẩn NĐ 30 và bảng giao việc.',
-        bullets: isEn
-          ? [
-              'Multi-file Image/PDF VAT Invoice OCR with duplicate invoice number detection',
-              '1-click export to structured VinaSheet VAT ledger with live =ROUND & =SUM formulas',
-              'Smart Meeting Minutes: voice/notes → Decree 30 VinaDoc + Action Items VinaSheet',
-            ]
-          : [
-              'Quét OCR nhiều hóa đơn/biên lai (ảnh & PDF) tự phát hiện trùng số hóa đơn',
-              '1 chạm xuất Bảng kê Thuế VAT sang VinaSheet đầy đủ công thức =ROUND / =SUM',
-              'Trợ lý Biên bản Họp: giọng nói/ghi chú → Biên bản NĐ 30 + Bảng giao việc VinaSheet',
-            ],
-        templateId: 'ws_word_decree30_dispatch',
-        ctaLabel: isEn ? 'Try Smart Intake & OCR' : 'Thử Quét Hóa đơn & Biên bản Họp',
-        image: tplProfileImg,
-        meta: isEn ? 'VAT Invoice OCR · Duplicate Alert · Meeting AI' : 'OCR Hóa đơn VAT · Chống trùng · Biên bản Họp',
+        criterion: isEn
+          ? '4-Step Digital Approval + Real SHA-256 & QR Seal'
+          : 'Trình ký 4 bước + Niêm phong SHA-256 & Tem QR chống giả',
+        vina: isEn ? 'Included (VinaFlow)' : 'Có sẵn trong VinaFlow',
+        traditional: isEn ? 'Not included' : 'Không có sẵn',
+        fragmented: isEn ? 'Separate e-sign fee' : 'Tốn phí ký số theo lượt',
+      },
+      {
+        criterion: isEn
+          ? 'Batch VAT Invoice OCR + Duplicate Guard + VietQR & 65+ Tools'
+          : 'OCR Hóa đơn VAT chống trùng + VietQR & 65+ tiện ích 0đ',
+        vina: isEn ? 'Included free' : 'Tích hợp sẵn 0đ',
+        traditional: isEn ? 'Not available' : 'Không hỗ trợ',
+        fragmented: isEn ? 'Multiple paid subscriptions' : 'Thuê nhiều phần mềm lẻ',
+      },
+      {
+        criterion: isEn
+          ? 'Standard Office compatibility (.DOCX / .XLSX / .PPTX / PDF)'
+          : 'Đọc & Xuất chuẩn file quốc tế (.DOCX / .XLSX / .PPTX / PDF)',
+        vina: isEn ? '100% standard files' : '100% chuẩn quốc tế',
+        traditional: isEn ? 'Standard' : 'Chuẩn gốc',
+        fragmented: isEn ? 'Layout breaks often' : 'Thường vỡ định dạng',
+      },
+      {
+        criterion: isEn
+          ? 'Total cost per user / month (with VAT invoice)'
+          : 'Tổng chi phí thực tế / nhân sự / tháng (có xuất VAT)',
+        vina: isEn
+          ? `From ${formatVnd(basicPriceEffective, true)}`
+          : `Từ ${formatVnd(basicPriceEffective, false)} (SV 0đ)`,
+        traditional: isEn ? '280,000 – 450,000 VND' : '280.000 – 450.000 đ',
+        fragmented: isEn ? '540,000+ VND (4-5 tools)' : '540.000+ đ (4-5 app)',
       },
     ],
-    [isEn]
+    [isEn, basicPriceEffective]
   );
 
-  const activeDemo = demoTabs.find((t) => t.id === activeTab) || demoTabs[0];
-
-  const featuredCapabilities = useMemo(
-    () => [
-      {
-        span: 'lg:col-span-2',
-        icon: Workflow,
-        accent: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50',
-        kicker: isEn ? 'VINAFLOW · CRYPTOGRAPHIC APPROVAL' : 'VINAFLOW · TRÌNH KÝ & XÁC THỰC',
-        title: isEn
-          ? 'Multi-Level Approval Dossiers with Real SHA-256 & Printable QR Seal'
-          : 'Trình ký Hồ sơ Đa cấp kèm Mã băm SHA-256 & Tem QR Chống giả mạo',
-        desc: isEn
-          ? 'Route proposals, budgets, and contracts across 4 approval stages, verify document integrity with real browser SHA-256 hashing, print A4 approval cover sheets, and stamp QR seals straight onto your VinaDoc.'
-          : 'Trình duyệt trọn bộ Tờ trình, Bảng giá và Hợp đồng qua 4 cấp phê duyệt, kiểm tra toàn vẹn bằng SHA-256 thật chống sửa lén, in Phiếu trình ký A4 và đóng tem QR xác thực trực tiếp lên văn bản.',
-        meta: isEn ? 'Zero tampered files · Full audit trail' : 'Phát hiện chỉnh sửa tức thì · Nhật ký duyệt minh bạch',
-      },
-      {
-        span: 'lg:col-span-1',
-        icon: FolderKanban,
-        accent: 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50',
-        kicker: isEn ? 'VINAHUB · CROSS-APP SYNC' : 'VINAHUB · ĐỒNG BỘ SỐ LIỆU SỐNG',
-        title: isEn ? 'Live Sync from VinaSheet to VinaDoc & VinaSlide' : 'Đồng bộ Sống VinaSheet → VinaDoc & VinaSlide',
-        desc: isEn
-          ? 'Bind spreadsheet formula cells directly to contract totals and slide KPI cards. Update once in VinaSheet and refresh every report in 1 click.'
-          : 'Gắn ô công thức VinaSheet vào báo cáo VinaDoc và thẻ KPI trên VinaSlide. Sửa 1 lần ở bảng tính, toàn bộ tài liệu dự án tự cập nhật khớp tuyệt đối.',
-        meta: isEn ? 'Eliminates manual copy-paste errors' : 'Xóa bỏ 100% lỗi lệch số liệu khi chốt báo cáo',
-      },
-      {
-        span: 'lg:col-span-1',
-        icon: ScanLine,
-        accent: 'text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50',
-        kicker: isEn ? 'VINADATA · INVOICE OCR & MEETINGS' : 'VINADATA · QUÉT HÓA ĐƠN & HỌP',
-        title: isEn ? 'VAT Invoice OCR & Smart Meeting Minutes' : 'Quét Hóa đơn VAT & Tách Giao việc Sau họp',
-        desc: isEn
-          ? 'Extract receipts/VAT invoices into a formula-ready VinaSheet with duplicate alerts, and turn meeting notes into Decree 30 minutes + an action tracker.'
-          : 'Tự bóc tách ảnh/PDF hóa đơn VAT vào bảng kê có hàm =SUM() kèm cảnh báo trùng, đồng thời tạo Biên bản họp chuẩn NĐ 30 và bảng giao việc.',
-        meta: isEn ? 'Cuts accounting & admin entry by 75%' : 'Giảm 75% thời gian nhập liệu chứng từ & biên bản',
-      },
-      {
-        span: 'lg:col-span-1',
-        icon: QrCode,
-        accent: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50',
-        kicker: isEn ? 'FINANCE & BILLING · 0Đ LOCAL' : 'TÀI CHÍNH & BÁO GIÁ · 0Đ TẠI MÁY',
-        title: isEn ? 'VinaInvoice VietQR & Legal Risk Radar' : 'Hóa đơn VietQR 1-Chạm & Radar Pháp lý',
-        desc: isEn
-          ? 'Auto-convert totals into Vietnamese/English words with scannable VietQR payment codes, and audit Tax IDs, CCCDs, and contract risk clauses before signing.'
-          : 'Tự đọc tiền bằng chữ song ngữ Việt-Anh, gắn mã VietQR điền sẵn số tiền và rà soát rủi ro pháp lý, MST, CCCD trước khi phát hành hợp đồng.',
-        meta: isEn ? 'Ready for Vietnamese accounting standards' : 'Chuẩn mực kế toán & pháp chế doanh nghiệp Việt',
-      },
-      {
-        span: 'lg:col-span-1',
-        icon: Stamp,
-        accent: 'text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50',
-        kicker: isEn ? 'VINAPDF PRO MAX · 100% LOCAL' : 'VINAPDF PRO MAX · 100% TẠI MÁY',
-        title: isEn ? 'PDF Form Filler, Anti-Leak Seal & Portal <2MB' : 'Điền Form PDF, Dấu Chống rò rỉ & Nén <2MB',
-        desc: isEn
-          ? 'Fill PDF forms from your company profile, stamp circular 3.6cm seals & recipient anti-leak watermarks, and compress PDFs under 2MB for public portals.'
-          : 'Điền trực tiếp biểu mẫu PDF từ hồ sơ công ty, đóng mộc tròn giáp lai, gắn Watermark tên người nhận và nén gọn dưới 2MB nộp Cổng Dịch vụ công.',
-        meta: isEn ? 'Confidential files never leave your device' : 'Tệp mật không bao giờ tải lên máy chủ ngoài',
-      },
-    ],
-    [isEn]
-  );
-
+  // Role playbooks
   const rolePlaybooks: Record<
     RoleTabId,
     {
       label: string;
       icon: React.ComponentType<{ className?: string }>;
       title: string;
+      timeSaved: string;
       summary: string;
-      outcomes: string[];
+      bullets: string[];
+      image: string;
       templateId: string;
-      templateLabel: string;
+      cta: string;
     }
   > = {
     hr: {
-      label: isEn ? 'HR & Admin' : 'Hành chính & Nhân sự',
+      label: isEn ? 'Admin & HR' : 'Hành chính & Nhân sự',
       icon: Building2,
       title: isEn
-        ? 'Standardize Decree 30 dispatches, SOP handbooks & PIT payroll in minutes'
-        : 'Chuẩn hóa công văn Nghị định 30, Sổ tay SOP & Bảng chấm công tăng ca',
+        ? 'Standardize Decree 30 dispatches, SOPs & internal company culture'
+        : 'Chuẩn hóa công văn Nghị định 30, quy trình SOP & truyền thông nội bộ',
+      timeSaved: isEn ? 'Save ~12 hrs / week' : 'Tiết kiệm ~12 giờ / tuần',
       summary: isEn
-        ? 'Eliminate manual margin fixes on official decrees, route internal approvals via VinaFlow with QR seals, merge batch labor contracts, and publish searchable internal SOP wikis.'
-        : 'Chấm dứt cảnh căn chỉnh lề Quốc hiệu thủ công, trình ký nội bộ đa cấp qua VinaFlow có tem QR, trộn hàng loạt hợp đồng lao động và xuất bản Sổ tay quy trình nội bộ.',
-      outcomes: isEn
-        ? [
-            '1-click Decree 30/2020 official header, margins & signature blocks',
-            'Automated attendance, OT calculation & PIT (=THUETNCN) payroll sheet',
-            '4-stage VinaFlow approval packets with SHA-256 verification',
-          ]
-        : [
-            'Tự động dàn Quốc hiệu, Tiêu ngữ, số ký hiệu và khối ký chuẩn Nghị định 30',
-            'Bảng chấm công, tính tăng ca (OT) và thuế TNCN tự động 100% công thức sống',
-            'Trình ký điện tử nội bộ 4 cấp VinaFlow kèm kiểm định mã băm SHA-256',
-          ],
-      templateId: 'ws_word_sop_handbook',
-      templateLabel: isEn ? 'Open SOP Handbook Template' : 'Mở mẫu Sổ tay Quy trình SOP',
+        ? 'Issue compliant decisions and announcements in minutes, route approvals via VinaFlow, and post company news or training videos on VinaBook with Archive Vault safety.'
+        : 'Ban hành công văn, quyết định, quy trình SOP đúng chuẩn hành chính chỉ trong vài phút; trình lãnh đạo ký ngay trên VinaFlow và truyền thông nội bộ bằng bài viết, video trên VinaBook.',
+      bullets: [
+        isEn
+          ? 'Auto-formatted Decree 30 dispatches, employment contracts & SOP handbooks.'
+          : 'Tự động căn chuẩn Nghị định 30/2020 cho công văn, hợp đồng lao động & sổ tay SOP.',
+        isEn
+          ? 'Gross-Net payroll & social insurance calculator built right into the suite.'
+          : 'Tính lương Gross-Net, thuế TNCN và bảo hiểm xã hội ngay trong VinaSheet & Tiện ích.',
+        isEn
+          ? 'Company feed, Stories 24h, video announcements & Archive Vault for HR records.'
+          : 'Bảng tin VinaBook, Stories 24h, video đào tạo và Kho lưu trữ bảo toàn bài đăng nội bộ.',
+      ],
+      image: tplExecutiveImg,
+      templateId: 'ws_word_decree30_dispatch',
+      cta: isEn ? 'Open Decree 30 Dispatch' : 'Mở mẫu Công văn NĐ 30',
     },
     finance: {
-      label: isEn ? 'Finance & Sales' : 'Kế toán & Kinh doanh',
+      label: isEn ? 'Accounting & Sales' : 'Kế toán & Kinh doanh',
       icon: Calculator,
       title: isEn
-        ? 'Scan VAT invoices, run 3-scenario ROI models & sync KPIs to slides'
-        : 'Quét hóa đơn VAT, phân tích 3 kịch bản ROI & đồng bộ KPI sang Slide',
+        ? 'Batch-scan VAT invoices, forecast revenue & close deals faster with VietQR'
+        : 'Quét hóa đơn VAT chống trùng, dự báo dòng tiền & chốt đơn nhanh với VietQR',
+      timeSaved: isEn ? 'Save ~16 hrs / week' : 'Tiết kiệm ~16 giờ / tuần',
       summary: isEn
-        ? 'Extract VAT receipts into VinaSheet with VinaData, model -15%/Base/+20% scenarios with Goal Seek, issue VietQR invoices, and live-sync KPIs straight into board decks.'
-        : 'Quét OCR hóa đơn VAT vào sổ VinaSheet bằng VinaData, chạy 3 kịch bản và Goal Seek, phát hành báo giá VietQR và đồng bộ sống số liệu tài chính sang Slide họp ban giám đốc.',
-      outcomes: isEn
-        ? [
-            'VinaData batch VAT invoice OCR with duplicate detection & =SUM() export',
-            '3-Scenario Manager, Goal Seek & Formula Anomaly Audit in VinaSheet',
-            'Live VinaHub sync from financial sheets directly into VinaSlide KPI cards',
-          ]
-        : [
-            'Quét OCR hóa đơn VAT hàng loạt tự cảnh báo trùng & xuất sổ công thức sống',
-            'Quản lý 3 Kịch bản, Goal Seek & Kiểm toán lỗi công thức trên VinaSheet',
-            'Đồng bộ sống chỉ số từ VinaSheet vào báo cáo VinaDoc & VinaSlide 1 chạm',
-          ],
+        ? 'Automate VAT data entry with duplicate protection, model 3-scenario P&L in VinaSheet, generate VietQR quotes, and sync live numbers directly into sales pitch decks.'
+        : 'Quét OCR hàng loạt hóa đơn đầu vào chặn trùng lặp, chạy dự báo 3 kịch bản dòng tiền trên VinaSheet, tạo báo giá kèm mã VietQR và đồng bộ thẳng số liệu sang slide thuyết trình khách hàng.',
+      bullets: [
+        isEn
+          ? 'Batch VAT OCR to VinaSheet with automatic duplicate tax-code + invoice checks.'
+          : 'Quét OCR hóa đơn VAT đổ thẳng sang VinaSheet, tự cảnh báo trùng số hóa đơn.',
+        isEn
+          ? 'Native =THUETNCN(), =DOCSO(), Goal Seek, Pivot Table & live Vietcombank rates.'
+          : 'Hàm =THUETNCN(), =DOCSO(), Goal Seek, Pivot Table và tỷ giá Vietcombank trực tiếp.',
+        isEn
+          ? '1-click Live Sync updates executive decks and quotes whenever prices change.'
+          : 'Đồng bộ 1 chạm giúp báo giá VinaDoc và slide VinaSlide tự cập nhật khi sửa đơn giá.',
+      ],
+      image: tplFinanceAnalyticsImg,
       templateId: 'ws_excel_project_roi',
-      templateLabel: isEn ? 'Open Project ROI Model' : 'Mở mẫu Dòng tiền & ROI',
+      cta: isEn ? 'Open Financial ROI Model' : 'Mở mẫu Bảng tính ROI',
     },
     legal: {
       label: isEn ? 'Legal & Contracts' : 'Pháp chế & Hợp đồng',
-      icon: ShieldCheck,
+      icon: Scale,
       title: isEn
-        ? 'Audit legal risk clauses, compare redlines & seal PDFs 100% locally'
-        : 'Rà soát rủi ro pháp lý, So sánh Redline & Đóng dấu PDF 100% tại máy',
+        ? 'Audit contract risk, redline revisions & stamp confidential PDFs locally'
+        : 'Rà soát rủi ro hợp đồng, đối chiếu Redline & đóng mộc PDF bảo mật tại máy',
+      timeSaved: isEn ? 'Zero server upload risk' : 'Bảo mật 100% tại máy',
       summary: isEn
-        ? 'Run Legal Risk Radar against Vietnamese Civil & Commercial law, merge redline edits side-by-side, fill & seal multi-page PDFs locally, and lock approvals with SHA-256 QR codes.'
-        : 'Bật Radar Pháp lý kiểm tra điều khoản theo Bộ luật Dân sự & Luật Thương mại, so sánh Redline 2 cột, điền form & đóng dấu giáp lai PDF tại máy và niêm phong mã QR SHA-256.',
-      outcomes: isEn
-        ? [
-            'Legal Risk Radar + Vietnamese Contract Cross-Check (Tax ID, CCCD, money-to-words)',
-            'Side-by-Side Redline Diff, Clause Library & Anti-Leak Recipient Watermark',
-            'PIN-Protected Client eSign Portal + Batch Circular Red Stamp & Cross-Page Seal',
-          ]
-        : [
-            'Radar Rủi ro Pháp lý + Kiểm tra chéo tiền số ↔ chữ, MST 10/13 số & CCCD 12 số',
-            'So sánh Redline 2 cột, Kho điều khoản chuẩn & Watermark chống rò rỉ',
-            'Cổng Ký Hợp đồng mã PIN + Đóng mộc tròn 3.6cm & dấu giáp lai tại máy',
-          ],
-      templateId: 'ws_word_sla_contract',
-      templateLabel: isEn ? 'Open Bilingual SLA Contract' : 'Mở mẫu Hợp đồng SLA Song ngữ',
+        ? 'Review bilingual commercial agreements with Legal Radar, compare opposing drafts side by side, apply recipient watermarks & 3.6cm red seals locally, and seal approvals with SHA-256.'
+        : 'Kiểm tra điều khoản bất lợi bằng Radar Pháp lý, so sánh đối chiếu 2 cột Redline giữa các vòng đàm phán, đóng Watermark định danh người nhận & mộc đỏ 3.6cm ngay trên máy rồi niêm phong SHA-256.',
+      bullets: [
+        isEn
+          ? 'Bilingual Vietnamese–English commercial & SLA contract templates.'
+          : 'Kho mẫu hợp đồng thương mại song ngữ Việt–Anh và hợp đồng dịch vụ SLA.',
+        isEn
+          ? '100% browser-local VinaPDF guarantees confidential contracts never touch third-party servers.'
+          : 'VinaPDF chạy hoàn toàn tại trình duyệt — hợp đồng mật không bao giờ rời khỏi máy bạn.',
+        isEn
+          ? '4-stage VinaFlow approval with scannable anti-counterfeit QR verification.'
+          : 'Trình ký 4 cấp trên VinaFlow kèm mã băm SHA-256 và tem QR kiểm chứng bản in.',
+      ],
+      image: tplProfileImg,
+      templateId: 'ws_word_bilingual_commercial_contract',
+      cta: isEn ? 'Open Bilingual Contract' : 'Mở mẫu Hợp đồng Song ngữ',
+    },
+    team: {
+      label: isEn ? 'Teams & Executives' : 'Đội nhóm & Lãnh đạo',
+      icon: Users,
+      title: isEn
+        ? 'Run projects, present like a studio & communicate without switching apps'
+        : 'Điều hành dự án, thuyết trình đẳng cấp Studio & trao đổi ngay trên một nền tảng',
+      timeSaved: isEn ? '1 workspace replaces 5 apps' : '1 nền tảng thay 5 phần mềm',
+      summary: isEn
+        ? 'Keep project files in VinaHub, present quarterly reviews with Presenter Studio & live QR Q&A, approve requests in seconds, and collaborate via VinaBook, VinaChat & WebRTC VinaCall.'
+        : 'Gom toàn bộ hồ sơ dự án trong VinaHub, họp giao ban bằng Phòng Diễn giả VinaSlide kèm QR Q&A & AI Speaker Coach, phê duyệt nhanh và trao đổi tức thì qua VinaBook, VinaChat & VinaCall.',
+      bullets: [
+        isEn
+          ? 'Presenter Studio with laser ink, screen+webcam recording & phone remote control.'
+          : 'Phòng Diễn giả VinaSlide có tia laser, ghi hình webcam/màn hình và Remote điện thoại.',
+        isEn
+          ? 'AI Meeting Minutes Assistant generates Decree 30 minutes and extracts action items.'
+          : 'Trợ lý Biên bản Họp AI tự tổng hợp quyết định và bảng phân công người phụ trách.',
+        isEn
+          ? 'Built-in 1-1 chat, voice messages, document cards & HD video calls across devices.'
+          : 'VinaChat gửi thẻ tài liệu mở duyệt ngay và gọi Thoại/Video WebRTC không cần cài thêm app.',
+      ],
+      image: salesTeamImg,
+      templateId: 'ws_ppt_investor_pitch_pro',
+      cta: isEn ? 'Open Executive Pitch Deck' : 'Mở mẫu Slide Báo cáo Điều hành',
     },
     student: {
-      label: isEn ? 'Students & Research' : 'Sinh viên & Học thuật',
+      label: isEn ? 'Students & Academia' : 'Sinh viên & Học thuật',
       icon: GraduationCap,
       title: isEn
-        ? 'Write theses, dictate lectures, listen with Studio voices & present free'
-        : 'Làm khóa luận, nói viết bài giảng, nghe đọc Studio & thuyết trình 0đ',
+        ? '0 VND tier for thesis writing, defense slides, data tables & PDF submission'
+        : 'Gói 0đ cho khóa luận tốt nghiệp, slide bảo vệ đồ án & nén PDF nộp hệ thống trường',
+      timeSaved: isEn ? '100% Free for Students' : 'Miễn phí 0đ cho Sinh viên',
       summary: isEn
-        ? 'Focus on research instead of layout glitches: automatic A4 pagination, APA/IEEE bibliography, voice dictation, customizable Read Aloud voices, and Agency Auto-Layout defense slides.'
-        : 'Tập trung toàn bộ vào nội dung học thuật: phân trang A4 chuẩn quy chế, trích dẫn tài liệu, nói viết chữ ghi chép bài giảng, nghe đọc to tùy biến giọng và tự dàn trang Slide bảo vệ.',
-      outcomes: isEn
-        ? [
-            '100% Free 0đ forever exclusively for pupils & university students',
-            'Customizable Studio Read Aloud voices + Voice Dictation for fast notes',
-            '1-click Auto-Layout & Presenter Laser Studio for thesis defenses',
-          ]
-        : [
-            'Gói Học sinh & Sinh viên miễn phí 0đ trọn đời cho học tập & khóa luận',
-            'Đọc to tùy biến nhiều giọng Nam/Nữ + Nói viết chữ ghi chép bài giảng nhanh',
-            'Tự dàn trang Slide bảo vệ khóa luận 1 chạm kèm Tia Laser & kịch bản nói',
-          ],
+        ? 'Format theses cleanly, build SmartArt defense decks with AI Speaker Coach rehearsal, analyze survey data in VinaSheet, and merge/compress PDFs under 2MB for university portals.'
+        : 'Trình bày luận văn chuẩn mực, dựng slide bảo vệ đồ án có SmartArt & luyện nói với AI Speaker Coach, xử lý số liệu khảo sát bằng VinaSheet và gộp/nén PDF dưới 2MB nộp cổng đào tạo.',
+      bullets: [
+        isEn
+          ? 'Dedicated thesis & capstone presentation templates ready in one tap.'
+          : 'Mẫu Slide bảo vệ khóa luận, báo cáo thực tập và nghiên cứu khoa học có sẵn.',
+        isEn
+          ? 'AI Speaker Coach helps rehearse defense timing and speaking pace.'
+          : 'AI Speaker Coach chấm tốc độ nói và canh giờ từng slide trước buổi bảo vệ.',
+        isEn
+          ? 'Zero-cost PDF merge, split, compress, QR tools & personal cloud backup.'
+          : 'Miễn phí trọn bộ gộp/tách/nén PDF tại máy, 65+ tiện ích và sao lưu về tài khoản cá nhân.',
+      ],
+      image: tplStrategyImg,
       templateId: 'ws_ppt_thesis',
-      templateLabel: isEn ? 'Open Thesis Defense Deck' : 'Mở mẫu Slide Bảo vệ Khóa luận',
+      cta: isEn ? 'Open Thesis Defense Deck' : 'Mở mẫu Slide Khóa luận',
     },
   };
 
-  const cycleDiscountPct =
-    billingCycle === '3m' ? 10 : billingCycle === '6m' ? 18 : billingCycle === 'annual' ? 28 : 0;
-  const cycleMonths =
-    billingCycle === '3m' ? 3 : billingCycle === '6m' ? 6 : billingCycle === 'annual' ? 12 : 1;
+  const currentRole = rolePlaybooks[activeRole];
 
-  const pricingPlans = useMemo(() => {
-    const basicMonthly = cmsConfig.basicPriceMonthly || 19000;
-    const proMonthly = cmsConfig.proPriceMonthly || 49000;
-    const entMonthly = cmsConfig.enterprisePriceMonthly || 119000;
-    const factor = (100 - cycleDiscountPct) / 100;
-    const calcEffMonthly = (base: number) => Math.round((base * factor) / 500) * 500;
-    const calcTotal = (base: number) => Math.round((base * cycleMonths * factor) / 1000) * 1000;
+  // Transparent Pricing Plans (live synced with cmsConfig)
+  const plans: Array<{
+    code: PlanCode;
+    name: string;
+    subtitle: string;
+    monthlyPrice: number;
+    featured?: boolean;
+    cta: string;
+    highlights: string[];
+  }> = [
+    {
+      code: 'student_free',
+      name: isEn ? 'Student & Learner' : 'Học sinh · Sinh viên',
+      subtitle: isEn
+        ? 'Full essential office suite for study, thesis & group projects.'
+        : 'Đầy đủ công cụ học tập, làm khóa luận, thuyết trình và nén PDF nộp bài.',
+      monthlyPrice: studentPriceEffective,
+      cta: isEn ? 'Start Free Now' : 'Dùng miễn phí ngay',
+      highlights: [
+        isEn ? 'VinaDoc, VinaSheet & VinaSlide standard export' : 'Soạn VinaDoc, VinaSheet & VinaSlide xuất chuẩn',
+        isEn ? '100% local VinaPDF (merge, split, fill, compress <2MB)' : 'VinaPDF 100% tại máy (gộp, tách, điền form, nén <2MB)',
+        isEn ? 'All 65+ Vietnamese utilities 0 VND' : 'Toàn bộ 65+ tiện ích văn phòng 0đ',
+        isEn ? 'VinaBook, VinaChat 1-1 & Private Archive Vault' : 'VinaBook, VinaChat 1-1 & Kho lưu trữ bài viết',
+      ],
+    },
+    {
+      code: 'basic',
+      name: isEn ? 'Personal Plus' : 'Cá nhân Linh hoạt',
+      subtitle: isEn
+        ? 'For freelancers, specialists & daily office productivity.'
+        : 'Dành cho nhân viên văn phòng, freelancer & chủ shop làm việc mỗi ngày.',
+      monthlyPrice: basicPriceEffective,
+      cta: isEn ? 'Try Personal Plan' : 'Đăng ký Cá nhân',
+      highlights: [
+        isEn ? 'Everything in Student + Decree 30 1-click formatting' : 'Mọi tính năng gói Sinh viên + Chuẩn hóa NĐ 30 1 chạm',
+        isEn ? 'VinaSlide SmartArt, Presenter Studio & Laser ink' : 'VinaSlide SmartArt, Phòng Diễn giả & Tia Laser',
+        isEn ? 'VinaData VAT OCR & VietQR invoice tools' : 'Quét OCR hóa đơn VAT & tạo hóa đơn VietQR',
+        isEn ? 'VinaDrive Cloud + Google Account Backup' : 'Ổ đĩa VinaDrive & Sao lưu tài khoản Google',
+      ],
+    },
+    {
+      code: 'pro',
+      name: isEn ? 'VinaOffice Pro' : 'VinaOffice Pro Toàn diện',
+      subtitle: isEn
+        ? 'Complete 9-in-1 AI suite for managers, accountants & fast teams.'
+        : 'Trọn bộ 9 phân hệ AI cao cấp nhất cho quản lý, kế toán và đội nhóm tăng tốc.',
+      monthlyPrice: proPriceEffective,
+      featured: true,
+      cta: isEn ? 'Start Pro Free Trial' : 'Dùng thử Pro ngay',
+      highlights: [
+        isEn ? 'AI Forecast 3 scenarios, Goal Seek & Legal Radar' : 'Dự báo AI 3 kịch bản, Goal Seek & Radar Pháp lý',
+        isEn ? 'Live Sync (VinaSheet → VinaDoc & VinaSlide)' : 'Đồng bộ số liệu sống 1-chạm giữa Sheet, Doc & Slide',
+        isEn ? 'VinaSlide Recording, AI Speaker Coach, QR Q&A & Remote' : 'Ghi hình Slide, AI Speaker Coach, QR Q&A & Remote',
+        isEn ? 'VinaFlow 4-step Approval + Real SHA-256 & QR Seal' : 'Trình ký VinaFlow 4 bước + Niêm phong SHA-256 & Tem QR',
+        isEn ? '3.6cm Red Corporate Seal, Anti-leak Watermark & VinaCall' : 'Mộc đỏ 3.6cm, Watermark chống rò rỉ & Gọi Video VinaCall',
+      ],
+    },
+    {
+      code: 'enterprise',
+      name: isEn ? 'Enterprise & VAT' : 'Doanh nghiệp · VAT',
+      subtitle: isEn
+        ? 'Multi-department deployment, RBAC permissions & official VAT invoice.'
+        : 'Triển khai đa phòng ban, phân quyền quản trị & xuất hóa đơn đỏ VAT đầy đủ.',
+      monthlyPrice: entPriceEffective,
+      cta: isEn ? 'Request VAT Quote' : 'Nhận báo giá VAT',
+      highlights: [
+        isEn ? 'All VinaOffice Pro capabilities + dedicated VinaHub space' : 'Toàn bộ tính năng Pro + không gian VinaHub riêng',
+        isEn ? 'Role-based admin console & company-wide templates' : 'Quản trị phân quyền phòng ban & kho biểu mẫu công ty',
+        isEn ? 'Full e-VAT invoice, SLA contract & onboarding training' : 'Xuất hóa đơn điện tử VAT, hợp đồng SLA & đào tạo đội ngũ',
+        isEn ? 'Priority technical hotline & custom workflow setup' : 'Hotline kỹ thuật ưu tiên & cấu hình luồng trình ký riêng',
+      ],
+    },
+  ];
 
-    return [
-      {
-        code: 'student_free' as const,
-        name: isEn ? 'Students & Pupils' : 'Học sinh & Sinh viên',
-        tagline: isEn ? 'Exclusively 0đ for study & thesis' : 'Dành riêng học sinh, sinh viên — Miễn phí 0đ',
-        price: 0,
-        totalPrice: 0,
-        unit: isEn ? '/ forever (Students only)' : '/ trọn đời (chỉ áp dụng HS - SV)',
-        highlight: false,
-        cta: isEn ? 'Start Student Free' : 'Đăng ký gói HS - SV 0đ',
-        features: isEn
-          ? [
-              'Full VinaDoc, VinaSheet, VinaSlide & local VinaPDF',
-              'Export .DOCX, .XLSX, .PPTX & Print A4 PDF',
-              '60+ on-device 0đ study, PDF & calculator tools',
-              'Voice dictation, Read Aloud & thesis templates',
-            ]
-          : [
-              'Đầy đủ VinaDoc, VinaSheet, VinaSlide & VinaPDF học tập',
-              'Xuất nhập chuẩn .DOCX, .XLSX, .PPTX & In PDF A4',
-              '60+ tiện ích văn phòng & xử lý PDF 0đ tại máy',
-              'Nói viết chữ, Đọc to tùy biến giọng & kho mẫu luận văn',
-            ],
-      },
-      {
-        code: 'basic' as const,
-        name: isEn ? 'Individual & Freelancer' : 'Cá nhân & Freelancer',
-        tagline: isEn
-          ? 'Working pros & freelancers — from 19,000đ/mo'
-          : 'Người đi làm, Freelancer — Bắt đầu từ 19k/tháng',
-        price: calcEffMonthly(basicMonthly),
-        totalPrice: calcTotal(basicMonthly),
-        unit:
-          cycleMonths > 1
-            ? isEn
-              ? `/ mo (Promo ${cycleMonths}m: ${formatVnd(calcTotal(basicMonthly), isEn)})`
-              : `/ tháng (Trọn gói ${cycleMonths} tháng: ${formatVnd(calcTotal(basicMonthly), isEn)})`
-            : isEn
-            ? '/ user / mo'
-            : '/ người / tháng',
-        highlight: false,
-        cta: isEn ? 'Claim Individual Promo' : 'Nhận ưu đãi Cá nhân',
-        features: isEn
-          ? [
-              'Everything in Student + 100GB Cloud Sync across devices',
-              'VinaInvoice Studio with VietQR & VAT 0/8/10%',
-              'VinaPDF Form Filler, Red Stamp & Portal <2MB',
-              'Promo bundles: 3m (-10%), 6m (-18%), 1yr (-28%)',
-            ]
-          : [
-              'Toàn bộ bộ công cụ + Đồng bộ Đám mây 100GB đa thiết bị',
-              'VinaInvoice Studio tạo báo giá, hợp đồng, hóa đơn VietQR',
-              'VinaPDF Điền Form, Mộc đỏ giáp lai & Nén Cổng DVC <2MB',
-              'Ưu đãi gói dài hạn: 3 tháng (-10%) · 6 tháng (-18%) · 1 năm (-28%)',
-            ],
-      },
-      {
-        code: 'pro' as const,
-        name: isEn ? 'VinaOffice Pro' : 'VinaOffice Pro',
-        tagline: isEn ? 'Most popular for SMEs & teams' : 'Phổ biến nhất cho Doanh nghiệp SME',
-        price: calcEffMonthly(proMonthly),
-        totalPrice: calcTotal(proMonthly),
-        unit:
-          cycleMonths > 1
-            ? isEn
-              ? `/ mo (Total ${cycleMonths}m: ${formatVnd(calcTotal(proMonthly), isEn)})`
-              : `/ tháng (Trọn gói ${cycleMonths} tháng: ${formatVnd(calcTotal(proMonthly), isEn)})`
-            : isEn
-            ? '/ user / mo'
-            : '/ người / tháng',
-        highlight: true,
-        cta: isEn ? 'Choose VinaOffice Pro' : 'Chọn VinaOffice Pro',
-        features: isEn
-          ? [
-              'All 7 Subsystems: VinaFlow, VinaHub & VinaData',
-              'VAT Invoice OCR, Meeting Minutes & Legal Risk Radar',
-              '3-Scenario Goal Seek, Cross-App Live Sync & QR Seal',
-              'Studio AI Read Aloud Voices + Priority 1-1 Support',
-            ]
-          : [
-              'Trọn bộ 7 phân hệ: gồm VinaFlow, VinaHub & VinaData',
-              'OCR Hóa đơn VAT, Biên bản Họp & Radar Rủi ro Pháp lý',
-              '3 Kịch bản Goal Seek, Sync sống liên ứng dụng & Tem QR',
-              'Giọng đọc Studio AI đa nhân vật + Hỗ trợ ưu tiên 1-1',
-            ],
-      },
-      {
-        code: 'enterprise' as const,
-        name: isEn ? 'Enterprise' : 'Doanh nghiệp',
-        tagline: isEn ? 'Custom deployment & VAT billing' : 'Triển khai riêng, phân quyền & hóa đơn VAT',
-        price: calcEffMonthly(entMonthly),
-        totalPrice: calcTotal(entMonthly),
-        unit:
-          cycleMonths > 1
-            ? isEn
-              ? `/ user / mo (${cycleMonths}m billing)`
-              : `/ user / tháng (Thanh toán ${cycleMonths} tháng)`
-            : isEn
-            ? '/ user / mo'
-            : '/ user / tháng',
-        highlight: false,
-        cta: isEn ? 'Request Enterprise Quote' : 'Nhận báo giá VAT',
-        features: isEn
-          ? [
-              'Admin CMS Role Controls & Team Audit Logs',
-              'Custom Branded Templates & Company Profiles',
-              'Dedicated Onboarding & VAT Red Invoice',
-              '99.9% SLA & Priority Engineering Channel',
-            ]
-          : [
-              'Phân quyền Quản trị CMS chi tiết & Nhật ký kiểm toán',
-              'Thiết kế riêng Kho mẫu thương hiệu & Hồ sơ doanh nghiệp',
-              'Đào tạo triển khai trực tiếp & Xuất hóa đơn đỏ VAT',
-              'Cam kết SLA 99,9% & Kênh kỹ thuật hỗ trợ riêng',
-            ],
-      },
-    ];
-  }, [cmsConfig, cycleDiscountPct, cycleMonths, isEn]);
-
-  const faqs = useMemo(
+  // Comprehensive FAQ list
+  const faqItems = useMemo(
     () => [
       {
         q: isEn
-          ? 'Are VinaOffice files compatible with .DOCX, .XLSX, .PPTX and PDF?'
-          : 'Tệp tạo trên VinaOffice có mở và xuất chuẩn .DOCX, .XLSX, .PPTX và PDF không?',
+          ? 'Are VinaDoc, VinaSheet, and VinaSlide files 100% compatible with Microsoft Office?'
+          : 'File làm trên VinaDoc, VinaSheet, VinaSlide có mở chuẩn trên Microsoft Office không?',
         a: isEn
-          ? 'Yes. You can import existing .DOCX, .XLSX, .PPTX, .CSV, and .PDF files directly from your computer and export clean standard office formats or print-ready A4 PDFs with zero font distortion.'
-          : 'Hoàn toàn tương thích. Bạn có thể mở trực tiếp tệp .DOCX, .XLSX, .PPTX, .CSV, .PDF sẵn có từ máy tính và xuất ngược lại các định dạng văn phòng phổ thông hoặc PDF A4 chuẩn in không vỡ bố cục.',
+          ? 'Yes. You can import and export standard .DOCX, .XLSX, .PPTX, and .PDF files directly. Formulas, tables, Decree 30 margins, and slide layouts remain clean when sent to clients, banks, or government agencies.'
+          : 'Hoàn toàn chuẩn. Bạn có thể mở trực tiếp và xuất ra file .DOCX, .XLSX, .PPTX và .PDF tiêu chuẩn quốc tế. Công thức bảng tính, lề chuẩn Nghị định 30 và bố cục slide đều được bảo toàn khi gửi đối tác hoặc cơ quan nhà nước.',
       },
       {
         q: isEn
-          ? 'Do VinaPDF form filling, sealing, redaction and VietQR tools upload my confidential files?'
-          : 'Các công cụ VinaPDF (điền Form, đóng dấu giáp lai, che mật, nén <2MB) có tải tệp mật lên máy chủ không?',
+          ? 'Is VinaPDF truly processed locally without uploading confidential contracts?'
+          : 'VinaPDF có thật sự xử lý 100% tại máy mà không tải hợp đồng mật lên mạng không?',
         a: isEn
-          ? 'No. All VinaPDF form filling, red stamping, cross-page sealing, anti-leak watermarking, merging, splitting, and VietQR generation run 100% locally inside your browser at 0đ cost.'
-          : 'Không. Toàn bộ tác vụ điền Form PDF, đóng mộc đỏ, cắt giáp lai, Watermark chống rò rỉ, nén file nộp Dịch vụ công, kiểm tra chéo hợp đồng và tạo mã VietQR đều chạy 100% cục bộ trên trình duyệt máy bạn.',
+          ? 'Yes. All VinaPDF operations—filling forms, stamping 3.6cm red seals, adding recipient watermarks, merging, splitting, comparing, and compressing under 2MB—run directly inside your browser memory. Zero files leave your device.'
+          : 'Đúng vậy. Mọi thao tác trong VinaPDF như điền Form, đóng mộc đỏ 3.6cm, đóng dấu giáp lai, gắn Watermark chống rò rỉ, gộp/tách trang, so sánh và nén dưới 2MB đều chạy trực tiếp trên trình duyệt máy bạn — tuyệt đối không tải file mật lên máy chủ trung gian.',
       },
       {
         q: isEn
-          ? 'How does VinaHub Cross-App Live Sync work between VinaSheet, VinaDoc and VinaSlide?'
-          : 'Tính năng Sync sống VinaHub giữa VinaSheet, VinaDoc và VinaSlide hoạt động ra sao?',
+          ? 'How do 24-hour editing, delete confirmation, and the Archive Vault work on VinaBook?'
+          : 'Tính năng sửa bài/video 24h, xác nhận xóa và Kho lưu trữ trên VinaBook hoạt động thế nào?',
         a: isEn
-          ? 'Select any calculated cell in VinaSheet and link it to a target placeholder in VinaDoc or KPI card in VinaSlide. Whenever financial numbers change, press Sync once to update every linked document simultaneously.'
-          : 'Bạn chỉ cần chọn ô kết quả trên VinaSheet và gắn đích sang VinaDoc hoặc thẻ KPI trên VinaSlide. Mỗi khi số liệu bảng tính thay đổi, bấm Đồng bộ 1 lần là toàn bộ văn bản và slide liên quan tự cập nhật chuẩn xác.',
+          ? 'Authors can edit post copy, formatting (bold, highlight, fonts), and even replace attached videos for a full 24 hours after publishing. Whenever you delete a post or video, VinaOffice prompts a confirmation dialog and lets you move it to your private Archive Vault instead—so you can restore it back to the Feed anytime.'
+          : 'Tác giả có thể chỉnh sửa nội dung, định dạng in đậm/tô sáng/kiểu chữ và thay cả video đính kèm trong suốt 24 giờ sau khi đăng. Khi bấm xóa bất kỳ bài viết hay video nào, hệ thống luôn hỏi xác nhận trước và cho phép chọn "Chuyển vào Lưu trữ" để cất vào Kho lưu trữ riêng tư, cần là khôi phục lên Bảng tin ngay.',
       },
       {
         q: isEn
-          ? 'How fast can our company switch and get an electronic VAT invoice?'
-          : 'Doanh nghiệp triển khai cho 20–200 nhân sự mất bao lâu và có xuất hóa đơn VAT không?',
+          ? 'What makes VinaSlide Studio Pro stand out from traditional presentation tools?'
+          : 'VinaSlide Studio Pro có gì vượt trội hơn phần mềm làm slide thông thường?',
         a: isEn
-          ? 'Teams start working in under 5 minutes straight from the browser—no installation needed. We issue full Vietnamese electronic VAT invoices and provide dedicated onboarding sessions.'
-          : 'Nhân sự chỉ cần mở trình duyệt là làm việc được ngay trong 5 phút, không phải cài đặt phức tạp. VinaOffice cung cấp hợp đồng đầy đủ, xuất hóa đơn điện tử VAT chuẩn và hỗ trợ đào tạo theo phòng ban.',
+          ? 'Beyond standard slide editing and .PPTX export, VinaSlide includes 1-click SmartArt diagramming, Agency Auto-Layout, a full Presenter Studio (laser pointer, live annotation, screen+webcam recording), AI Speaker Coach pace analysis, live audience QR Q&A, and phone remote control.'
+          : 'Ngoài soạn slide và xuất .PPTX, VinaSlide tích hợp sẵn tạo sơ đồ SmartArt tự động, Auto-Layout chuẩn Agency, Phòng Diễn giả có tia laser/bút vẽ/ghi hình webcam kèm màn hình, AI Speaker Coach chấm tốc độ nói, QR Hỏi đáp khán giả trực tiếp và điều khiển chuyển slide bằng điện thoại.',
       },
       {
         q: isEn
-          ? 'Can we try VinaOffice without registering a credit card?'
-          : 'Có thể dùng thử ngay mà không cần thẻ tín dụng hay cài đặt không?',
+          ? 'How does 1-click Live Sync between VinaSheet, VinaDoc, and VinaSlide work?'
+          : 'Cơ chế Đồng bộ số liệu sống 1-chạm giữa VinaSheet, VinaDoc và VinaSlide hoạt động ra sao?',
         a: isEn
-          ? 'Yes. Enter your email at the top of the page to open the full 7-subsystem workspace immediately. Students and individual users also have permanent access to the 0đ plan.'
-          : 'Có. Chỉ cần nhập địa chỉ email ở đầu trang là bạn mở ngay không gian làm việc đầy đủ 7 phân hệ. Sinh viên và cá nhân còn được sử dụng gói miễn phí 0đ lâu dài.',
+          ? 'Inside VinaHub, you link key cells or tables from your financial spreadsheet into your Word report and Slide deck. Whenever numbers change in VinaSheet, one click updates every linked figure simultaneously—eliminating manual copy-paste mismatches.'
+          : 'Trong VinaHub, bạn gắn các ô số liệu hoặc bảng tổng hợp từ VinaSheet vào báo cáo VinaDoc và trang KPI trên VinaSlide. Khi số liệu kế toán thay đổi, chỉ cần bấm 1 nút là mọi con số trên văn bản và slide tự động cập nhật đồng bộ.',
+      },
+      {
+        q: isEn
+          ? 'Can we use VinaOffice on phones and tablets, or install it as an app?'
+          : 'Có thể dùng VinaOffice trên điện thoại, máy tính bảng và cài như ứng dụng riêng không?',
+        a: isEn
+          ? 'Yes. VinaOffice AI is a full Progressive Web App (PWA) with responsive mobile navigation. Tap "Install App" on Windows, macOS, Android, or iOS to pin it to your home screen and open documents, VinaChat, VinaCall, and 65+ utilities instantly.'
+          : 'Có. VinaOffice AI hỗ trợ cài đặt chuẩn PWA trên Windows, macOS, iOS và Android với giao diện tối ưu cảm ứng. Bạn chỉ cần bấm nút "Cài ứng dụng" để đưa biểu tượng ra màn hình chính, mở tài liệu, VinaChat, VinaCall và 65+ tiện ích nhanh như app gốc.',
+      },
+      {
+        q: isEn
+          ? 'How is my account data backed up and isolated across devices?'
+          : 'Dữ liệu tài khoản có được đồng bộ đa thiết bị và bảo vệ riêng tư không?',
+        a: isEn
+          ? 'Every user workspace, VinaDrive folder, Archive Vault, and approval history is isolated per authenticated account with strict cloud security rules. You can also export full personal backups or sync with your Google account anytime.'
+          : 'Toàn bộ tài liệu, thư mục VinaDrive, Kho lưu trữ bài viết và lịch sử trình ký được tách biệt nghiêm ngặt theo từng tài khoản đăng nhập. Bạn có thể đăng nhập Google để đồng bộ mượt giữa máy tính – điện thoại và chủ động xuất bản sao lưu bất cứ lúc nào.',
+      },
+      {
+        q: isEn
+          ? 'Do you issue official Vietnamese VAT invoices and support enterprise onboarding?'
+          : 'VinaOffice có xuất hóa đơn đỏ VAT và hỗ trợ triển khai cho doanh nghiệp không?',
+        a: isEn
+          ? 'Yes. All Pro and Enterprise plans support official electronic VAT invoices, formal service contracts, department permission setup, and direct onboarding support via our hotline.'
+          : 'Có đầy đủ. Các gói VinaOffice Pro và Doanh nghiệp đều hỗ trợ xuất hóa đơn điện tử VAT hợp lệ, ký hợp đồng dịch vụ, cài đặt phân quyền theo phòng ban và hướng dẫn trực tiếp cho đội ngũ nhân sự.',
       },
     ],
     [isEn]
   );
 
-  const currentRole = rolePlaybooks[activeRole];
+  const navLinks = [
+    { id: 'ecosystem', label: isEn ? '9 Ecosystems' : '9 Phân hệ' },
+    { id: 'compare', label: isEn ? 'Compare' : 'So sánh' },
+    { id: 'roles', label: isEn ? 'Use Cases' : 'Ứng dụng' },
+    { id: 'pricing', label: isEn ? 'Pricing' : 'Bảng giá' },
+    { id: 'security', label: isEn ? 'Security' : 'Bảo mật' },
+  ];
 
   return (
-    <div className="min-h-screen w-full overflow-x-hidden bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
-      {/* Optional CMS Top Notice Strip */}
-      {cmsConfig.announcementEnabled && cmsConfig.announcementText && (
+    <div className="min-h-screen w-full overflow-x-clip bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors selection:bg-blue-600 selection:text-white">
+      {/* OPTIONAL ADMIN ANNOUNCEMENT BAR */}
+      {cmsConfig.announcementEnabled && cmsConfig.announcementText.trim() && (
         <div
-          className={`px-3 sm:px-4 py-2 text-center text-[11px] sm:text-xs font-medium border-b leading-snug ${
+          className={`w-full px-4 py-2 text-center text-xs font-medium border-b ${
             cmsConfig.announcementType === 'warning'
-              ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-900'
+              ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border-amber-200 dark:border-amber-900/60'
               : cmsConfig.announcementType === 'promo'
               ? 'bg-blue-600 text-white border-blue-700'
               : 'bg-slate-900 text-slate-100 border-slate-800'
           }`}
         >
-          {cmsConfig.announcementText}
+          <div className="max-w-7xl mx-auto flex items-center justify-center gap-3 flex-wrap">
+            <span>{cmsConfig.announcementText}</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('pricing')}
+              className="underline underline-offset-2 font-semibold hover:opacity-80"
+            >
+              {isEn ? 'View plans' : 'Xem ưu đãi'}
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Clean 3-Zone Top Bar (Mobile Overflow-Proof with Always-Accessible VI/EN Switch) */}
-      <header className="sticky top-0 z-40 h-14 sm:h-16 bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-6">
-          {/* Zone 1: Single-line Brand Wordmark */}
-          <a href="#top" className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+      {/* STICKY TOP NAVIGATION BAR (3-ZONE CONTRACT, ALWAYS FOLLOWS ON SCROLL) */}
+      <header className="sticky top-0 z-50 w-full bg-white/92 dark:bg-slate-950/92 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Identity */}
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            className="flex items-center gap-2.5 shrink-0 text-left group"
+          >
             <img
               src={BRAND_LOGO_URL}
               alt="VinaOffice AI"
-              className="w-7 h-7 sm:w-8 sm:h-8 min-w-7 min-h-7 sm:min-w-8 sm:min-h-8 aspect-square rounded-lg object-contain shrink-0 flex-none select-none"
+              className="w-9 h-9 min-w-9 min-h-9 aspect-square rounded-xl object-contain shrink-0 select-none"
             />
-            <span className="text-[15px] sm:text-base font-extrabold tracking-tight text-slate-950 dark:text-white whitespace-nowrap">
-              VinaOffice<span className="text-blue-600 dark:text-blue-400"> AI</span>
-            </span>
-          </a>
+            <div className="leading-tight">
+              <div className="text-base font-extrabold tracking-tight text-slate-950 dark:text-white">
+                VinaOffice <span className="text-blue-600 dark:text-blue-400">AI</span>
+              </div>
+              <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hidden sm:block">
+                {isEn ? '9-in-1 Vietnamese Office Suite' : 'Hệ sinh thái Văn phòng 9-trong-1'}
+              </div>
+            </div>
+          </button>
 
-          {/* Zone 2: 4 Concise Single-Line Nav Links */}
-          <nav className="hidden lg:flex items-center gap-7 text-[13px] font-semibold text-slate-600 dark:text-slate-300">
-            <a href="#showcase" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
-              {isEn ? 'Suite' : 'Phân hệ'}
-            </a>
-            <a href="#features" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
-              {isEn ? 'Capabilities' : 'Tính năng'}
-            </a>
-            <a href="#roi" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
-              {isEn ? 'Savings' : 'Tiết kiệm'}
-            </a>
-            <a href="#pricing" className="hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
-              {isEn ? 'Pricing' : 'Bảng giá'}
-            </a>
+          {/* Zone 2: Single-line Primary Nav */}
+          <nav className="hidden lg:flex items-center gap-7" aria-label="Main navigation">
+            {navLinks.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => scrollToSection(item.id)}
+                className="text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors whitespace-nowrap"
+              >
+                {item.label}
+              </button>
+            ))}
           </nav>
 
-          {/* Zone 3: Compact VI/EN + Theme + 1 Primary CTA + Mobile Menu */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="hidden xl:block">
-              <PWAInstallButton lang={lang} />
-            </div>
-
-            {/* Always-Visible VI / EN Language Switcher (Mobile + Desktop) */}
-            <div
-              role="group"
-              aria-label={isEn ? 'Language switcher' : 'Chuyển đổi ngôn ngữ'}
-              className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0"
-            >
-              <button
-                type="button"
-                onClick={() => onChangeLang('vi')}
-                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
-                  !isEn
-                    ? 'bg-white dark:bg-slate-950 text-blue-600 dark:text-blue-400 shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                VI
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeLang('en')}
-                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
-                  isEn
-                    ? 'bg-white dark:bg-slate-950 text-blue-600 dark:text-blue-400 shadow-2xs'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                EN
-              </button>
+          {/* Zone 3: Controls & Primary CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:block">
+              <PWAInstallButton lang={lang} variant="header" />
             </div>
 
             <button
               type="button"
+              onClick={() => onChangeLang(isEn ? 'vi' : 'en')}
+              className="h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
+              title={isEn ? 'Switch to Vietnamese' : 'Chuyển sang Tiếng Anh'}
+            >
+              {isEn ? 'VI' : 'EN'}
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleDarkMode}
-              className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
-              aria-label={isEn ? 'Toggle theme' : 'Đổi giao diện sáng/tối'}
+              aria-label={darkMode ? 'Light mode' : 'Dark mode'}
+              className="h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
             >
               {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -1058,35 +1339,36 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               <button
                 type="button"
                 onClick={onEnterWorkspace}
-                className="inline-flex items-center gap-1.5 px-3 sm:px-4 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
               >
-                {userPhotoUrl && (
+                {userPhotoUrl ? (
                   <img
                     src={userPhotoUrl}
-                    alt={userDisplayName || 'Member'}
+                    alt={userDisplayName || 'Account'}
+                    className="w-5 h-5 rounded-full object-cover"
                     referrerPolicy="no-referrer"
-                    className="w-5 h-5 rounded-full object-cover ring-1 ring-white/50 shrink-0"
                   />
+                ) : (
+                  <User className="w-4 h-4" />
                 )}
-                <span>{isEn ? 'Open App' : 'Vào phần mềm'}</span>
-                <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
+                <span>{isEn ? 'Open Workspace' : 'Vào phần mềm'}</span>
               </button>
             ) : (
               <>
                 <button
                   type="button"
                   onClick={openMemberLoginModal}
-                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-600 hover:text-blue-600 dark:hover:border-blue-400 dark:hover:text-blue-400 text-slate-800 dark:text-slate-100 text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                  className="hidden sm:inline-flex h-9 px-3.5 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <LogIn className="w-3.5 h-3.5" />
                   <span>{isEn ? 'Sign In' : 'Đăng nhập'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => requestOneTapTrial()}
-                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 sm:px-4 h-9 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0"
+                  className="h-9 px-3.5 sm:px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <span>{isEn ? 'Try Free' : 'Dùng thử'}</span>
+                  <span>{isEn ? 'Try Free' : 'Dùng thử miễn phí'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </>
@@ -1094,1106 +1376,991 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
 
             <button
               type="button"
-              onClick={() => setMobileNavOpen((v) => !v)}
-              className="lg:hidden w-9 h-9 rounded-lg flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-              aria-label={isEn ? 'Toggle navigation menu' : 'Mở menu điều hướng'}
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-label="Toggle menu"
+              className="lg:hidden h-9 w-9 rounded-lg border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200"
             >
-              {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Nav Drawer */}
+        {/* Mobile Drawer */}
         {mobileNavOpen && (
-          <div className="lg:hidden bg-white dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5 space-y-2.5 shadow-xl">
-            {/* Quick Member Access Row */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pb-2.5 border-b border-slate-200 dark:border-slate-800">
-              {isSignedIn ? (
+          <div className="lg:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-4 py-4 space-y-3">
+            <div className="grid grid-cols-2 gap-2">
+              {navLinks.map((item) => (
                 <button
+                  key={item.id}
                   type="button"
-                  onClick={() => {
-                    setMobileNavOpen(false);
-                    onEnterWorkspace();
-                  }}
-                  className="w-full h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2"
-                >
-                  <span>{isEn ? 'Open VinaOffice Workspace' : 'Vào ngay phần mềm VinaOffice'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={openMemberLoginModal}
-                    className="w-full h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-bold inline-flex items-center justify-center gap-2"
-                  >
-                    <LogIn className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    <span>{isEn ? 'Member Sign In' : 'Đăng nhập thành viên'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileNavOpen(false);
-                      requestOneTapTrial();
-                    }}
-                    className="w-full h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2"
-                  >
-                    <span>{isEn ? 'Launch Free Trial' : 'Mở Dùng thử 1-Chạm'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                </>
-              )}
-            </div>
-            <div className="space-y-1">
-              {[
-                { href: '#showcase', label: isEn ? '7-Subsystem Suite' : '7 Phân hệ VinaOffice' },
-                { href: '#features', label: isEn ? 'Pro Max Capabilities' : 'Tính năng Pro Max' },
-                { href: '#roi', label: isEn ? 'Cost Savings Calculator' : 'Tính mức tiết kiệm' },
-                { href: '#pricing', label: isEn ? 'Pricing Plans' : 'Bảng giá minh bạch' },
-                { href: '#consultation', label: isEn ? 'Request VAT Quote' : 'Nhận tư vấn & báo giá VAT' },
-              ].map((item) => (
-                <a
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileNavOpen(false)}
-                  className="block py-2.5 px-2 rounded-lg text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                  onClick={() => scrollToSection(item.id)}
+                  className="px-3 py-2.5 rounded-lg text-left text-sm font-semibold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   {item.label}
-                </a>
+                </button>
               ))}
-            </div>
-            <div className="pt-2.5 mt-1 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
               <button
                 type="button"
-                onClick={onToggleDarkMode}
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                onClick={() => scrollToSection('consultation')}
+                className="px-3 py-2.5 rounded-lg text-left text-sm font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40"
               >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                <span>
-                  {darkMode
-                    ? isEn
-                      ? 'Light Mode'
-                      : 'Giao diện Sáng'
-                    : isEn
-                    ? 'Dark Mode'
-                    : 'Giao diện Tối'}
-                </span>
+                {isEn ? 'Request Quote' : 'Tư vấn & VAT'}
               </button>
-              <PWAInstallButton lang={lang} />
+            </div>
+            <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {!isSignedIn && (
+                <button
+                  type="button"
+                  onClick={openMemberLoginModal}
+                  className="flex-1 h-10 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100"
+                >
+                  {isEn ? 'Member Sign In' : 'Đăng nhập Thành viên'}
+                </button>
+              )}
+              <PWAInstallButton lang={lang} variant="header" />
             </div>
           </div>
         )}
       </header>
 
-      {/* HERO SECTION — Editorial Split with Immediate 1-Tap Trial & High-Craft Visual */}
-      <section
-        id="top"
-        className="relative overflow-hidden border-b border-slate-200/70 dark:border-slate-800/80 bg-gradient-to-b from-slate-50/90 via-white to-white dark:from-slate-900/50 dark:via-slate-950 dark:to-slate-950"
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-12 sm:pt-12 sm:pb-16 lg:pt-16 lg:pb-20">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            {/* Left Copy Column */}
-            <div className="lg:col-span-6 space-y-5 sm:space-y-6">
-              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400 leading-relaxed">
-                {isEn
-                  ? 'VinaDoc · VinaSheet · VinaSlide · VinaPDF · VinaFlow · VinaHub · VinaData'
-                  : 'VinaDoc · VinaSheet · VinaSlide · VinaPDF · VinaFlow · VinaHub · VinaData'}
-              </div>
+      <main>
+        {/* ============================================================
+            SECTION 1: EDITORIAL HERO (2-COLUMN SPLIT, ITEMS-STRETCH)
+        ============================================================ */}
+        <section className="relative pt-10 pb-14 lg:pt-16 lg:pb-20 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+              {/* Left Column: Typography + 1-Tap Launch */}
+              <div className="lg:col-span-6 flex flex-col justify-between space-y-8">
+                <div className="space-y-5">
+                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                    {isEn
+                      ? 'VINAOFFICE AI · VIETNAMESE ALL-IN-ONE OFFICE ECOSYSTEM'
+                      : 'VINAOFFICE AI · HỆ SINH THÁI VĂN PHÒNG TOÀN DIỆN CHO NGƯỜI VIỆT'}
+                  </p>
 
-              <h1 className="text-[30px] sm:text-5xl lg:text-[52px] font-extrabold tracking-tight text-slate-950 dark:text-white leading-[1.1] [text-wrap:balance]">
-                {isEn ? (
-                  <>
-                    7-in-1 Office Suite built for{' '}
-                    <span className="text-blue-600 dark:text-blue-400">Vietnamese teams</span>.
-                  </>
-                ) : (
-                  <>
-                    Bộ Văn phòng 7-trong-1{' '}
-                    <span className="text-blue-600 dark:text-blue-400">vượt trội cho doanh nghiệp Việt</span>.
-                  </>
-                )}
-              </h1>
+                  <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold tracking-tight leading-[1.08] text-slate-950 dark:text-white">
+                    {isEn
+                      ? 'Nine office & team systems unified in one workspace.'
+                      : 'Một nền tảng hợp nhất 9 phân hệ văn phòng & kết nối đội ngũ.'}
+                  </h1>
 
-              <p className="text-[15px] sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
-                {isEn
-                  ? 'Replace 6 separate tools in one browser workspace: Decree 30 A4 documents, 3-scenario financial sheets, Agency pitch decks, local VinaPDF form & seal lab, SHA-256 QR approvals, live cross-app sync, and VAT invoice OCR.'
-                  : 'Thay thế 6 phần mềm rời rạc trong một nền tảng duy nhất: Soạn thảo A4 chuẩn Nghị định 30, Bảng tính 3 kịch bản & Goal Seek, Trình chiếu Auto-Layout, VinaPDF ký & điền Form tại máy, Trình ký QR SHA-256, Sync sống liên ứng dụng và Quét hóa đơn VAT.'}
-              </p>
-
-              {/* Signed-In Direct Entry OR 1-Tap Email Trial + Returning Member Login */}
-              {isSignedIn ? (
-                <div className="max-w-xl rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {userPhotoUrl ? (
-                      <img
-                        src={userPhotoUrl}
-                        alt={userDisplayName || 'Member'}
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/40 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                        <User className="w-5 h-5" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                        {isEn ? 'Signed in to VinaOffice' : 'Đã đăng nhập tài khoản thành viên'}
-                      </div>
-                      <div className="text-sm font-bold text-slate-950 dark:text-white truncate">
-                        {userDisplayName || initialTrialEmail}
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onEnterWorkspace}
-                    className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-blue-600/20"
-                  >
-                    <span>{isEn ? 'Open Workspace' : 'Vào phần mềm ngay'}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
+                  <p className="text-base sm:text-lg text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl">
+                    {isEn
+                      ? 'Draft Decree 30 documents, run AI financial forecasts, present with Studio Pro slides, process confidential PDFs 100% locally, route SHA-256 approvals, scan VAT invoices, and collaborate via VinaBook, VinaChat & VinaCall—without switching apps.'
+                      : 'Soạn thảo chuẩn Nghị định 30, dự báo bảng tính AI, thuyết trình VinaSlide Studio Pro, xử lý PDF 100% tại máy, trình ký SHA-256, quét OCR hóa đơn VAT và trao đổi ngay trên VinaBook · VinaChat · VinaCall — không cần mua lẻ 5 phần mềm.'}
+                  </p>
                 </div>
-              ) : (
-                <div className="space-y-3 max-w-xl">
-                  <form onSubmit={handleHeroTrialSubmit} className="space-y-2.5">
-                    <div className="flex flex-col sm:flex-row gap-2.5">
-                      <div className="relative flex-1 min-w-0">
-                        <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="email"
-                          value={heroEmail}
-                          onChange={(e) => {
-                            setHeroEmail(e.target.value);
-                            if (heroEmailError) setHeroEmailError('');
-                          }}
-                          placeholder={
-                            isEn
-                              ? 'Enter work or student email...'
-                              : 'Nhập email công việc hoặc sinh viên...'
-                          }
-                          className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
-                        />
-                      </div>
+
+                {/* 1-Tap Email Trial or Instant Enter */}
+                <div className="space-y-3.5 max-w-xl">
+                  {isSignedIn ? (
+                    <div className="flex flex-wrap items-center gap-3">
                       <button
-                        type="submit"
-                        className="h-12 px-5 sm:px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 shadow-sm shadow-blue-600/20"
+                        type="button"
+                        onClick={onEnterWorkspace}
+                        className="h-12 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors shadow-sm"
                       >
-                        <span>{isEn ? 'Launch Free Workspace' : 'Mở Dùng thử 1-Chạm'}</span>
+                        <span>
+                          {isEn ? 'Continue to Your Workspace' : 'Tiếp tục vào Không gian làm việc'}
+                        </span>
                         <ArrowRight className="w-4 h-4" />
                       </button>
-                    </div>
-                    {heroEmailError && (
-                      <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                        {heroEmailError}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="inline-flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        {isEn ? 'No credit card needed' : 'Không cần thẻ tín dụng'}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        {isEn ? 'Opens .DOCX, .XLSX, .PPTX & PDF' : 'Mở chuẩn .DOCX, .XLSX, .PPTX, PDF'}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        {isEn ? 'Instant browser launch' : 'Chạy ngay trên trình duyệt'}
-                      </span>
-                    </div>
-                  </form>
-
-                  {/* Returning & Registered Members Quick Sign-In Bar */}
-                  <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center gap-2.5">
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {isEn
-                        ? 'Already have an account or registered?'
-                        : 'Đã có tài khoản hoặc đã đăng ký?'}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        disabled={googleSigningIn}
-                        onClick={handleGoogleSignInClick}
-                        className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-blue-600 dark:hover:border-blue-400 text-xs font-bold text-slate-800 dark:text-slate-100 transition-colors disabled:opacity-60 whitespace-nowrap"
+                        onClick={() => scrollToSection('ecosystem')}
+                        className="h-12 px-5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors"
                       >
-                        {googleSigningIn ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                        ) : (
-                          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
-                            <path
-                              fill="#4285F4"
-                              d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.56-5.15 3.56-8.65Z"
-                            />
-                            <path
-                              fill="#34A853"
-                              d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
-                            />
-                            <path
-                              fill="#FBBC05"
-                              d="M5.28 14.29a7.2 7.2 0 0 1 0-4.58v-3.1H1.28a12 12 0 0 0 0 10.78l4-3.1Z"
-                            />
-                            <path
-                              fill="#EA4335"
-                              d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.94 1.19 15.23 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
-                            />
-                          </svg>
-                        )}
-                        <span>{isEn ? 'Sign in with Google' : 'Đăng nhập Google'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={openMemberLoginModal}
-                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors whitespace-nowrap"
-                      >
-                        <LogIn className="w-3.5 h-3.5" />
-                        <span>{isEn ? 'Registered Member Login' : 'Đăng nhập Thành viên'}</span>
+                        {isEn ? 'Explore All 9 Modules' : 'Xem chi tiết 9 phân hệ'}
                       </button>
                     </div>
-                  </div>
-                  {googleSignInError && !memberLoginOpen && (
-                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
-                      {googleSignInError}
-                    </p>
+                  ) : (
+                    <form onSubmit={handleHeroTrialSubmit} className="space-y-2.5">
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <div className="relative flex-1">
+                          <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="email"
+                            value={heroEmail}
+                            onChange={(e) => {
+                              setHeroEmail(e.target.value);
+                              if (heroEmailError) setHeroEmailError('');
+                            }}
+                            placeholder={
+                              isEn
+                                ? 'Enter work or student email...'
+                                : 'Nhập email công việc hoặc sinh viên...'
+                            }
+                            className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          className="h-12 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors shrink-0 shadow-sm"
+                        >
+                          <span>{isEn ? 'Launch Free Trial' : 'Mở dùng thử ngay'}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                      {heroEmailError && (
+                        <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                          {heroEmailError}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                        <span>{isEn ? 'No credit card required' : 'Không cần thẻ tín dụng'}</span>
+                        <span>·</span>
+                        <span>{isEn ? '0 VND Student tier' : 'Gói Sinh viên 0đ'}</span>
+                        <span>·</span>
+                        <button
+                          type="button"
+                          onClick={openMemberLoginModal}
+                          className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          {isEn ? 'Already a member? Sign in' : 'Đã có tài khoản? Đăng nhập'}
+                        </button>
+                      </div>
+                    </form>
                   )}
                 </div>
-              )}
+
+                {/* Unboxed inline capability metadata line */}
+                <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-slate-600 dark:text-slate-400">
+                  <span>VinaDoc NĐ 30</span>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <span>VinaSheet AI</span>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <span>VinaSlide Studio</span>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <span>VinaBook · Chat · Call</span>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <span>VinaPDF 0% Upload</span>
+                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                  <span>VinaFlow SHA-256</span>
+                </div>
+              </div>
+
+              {/* Right Column: Full-bleed Editorial Studio Visual */}
+              <div className="lg:col-span-6 flex flex-col">
+                <div className="relative flex-1 min-h-[320px] sm:min-h-[380px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                  <EditorialImage
+                    src={heroBoardroomImg}
+                    alt={
+                      isEn
+                        ? 'Vietnamese executive workspace powered by VinaOffice AI'
+                        : 'Không gian làm việc chuyên nghiệp cùng hệ sinh thái VinaOffice AI'
+                    }
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/55 to-transparent p-5 sm:p-6">
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 text-white">
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-widest text-blue-300">
+                          {isEn ? 'BUILT FOR VIETNAMESE WORKFLOWS' : 'THIẾT KẾ RIÊNG CHO QUY TRÌNH VIỆT NAM'}
+                        </p>
+                        <p className="text-sm sm:text-base font-semibold mt-1">
+                          {isEn
+                            ? 'Standard .DOCX · .XLSX · .PPTX · Local PDF · Team Social & Calls'
+                            : 'Chuẩn .DOCX · .XLSX · .PPTX · PDF tại máy · Mạng nội bộ & Gọi Video'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => scrollToSection('ecosystem')}
+                        className="self-start sm:self-auto px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors shrink-0"
+                      >
+                        <span>{isEn ? 'Explore 9 Modules' : 'Xem 9 Phân hệ'}</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            {/* Right Visual Showcase Frame */}
-            <div className="lg:col-span-6">
-              <div className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 shadow-2xl shadow-slate-900/10 dark:shadow-black/40">
-                <EditorialImage
-                  src={heroBoardroomImg}
-                  alt={
-                    isEn
-                      ? 'Modern Vietnamese executive office workspace'
-                      : 'Không gian làm việc văn phòng hiện đại VinaOffice AI'
-                  }
-                  className="w-full aspect-[16/10] object-cover"
-                />
-                {/* Crisp Responsive Bottom Metrics Bar */}
-                <div className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-3 sm:px-5 py-3.5 sm:py-4 grid grid-cols-3 gap-2 sm:gap-4 divide-x divide-slate-200 dark:divide-slate-800">
-                  <div className="min-w-0">
-                    <div className="text-base sm:text-xl font-extrabold font-mono tabular-nums text-slate-950 dark:text-white">
-                      7-in-1
-                    </div>
-                    <div className="text-[10.5px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
-                      {isEn ? 'Integrated subsystems' : 'Phân hệ hợp nhất'}
-                    </div>
+            {/* 4-Column Quantitative Proof Strip */}
+            <div className="mt-12 pt-8 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
+              {[
+                {
+                  value: '09',
+                  label: isEn ? 'Unified Office & Team Modules' : 'Phân hệ Văn phòng & Giao tiếp',
+                  sub: isEn ? 'Doc, Sheet, Slide, Social, PDF, Flow, Hub, Data, Drive' : 'Doc, Sheet, Slide, Book/Chat/Call, PDF, Flow, Hub, Data, Drive',
+                },
+                {
+                  value: '65+',
+                  label: isEn ? 'Free Built-in Utilities' : 'Tiện ích văn phòng 0đ',
+                  sub: isEn ? 'VietQR, VCB rates, PIT/SI, PDF local, OCR & converters' : 'VietQR, tỷ giá VCB, thuế TNCN/BHXH, PDF tại máy & đổi định dạng',
+                },
+                {
+                  value: '100%',
+                  label: isEn ? 'Standard Office & Local PDF' : 'Tương thích Office & PDF tại máy',
+                  sub: isEn ? 'Read/export .DOCX/.XLSX/.PPTX · Zero server PDF upload' : 'Đọc/xuất .DOCX/.XLSX/.PPTX · Không đẩy file mật lên server',
+                },
+                {
+                  value: `${roiMetrics.savingsPct}%`,
+                  label: isEn ? 'Average License Cost Saved' : 'Tiết kiệm chi phí bản quyền',
+                  sub: isEn ? 'Compared to paying 4–5 separate SaaS office tools' : 'So với mua rời bộ văn phòng, PDF, ký số và phần mềm chat',
+                },
+              ].map((stat) => (
+                <div key={stat.label} className="space-y-1">
+                  <div className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white tabular-nums">
+                    {stat.value}
                   </div>
-                  <div className="pl-2.5 sm:pl-4 min-w-0">
-                    <div className="text-base sm:text-xl font-extrabold font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                      -81%
-                    </div>
-                    <div className="text-[10.5px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
-                      {isEn ? 'Annual software cost' : 'Chi phí bản quyền/năm'}
-                    </div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {stat.label}
                   </div>
-                  <div className="pl-2.5 sm:pl-4 min-w-0">
-                    <div className="text-base sm:text-xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                      100%
-                    </div>
-                    <div className="text-[10.5px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
-                      {isEn ? 'Decree 30 & VietQR' : 'Chuẩn NĐ 30 & VietQR'}
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    {stat.sub}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================
+            SECTION 2: INTERACTIVE 9-MODULE DEEP-DIVE EXPLORER
+        ============================================================ */}
+        <section id="ecosystem" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+            <div className="max-w-3xl space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                {isEn ? 'COMPLETE PRODUCT ARCHITECTURE' : 'TOÀN CẢNH 9 PHÂN HỆ TRONG VINAOFFICE AI'}
+              </p>
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                {isEn
+                  ? 'Every tool your organization runs on—engineered to work as one.'
+                  : 'Mọi công cụ doanh nghiệp và cá nhân cần — thiết kế liền mạch trong một phần mềm.'}
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                {isEn
+                  ? 'Select any module below to inspect its exact capabilities, Vietnamese standards, and launch a live template immediately.'
+                  : 'Chọn từng phân hệ bên dưới để xem chi tiết tính năng thực tế, tiêu chuẩn Việt Nam được tích hợp sẵn và mở dùng thử ngay.'}
+              </p>
+            </div>
+
+            {/* 9-Module Selector Grid */}
+            <div
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2"
+              role="tablist"
+              aria-label={isEn ? 'VinaOffice Modules' : 'Các phân hệ VinaOffice'}
+            >
+              {moduleList.map((modId) => {
+                const mod = modulesData[modId];
+                const IconComp = mod.icon;
+                const active = activeModule === modId;
+                return (
+                  <button
+                    key={modId}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveModule(modId)}
+                    className={`px-3 py-3 rounded-xl border text-left transition-all flex flex-col gap-2 ${
+                      active
+                        ? 'bg-slate-950 dark:bg-white text-white dark:text-slate-950 border-slate-950 dark:border-white shadow-sm'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <IconComp
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-blue-400 dark:text-blue-600' : 'text-blue-600 dark:text-blue-400'
+                      }`}
+                    />
+                    <span className="text-xs font-bold leading-snug">{mod.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Module Deep-Dive Card */}
+            <div className="rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+              <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                {/* Left: Deep-Dive Details */}
+                <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-8">
+                  <div className="space-y-4">
+                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-600 dark:text-blue-400">
+                      {currentModule.eyebrow}
+                    </p>
+                    <h3 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white leading-tight">
+                      {currentModule.title}
+                    </h3>
+                    <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {currentModule.summary}
+                    </p>
+                  </div>
+
+                  {/* 4 Concrete Capability Blocks */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    {currentModule.features.map((feat) => (
+                      <div
+                        key={feat.title}
+                        className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 space-y-1.5"
+                      >
+                        <h4 className="text-sm font-bold text-slate-950 dark:text-white flex items-start gap-2">
+                          <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                          <span>{feat.title}</span>
+                        </h4>
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pl-6">
+                          {feat.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Action Row */}
+                  <div className="flex flex-wrap items-center gap-4 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => requestOneTapTrial(currentModule.templateId)}
+                      className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors"
+                    >
+                      <span>{currentModule.ctaLabel}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollToSection('compare')}
+                      className="text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition-colors"
+                    >
+                      {isEn ? 'Compare with traditional office →' : 'So sánh với bộ văn phòng cũ →'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Right: Studio Visual + 3 Key Specs */}
+                <div className="lg:col-span-5 bg-slate-100 dark:bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 flex flex-col justify-between">
+                  <div className="relative flex-1 min-h-[260px]">
+                    <EditorialImage
+                      src={currentModule.image}
+                      alt={currentModule.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-6 bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 space-y-4">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      {currentModule.imageCaption}
+                    </p>
+                    <div className="grid grid-cols-3 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                      {currentModule.metrics.map((m) => (
+                        <div key={m.label}>
+                          <div className="text-xs sm:text-sm font-extrabold text-slate-950 dark:text-white tabular-nums">
+                            {m.value}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight">
+                            {m.label}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
+        </section>
 
-          {/* 7-Subsystem Core Strip (4 Studios + 3 Automation Engines) */}
-          <div className="mt-8 sm:mt-10 pt-6 sm:pt-8 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {[
-              {
-                tab: 'doc' as const,
-                icon: FileText,
-                name: 'VinaDoc',
-                color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/50 dark:text-blue-400',
-                desc: isEn
-                  ? 'Decree 30 A4, Legal Radar, Studio Read Aloud & Voice Dictation'
-                  : 'Chuẩn A4 NĐ 30, Radar Pháp lý, Đọc to Studio & Nói viết chữ',
-              },
-              {
-                tab: 'sheet' as const,
-                icon: FileSpreadsheet,
-                name: 'VinaSheet',
-                color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 dark:text-emerald-400',
-                desc: isEn
-                  ? '=THUETNCN(), 3-Scenario Goal Seek, Formula Audit & Data Cleaning'
-                  : '=THUETNCN(), 3 Kịch bản Goal Seek, Kiểm toán lỗi & Làm sạch DL',
-              },
-              {
-                tab: 'slide' as const,
-                icon: Presentation,
-                name: 'VinaSlide',
-                color: 'text-orange-600 bg-orange-50 dark:bg-orange-950/50 dark:text-orange-400',
-                desc: isEn
-                  ? '1-click Agency Auto-Layout, Presenter Laser Pen & A4 Handout'
-                  : 'Tự dàn trang Agency 1 chạm, Phòng Diễn giả Laser & Handout A4',
-              },
-              {
-                tab: 'pdf' as const,
-                icon: FileCheck2,
-                name: 'VinaPDF',
-                color: 'text-rose-600 bg-rose-50 dark:bg-rose-950/50 dark:text-rose-400',
-                desc: isEn
-                  ? 'Local Form Filler, Anti-Leak Seal, Red Stamp & Portal <2MB'
-                  : 'Điền Form PDF, Dấu chống rò rỉ, Mộc đỏ & Nén <2MB tại máy',
-              },
-            ].map((mod) => {
-              const Icon = mod.icon;
-              return (
-                <a
-                  key={mod.name}
-                  href="#showcase"
-                  onClick={() => setActiveTab(mod.tab)}
-                  className="group p-3.5 sm:p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
-                >
-                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${mod.color}`}>
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-extrabold text-slate-950 dark:text-white group-hover:text-blue-600 transition-colors">
-                      {mod.name}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                      {mod.desc}
-                    </p>
-                  </div>
-                </a>
-              );
-            })}
-          </div>
-
-          <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
-            {[
-              {
-                tab: 'flow' as const,
-                icon: Workflow,
-                name: isEn ? 'VinaFlow · Approval & QR' : 'VinaFlow · Trình ký & QR',
-                color: 'text-violet-600 bg-violet-50 dark:bg-violet-950/50 dark:text-violet-400',
-                desc: isEn
-                  ? '4-stage approval packets, SHA-256 integrity hash & printable QR seal'
-                  : 'Luồng trình ký 4 cấp, mã băm SHA-256 chống sửa đổi & tem QR xác thực',
-              },
-              {
-                tab: 'hub' as const,
-                icon: FolderKanban,
-                name: isEn ? 'VinaHub · Projects & Live Sync' : 'VinaHub · Dự án & Sync sống',
-                color: 'text-cyan-700 bg-cyan-50 dark:bg-cyan-950/50 dark:text-cyan-400',
-                desc: isEn
-                  ? 'Group project files & sync VinaSheet numbers live into VinaDoc/VinaSlide'
-                  : 'Quản lý hồ sơ dự án & đồng bộ số liệu sống từ VinaSheet sang VinaDoc/Slide',
-              },
-              {
-                tab: 'data' as const,
-                icon: ScanLine,
-                name: isEn ? 'VinaData · Invoice OCR & Meet' : 'VinaData · Quét HĐ & Biên bản',
-                color: 'text-amber-700 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-400',
-                desc: isEn
-                  ? 'Batch VAT invoice OCR to VinaSheet & smart meeting minutes to tasks'
-                  : 'Quét hóa đơn VAT ra bảng kê =SUM() & tạo Biên bản họp kèm bảng giao việc',
-              },
-            ].map((mod) => {
-              const Icon = mod.icon;
-              return (
-                <a
-                  key={mod.tab}
-                  href="#showcase"
-                  onClick={() => setActiveTab(mod.tab)}
-                  className="group p-3.5 sm:p-4 rounded-xl bg-slate-50/80 dark:bg-slate-900/70 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 transition-colors flex items-start gap-3"
-                >
-                  <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${mod.color}`}>
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-extrabold text-slate-950 dark:text-white group-hover:text-blue-600 transition-colors">
-                      {mod.name}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                      {mod.desc}
-                    </p>
-                  </div>
-                </a>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* INTERACTIVE PRODUCT SHOWCASE — 7-Subsystem Explorer */}
-      <section id="showcase" className="py-14 sm:py-16 lg:py-22 bg-white dark:bg-slate-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7 sm:space-y-9">
-          <div className="max-w-2xl space-y-2.5">
-            <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-              {isEn ? 'Unified Architecture · 7 Subsystems' : 'Hệ sinh thái Hợp nhất · 7 Phân hệ'}
+        {/* ============================================================
+            SECTION 3: END-TO-END CONNECTED WORKFLOW (01 -> 04)
+        ============================================================ */}
+        <section id="workflow" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
+              <div className="lg:col-span-7 space-y-3">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                  {isEn ? 'CONNECTED OFFICE PIPELINE' : 'QUY TRÌNH KHÉP KÍN KHÔNG ĐỨT GÃY'}
+                </p>
+                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                  {isEn
+                    ? 'From raw invoice scan to boardroom deck and signed archive in one continuous flow.'
+                    : 'Từ lúc quét hóa đơn đến khi trình bày slide, ký số và lưu trữ nội bộ — tất cả trên một đường thẳng.'}
+                </h2>
+              </div>
+              <p className="lg:col-span-5 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                {isEn
+                  ? 'Instead of copying files between disconnected apps and chat groups, every VinaOffice module shares live numbers, approval status, and cloud archives.'
+                  : 'Thay vì tải lên tải xuống qua hàng loạt phần mềm rời rạc và nhóm chat trôi file, mọi phân hệ của VinaOffice chia sẻ chung số liệu sống, trạng thái trình ký và kho lưu trữ bảo mật.'}
+              </p>
             </div>
-            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-              {isEn
-                ? 'Seven specialized studios inside one browser tab.'
-                : 'Bảy phân hệ chuyên sâu trong cùng một không gian.'}
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
-              {isEn
-                ? 'Draft Decree 30 documents, analyze financial scenarios, design decks, seal PDFs locally, route SHA-256 approvals, sync live KPIs, and scan VAT invoices without switching apps.'
-                : 'Soạn công văn Nghị định 30, mô phỏng tài chính, trình chiếu, xử lý PDF tại máy, trình ký QR SHA-256, đồng bộ số liệu sống và quét hóa đơn VAT mà không cần đổi phần mềm.'}
-            </p>
-          </div>
 
-          {/* Mobile-Friendly Scrollable Segmented Tab Bar */}
-          <div className="flex overflow-x-auto pb-1.5 -mx-4 px-4 sm:mx-0 sm:px-0 gap-2 sm:flex-wrap">
-            {demoTabs.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[42px] ${
-                    active
-                      ? 'bg-slate-950 dark:bg-white text-white dark:text-slate-950 border-slate-950 dark:border-white'
-                      : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
-                  }`}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              {[
+                {
+                  step: '01.',
+                  modules: 'VinaData · VinaSheet',
+                  title: isEn ? 'Capture & Forecast Data' : 'Thu thập & Dự báo số liệu',
+                  desc: isEn
+                    ? 'Batch-scan VAT invoices with duplicate guard into VinaSheet, run =THUETNCN()/Goal Seek, and model 3 financial scenarios.'
+                    : 'Quét OCR hóa đơn VAT chống trùng đổ thẳng vào VinaSheet, chạy hàm =THUETNCN(), Goal Seek và mô phỏng 3 kịch bản tài chính.',
+                },
+                {
+                  step: '02.',
+                  modules: 'VinaHub · VinaDoc · VinaSlide',
+                  title: isEn ? 'Auto-Sync Reports & Pitch Decks' : 'Đồng bộ Báo cáo & Slide 1-chạm',
+                  desc: isEn
+                    ? 'Push live spreadsheet figures into Decree 30 reports and Agency-styled VinaSlide decks with SmartArt & QR Q&A.'
+                    : 'Đẩy số liệu sống từ bảng tính sang văn bản Nghị định 30 và slide thuyết trình có SmartArt, Phòng Diễn giả & QR Q&A.',
+                },
+                {
+                  step: '03.',
+                  modules: 'VinaPDF · VinaFlow',
+                  title: isEn ? 'Stamp Locally & Seal SHA-256' : 'Đóng mộc tại máy & Trình ký SHA-256',
+                  desc: isEn
+                    ? 'Apply 3.6cm red seals and anti-leak watermarks 100% in browser, then complete 4-step approval with verifiable QR stamps.'
+                    : 'Đóng mộc đỏ 3.6cm, Watermark định danh 100% tại máy rồi hoàn tất trình ký 4 cấp kèm mã băm SHA-256 và tem QR.',
+                },
+                {
+                  step: '04.',
+                  modules: 'VinaBook · VinaChat · VinaDrive',
+                  title: isEn ? 'Share, Call & Archive Safely' : 'Trao đổi, Gọi Video & Lưu trữ an toàn',
+                  desc: isEn
+                    ? 'Publish announcements or videos on VinaBook (24h edit + Archive Vault), discuss in VinaChat/VinaCall, and back up in VinaDrive.'
+                    : 'Đăng thông báo/video trên VinaBook (sửa 24h + Kho lưu trữ), trao đổi trực tiếp qua VinaChat/VinaCall và lưu gọn trên VinaDrive.',
+                },
+              ].map((item) => (
+                <div
+                  key={item.step}
+                  className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between gap-5"
                 >
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-blue-400 dark:text-blue-600' : 'text-blue-600 dark:text-blue-400'
-                    }`}
-                  />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Active Showcase Card */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 overflow-hidden">
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-              <div className="lg:col-span-6 p-5 sm:p-8 lg:p-9 flex flex-col justify-between space-y-6">
-                <div className="space-y-3.5">
-                  <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                    {activeDemo.meta}
+                  <div className="space-y-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-3xl font-extrabold tracking-tight text-blue-600 dark:text-blue-400 tabular-nums">
+                        {item.step}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        {item.modules}
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-bold text-slate-950 dark:text-white leading-snug">
+                      {item.title}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {item.desc}
+                    </p>
                   </div>
-                  <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-950 dark:text-white leading-snug [text-wrap:balance]">
-                    {activeDemo.headline}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================
+            SECTION 4: DETAILED COMPARISON MATRIX
+        ============================================================ */}
+        <section id="compare" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+            <div className="max-w-3xl space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                {isEn ? 'TRANSPARENT COMPARISON' : 'BẢNG SO SÁNH THỰC TẾ'}
+              </p>
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                {isEn
+                  ? 'Why Vietnamese teams replace 5 fragmented subscriptions with VinaOffice AI.'
+                  : 'Vì sao đội ngũ Việt Nam chuyển từ 5 phần mềm rời rạc sang VinaOffice AI.'}
+              </h2>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[720px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80">
+                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 w-[38%]">
+                        {isEn ? 'Capability / Criterion' : 'Tiêu chí đánh giá'}
+                      </th>
+                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/30 w-[22%]">
+                        VinaOffice AI
+                      </th>
+                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 w-[20%]">
+                        {isEn ? 'Traditional Office' : 'Bộ văn phòng truyền thống'}
+                      </th>
+                      <th className="py-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 w-[20%]">
+                        {isEn ? 'Fragmented SaaS Tools' : 'Mua lẻ nhiều công cụ'}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/80 text-sm">
+                    {comparisonRows.map((row) => (
+                      <tr
+                        key={row.criterion}
+                        className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition-colors"
+                      >
+                        <td className="py-3.5 px-5 font-medium text-slate-900 dark:text-slate-100">
+                          {row.criterion}
+                        </td>
+                        <td className="py-3.5 px-5 font-bold text-blue-700 dark:text-blue-300 bg-blue-50/40 dark:bg-blue-950/20">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                            <span>{row.vina}</span>
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-600 dark:text-slate-400">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Minus className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{row.traditional}</span>
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-500 dark:text-slate-400">
+                          {row.fragmented}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ============================================================
+            SECTION 5: ROLE-BASED PLAYBOOKS (5 REAL PERSONAS)
+        ============================================================ */}
+        <section id="roles" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+            <div className="max-w-3xl space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                {isEn ? 'TAILORED BY DEPARTMENT & ROLE' : 'ỨNG DỤNG THỰC TẾ THEO TỪNG VAI TRÒ'}
+              </p>
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                {isEn
+                  ? 'Built for every desk—from accounting and legal to university students.'
+                  : 'Tối ưu cho từng vị trí — từ kế toán, pháp chế, quản lý đến sinh viên.'}
+              </h2>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {(['hr', 'finance', 'legal', 'team', 'student'] as RoleTabId[]).map((roleId) => {
+                const role = rolePlaybooks[roleId];
+                const IconComp = role.icon;
+                const active = activeRole === roleId;
+                return (
+                  <button
+                    key={roleId}
+                    type="button"
+                    onClick={() => setActiveRole(roleId)}
+                    className={`h-10 px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center gap-2 border transition-colors ${
+                      active
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <IconComp className="w-4 h-4 shrink-0" />
+                    <span>{role.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 overflow-hidden">
+              <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6">
+                <div className="space-y-4">
+                  <div className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                    {currentRole.label} · {currentRole.timeSaved}
+                  </div>
+                  <h3 className="text-2xl sm:text-3xl font-extrabold text-slate-950 dark:text-white leading-tight">
+                    {currentRole.title}
                   </h3>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {activeDemo.description}
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {currentRole.summary}
                   </p>
-                  <ul className="space-y-2.5 pt-1">
-                    {activeDemo.bullets.map((b, idx) => (
-                      <li key={idx} className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-200">
-                        <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <ul className="space-y-3 pt-2">
+                    {currentRole.bullets.map((b) => (
+                      <li key={b} className="flex items-start gap-2.5 text-sm text-slate-700 dark:text-slate-200">
+                        <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-1" />
                         <span>{b}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="pt-2 flex flex-wrap items-center gap-2.5">
+                <div>
                   <button
                     type="button"
-                    onClick={() => requestOneTapTrial(activeDemo.templateId)}
-                    className="inline-flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold transition-colors whitespace-nowrap min-h-[42px]"
+                    onClick={() => requestOneTapTrial(currentRole.templateId)}
+                    className="h-11 px-5 rounded-xl bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950 text-sm font-bold inline-flex items-center gap-2 transition-colors"
                   >
-                    <span>{activeDemo.ctaLabel}</span>
-                    <ArrowUpRight className="w-4 h-4" />
+                    <span>{currentRole.cta}</span>
+                    <ArrowRight className="w-4 h-4" />
                   </button>
-                  <a
-                    href="#pricing"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[42px]"
-                  >
-                    <span>{isEn ? 'Compare Plans' : 'Xem bảng giá'}</span>
-                  </a>
                 </div>
               </div>
 
-              <div className="lg:col-span-6 relative min-h-[220px] sm:min-h-[300px] lg:min-h-[400px] border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 bg-slate-900">
+              <div className="lg:col-span-5 min-h-[260px] bg-slate-100 dark:bg-slate-900">
                 <EditorialImage
-                  src={activeDemo.image}
-                  alt={activeDemo.headline}
+                  src={currentRole.image}
+                  alt={currentRole.title}
                   className="w-full h-full object-cover"
                 />
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ASYMMETRIC BENTO GRID — Pro Max Capabilities */}
-      <section
-        id="features"
-        className="py-14 sm:py-16 lg:py-22 bg-slate-50/80 dark:bg-slate-900/40 border-y border-slate-200/80 dark:border-slate-800/80"
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="max-w-2xl space-y-2">
-              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                {isEn ? 'Built for Real Operations' : 'Đột phá Nghiệp vụ Thực chiến'}
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-                {isEn
-                  ? 'Every tedious Vietnamese office task — automated in 1 click.'
-                  : 'Mọi nghiệp vụ văn phòng tốn thời gian nhất — nay xử lý trong 1 chạm.'}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => requestOneTapTrial()}
-              className="inline-flex items-center gap-1.5 text-sm font-bold text-blue-600 dark:text-blue-400 hover:underline self-start md:self-auto whitespace-nowrap"
-            >
-              <span>{isEn ? 'Explore all 60+ utilities' : 'Trải nghiệm ngay 60+ tiện ích'}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+        {/* ============================================================
+            SECTION 6: INTERACTIVE ROI & SAVINGS CALCULATOR
+        ============================================================ */}
+        <section id="roi" className="py-16 lg:py-24 bg-slate-950 text-white border-b border-slate-800">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+              <div className="lg:col-span-6 space-y-5">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-400">
+                  {isEn ? 'INTERACTIVE ROI CALCULATOR' : 'TÍNH TOÁN CHI PHÍ TIẾT KIỆM THỰC TẾ'}
+                </p>
+                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+                  {isEn
+                    ? 'Calculate how much your team saves each year.'
+                    : 'Ước tính ngay ngân sách bản quyền doanh nghiệp tiết kiệm mỗi năm.'}
+                </h2>
+                <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
+                  {isEn
+                    ? 'Slide to your team size to compare VinaOffice Pro annual pricing against paying separately for traditional office, PDF editor, e-signature, and internal chat tools.'
+                    : 'Kéo thanh quy mô nhân sự để so sánh gói VinaOffice Pro năm với chi phí mua lẻ bộ văn phòng ngoại, phần mềm PDF, ký số và ứng dụng chat nội bộ.'}
+                </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-            {featuredCapabilities.map((item, idx) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={idx}
-                  className={`${item.span} rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col justify-between space-y-4 hover:border-blue-500/60 transition-colors`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.accent}`}>
-                        <Icon className="w-5 h-5" />
-                      </div>
-                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 text-right">
-                        {item.kicker}
-                      </span>
-                    </div>
-                    <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-950 dark:text-white leading-snug">
-                      {item.title}
-                    </h3>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                      {item.desc}
-                    </p>
+                <div className="pt-4 space-y-3">
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-semibold text-slate-300">
+                      {isEn ? 'Team Size' : 'Quy mô nhân sự'}
+                    </span>
+                    <span className="text-2xl font-extrabold text-white tabular-nums">
+                      {roiTeamSeats} {isEn ? 'members' : 'nhân sự'}
+                    </span>
                   </div>
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300">
-                    {item.meta}
+                  <input
+                    type="range"
+                    min={5}
+                    max={500}
+                    step={5}
+                    value={roiTeamSeats}
+                    onChange={(e) => setRoiTeamSeats(Number(e.target.value))}
+                    aria-label={isEn ? 'Team size' : 'Quy mô nhân sự'}
+                    className="w-full accent-blue-500 cursor-pointer"
+                  />
+                  <div className="flex justify-between text-xs text-slate-400 tabular-nums">
+                    <span>5</span>
+                    <span>100</span>
+                    <span>250</span>
+                    <span>500</span>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* NEWLY SHIPPED BREAKTHROUGHS — Always Updated Changelog Showcase */}
-      <section className="py-14 sm:py-16 bg-white dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div className="max-w-2xl space-y-2">
-              <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-                {isEn ? 'Latest Release · Newly Shipped' : 'Cập nhật Mới nhất · Vừa ra mắt'}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-                {isEn
-                  ? '9 Breakthrough Upgrades — VinaSlide Pro Templates, VinaBook Rich Text & Privacy, Smart Ribbon.'
-                  : '9 Đột phá Mới nhất — VinaSlide 8–9 Trang Hiệu ứng Mượt, VinaBook Đủ Kiểu Chữ & Riêng tư, Ribbon Gọn.'}
-              </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                {isEn
-                  ? 'Continuously upgraded from real workflows: 7 flagship 8–9 slide animated VinaSlide decks with 8 silky transitions, VinaBook rich text + Emoji + Public/Friends/Private posts, unclipped collapsible Ribbon (Ctrl+F1) & Document Close, 1:1 WYSIWYG A4 print, and production-ready VCB FX & Weather.'
-                  : 'Nâng cấp liên tục từ nhu cầu thực tế: 7 bộ mẫu VinaSlide 8–9 trang full hiệu ứng mượt 60fps, mạng xã hội VinaBook soạn thảo đa dạng kiểu chữ + Emoji + bài đăng Công khai/Bạn bè/Riêng tư, Ribbon không cắt nút có Ẩn/Hiện (Ctrl+F1), Đóng tài liệu gọn và tỷ giá VCB/Thời tiết chuẩn Production.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => requestOneTapTrial()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity self-start md:self-auto whitespace-nowrap"
-            >
-              <span>{isEn ? 'Try All New Capabilities Now' : 'Trải nghiệm ngay các Nâng cấp Mới'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[
-              {
-                num: '01',
-                title: isEn ? 'Live Multi-Cursor Collaboration' : 'Cộng tác Đa con trỏ & Lịch sử Phiên bản',
-                desc: isEn
-                  ? 'Real-time cursor presence, @mention comments, and 1-click version snapshots.'
-                  : 'Sửa đồng thời nhiều phiên, bình luận gắn thẻ @tên và chụp/khôi phục lịch sử phiên bản 1 chạm.',
-                meta: isEn ? 'Real-time Sync · @Mentions' : 'Đồng bộ trực tiếp · Khôi phục mốc lưu',
-              },
-              {
-                num: '02',
-                title: isEn ? 'Vietnam Legal e-Sign (SmartCA & USB)' : 'Ký số Pháp lý VN (SmartCA · MySign · USB Token)',
-                desc: isEn
-                  ? 'Real SHA-256 document hashing with VNPT SmartCA, Viettel MySign, FPT.eSign, MISA eSign & USB Token.'
-                  : 'Tạo mã băm SHA-256 chuẩn, ký qua SmartCA/MySign/FPT.eSign/USB Token và xuất chứng thư xác thực.',
-                meta: isEn ? 'SHA-256 Verified · Legal Stamp' : 'Chuẩn Luật GDĐT · Dấu chứng thư số',
-              },
-              {
-                num: '03',
-                title: isEn ? 'Speaker Diarization Meeting AI' : 'Bóc băng Họp Phân tách Người nói',
-                desc: isEn
-                  ? 'Record 16kHz WAV audio, separate speakers with speaking share %, extract decisions & action items.'
-                  : 'Ghi âm WAV 16kHz rõ nét, tách từng người phát biểu kèm tỷ lệ %, chốt đầu việc và soạn Email 1 chạm.',
-                meta: isEn ? 'Auto-Insert Voice · WAV 16kHz' : 'Biên bản NĐ 30 · Đổ bảng VinaSheet',
-              },
-              {
-                num: '04',
-                title: isEn ? 'Live Data Links (Sheet → Doc & Slide)' : 'Liên kết Dữ liệu Sống VinaSheet → Doc & Slide',
-                desc: isEn
-                  ? 'Bind live spreadsheet KPIs and tables into reports & decks; refresh all figures in one click.'
-                  : 'Cập nhật số liệu trong VinaSheet là toàn bộ bảng và trang Slide KPI liên kết tự nhảy số tức thì.',
-                meta: isEn ? '1-Click Cross-App Refresh' : 'Đồng bộ 1 chạm xuyên 3 phân hệ',
-              },
-              {
-                num: '05',
-                title: isEn ? 'Live Vietnam Tax ID, VCB FX & Weather' : 'Tra cứu MST · Đổi tiền VCB Realtime · Thời tiết',
-                desc: isEn
-                  ? 'Production-ready serverless APIs with instant fallback for Vietnam Business Tax ID, live Vietcombank FX rates, and global weather/clocks.'
-                  : 'Hệ thống API Production ổn định kèm dự phòng tức thì: tra cứu MST tự điền hợp đồng, tỷ giá Vietcombank trực tiếp & giờ thế giới.',
-                meta: isEn ? 'Zero-Error Production API · Auto-Fill' : 'Chuẩn Production · Sổ Đối tác tự lưu',
-              },
-              {
-                num: '06',
-                title: isEn ? 'Full Offline-First IndexedDB Vault' : 'Ngoại tuyến Toàn phần — Két IndexedDB',
-                desc: isEn
-                  ? 'Cache documents & heavy PDF/media files natively in browser IndexedDB for zero-internet work.'
-                  : 'Đóng gói tài liệu & tệp PDF/ảnh dung lượng lớn xuống máy để làm việc không cần mạng, tự đồng bộ khi có Internet.',
-                meta: isEn ? 'VinaDrive Cloud from 9k₫ / 50GB' : 'Kèm VinaDrive Cloud từ 9.000đ/50GB',
-              },
-              {
-                num: '07',
-                title: isEn ? 'VinaBook Rich Composer, Emoji & Privacy Controls' : 'VinaBook Soạn thảo Đa dạng · Emoji · Riêng tư / Bạn bè / Công khai',
-                desc: isEn
-                  ? 'Format posts with Bold/Italic/Highlight/Quotes/Fonts & 7 colored status cards, categorized Emoji picker in posts & VinaChat, and Public / Friends / Private audience controls.'
-                  : 'Đăng bài đa dạng kiểu văn bản, 7 nền thẻ màu, bộ Emoji phân loại cho bài đăng/bình luận/VinaChat và chọn quyền Công khai, Bạn bè hoặc Chỉ mình tôi.',
-                meta: isEn ? 'Rich Text · Emoji · Friends & Private Vault' : 'Đủ kiểu chữ · Kết bạn · Sao lưu Google riêng',
-              },
-              {
-                num: '08',
-                title: isEn ? 'VinaSlide Pro: 8–9 Slide Decks & 60fps Transitions' : 'VinaSlide Pro: 7 Bộ Mẫu 8–9 Trang · 8 Hiệu ứng Chuyển cảnh Mượt',
-                desc: isEn
-                  ? '7 flagship 8–9 slide templates with charts, tables & full animations, 8 GPU transitions (Morph, 3D Cube, Blur In), corner resize handles & 1-click Auto-Animate.'
-                  : '7 bộ mẫu 8–9 slide trang trí đẹp có sẵn biểu đồ, bảng số liệu & hiệu ứng, 8 kiểu chuyển cảnh mượt (Morph, 3D Cube, Mờ nét), kéo giãn trực tiếp & Tự tạo hiệu ứng 1 chạm.',
-                meta: isEn ? '8–9 Slides/Deck · Live Thumbnails · Auto-Animate' : 'Ảnh thu nhỏ sống · Thanh tác vụ nổi · 60fps',
-              },
-              {
-                num: '09',
-                title: isEn ? 'Unclipped Collapsible Ribbon, Close Doc & Verified VietQR' : 'Ribbon Đầy đủ + Ẩn/Hiện (Ctrl+F1) · Đóng Tài liệu · Duyệt QR Admin',
-                desc: isEn
-                  ? 'Unclipped Ribbon with 1-click Hide/Show (Ctrl+F1) & Auto-Hide while typing, dedicated Close Document button, 1:1 A4 print, shareable tool URLs & Admin-verified VietQR.'
-                  : 'Ribbon hiển thị trọn vẹn không cắt nút, nút Ẩn/Hiện (Ctrl+F1) & Tự ẩn khi gõ giúp khung viết rộng tối đa, nút Đóng đúng tài liệu, in 1:1 và duyệt QR bảo mật.',
-                meta: isEn ? 'Ctrl+F1 Toggle · Close Active Tab · 30-Day Trial' : 'Ghim ^ thu gọn · Đóng đúng Tab · Dùng thử 30 ngày',
-              },
-            ].map((feat) => (
-              <div
-                key={feat.num}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/70 p-5 flex flex-col justify-between gap-3 hover:border-blue-500/60 transition-colors"
-              >
-                <div className="space-y-2">
-                  <div className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">
-                    {feat.num}
+              <div className="lg:col-span-6 rounded-2xl bg-slate-900 border border-slate-800 p-6 sm:p-8 space-y-6">
+                <div className="space-y-1">
+                  <div className="text-xs font-bold uppercase tracking-wider text-blue-400">
+                    {isEn ? 'Estimated Annual Savings' : 'Tiết kiệm ước tính mỗi năm'}
                   </div>
-                  <h3 className="text-sm sm:text-base font-bold text-slate-950 dark:text-white leading-snug">
-                    {feat.title}
-                  </h3>
-                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                    {feat.desc}
+                  <div className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white tabular-nums">
+                    {formatVnd(roiMetrics.annualSavings, isEn)}
+                  </div>
+                  <p className="text-xs text-emerald-400 font-semibold">
+                    {isEn
+                      ? `Lower software spend by ~${roiMetrics.savingsPct}% + reclaim ~${roiMetrics.hoursSavedMonthly.toLocaleString('en-US')} work hours/month`
+                      : `Giảm ~${roiMetrics.savingsPct}% chi phí bản quyền + tiết kiệm ~${roiMetrics.hoursSavedMonthly.toLocaleString('vi-VN')} giờ làm việc/tháng`}
                   </p>
                 </div>
-                <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  {feat.meta}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-800">
+                  <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800">
+                    <div className="text-xs text-slate-400">
+                      {isEn ? 'Fragmented 4–5 tools / year' : 'Mua lẻ 4–5 phần mềm / năm'}
+                    </div>
+                    <div className="text-lg font-bold text-slate-300 line-through mt-1 tabular-nums">
+                      {formatVnd(roiMetrics.legacyAnnual, isEn)}
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-blue-600/15 border border-blue-500/30">
+                    <div className="text-xs text-blue-300">
+                      {isEn ? 'VinaOffice Pro (Annual) / year' : 'VinaOffice Pro (Gói năm) / năm'}
+                    </div>
+                    <div className="text-lg font-extrabold text-white mt-1 tabular-nums">
+                      {formatVnd(roiMetrics.vinaAnnual, isEn)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('consultation')}
+                    className="h-11 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors"
+                  >
+                    <span>{isEn ? 'Get Custom Enterprise Quote' : 'Nhận báo giá theo quy mô này'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestOneTapTrial()}
+                    className="h-11 px-5 rounded-xl border border-slate-700 hover:bg-slate-800 text-slate-200 text-sm font-semibold transition-colors"
+                  >
+                    {isEn ? 'Try Free First' : 'Dùng thử miễn phí trước'}
+                  </button>
                 </div>
               </div>
-            ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ROLE-BASED PLAYBOOKS */}
-      <section className="py-14 sm:py-16 lg:py-22 bg-white dark:bg-slate-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-7 sm:space-y-8">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-            <div className="max-w-xl space-y-2">
-              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                {isEn ? 'Department Playbooks' : 'Tối ưu theo Phòng ban'}
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-                {isEn ? 'Ready-made workflows for every team.' : 'Quy trình sẵn sàng cho từng bộ phận.'}
+        {/* ============================================================
+            SECTION 7: SECURITY, LOCAL-FIRST PRIVACY & ARCHIVE SAFETY
+        ============================================================ */}
+        <section id="security" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+            <div className="max-w-3xl space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                {isEn ? 'SECURITY & DATA OWNERSHIP' : 'KIẾN TRÚC BẢO MẬT & CHỦ QUYỀN DỮ LIỆU'}
+              </p>
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                {isEn
+                  ? 'Engineered so confidential files stay under your control.'
+                  : 'Thiết kế để tài liệu mật và dữ liệu nội bộ luôn nằm trong tầm kiểm soát của bạn.'}
               </h2>
             </div>
 
-            <div className="flex overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 gap-2 sm:flex-wrap">
-              {(Object.keys(rolePlaybooks) as RoleTabId[]).map((rk) => {
-                const r = rolePlaybooks[rk];
-                const RIcon = r.icon;
-                const active = activeRole === rk;
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {[
+                {
+                  icon: Lock,
+                  title: isEn ? '100% Local VinaPDF' : 'VinaPDF 100% tại máy',
+                  desc: isEn
+                    ? 'Form filling, 3.6cm corporate red seals, watermarks, and compression execute directly inside browser RAM—zero upload to third-party servers.'
+                    : 'Điền form, đóng mộc đỏ 3.6cm, Watermark chống rò rỉ và nén file chạy trực tiếp trên trình duyệt — không gửi tài liệu mật ra ngoài.',
+                },
+                {
+                  icon: ShieldCheck,
+                  title: isEn ? 'Per-Account Cloud Isolation' : 'Cô lập dữ liệu từng tài khoản',
+                  desc: isEn
+                    ? 'Strict per-user database rules isolate personal documents, VinaDrive folders, and approval records across every signed-in device.'
+                    : 'Quy tắc bảo mật đám mây cô lập chặt chẽ hồ sơ, thư mục VinaDrive và lịch sử duyệt theo đúng tài khoản chính chủ.',
+                },
+                {
+                  icon: Archive,
+                  title: isEn ? 'Confirm Before Delete & Archive' : 'Xác nhận xóa & Kho lưu trữ riêng',
+                  desc: isEn
+                    ? 'Posts, videos, and files require confirmation before removal and support moving to a private Archive Vault with 1-click restoration.'
+                    : 'Xóa bài viết hay video luôn hỏi xác nhận hai bước, hỗ trợ cất vào Kho lưu trữ riêng tư để tránh mất dữ liệu ngoài ý muốn.',
+                },
+                {
+                  icon: QrCode,
+                  title: isEn ? 'SHA-256 Seal & Zero Lock-in' : 'Niêm phong SHA-256 & Không khóa dữ liệu',
+                  desc: isEn
+                    ? 'Verify signed documents with real SHA-256 hashes + QR stamps, and export standard .DOCX/.XLSX/.PPTX/.PDF or JSON backups anytime.'
+                    : 'Kiểm chứng văn bản bằng mã băm SHA-256 thật & tem QR, đồng thời tự do xuất .DOCX/.XLSX/.PPTX/.PDF hoặc sao lưu JSON bất cứ lúc nào.',
+                },
+              ].map((pillar) => {
+                const IconComp = pillar.icon;
                 return (
-                  <button
-                    key={rk}
-                    type="button"
-                    onClick={() => setActiveRole(rk)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : 'bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
-                    }`}
+                  <div
+                    key={pillar.title}
+                    className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3"
                   >
-                    <RIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{r.label}</span>
-                  </button>
+                    <div className="w-10 h-10 rounded-xl bg-blue-600/10 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                      <IconComp className="w-5 h-5" />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-950 dark:text-white">
+                      {pillar.title}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {pillar.desc}
+                    </p>
+                  </div>
                 );
               })}
             </div>
           </div>
+        </section>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-5 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
-            <div className="lg:col-span-7 space-y-4">
-              <h3 className="text-xl sm:text-2xl font-extrabold text-slate-950 dark:text-white leading-snug [text-wrap:balance]">
-                {currentRole.title}
-              </h3>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                {currentRole.summary}
-              </p>
-              <ul className="space-y-2.5 pt-1">
-                {currentRole.outcomes.map((out, i) => (
-                  <li key={i} className="flex items-start gap-2.5 text-sm text-slate-800 dark:text-slate-200">
-                    <FileCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                    <span>{out}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="lg:col-span-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                {isEn ? 'Instant Template Start' : 'Mở mẫu thực tế ngay'}
-              </div>
-              <div className="text-base font-bold text-slate-950 dark:text-white">
-                {currentRole.templateLabel}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                {isEn
-                  ? 'Pre-built layout with Vietnamese corporate standards, live formulas, and 1-click export to DOCX/XLSX/PPTX.'
-                  : 'Bố cục đã tinh chỉnh sẵn chuẩn doanh nghiệp Việt, đầy đủ công thức sống và xuất ngay ra tệp văn phòng chuẩn.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => requestOneTapTrial(currentRole.templateId)}
-                className="w-full py-2.5 px-4 rounded-xl bg-slate-950 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 text-xs font-bold inline-flex items-center justify-center gap-2 transition-opacity min-h-[42px]"
-              >
-                <span>{currentRole.templateLabel}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* INTERACTIVE ROI COST-SAVING CALCULATOR */}
-      <section id="roi" className="py-14 sm:py-16 lg:py-22 bg-slate-950 text-white border-y border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-center">
-          <div className="lg:col-span-5 space-y-4">
-            <div className="text-xs font-semibold text-blue-400">
-              {isEn ? 'Cost Efficiency Calculator' : 'Bài toán Tiết kiệm Chi phí'}
-            </div>
-            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight [text-wrap:balance]">
-              {isEn
-                ? 'Cut annual software spend by over 80% while gaining local automation.'
-                : 'Giảm hơn 80% chi phí bản quyền mỗi năm, tặng kèm 60+ tiện ích tự động.'}
-            </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              {isEn
-                ? 'Drag the slider to match your team size and compare typical international office subscriptions (~260,000 VND/seat/month) against VinaOffice Pro.'
-                : 'Kéo thanh chọn quy mô nhân sự để so sánh chi phí gói văn phòng quốc tế truyền thống (~260.000đ/người/tháng) với gói VinaOffice Pro thanh toán theo năm.'}
-            </p>
-          </div>
-
-          <div className="lg:col-span-7 rounded-2xl bg-slate-900 border border-slate-800 p-5 sm:p-8 space-y-6">
-            <div className="flex items-center justify-between gap-4">
-              <label htmlFor="roi-seats-slider" className="text-xs font-semibold text-slate-300">
-                {isEn ? 'Team Size (Seats)' : 'Quy mô nhân sự sử dụng'}
-              </label>
-              <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-white whitespace-nowrap">
-                {roiTeamSeats} {isEn ? 'seats' : 'nhân sự'}
-              </span>
-            </div>
-
-            <input
-              id="roi-seats-slider"
-              type="range"
-              min={5}
-              max={500}
-              step={5}
-              value={roiTeamSeats}
-              onChange={(e) => setRoiTeamSeats(Number(e.target.value))}
-              className="w-full accent-blue-500 cursor-pointer"
-            />
-            <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-400">
-              <span>5</span>
-              <span>50</span>
-              <span>150</span>
-              <span>300</span>
-              <span>500</span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-800">
-              <div>
-                <div className="text-xs text-slate-400">
-                  {isEn ? 'Annual Savings' : 'Tiết kiệm mỗi năm'}
-                </div>
-                <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-emerald-400 mt-1">
-                  {formatVnd(roiMetrics.annualSavingsVnd, isEn)}
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {isEn ? `Saves ${roiMetrics.savingsPct}% per year` : `Giảm ${roiMetrics.savingsPct}% ngân sách`}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-400">
-                  {isEn ? 'VinaOffice Pro Total/Yr' : 'Chi phí VinaOffice/năm'}
-                </div>
-                <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-white mt-1">
-                  {formatVnd(roiMetrics.annualVinaCost, isEn)}
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {formatVnd(roiMetrics.vinaProAnnualPerSeat, isEn)}/{isEn ? 'seat/mo' : 'người/tháng'}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-slate-400">
-                  {isEn ? 'Team Hours Reclaimed' : 'Giờ làm việc tiết kiệm'}
-                </div>
-                <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-blue-400 mt-1">
-                  {roiMetrics.hoursSavedPerMonth.toLocaleString(isEn ? 'en-US' : 'vi-VN')}h
-                </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {isEn ? 'per month across team' : 'mỗi tháng cho cả đội ngũ'}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* TRANSPARENT PRICING MATRIX */}
-      <section id="pricing" className="py-14 sm:py-16 lg:py-22 bg-white dark:bg-slate-950">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8 sm:space-y-10">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
-            <div className="max-w-xl space-y-2">
-              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                {isEn ? 'Transparent Pricing' : 'Bảng giá Minh bạch'}
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-                {isEn
-                  ? '0đ for Students. From 19k/mo for Individuals & Freelancers.'
-                  : 'Học sinh & Sinh viên 0đ · Cá nhân đi làm từ 19k/tháng.'}
-              </h2>
-            </div>
-
-            {/* 4-Cycle Promo Switch: 1 tháng / 3 tháng / 6 tháng / 1 năm */}
-            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 self-start md:self-auto">
-              {(
-                [
-                  { id: 'monthly', vi: '1 tháng', en: '1 mo' },
-                  { id: '3m', vi: '3 tháng (-10%)', en: '3 mo (-10%)' },
-                  { id: '6m', vi: '6 tháng (-18%)', en: '6 mo (-18%)' },
-                  { id: 'annual', vi: '1 năm (-28%)', en: '1 yr (-28%)' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setBillingCycle(opt.id)}
-                  className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
-                    billingCycle === opt.id
-                      ? opt.id === 'annual'
-                        ? 'bg-blue-600 text-white shadow-2xs'
-                        : 'bg-white dark:bg-slate-800 text-slate-950 dark:text-white shadow-2xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {isEn ? opt.en : opt.vi}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Individual & Freelancer Promotional Bundle Strip (3m / 6m / 1yr) */}
-          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 sm:p-5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                  {isEn
-                    ? 'INDIVIDUAL & FREELANCER PROMO BUNDLES (FROM 19,000đ/MO)'
-                    : 'CHƯƠNG TRÌNH KHUYẾN MÃI CÁ NHÂN ĐI LÀM & FREELANCER (GỐC 19.000đ/THÁNG)'}
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300">
-                  {isEn
-                    ? 'Only verified Students & Pupils are 0đ. Working individuals & freelancers unlock full Cloud + VietQR + Pro tools with deep multi-month savings:'
-                    : 'Chỉ Học sinh & Sinh viên mới miễn phí 0đ. Cá nhân đi làm & Freelancer nhận ngay ưu đãi giảm sâu khi đăng ký gói 3 tháng, 6 tháng hoặc 1 năm:'}
+        {/* ============================================================
+            SECTION 8: TRANSPARENT PRICING (LIVE CMS SYNC)
+        ============================================================ */}
+        <section id="pricing" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div className="max-w-2xl space-y-3">
+                <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                  {isEn ? 'SIMPLE, TRANSPARENT PRICING' : 'BẢNG GIÁ MINH BẠCH THEO CHU KỲ'}
                 </p>
+                <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                  {isEn
+                    ? 'Free for students. Predictable pricing for teams.'
+                    : 'Miễn phí 0đ cho sinh viên. Tối ưu chi phí cho cá nhân và doanh nghiệp.'}
+                </h2>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 shrink-0">
-                {[
-                  {
-                    cycle: '3m' as const,
-                    title: isEn ? '3 Months (-10%)' : 'Gói 3 tháng (-10%)',
-                    total: '51.000đ',
-                    sub: isEn ? '~17k/mo · Save 6k' : 'Chỉ 17.000đ/tháng · Tiết kiệm 6k',
-                  },
-                  {
-                    cycle: '6m' as const,
-                    title: isEn ? '6 Months (-18%)' : 'Gói 6 tháng (-18%)',
-                    total: '93.000đ',
-                    sub: isEn ? '~15.5k/mo · Save 21k' : 'Chỉ 15.500đ/tháng · Tiết kiệm 21k',
-                  },
-                  {
-                    cycle: 'annual' as const,
-                    title: isEn ? '1 Year (-28% · Best)' : 'Gói 1 năm (-28% · Hot)',
-                    total: '164.000đ',
-                    sub: isEn ? '~13.6k/mo · Save 64k' : 'Chỉ 13.600đ/tháng · Tiết kiệm 64k',
-                  },
-                ].map((promo) => (
+
+              {/* Billing Cycle Selector */}
+              <div className="inline-flex p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 self-start">
+                {(
+                  [
+                    { id: 'monthly', label: isEn ? '1 Mo' : '1 tháng' },
+                    { id: '3m', label: isEn ? '3 Mo (-5%)' : '3 tháng (-5%)' },
+                    { id: '6m', label: isEn ? '6 Mo (-10%)' : '6 tháng (-10%)' },
+                    {
+                      id: 'annual',
+                      label: isEn
+                        ? `12 Mo (-${cmsConfig.annualDiscountPct || 20}%)`
+                        : `12 tháng (-${cmsConfig.annualDiscountPct || 20}%)`,
+                    },
+                  ] as const
+                ).map((cycle) => (
                   <button
-                    key={promo.cycle}
+                    key={cycle.id}
                     type="button"
-                    onClick={() => {
-                      setBillingCycle(promo.cycle);
-                      handleSelectPlan('basic');
-                    }}
-                    className={`text-left px-3.5 py-2.5 rounded-xl border transition-all ${
-                      billingCycle === promo.cycle
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                        : 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800 hover:border-emerald-400 text-slate-900 dark:text-white'
+                    onClick={() => setBillingCycle(cycle.id)}
+                    className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+                      billingCycle === cycle.id
+                        ? 'bg-white dark:bg-slate-950 text-slate-950 dark:text-white shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
                     }`}
                   >
-                    <div className={`text-[11px] font-bold ${billingCycle === promo.cycle ? 'text-emerald-100' : 'text-emerald-700 dark:text-emerald-400'}`}>
-                      {promo.title}
-                    </div>
-                    <div className="text-base font-extrabold font-mono tabular-nums mt-0.5">{promo.total}</div>
-                    <div className={`text-[10px] mt-0.5 ${billingCycle === promo.cycle ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'}`}>
-                      {promo.sub}
-                    </div>
+                    {cycle.label}
                   </button>
                 ))}
               </div>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-            {pricingPlans.map((plan) => (
-              <div
-                key={plan.code}
-                className={`rounded-2xl p-5 sm:p-6 flex flex-col justify-between border transition-colors ${
-                  plan.highlight
-                    ? 'bg-slate-950 dark:bg-slate-900 text-white border-blue-600 ring-1 ring-blue-600'
-                    : 'bg-white dark:bg-slate-900/60 text-slate-900 dark:text-white border-slate-200 dark:border-slate-800'
-                }`}
-              >
-                <div className="space-y-5">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-base font-extrabold">{plan.name}</h3>
-                      {plan.highlight && (
-                        <span className="text-[11px] font-bold text-blue-400">
-                          {isEn ? 'Recommended' : 'Đề xuất'}
-                        </span>
-                      )}
-                    </div>
-                    <p
-                      className={`text-xs mt-1 ${
-                        plan.highlight ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {plan.tagline}
-                    </p>
-                  </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
+              {plans.map((plan) => {
+                const totalCycleAmount = plan.monthlyPrice * billingMonths;
+                return (
+                  <div
+                    key={plan.code}
+                    className={`rounded-2xl p-6 flex flex-col justify-between gap-6 border ${
+                      plan.featured
+                        ? 'bg-slate-950 dark:bg-slate-900 text-white border-blue-500 shadow-lg'
+                        : 'bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border-slate-200 dark:border-slate-800'
+                    }`}
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-lg font-extrabold">{plan.name}</h3>
+                        {plan.featured && (
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-blue-400">
+                            {isEn ? 'Most Popular' : 'Phổ biến nhất'}
+                          </span>
+                        )}
+                      </div>
+                      <p
+                        className={`text-xs leading-relaxed ${
+                          plan.featured ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {plan.subtitle}
+                      </p>
 
-                  <div className="pb-4 border-b border-slate-200/20 dark:border-slate-800">
-                    <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums">
-                      {formatVnd(plan.price, isEn)}
-                    </div>
-                    <div
-                      className={`text-xs mt-0.5 ${
-                        plan.highlight ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
-                      }`}
-                    >
-                      {plan.unit}
-                    </div>
-                  </div>
-
-                  <ul className="space-y-2.5 text-xs">
-                    {plan.features.map((f, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <Check
-                          className={`w-4 h-4 shrink-0 mt-0.5 ${
-                            plan.highlight ? 'text-blue-400' : 'text-blue-600 dark:text-blue-400'
+                      <div className="pt-2 border-t border-slate-200/20 dark:border-slate-800">
+                        <div className="flex items-baseline gap-1.5">
+                          <span className="text-3xl font-extrabold tracking-tight tabular-nums">
+                            {formatVnd(plan.monthlyPrice, isEn)}
+                          </span>
+                          <span
+                            className={`text-xs ${
+                              plan.featured ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            /{isEn ? 'mo' : 'tháng'}
+                          </span>
+                        </div>
+                        <p
+                          className={`text-[11px] mt-1 tabular-nums ${
+                            plan.featured ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'
                           }`}
-                        />
-                        <span className={plan.highlight ? 'text-slate-200' : 'text-slate-700 dark:text-slate-300'}>
-                          {f}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                        >
+                          {plan.monthlyPrice === 0
+                            ? isEn
+                              ? 'Free forever for verified students'
+                              : 'Miễn phí lâu dài cho học sinh, sinh viên'
+                            : isEn
+                            ? `Billed ${formatVnd(totalCycleAmount, true)} per ${billingCycleLabel}`
+                            : `Thanh toán ${formatVnd(totalCycleAmount, false)} / ${billingCycleLabel}`}
+                        </p>
+                      </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleSelectPlan(plan.code)}
-                  className={`mt-6 w-full py-2.5 px-4 rounded-xl text-xs font-bold transition-colors min-h-[42px] ${
-                    plan.highlight
-                      ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
-                  }`}
-                >
-                  {plan.cta}
-                </button>
-              </div>
-            ))}
+                      <ul className="space-y-2.5 pt-2">
+                        {plan.highlights.map((item) => (
+                          <li key={item} className="flex items-start gap-2 text-xs leading-relaxed">
+                            <Check
+                              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                plan.featured ? 'text-blue-400' : 'text-blue-600 dark:text-blue-400'
+                              }`}
+                            />
+                            <span
+                              className={
+                                plan.featured
+                                  ? 'text-slate-200'
+                                  : 'text-slate-700 dark:text-slate-300'
+                              }
+                            >
+                              {item}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (plan.code === 'enterprise') {
+                          setContactPlan('enterprise');
+                          scrollToSection('consultation');
+                        } else {
+                          requestOneTapTrial();
+                        }
+                      }}
+                      className={`w-full h-11 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors ${
+                        plan.featured
+                          ? 'bg-blue-600 hover:bg-blue-500 text-white'
+                          : 'bg-slate-950 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-200 text-white dark:text-slate-950'
+                      }`}
+                    >
+                      <span>{plan.cta}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* FAQ + ENTERPRISE CONSULTATION FORM */}
-      <section
-        id="consultation"
-        className="py-14 sm:py-16 lg:py-22 bg-slate-50/80 dark:bg-slate-900/40 border-t border-slate-200/80 dark:border-slate-800/80"
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10">
-          {/* Left: Compact FAQ Accordion */}
-          <div className="lg:col-span-6 space-y-6">
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-blue-600 dark:text-blue-400">
-                {isEn ? 'Common Questions' : 'Câu hỏi Thường gặp'}
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white [text-wrap:balance]">
-                {isEn ? 'Everything you need before switching.' : 'Giải đáp nhanh trước khi triển khai.'}
+        {/* ============================================================
+            SECTION 9: COMPREHENSIVE FAQ ACCORDION
+        ============================================================ */}
+        <section id="faq" className="py-16 lg:py-24 border-b border-slate-200/80 dark:border-slate-800/80">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+            <div className="space-y-3">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                {isEn ? 'FREQUENTLY ASKED QUESTIONS' : 'CÂU HỎI THƯỜNG GẶP'}
+              </p>
+              <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                {isEn
+                  ? 'Clear answers before your team gets started.'
+                  : 'Giải đáp chi tiết trước khi đội ngũ bắt đầu sử dụng.'}
               </h2>
             </div>
 
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-4 sm:px-5">
-              {faqs.map((item, idx) => {
-                const open = openFaqIndex === idx;
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-b border-slate-200 dark:border-slate-800">
+              {faqItems.map((item, idx) => {
+                const isOpen = openFaqIndex === idx;
                 return (
-                  <div key={idx} className="py-4">
+                  <div key={item.q} className="py-4">
                     <button
                       type="button"
-                      onClick={() => setOpenFaqIndex(open ? -1 : idx)}
-                      className="w-full flex items-center justify-between gap-3 text-left"
+                      onClick={() => setOpenFaqIndex(isOpen ? -1 : idx)}
+                      aria-expanded={isOpen}
+                      className="w-full flex items-center justify-between gap-4 text-left py-1"
                     >
-                      <span className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                      <span className="text-base font-bold text-slate-950 dark:text-white">
                         {item.q}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+                        className={`w-5 h-5 text-slate-400 shrink-0 transition-transform ${
+                          isOpen ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
+                        }`}
                       />
                     </button>
-                    {open && (
-                      <p className="mt-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {isOpen && (
+                      <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed pr-8">
                         {item.a}
                       </p>
                     )}
@@ -2201,253 +2368,353 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
                 );
               })}
             </div>
-
-            {/* Direct Contact Strip */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600 dark:text-slate-400 pt-1">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                <Phone className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                {cmsConfig.supportHotline || '1900 8868 24'}
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Headphones className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-                {isEn ? 'Mon–Sat · 08:00–18:00 (GMT+7)' : 'Tư vấn triển khai T2–T7 · 08:00–18:00'}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopyShareLink}
-                className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>
-                  {copiedShareLink
-                    ? isEn
-                      ? 'Link copied'
-                      : 'Đã sao chép link'
-                    : isEn
-                    ? 'Share page'
-                    : 'Chia sẻ trang này'}
-                </span>
-              </button>
-            </div>
           </div>
+        </section>
 
-          {/* Right: Validated Lead & VAT Quote Form */}
-          <div className="lg:col-span-6">
-            <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-8 shadow-sm">
-              <div className="space-y-1.5 mb-6">
-                <h3 className="text-xl font-extrabold text-slate-950 dark:text-white">
-                  {isEn ? 'Request Demo & Official VAT Quote' : 'Đăng ký Demo & Nhận Báo giá VAT'}
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-                  {isEn
-                    ? 'Our solution specialist will contact you within 2 business hours with tailored onboarding.'
-                    : 'Chuyên viên VinaOffice sẽ liên hệ trong 2 giờ làm việc kèm lộ trình triển khai & ưu đãi theo quy mô.'}
-                </p>
-              </div>
-
-              {submittedRef ? (
-                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-5 space-y-3">
-                  <div className="text-sm font-bold text-emerald-800 dark:text-emerald-200">
-                    {isEn ? 'Request received successfully!' : 'Đã ghi nhận yêu cầu tư vấn thành công!'}
-                  </div>
-                  <p className="text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                    {isEn
-                      ? `Reference code ${submittedRef}. Our team will reach out shortly.`
-                      : `Mã hồ sơ ${submittedRef}. Chuyên viên phụ trách sẽ liên hệ tới bạn trong thời gian sớm nhất.`}
+        {/* ============================================================
+            SECTION 10: CONSULTATION, DEMO & VAT QUOTE FORM
+        ============================================================ */}
+        <section id="consultation" className="py-16 lg:py-24 bg-slate-50/70 dark:bg-slate-900/40">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+              {/* Left info */}
+              <div className="lg:col-span-5 space-y-6">
+                <div className="space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600 dark:text-blue-400">
+                    {isEn ? 'DIRECT ADVISORY & VAT INVOICE' : 'TƯ VẤN TRIỂN KHAI & BÁO GIÁ VAT'}
                   </p>
+                  <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-950 dark:text-white">
+                    {isEn
+                      ? 'Need a guided demo or official VAT quotation?'
+                      : 'Cần demo trực tiếp cho phòng ban hoặc báo giá hóa đơn đỏ VAT?'}
+                  </h2>
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {isEn
+                      ? 'Leave your contact details and our specialist team will send a tailored proposal, setup plan, and VAT invoice schedule.'
+                      : 'Để lại thông tin liên hệ, đội ngũ VinaOffice AI sẽ gửi báo giá theo đúng quy mô nhân sự, lịch hướng dẫn sử dụng và hồ sơ xuất hóa đơn điện tử VAT.'}
+                  </p>
+                </div>
+
+                <div className="space-y-3 pt-2 text-sm text-slate-700 dark:text-slate-300">
+                  <div className="flex items-center gap-3">
+                    <Phone className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>
+                      {isEn ? 'Support Hotline:' : 'Hotline tư vấn:'}{' '}
+                      <strong className="text-slate-950 dark:text-white">
+                        {cmsConfig.supportHotline || '1900 6868'}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Headphones className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>
+                      {isEn
+                        ? 'Onboarding & template migration included for teams'
+                        : 'Hỗ trợ chuyển đổi biểu mẫu & tập huấn nhân sự trực tuyến'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <FileCheck2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    <span>
+                      {isEn
+                        ? 'Official e-VAT invoice & formal SLA contract'
+                        : 'Đầy đủ hợp đồng SLA & hóa đơn điện tử VAT hợp lệ'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-2">
                   <button
                     type="button"
-                    onClick={() => setSubmittedRef(null)}
-                    className="text-xs font-bold text-emerald-800 dark:text-emerald-200 underline"
+                    onClick={handleCopyShareLink}
+                    className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 inline-flex items-center gap-2 transition-colors"
                   >
-                    {isEn ? 'Send another request' : 'Gửi thêm yêu cầu khác'}
+                    {copiedShareLink ? (
+                      <>
+                        <Check className="w-4 h-4 text-emerald-600" />
+                        <span>{isEn ? 'Introduction link copied' : 'Đã sao chép link trang giới thiệu'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-4 h-4" />
+                        <span>{isEn ? 'Copy Introduction Link to Share' : 'Sao chép link giới thiệu cho đồng nghiệp'}</span>
+                      </>
+                    )}
                   </button>
                 </div>
-              ) : (
-                <form onSubmit={handleConsultationSubmit} className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        {isEn ? 'Full Name *' : 'Họ và tên *'}
-                      </label>
-                      <input
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder={isEn ? 'Nguyen Minh Tuan' : 'Nguyễn Minh Tuấn'}
-                        className="w-full h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        {isEn ? 'Phone or Work Email *' : 'Số điện thoại hoặc Email *'}
-                      </label>
-                      <input
-                        required
-                        value={contact}
-                        onChange={(e) => setContact(e.target.value)}
-                        placeholder={isEn ? '090x xxx xxx / email' : '090x xxx xxx hoặc email'}
-                        className="w-full h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
-                      />
-                    </div>
-                  </div>
+              </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        {isEn ? 'Company / Organization' : 'Đơn vị / Công ty'}
-                      </label>
-                      <input
-                        value={company}
-                        onChange={(e) => setCompany(e.target.value)}
-                        placeholder={isEn ? 'ABC Corporation' : 'Công ty Cổ phần...'}
-                        className="w-full h-11 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
-                      />
+              {/* Right form */}
+              <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm">
+                {leadSubmitted ? (
+                  <div className="py-10 text-center space-y-4">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 mx-auto flex items-center justify-center">
+                      <Check className="w-6 h-6" />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        {isEn ? 'Plan & Team Size' : 'Gói quan tâm & Quy mô'}
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <select
-                          value={selectedPlan}
-                          onChange={(e) => setSelectedPlan(e.target.value as PlanCode)}
-                          className="h-11 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
-                        >
-                          <option value="basic">{isEn ? 'Standard' : 'Cơ bản'}</option>
-                          <option value="pro">VinaOffice Pro</option>
-                          <option value="enterprise">{isEn ? 'Enterprise' : 'Doanh nghiệp'}</option>
-                        </select>
-                        <select
-                          value={teamSize}
-                          onChange={(e) => setTeamSize(e.target.value)}
-                          className="h-11 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
-                        >
-                          <option value="1 - 10">1 - 10</option>
-                          <option value="10 - 50">10 - 50</option>
-                          <option value="50 - 200">50 - 200</option>
-                          <option value="200+">200+</option>
-                        </select>
+                    <h3 className="text-xl font-extrabold text-slate-950 dark:text-white">
+                      {isEn ? 'Request Received!' : 'Đã tiếp nhận yêu cầu tư vấn!'}
+                    </h3>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 max-w-md mx-auto">
+                      {isEn
+                        ? 'Our advisory team will contact you shortly with your tailored quote and onboarding plan.'
+                        : 'Đội ngũ chuyên viên VinaOffice AI sẽ liên hệ qua số điện thoại bạn đăng ký trong thời gian sớm nhất.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setLeadSubmitted(false)}
+                      className="h-10 px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900"
+                    >
+                      {isEn ? 'Submit Another Request' : 'Gửi thêm yêu cầu khác'}
+                    </button>
+                  </div>
+                ) : (
+                  <form onSubmit={handleLeadSubmit} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {isEn ? 'Full Name *' : 'Họ và tên *'}
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={contactName}
+                          onChange={(e) => setContactName(e.target.value)}
+                          placeholder={isEn ? 'Nguyen Minh Anh' : 'Nguyễn Minh Anh'}
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {isEn ? 'Phone / Zalo *' : 'Số điện thoại / Zalo *'}
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={contactPhone}
+                          onChange={(e) => setContactPhone(e.target.value)}
+                          placeholder="09xx xxx xxx"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                        />
                       </div>
                     </div>
-                  </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      {isEn ? 'Specific Requirements (Optional)' : 'Nhu cầu cụ thể (Không bắt buộc)'}
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder={
-                        isEn
-                          ? 'E.g., need custom invoice templates, multi-branch approval workflow, VAT billing...'
-                          : 'Vd: Cần triển khai mẫu hợp đồng riêng, xuất hóa đơn đỏ VAT, đào tạo cho 30 nhân sự...'
-                      }
-                      className="w-full p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {isEn ? 'Work Email' : 'Email công việc'}
+                        </label>
+                        <input
+                          type="email"
+                          value={contactEmail}
+                          onChange={(e) => setContactEmail(e.target.value)}
+                          placeholder="ten@congty.vn"
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                          {isEn ? 'Company / Organization' : 'Công ty / Đơn vị'}
+                        </label>
+                        <input
+                          type="text"
+                          value={contactCompany}
+                          onChange={(e) => setContactCompany(e.target.value)}
+                          placeholder={isEn ? 'ABC Corporation' : 'Công ty TNHH / Tổ chức...'}
+                          className="w-full h-11 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                    </div>
 
-                  {formError && (
-                    <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{formError}</p>
-                  )}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {isEn ? 'Interested Plan' : 'Gói dịch vụ quan tâm'}
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {(
+                          [
+                            { code: 'student_free', label: isEn ? 'Student 0 VND' : 'Sinh viên 0đ' },
+                            { code: 'basic', label: isEn ? 'Personal' : 'Cá nhân' },
+                            { code: 'pro', label: 'VinaOffice Pro' },
+                            { code: 'enterprise', label: isEn ? 'Enterprise VAT' : 'Doanh nghiệp VAT' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            onClick={() => setContactPlan(opt.code)}
+                            className={`h-10 px-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                              contactPlan === opt.code
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
 
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>
-                      {submitting
-                        ? isEn
-                          ? 'Sending...'
-                          : 'Đang gửi yêu cầu...'
-                        : isEn
-                        ? 'Send Consultation Request'
-                        : 'Gửi yêu cầu tư vấn & báo giá'}
-                    </span>
-                  </button>
-                </form>
-              )}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {isEn ? 'Notes / Deployment Requirements' : 'Ghi chú nhu cầu (tùy chọn)'}
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={contactNote}
+                        onChange={(e) => setContactNote(e.target.value)}
+                        placeholder={
+                          isEn
+                            ? 'E.g. 50 seats, VAT invoice needed, demo for accounting & legal teams...'
+                            : 'Ví dụ: Cần triển khai cho 50 nhân sự, xuất hóa đơn VAT, demo VinaFlow & VinaSheet...'
+                        }
+                        className="w-full p-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:outline-none focus:border-blue-600 resize-none"
+                      />
+                    </div>
+
+                    {leadError && (
+                      <p className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                        {leadError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={submittingLead}
+                      className="w-full h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                    >
+                      {submittingLead ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Send className="w-4 h-4" />
+                      )}
+                      <span>
+                        {submittingLead
+                          ? isEn
+                            ? 'Sending...'
+                            : 'Đang gửi yêu cầu...'
+                          : isEn
+                          ? 'Request Advisory & VAT Quote'
+                          : 'Gửi yêu cầu tư vấn & báo giá'}
+                      </span>
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </main>
 
-      {/* QUIET FOOTER — Mobile Flex-Wrap Safe & Bottom Nav Clearance */}
-      <footer className="bg-white dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 pt-8 pb-24 lg:pb-8">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-center sm:text-left">
-            <img
-              src={BRAND_LOGO_URL}
-              alt="VinaOffice AI"
-              className="w-6 h-6 min-w-6 min-h-6 aspect-square rounded-md object-contain shrink-0 flex-none select-none"
-            />
-            <span className="font-bold text-slate-900 dark:text-white">VinaOffice AI</span>
-            <span aria-hidden="true">·</span>
-            <span>{isEn ? '7-in-1 Vietnamese Office Suite' : 'Bộ Văn Phòng 7-Trong-1 Cho Người Việt'}</span>
+      {/* QUIET EDITORIAL FOOTER */}
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 pt-12 pb-24 md:pb-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-8 border-b border-slate-200/80 dark:border-slate-800">
+            <div className="md:col-span-5 space-y-3">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={BRAND_LOGO_URL}
+                  alt="VinaOffice AI"
+                  className="w-8 h-8 rounded-lg object-contain"
+                />
+                <span className="text-base font-extrabold text-slate-950 dark:text-white">
+                  VinaOffice <span className="text-blue-600 dark:text-blue-400">AI</span>
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-sm">
+                {isEn
+                  ? 'All-in-one Vietnamese office suite uniting VinaDoc, VinaSheet, VinaSlide Studio Pro, VinaBook · VinaChat · VinaCall, Local VinaPDF, VinaFlow, VinaHub, VinaData & VinaDrive.'
+                  : 'Hệ sinh thái văn phòng hợp nhất cho người Việt: VinaDoc, VinaSheet, VinaSlide Studio Pro, VinaBook · VinaChat · VinaCall, VinaPDF tại máy, VinaFlow, VinaHub, VinaData và VinaDrive.'}
+              </p>
+            </div>
+
+            <div className="md:col-span-3 space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+                {isEn ? 'Ecosystem' : 'Hệ sinh thái'}
+              </div>
+              <div className="flex flex-col gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <button type="button" onClick={() => { setActiveModule('doc'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaDoc · Nghị định 30</button>
+                <button type="button" onClick={() => { setActiveModule('sheet'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaSheet · Dự báo AI</button>
+                <button type="button" onClick={() => { setActiveModule('slide'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaSlide Studio Pro</button>
+                <button type="button" onClick={() => { setActiveModule('social'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaBook · VinaChat · VinaCall</button>
+                <button type="button" onClick={() => { setActiveModule('pdf'); scrollToSection('ecosystem'); }} className="text-left hover:text-blue-600">VinaPDF 100% tại máy</button>
+              </div>
+            </div>
+
+            <div className="md:col-span-4 space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
+                {isEn ? 'Quick Actions' : 'Truy cập nhanh'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => requestOneTapTrial()}
+                  className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+                >
+                  {isEn ? 'Start Free Trial' : 'Dùng thử miễn phí'}
+                </button>
+                <button
+                  type="button"
+                  onClick={openMemberLoginModal}
+                  className="h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
+                >
+                  {isSignedIn
+                    ? isEn
+                      ? 'Open Workspace'
+                      : 'Vào phần mềm'
+                    : isEn
+                    ? 'Member Sign In'
+                    : 'Đăng nhập'}
+                </button>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
+                Hotline: {cmsConfig.supportHotline || '1900 6868'}
+              </p>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-            <a href="#showcase" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
-              {isEn ? 'Suite' : 'Phân hệ'}
-            </a>
-            <a href="#features" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
-              {isEn ? 'Capabilities' : 'Tính năng'}
-            </a>
-            <a href="#pricing" className="hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
-              {isEn ? 'Pricing' : 'Bảng giá'}
-            </a>
-            <button
-              type="button"
-              onClick={openMemberLoginModal}
-              className="font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
-            >
-              {isSignedIn
-                ? isEn
-                  ? 'Open Workspace'
-                  : 'Vào phần mềm'
-                : isEn
-                ? 'Member Sign In'
-                : 'Đăng nhập thành viên'}
-            </button>
-            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-              <Lock className="w-3 h-3" />
-              <span>{isEn ? 'Local-first privacy' : 'Bảo mật tại máy'}</span>
-            </span>
+
+          <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <span>© {new Date().getFullYear()} VinaOffice AI. {isEn ? 'All rights reserved.' : 'Bản quyền đã được bảo hộ.'}</span>
+            <div className="flex items-center gap-4">
+              <button type="button" onClick={() => scrollToSection('security')} className="hover:text-slate-900 dark:hover:text-white">
+                {isEn ? 'Privacy & Security' : 'Bảo mật & Quyền riêng tư'}
+              </button>
+              <button type="button" onClick={() => scrollToSection('faq')} className="hover:text-slate-900 dark:hover:text-white">
+                FAQ
+              </button>
+              <button type="button" onClick={() => scrollToSection('consultation')} className="hover:text-slate-900 dark:hover:text-white">
+                {isEn ? 'Contact' : 'Liên hệ'}
+              </button>
+            </div>
           </div>
         </div>
       </footer>
 
-      {/* Signature 5-Tab Mobile Bottom Navigation Bar on Sales Landing Page */}
+      {/* MOBILE BOTTOM NAVIGATION BAR */}
       <VinaBottomNavBar
-        className="lg:hidden"
-        ariaLabel={isEn ? 'VinaOffice Mobile Navigation' : 'Thanh điều hướng di động VinaOffice'}
         items={[
           {
             id: 'home',
             label: isEn ? 'Home' : 'Trang chủ',
             icon: Home,
-            active: activeMobileTab === 'home' && !memberLoginOpen,
+            active: activeMobileTab === 'home' && !memberLoginOpen && !trialModalOpen,
             onClick: () => {
               setActiveMobileTab('home');
-              document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' });
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             },
           },
           {
             id: 'products',
-            label: isEn ? 'Suite' : 'Sản phẩm',
+            label: isEn ? '9 Modules' : '9 Phân hệ',
             icon: LayoutGrid,
             active: activeMobileTab === 'products' && !memberLoginOpen,
             onClick: () => {
               setActiveMobileTab('products');
-              document.getElementById('showcase')?.scrollIntoView({ behavior: 'smooth' });
+              scrollToSection('ecosystem');
             },
           },
           {
-            id: 'promo',
-            label: isEn ? 'Offers' : 'Ưu đãi',
+            id: 'trial',
+            label: isEn ? 'Try Free' : 'Dùng thử',
             icon: Gift,
             isCenterHero: true,
             active: trialModalOpen,
@@ -2457,11 +2724,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             id: 'pricing',
             label: isEn ? 'Plans' : 'Bảng giá',
             icon: Layers,
-            badgeCount: 3,
+            badgeCount: 4,
             active: activeMobileTab === 'pricing' && !memberLoginOpen,
             onClick: () => {
               setActiveMobileTab('pricing');
-              document.getElementById('pricing')?.scrollIntoView({ behavior: 'smooth' });
+              scrollToSection('pricing');
             },
           },
           {
@@ -2563,8 +2830,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
               </button>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
                 {isEn
-                  ? 'Syncs cloud documents, Pro subscription & approval history automatically.'
-                  : 'Tự động đồng bộ tài liệu đám mây, gói Pro & lịch sử trình ký.'}
+                  ? 'Syncs cloud documents, Archive Vault, Pro plan & approval history automatically.'
+                  : 'Tự động đồng bộ tài liệu đám mây, Kho lưu trữ, gói Pro & lịch sử trình ký.'}
               </p>
               {googleSignInError && (
                 <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">

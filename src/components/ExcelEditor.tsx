@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { localExcelAnalyze, localExcelGenerate } from '../utils/localOfficeEngine';
 import { runFlashFill } from '../utils/flashFillEngine';
 import type { VinaUltraTabId } from './VinaUltraSuiteView';
+import { ExcelForecastModal } from './ExcelForecastModal';
 import {
   AlignCenter,
   AlignLeft,
@@ -403,6 +404,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [printPaperSize, setPrintPaperSize] = useState<'a4' | 'a3'>('a4');
   const [showPivotModal, setShowPivotModal] = useState(false);
   const [pivotAnomalyTab, setPivotAnomalyTab] = useState<'pivot' | 'anomaly' | null>(null);
+  const [showForecastModal, setShowForecastModal] = useState(false);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
   const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
@@ -2804,6 +2806,15 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         >
           <BarChart3 className="w-3.5 h-3.5 shrink-0" />
           <span>{lang === 'vi' ? 'Biểu đồ Pivot' : 'Pivot Chart'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowForecastModal(true)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold whitespace-nowrap shrink-0 shadow-xs transition-colors"
+          title={lang === 'vi' ? 'Dự báo xu hướng tài chính 3 kịch bản (Thận trọng / Cơ sở / Tích cực) bằng hồi quy tuyến tính & chèn công thức 1 chạm' : 'AI 3-Scenario Financial Forecast'}
+        >
+          <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+          <span>{lang === 'vi' ? 'Dự báo AI' : 'AI Forecast'}</span>
         </button>
         <button
           type="button"
@@ -6789,6 +6800,21 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             );
           }}
           onClose={() => setPivotAnomalyTab(null)}
+        />
+      )}
+      {showForecastModal && (
+        <ExcelForecastModal
+          lang={lang}
+          sheet={activeSheet}
+          evaluatedMap={evaluatedMap}
+          onInsertForecastRows={(updates, summaryLabel) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              cells: { ...s.cells, ...updates },
+            }));
+            notify(summaryLabel);
+          }}
+          onClose={() => setShowForecastModal(false)}
         />
       )}
     </div>

@@ -84,6 +84,7 @@ import {
   SlideAutoLayoutModal,
 } from './VinaSlideProMaxModals';
 import { VinaSlideSmartArtModal } from './VinaSlideSmartArtModal';
+import { VinaSlideStudioExtraModal } from './VinaSlideStudioExtraModal';
 import type { VinaUltraTabId } from './VinaUltraSuiteView';
 
 interface PowerPointEditorProps {
@@ -225,6 +226,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showAutoLayoutModal, setShowAutoLayoutModal] = useState(false);
   const [showSmartArtModal, setShowSmartArtModal] = useState(false);
   const [showPresenterStudio, setShowPresenterStudio] = useState(false);
+  const [showStudioExtraModal, setShowStudioExtraModal] = useState(false);
   const [spotlightQaId, setSpotlightQaId] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [drawColor, setDrawColor] = useState('#facc15');
@@ -1995,6 +1997,15 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             >
               <Zap className="w-3.5 h-3.5" />
               <span>{lang === 'vi' ? 'Xem thử' : 'Preview'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowStudioExtraModal(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold whitespace-nowrap shadow-2xs"
+              title={lang === 'vi' ? 'Poll & Q&A QR trực tiếp, AI Smart Designer 3 bố cục, Brand Kit, Sơ đồ & Ghi hình Webcam PiP' : 'VinaSlide Studio Pro: Live Poll QR, Smart Designer, Brand Kit & Video Recorder'}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Studio Pro</span>
             </button>
             <button
               type="button"
@@ -4108,6 +4119,36 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             updateSlide(slideIdx, (s) => ({ ...s, speakerNotes: notes }));
           }}
           onClose={() => setShowPresenterStudio(false)}
+        />
+      )}
+
+      {showStudioExtraModal && (
+        <VinaSlideStudioExtraModal
+          lang={lang}
+          deckTitle={title}
+          payload={payload}
+          activeSlideIndex={activeIdx}
+          onUpdatePayload={(next) => onChange(next)}
+          onInsertSlideOrElements={(elements, diagramTitle, asNewSlide) => {
+            if (asNewSlide) {
+              const newSlide: SlideItem = {
+                id: `sl_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                title: diagramTitle,
+                layout: 'blank',
+                speakerNotes: '',
+                elements,
+              };
+              const nextSlides = [...payload.slides, newSlide];
+              onChange({ ...payload, slides: nextSlides, activeSlideIndex: nextSlides.length - 1 });
+            } else {
+              updateSlide(activeIdx, (s) => ({
+                ...s,
+                title: s.title || diagramTitle,
+                elements: [...s.elements, ...elements],
+              }));
+            }
+          }}
+          onClose={() => setShowStudioExtraModal(false)}
         />
       )}
     </div>

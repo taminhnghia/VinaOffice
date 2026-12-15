@@ -21,6 +21,7 @@ import type {
   AdminPermission,
   AdminTier,
   AppLanguage,
+  ArchivedSocialPostItem,
   CloudFileCategory,
   CloudFileItem,
   CloudFileShareMode,
@@ -2321,15 +2322,28 @@ export async function toggleLikeSocialPost(
 
 export async function updateSocialPostContent(
   postId: string,
-  content: string
+  content: string,
+  mediaPatch?: {
+    mediaType: SocialPostItem['mediaType'];
+    mediaUrl: string;
+    mediaDataUrl: string;
+    mediaCaption: string;
+  }
 ): Promise<void> {
   const safeId = sanitizeId(postId);
   const path = `socialPosts/${safeId}`;
+  const updatePayload: Record<string, unknown> = {
+    content: clampString(content, 450_000, 'Chia sẻ trên VinaBook'),
+    updatedAt: serverTimestamp(),
+  };
+  if (mediaPatch) {
+    updatePayload.mediaType = mediaPatch.mediaType;
+    updatePayload.mediaUrl = clampString(mediaPatch.mediaUrl || '', 800);
+    updatePayload.mediaDataUrl = clampString(mediaPatch.mediaDataUrl || '', 450_000);
+    updatePayload.mediaCaption = clampString(mediaPatch.mediaCaption || '', 240);
+  }
   try {
-    await updateDoc(doc(db, 'socialPosts', safeId), {
-      content: clampString(content, 450_000, 'Chia sẻ trên VinaBook'),
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, 'socialPosts', safeId), updatePayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -2860,6 +2874,93 @@ export async function deletePersonalAccountBackup(user: User, backupId: string):
     await deleteDoc(doc(db, 'users', safeUid, 'personalBackups', safeBid));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `users/${safeUid}/personalBackups/${safeBid}`);
+  }
+}
+
+/* ============================================================================
+ * VinaBook Private Post & Video Archive Vault (/users/{userId}/archivedPosts)
+ * Strictly owner-isolated per signed-in Google account
+ * ========================================================================== */
+
+export function subscribeArchivedSocialPosts(
+  userId: string,
+  onItems: (items: ArchivedSocialPostItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(userId);
+  const q = query(collection(db, 'users', safeUid, 'archivedPosts'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: ArchivedSocialPostItem[] = [];
+      snap.forEach((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        list.push({
+          id: d.id,
+          ownerId: String(raw.ownerId || safeUid),
+          originalPostId: String(raw.originalPostId || d.id),
+          authorName: String(raw.authorName || 'Bạn'),
+          authorPhoto: String(raw.authorPhoto || ''),
+          category: (raw.category as SocialPostCategory) || 'general',
+          content: String(raw.content || ''),
+          mediaType: (raw.mediaType as SocialPostMediaType) || 'none',
+          mediaUrl: String(raw.mediaUrl || ''),
+          mediaDataUrl: String(raw.mediaDataUrl || ''),
+          mediaCaption: String(raw.mediaCaption || ''),
+          originalCreatedAt: typeof raw.originalCreatedAt === 'number' ? raw.originalCreatedAt : Date.now(),
+          archivedAt: toMillis(raw.archivedAt),
+        });
+      });
+      list.sort((a, b) => b.archivedAt - a.archivedAt);
+      onItems(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeArchivedSocialPosts error:', err);
+    }
+  );
+}
+
+export async function saveArchivedSocialPost(
+  user: User,
+  post: SocialPostItem
+): Promise<ArchivedSocialPostItem> {
+  const safeUid = sanitizeId(user.uid);
+  const aid = sanitizeId(`arch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `users/${safeUid}/archivedPosts/${aid}`;
+  const payload = {
+    ownerId: safeUid,
+    originalPostId: clampString(post.id, 128, aid),
+    authorName: clampString(post.authorName || user.displayName || user.email || 'Bạn', 100),
+    authorPhoto: (post.authorPhoto || user.photoURL || '').slice(0, 500),
+    category: post.category || 'general',
+    content: clampString(post.content || 'Bài viết đã lưu trữ', 450_000, 'Bài viết đã lưu trữ'),
+    mediaType: post.mediaType || 'none',
+    mediaUrl: clampString(post.mediaUrl || '', 800),
+    mediaDataUrl: clampString(post.mediaDataUrl || '', 450_000),
+    mediaCaption: clampString(post.mediaCaption || '', 240),
+    originalCreatedAt: Math.max(0, Number(post.createdAt || Date.now())),
+    archivedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'users', safeUid, 'archivedPosts', aid), payload);
+    return {
+      id: aid,
+      ...payload,
+      archivedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteArchivedSocialPost(user: User, archiveId: string): Promise<void> {
+  const safeUid = sanitizeId(user.uid);
+  const safeAid = sanitizeId(archiveId);
+  try {
+    await deleteDoc(doc(db, 'users', safeUid, 'archivedPosts', safeAid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users/${safeUid}/archivedPosts/${safeAid}`);
   }
 }
 

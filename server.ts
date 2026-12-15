@@ -2,8 +2,10 @@ import dotenv from 'dotenv';
 dotenv.config();
 dotenv.config({ path: '.env.local', override: false });
 import express from 'express';
+import crypto from 'crypto';
 import fs from 'fs';
 import http from 'http';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -131,10 +133,13 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use((_req, res, next) => {
-    res.setHeader('Permissions-Policy', 'microphone=(self), autoplay=(self)');
+    res.setHeader(
+      'Permissions-Policy',
+      'microphone=(self), camera=(self), display-capture=(self), autoplay=(self)'
+    );
     next();
   });
-  app.use(express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '45mb' }));
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
@@ -153,6 +158,45 @@ async function startServer() {
   });
 
   const rooms = new Map<string, Set<CollabClient>>();
+  const userSockets = new Map<string, Set<WebSocket>>();
+
+  interface LiveSlidePollSession {
+    roomId: string;
+    question: string;
+    options: { id: string; label: string; votes: number }[];
+    voterIds: Record<string, string>;
+    open: boolean;
+    questions: { id: string; author: string; text: string; upvotes: number; createdAt: number }[];
+  }
+  const slidePollSessions = new Map<string, LiveSlidePollSession>();
+
+  const registerUserSocket = (userId: string, ws: WebSocket) => {
+    if (!userId) return;
+    if (!userSockets.has(userId)) userSockets.set(userId, new Set());
+    userSockets.get(userId)!.add(ws);
+  };
+
+  const unregisterUserSocket = (userId: string | undefined, ws: WebSocket) => {
+    if (!userId) return;
+    const set = userSockets.get(userId);
+    if (!set) return;
+    set.delete(ws);
+    if (set.size === 0) userSockets.delete(userId);
+  };
+
+  const sendToUser = (targetUserId: string, payload: unknown, exclude?: WebSocket): boolean => {
+    const sockets = userSockets.get(targetUserId);
+    if (!sockets || sockets.size === 0) return false;
+    const raw = JSON.stringify(payload);
+    let delivered = false;
+    for (const s of sockets) {
+      if (s !== exclude && s.readyState === WebSocket.OPEN) {
+        s.send(raw);
+        delivered = true;
+      }
+    }
+    return delivered;
+  };
 
   const broadcastRoom = (docId: string, payload: unknown, exclude?: WebSocket) => {
     const clients = rooms.get(docId);
@@ -203,10 +247,14 @@ async function startServer() {
             locationLabel: String(msg.locationLabel || '').slice(0, 60),
             lastSeen: Date.now(),
           };
+          registerUserSocket(client.presence.userId, ws);
           broadcastRoom(docId, {
             type: 'presence:update',
             users: getRoomUsers(docId),
           });
+          if (slidePollSessions.has(docId)) {
+            ws.send(JSON.stringify({ type: 'slide:poll_state', session: slidePollSessions.get(docId) }));
+          }
         } else if (msg.type === 'cursor:move' && client.presence) {
           client.presence.locationLabel = String(msg.locationLabel || '').slice(0, 60);
           client.presence.lastSeen = Date.now();
@@ -277,6 +325,152 @@ async function startServer() {
             },
             ws
           );
+        } else if (
+          typeof msg.type === 'string' &&
+          msg.type.startsWith('call:') &&
+          client.presence
+        ) {
+          const allowedCallEvents = new Set([
+            'call:invite',
+            'call:accept',
+            'call:reject',
+            'call:offer',
+            'call:answer',
+            'call:ice',
+            'call:hangup',
+            'call:share_doc',
+          ]);
+          if (!allowedCallEvents.has(msg.type)) return;
+          const targetUserId = typeof msg.targetUserId === 'string' ? msg.targetUserId.slice(0, 80) : '';
+          const relayPayload = {
+            ...msg,
+            fromUserId: client.presence.userId,
+            fromName: client.presence.name,
+            fromAvatar: client.presence.avatar || '',
+            timestamp: Date.now(),
+          };
+          if (targetUserId) {
+            const delivered = sendToUser(targetUserId, relayPayload, ws);
+            if (!delivered && msg.type === 'call:invite') {
+              ws.send(
+                JSON.stringify({
+                  type: 'call:peer_offline',
+                  callId: msg.callId,
+                  targetUserId,
+                })
+              );
+            }
+          } else {
+            broadcastRoom(client.presence.docId, relayPayload, ws);
+          }
+        } else if (msg.type === 'chat:typing' && client.presence) {
+          const roomId = String(msg.roomId || '').slice(0, 128);
+          const payload = {
+            type: 'chat:typing',
+            roomId,
+            userId: client.presence.userId,
+            userName: client.presence.name,
+            isTyping: Boolean(msg.isTyping),
+            timestamp: Date.now(),
+          };
+          if (typeof msg.targetUserId === 'string' && msg.targetUserId) {
+            sendToUser(msg.targetUserId.slice(0, 80), payload, ws);
+          } else {
+            broadcastRoom(client.presence.docId, payload, ws);
+          }
+        } else if (msg.type === 'chat:read' && client.presence) {
+          const roomId = String(msg.roomId || '').slice(0, 128);
+          const payload = {
+            type: 'chat:read',
+            roomId,
+            userId: client.presence.userId,
+            userName: client.presence.name,
+            readAt: Date.now(),
+          };
+          if (typeof msg.targetUserId === 'string' && msg.targetUserId) {
+            sendToUser(msg.targetUserId.slice(0, 80), payload, ws);
+          } else {
+            broadcastRoom(client.presence.docId, payload, ws);
+          }
+        } else if (msg.type === 'slide:poll_create' && client.presence) {
+          const roomId = client.presence.docId;
+          const question = String(msg.question || '').trim().slice(0, 240);
+          const rawOpts = Array.isArray(msg.options) ? msg.options.slice(0, 6) : [];
+          if (!question || rawOpts.length < 2) return;
+          const prev = slidePollSessions.get(roomId);
+          const session: LiveSlidePollSession = {
+            roomId,
+            question,
+            options: rawOpts.map((opt: unknown, idx: number) => ({
+              id: `opt_${idx + 1}`,
+              label: String(opt || `Lựa chọn ${idx + 1}`).trim().slice(0, 100),
+              votes: 0,
+            })),
+            voterIds: {},
+            open: true,
+            questions: prev?.questions || [],
+          };
+          slidePollSessions.set(roomId, session);
+          broadcastRoom(roomId, { type: 'slide:poll_state', session });
+        } else if (msg.type === 'slide:poll_vote' && client.presence) {
+          const roomId = client.presence.docId;
+          const session = slidePollSessions.get(roomId);
+          if (!session || !session.open) return;
+          const optId = String(msg.optionId || '');
+          const voterKey = client.presence.clientId || client.presence.userId;
+          const prevChoice = session.voterIds[voterKey];
+          if (prevChoice === optId) return;
+          if (prevChoice) {
+            const oldOpt = session.options.find((o) => o.id === prevChoice);
+            if (oldOpt && oldOpt.votes > 0) oldOpt.votes -= 1;
+          }
+          const targetOpt = session.options.find((o) => o.id === optId);
+          if (!targetOpt) return;
+          targetOpt.votes += 1;
+          session.voterIds[voterKey] = optId;
+          broadcastRoom(roomId, { type: 'slide:poll_state', session });
+        } else if (msg.type === 'slide:poll_close' && client.presence) {
+          const roomId = client.presence.docId;
+          const session = slidePollSessions.get(roomId);
+          if (!session) return;
+          session.open = Boolean(msg.open);
+          broadcastRoom(roomId, { type: 'slide:poll_state', session });
+        } else if (msg.type === 'slide:qa_submit' && client.presence) {
+          const roomId = client.presence.docId;
+          const text = String(msg.text || '').trim().slice(0, 320);
+          if (!text) return;
+          const existing = slidePollSessions.get(roomId) || {
+            roomId,
+            question: '',
+            options: [],
+            voterIds: {},
+            open: false,
+            questions: [],
+          };
+          const qItem = {
+            id: `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            author: String(msg.author || client.presence.name || 'Khán giả').slice(0, 60),
+            text,
+            upvotes: 1,
+            createdAt: Date.now(),
+          };
+          existing.questions = [qItem, ...existing.questions].slice(0, 50);
+          slidePollSessions.set(roomId, existing);
+          broadcastRoom(roomId, { type: 'slide:poll_state', session: existing });
+        } else if (msg.type === 'slide:qa_upvote' && client.presence) {
+          const roomId = client.presence.docId;
+          const session = slidePollSessions.get(roomId);
+          if (!session) return;
+          const target = session.questions.find((q) => q.id === String(msg.questionId || ''));
+          if (!target) return;
+          target.upvotes += 1;
+          session.questions.sort((a, b) => b.upvotes - a.upvotes);
+          broadcastRoom(roomId, { type: 'slide:poll_state', session });
+        } else if (msg.type === 'slide:poll_sync' && client.presence) {
+          const session = slidePollSessions.get(client.presence.docId);
+          if (session) {
+            ws.send(JSON.stringify({ type: 'slide:poll_state', session }));
+          }
         }
       } catch {
         // Ignore malformed websocket frames
@@ -285,6 +479,7 @@ async function startServer() {
 
     ws.on('close', () => {
       if (client.presence) {
+        unregisterUserSocket(client.presence.userId, ws);
         const docId = client.presence.docId;
         const room = rooms.get(docId);
         room?.delete(client);
@@ -298,6 +493,116 @@ async function startServer() {
         }
       }
     });
+  });
+
+  // Direct Social Video & Audio Upload Storage (supports HTTP Range streaming for desktop & mobile)
+  const socialMediaDir = path.join(os.tmpdir(), 'vinaoffice-social-media');
+  try {
+    fs.mkdirSync(socialMediaDir, { recursive: true });
+  } catch {
+    // ignore if already exists
+  }
+
+  const ALLOWED_MEDIA_EXT: Record<string, string> = {
+    'video/mp4': 'mp4',
+    'video/webm': 'webm',
+    'video/quicktime': 'mov',
+    'video/ogg': 'ogg',
+    'audio/webm': 'weba',
+    'audio/mp4': 'm4a',
+    'audio/mpeg': 'mp3',
+    'audio/ogg': 'ogg',
+  };
+
+  const EXT_TO_MIME: Record<string, string> = {
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    ogg: 'video/ogg',
+    weba: 'audio/webm',
+    m4a: 'audio/mp4',
+    mp3: 'audio/mpeg',
+  };
+
+  app.post('/api/social/upload-media', (req, res) => {
+    try {
+      const { dataUrl, fileName } = req.body ?? {};
+      if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
+        return res.status(400).json({ error: 'Dữ liệu media không hợp lệ.' });
+      }
+      const match = /^data:([a-zA-Z0-9/+.-]+)(?:;[^,]*)?;base64,(.+)$/.exec(dataUrl);
+      if (!match) {
+        return res.status(400).json({ error: 'Định dạng media base64 không hợp lệ.' });
+      }
+      const mimeType = match[1].toLowerCase();
+      const base64Payload = match[2];
+      const ext = ALLOWED_MEDIA_EXT[mimeType];
+      if (!ext) {
+        return res.status(400).json({ error: `Định dạng ${mimeType} chưa được hỗ trợ. Hãy chọn MP4, WebM, MOV hoặc Audio.` });
+      }
+      const buffer = Buffer.from(base64Payload, 'base64');
+      const MAX_BYTES = 28 * 1024 * 1024;
+      if (buffer.length > MAX_BYTES) {
+        return res.status(413).json({ error: 'Tệp media vượt quá giới hạn 28MB. Vui lòng chọn clip ngắn hơn.' });
+      }
+      const id = `vb_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
+      const safeFile = `${id}.${ext}`;
+      const fullPath = path.join(socialMediaDir, safeFile);
+      fs.writeFileSync(fullPath, buffer);
+      return res.json({
+        url: `/api/social/media/${safeFile}`,
+        size: buffer.length,
+        mimeType,
+        originalName: typeof fileName === 'string' ? fileName.slice(0, 120) : safeFile,
+      });
+    } catch (err) {
+      console.error('Social media upload error:', err);
+      return res.status(500).json({ error: 'Không thể lưu tệp video/audio lên máy chủ.' });
+    }
+  });
+
+  app.get('/api/social/media/:filename', (req, res) => {
+    try {
+      const filename = String(req.params.filename || '');
+      if (!/^[a-zA-Z0-9_-]+\.(mp4|webm|mov|ogg|weba|m4a|mp3)$/.test(filename)) {
+        return res.status(400).end();
+      }
+      const fullPath = path.join(socialMediaDir, filename);
+      if (!fs.existsSync(fullPath)) {
+        return res.status(404).end();
+      }
+      const stat = fs.statSync(fullPath);
+      const ext = filename.split('.').pop() || 'mp4';
+      const contentType = EXT_TO_MIME[ext] || 'application/octet-stream';
+      const range = req.headers.range;
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+
+      if (range) {
+        const parts = range.replace(/bytes=/, '').split('-');
+        const start = parseInt(parts[0], 10);
+        const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+        if (Number.isNaN(start) || start >= stat.size || end >= stat.size) {
+          res.status(416).setHeader('Content-Range', `bytes */${stat.size}`);
+          return res.end();
+        }
+        const chunkSize = end - start + 1;
+        res.writeHead(206, {
+          'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+          'Content-Length': chunkSize,
+          'Content-Type': contentType,
+        });
+        fs.createReadStream(fullPath, { start, end }).pipe(res);
+      } else {
+        res.writeHead(200, {
+          'Content-Length': stat.size,
+          'Content-Type': contentType,
+        });
+        fs.createReadStream(fullPath).pipe(res);
+      }
+    } catch {
+      return res.status(500).end();
+    }
   });
 
   // Health endpoint

@@ -276,6 +276,8 @@ import {
   type VinaBreakthroughTabId,
 } from './components/VinaBreakthroughSuiteView';
 import { VinaBookChatView } from './components/VinaBookChatView';
+import { VinaCallOverlay, type OutgoingCallRequest } from './components/VinaCallOverlay';
+import { VinaSlideAudiencePollPage } from './components/VinaSlideStudioExtraModal';
 import { RealtimeNotificationBell } from './components/RealtimeNotificationBell';
 import { VinaSlideRemoteController } from './components/VinaSlideRemoteController';
 import type { CommunityTemplateItem } from './types';
@@ -442,6 +444,18 @@ function VinaOfficeApp() {
   const [vinaPdfTab, setVinaPdfTab] = useState<VinaPdfTabId>('studio');
   const [vinaBookTab, setVinaBookTab] = useState<'feed' | 'chat' | 'templates' | 'backup'>('feed');
   const [vinaBookPostId, setVinaBookPostId] = useState<string>('');
+  const [outgoingCall, setOutgoingCall] = useState<OutgoingCallRequest | null>(null);
+  const [slidePollRoom, setSlidePollRoom] = useState<string>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('section') === 'slide_poll' && p.get('room')) {
+        return (p.get('room') || '').trim();
+      }
+    } catch {
+      // ignore
+    }
+    return '';
+  });
   const [slideRemoteCode, setSlideRemoteCode] = useState<string>(() => {
     try {
       return (new URLSearchParams(window.location.search).get('slideRemote') || '').trim().toUpperCase();
@@ -3454,6 +3468,44 @@ function VinaOfficeApp() {
     setProOfficeModal(toolId);
   };
 
+  const handleStartVinaCall = (
+    target: { uid: string; name: string; avatar?: string },
+    mode: 'audio' | 'video'
+  ) => {
+    if (!user) {
+      void handleGoogleSignIn();
+      return;
+    }
+    if (target.uid === user.uid) return;
+    setOutgoingCall({
+      id: `call_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      targetUid: target.uid,
+      targetName: target.name,
+      targetAvatar: target.avatar,
+      mode,
+    });
+  };
+
+  // Standalone Mobile Audience View for VinaSlide Live Poll & Q&A (?section=slide_poll&room=ROOM)
+  if (slidePollRoom) {
+    return (
+      <VinaSlideAudiencePollPage
+        roomId={slidePollRoom}
+        onExit={() => {
+          setSlidePollRoom('');
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('section');
+            url.searchParams.delete('room');
+            window.history.replaceState({}, '', url.toString());
+          } catch {
+            // ignore
+          }
+        }}
+      />
+    );
+  }
+
   // Standalone Mobile Phone Remote Controller for VinaSlide Presenter Studio (?slideRemote=CODE)
   if (slideRemoteCode) {
     return (
@@ -3473,6 +3525,20 @@ function VinaOfficeApp() {
     );
   }
 
+  const persistentCallOverlay = (
+    <VinaCallOverlay
+      key="vina-call-overlay-root"
+      user={user}
+      officeDocs={allDocs}
+      outgoingRequest={outgoingCall}
+      onClearOutgoing={() => setOutgoingCall(null)}
+      onOpenDoc={(docId) => {
+        setActiveDocId(docId);
+      }}
+      onNotify={(msg) => setShareToast(msg)}
+    />
+  );
+
   // If a document is open, render the full-screen Office Studio Editor
   if (activeDoc) {
     const meta = docAccent(activeDoc.type);
@@ -3481,6 +3547,7 @@ function VinaOfficeApp() {
     const splitDoc = splitDocId ? allDocs.find((d) => d.id === splitDocId) || null : null;
 
     return (
+      <>
       <div
         className={`h-screen w-full max-w-full flex flex-col overflow-hidden ${
           eyeCare.eyeCareOn ? 'bg-[#EDF4DF] dark:bg-slate-950' : 'bg-slate-50 dark:bg-slate-950'
@@ -3954,6 +4021,8 @@ function VinaOfficeApp() {
         {sharedQuickModals}
         <OfflineIndicator lang={lang} />
       </div>
+      {persistentCallOverlay}
+      </>
     );
   }
 
@@ -4009,22 +4078,25 @@ function VinaOfficeApp() {
     };
 
     return (
-      <SalesLandingPage
-        lang={lang}
-        onChangeLang={setLang}
-        darkMode={darkMode}
-        onToggleDarkMode={() => setDarkMode((d) => !d)}
-        cmsConfig={cmsConfig}
-        initialTrialEmail={user?.email || trialEmail}
-        isSignedIn={Boolean(user)}
-        userDisplayName={user?.displayName || userProfile?.displayName || ''}
-        userPhotoUrl={user?.photoURL || ''}
-        onStartTrial={(email, templateId) => enterWorkspace(email, templateId)}
-        onGoogleSignIn={handleLandingGoogleSignIn}
-        onMemberEmailLogin={(email) => enterWorkspace(email, undefined, 'landing_modal')}
-        onEnterWorkspace={() => enterWorkspace(user?.email || trialEmail)}
-        onSubmitTicket={handleSubmitTicket}
-      />
+      <>
+        <SalesLandingPage
+          lang={lang}
+          onChangeLang={setLang}
+          darkMode={darkMode}
+          onToggleDarkMode={() => setDarkMode((d) => !d)}
+          cmsConfig={cmsConfig}
+          initialTrialEmail={user?.email || trialEmail}
+          isSignedIn={Boolean(user)}
+          userDisplayName={user?.displayName || userProfile?.displayName || ''}
+          userPhotoUrl={user?.photoURL || ''}
+          onStartTrial={(email, templateId) => enterWorkspace(email, templateId)}
+          onGoogleSignIn={handleLandingGoogleSignIn}
+          onMemberEmailLogin={(email) => enterWorkspace(email, undefined, 'landing_modal')}
+          onEnterWorkspace={() => enterWorkspace(user?.email || trialEmail)}
+          onSubmitTicket={handleSubmitTicket}
+        />
+        {persistentCallOverlay}
+      </>
     );
   }
 
@@ -4418,6 +4490,7 @@ function VinaOfficeApp() {
 
   // Main Workspace Dashboard View
   return (
+    <>
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar: Auto-Hide Overlay on Hover (default) or Pinned Docked Column */}
       {sidebarPinned ? (
@@ -5227,6 +5300,8 @@ function VinaOfficeApp() {
               onShareLink={() =>
                 void handleShareDeepLink({ section: 'vinabook', tab: vinaBookTab }, 'VinaBook & VinaChat')
               }
+              onStartCall={handleStartVinaCall}
+              onOpenOfficeDoc={(docId) => setActiveDocId(docId)}
             />
           ) : section === 'vinaultra' ? (
             <VinaUltraSuiteView
@@ -6495,6 +6570,8 @@ function VinaOfficeApp() {
 
       <OfflineIndicator lang={lang} />
     </div>
+    {persistentCallOverlay}
+    </>
   );
 }
 

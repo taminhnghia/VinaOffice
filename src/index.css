@@ -11,7 +11,7 @@
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
-  .font-serif-doc {
+  .font-serif, .font-serif-doc {
     font-family: "Lora", Georgia, "Times New Roman", serif;
   }
 }

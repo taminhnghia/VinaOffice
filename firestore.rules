@@ -462,6 +462,30 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidArchivedSocialPost(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'originalPostId', 'authorName', 'authorPhoto', 'category', 'content',
+          'mediaType', 'mediaUrl', 'mediaDataUrl', 'mediaCaption', 'originalCreatedAt', 'archivedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'originalPostId', 'authorName', 'authorPhoto', 'category', 'content',
+          'mediaType', 'mediaUrl', 'mediaDataUrl', 'mediaCaption', 'originalCreatedAt', 'archivedAt'
+        ])
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.originalPostId is string && data.originalPostId.size() >= 1 && data.originalPostId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.category in ['general', 'template_share', 'qa_office', 'student_corner', 'announcement']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 450000
+        && data.mediaType in ['none', 'image', 'video_link', 'audio_link', 'doc_link']
+        && data.mediaUrl is string && data.mediaUrl.size() <= 800
+        && data.mediaDataUrl is string && data.mediaDataUrl.size() <= 450000
+        && data.mediaCaption is string && data.mediaCaption.size() <= 240
+        && data.originalCreatedAt is number && data.originalCreatedAt >= 0
+        && data.archivedAt is timestamp;
+    }
+
     function isValidFriendRequest(data) {
       return data.keys().hasAll(['fromUid', 'fromName', 'fromPhoto', 'toUid', 'toName', 'toPhoto', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['fromUid', 'fromName', 'fromPhoto', 'toUid', 'toName', 'toPhoto', 'status', 'createdAt', 'updatedAt'])
@@ -627,6 +651,20 @@ service cloud.firestore {
           && incoming().createdAt == request.time;
         allow update: if false;
         allow delete: if isVerified() && isValidId(userId) && isValidId(backupId) && request.auth.uid == userId;
+      }
+
+      // --- Subcollection: /users/{userId}/archivedPosts/{archiveId} (Private VinaBook Post & Video Archive Vault) ---
+      match /archivedPosts/{archiveId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(archiveId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(archiveId)
+          && request.auth.uid == userId
+          && isValidArchivedSocialPost(incoming(), userId)
+          && incoming().archivedAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(userId) && isValidId(archiveId) && request.auth.uid == userId;
       }
     }
 
@@ -1011,11 +1049,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            // Author edits post content/caption only before any comment is posted & within 30 minutes
+            // Author edits post content/media only before any comment is posted & within 24 hours
             existing().authorId == request.auth.uid
             && existing().commentsCount == 0
-            && request.time <= existing().createdAt + duration.value(30, 'm')
-            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'mediaCaption', 'updatedAt'])
+            && request.time <= existing().createdAt + duration.value(24, 'h')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'mediaType', 'mediaUrl', 'mediaDataUrl', 'mediaCaption', 'updatedAt'])
           )
           || (
             // Community member atomic like / unlike

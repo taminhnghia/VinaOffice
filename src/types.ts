@@ -901,6 +901,22 @@ export interface SocialPostItem {
   updatedAt: number;
 }
 
+export interface ArchivedSocialPostItem {
+  id: string;
+  ownerId: string;
+  originalPostId: string;
+  authorName: string;
+  authorPhoto: string;
+  category: SocialPostCategory;
+  content: string;
+  mediaType: SocialPostMediaType;
+  mediaUrl: string;
+  mediaDataUrl: string;
+  mediaCaption: string;
+  originalCreatedAt: number;
+  archivedAt: number;
+}
+
 export interface SocialCommentItem {
   id: string;
   postId: string;

@@ -487,6 +487,39 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ArchivedSocialPost": {
+      "title": "ArchivedSocialPost",
+      "description": "Private archived VinaBook post or video stored strictly under the author's user subcollection for cross-device restoration or permanent deletion.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "originalPostId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "category": { "type": "string", "enum": ["general", "template_share", "qa_office", "student_corner", "announcement"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 450000 },
+        "mediaType": { "type": "string", "enum": ["none", "image", "video_link", "audio_link", "doc_link"] },
+        "mediaUrl": { "type": "string", "maxLength": 800 },
+        "mediaDataUrl": { "type": "string", "maxLength": 450000 },
+        "mediaCaption": { "type": "string", "maxLength": 240 },
+        "originalCreatedAt": { "type": "number" },
+        "archivedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "originalPostId",
+        "authorName",
+        "authorPhoto",
+        "category",
+        "content",
+        "mediaType",
+        "mediaUrl",
+        "mediaDataUrl",
+        "mediaCaption",
+        "originalCreatedAt",
+        "archivedAt"
+      ]
     }
   },
   "firestore": {
@@ -573,6 +606,10 @@
     "/users/{userId}/personalBackups/{backupId}": {
       "schema": { "$ref": "#/entities/PersonalBackup" },
       "description": "Private per-Google-account backup snapshots strictly isolated to the account owner."
+    },
+    "/users/{userId}/archivedPosts/{archiveId}": {
+      "schema": { "$ref": "#/entities/ArchivedSocialPost" },
+      "description": "Private archived VinaBook posts and videos isolated strictly to the owning account."
     }
   }
 }
