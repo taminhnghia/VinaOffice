@@ -211,6 +211,7 @@ import {
 } from './OfficeProSuiteModals';
 import { LegalContractAuditorModal } from './VinaEnterpriseSuiteModals';
 import { VinaDocProMaxModal } from './VinaDocProMaxModal';
+import { VinaDocApexModal } from './VinaDocApexModal';
 import { DocToVinaSlideModal } from './VinaSlideAndIndustryModals';
 import { ApprovalAndProtectedShareModal } from './ApprovalAndProtectedShareModal';
 import { BilingualContractModal } from './BilingualAndPdfBinderModals';
@@ -829,6 +830,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showLongImageModal, setShowLongImageModal] = useState(false);
   const [showStrictClauseDrawer, setShowStrictClauseDrawer] = useState(false);
   const [showVinaDocProMaxModal, setShowVinaDocProMaxModal] = useState(false);
+  const [showVinaDocApexModal, setShowVinaDocApexModal] = useState(false);
   const [strictCollabMode, setStrictCollabMode] = useState(false);
   const [showNavigatorDrawer, setShowNavigatorDrawer] = useState(false);
   const [showGoogleProMenu, setShowGoogleProMenu] = useState(false);
@@ -5500,15 +5502,15 @@ export const WordEditor: React.FC<WordEditorProps> = ({
       : payload.fontFamily || 'Plus Jakarta Sans';
 
   const ribbonTabs: { id: RibbonTab; vi: string; en: string }[] = [
-    { id: 'home', vi: 'Trang chủ', en: 'Home' },
+    { id: 'home', vi: 'Chính', en: 'Home' },
     { id: 'insert', vi: 'Chèn', en: 'Insert' },
-    { id: 'design', vi: 'Thiết kế', en: 'Design' },
-    { id: 'layout', vi: 'Bố cục', en: 'Layout' },
-    { id: 'references', vi: 'Tham chiếu', en: 'References' },
-    { id: 'mailings', vi: 'Trộn thư', en: 'Mailings' },
-    { id: 'review', vi: 'Xem xét', en: 'Review' },
-    { id: 'view', vi: 'Hiển thị', en: 'View' },
-    { id: 'help', vi: 'Trợ giúp', en: 'Help' },
+    { id: 'design', vi: 'Mẫu', en: 'Design' },
+    { id: 'layout', vi: 'Trang', en: 'Layout' },
+    { id: 'references', vi: 'Mục lục', en: 'Refs' },
+    { id: 'mailings', vi: 'Trộn thư', en: 'Mail' },
+    { id: 'review', vi: 'Duyệt', en: 'Review' },
+    { id: 'view', vi: 'Xem', en: 'View' },
+    { id: 'help', vi: 'Hỗ trợ', en: 'Help' },
   ];
 
   // Microsoft Word "Tell me what you want to do" Quick Command Search Actions
@@ -5689,62 +5691,76 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             </button>
           ))}
 
-          {/* Quick Action Search (only on ultra-wide screens so the 10 ribbon tabs never clip) */}
-          <div className="relative ml-2 pb-1 hidden 2xl:block">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-white/15 focus-within:bg-white focus-within:text-slate-900 text-blue-100 transition-colors w-48">
-              <Lightbulb className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-              <input
-                value={tellMeQuery}
-                onFocus={() => setTellMeOpen(true)}
-                onBlur={() => setTimeout(() => setTellMeOpen(false), 180)}
-                onChange={(e) => {
-                  setTellMeQuery(e.target.value);
-                  setTellMeOpen(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && filteredTellMe[0]) {
-                    filteredTellMe[0].run();
-                    setTellMeQuery('');
-                    setTellMeOpen(false);
-                  }
-                }}
-                placeholder={lang === 'vi' ? 'Tìm lệnh nhanh...' : 'Tell me what to do...'}
-                className="bg-transparent text-xs outline-none w-full placeholder:text-blue-100/80 focus:placeholder:text-slate-400"
-              />
-            </div>
-            {tellMeOpen && (
-              <div className="absolute left-0 top-full mt-1 w-80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-50 max-h-72 overflow-y-auto">
-                <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Lệnh nhanh VinaDoc Pro (Nhấn Enter để chạy)
-                </div>
-                {filteredTellMe.length === 0 ? (
-                  <div className="px-3 py-3 text-xs text-slate-400">Không thấy lệnh phù hợp...</div>
-                ) : (
-                  filteredTellMe.map((act) => (
-                    <button
-                      key={act.label}
-                      type="button"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        act.run();
-                        setTellMeQuery('');
-                        setTellMeOpen(false);
-                      }}
-                      className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2 font-medium"
-                    >
-                      <Lightbulb className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span className="truncate">{act.label}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
+        </div>
+
+        {/* Always-Visible Quick Action Search (outside overflow-x-auto so it never clips!) */}
+        <div className="relative pb-1 hidden lg:block shrink-0">
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/15 focus-within:bg-white focus-within:text-slate-900 text-blue-100 transition-colors w-32 xl:w-40">
+            <Lightbulb className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+            <input
+              value={tellMeQuery}
+              onFocus={() => setTellMeOpen(true)}
+              onBlur={() => setTimeout(() => setTellMeOpen(false), 180)}
+              onChange={(e) => {
+                setTellMeQuery(e.target.value);
+                setTellMeOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && filteredTellMe[0]) {
+                  filteredTellMe[0].run();
+                  setTellMeQuery('');
+                  setTellMeOpen(false);
+                }
+              }}
+              placeholder={lang === 'vi' ? 'Tìm lệnh...' : 'Search...'}
+              className="bg-transparent text-[11px] outline-none w-full min-w-0 placeholder:text-blue-100/85 focus:placeholder:text-slate-400"
+            />
           </div>
+          {tellMeOpen && (
+            <div className="absolute right-0 top-full mt-1 w-80 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl py-1.5 z-[120] max-h-72 overflow-y-auto">
+              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Lệnh nhanh VinaDoc (Nhấn Enter để chạy)
+              </div>
+              {filteredTellMe.length === 0 ? (
+                <div className="px-3 py-3 text-xs text-slate-400">Không thấy lệnh phù hợp...</div>
+              ) : (
+                filteredTellMe.map((act) => (
+                  <button
+                    key={act.label}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      act.run();
+                      setTellMeQuery('');
+                      setTellMeOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 dark:hover:bg-slate-800 flex items-center gap-2 font-medium"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span className="truncate">{act.label}</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
         </div>
 
         {/* Clean, Non-Overlapping Right Action Cluster */}
-        <div className="flex items-center gap-1 pb-1 pl-2 border-l border-white/15 shrink-0">
-          <div className="relative">
+        <div className="flex items-center gap-1 pb-1 pl-1.5 border-l border-white/15 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowVinaDocApexModal(true)}
+            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold whitespace-nowrap bg-amber-400 hover:bg-amber-300 text-slate-950 transition-colors shadow-2xs shrink-0"
+            title={
+              lang === 'vi'
+                ? 'VinaDoc Apex: Rà soát Số–Chữ, Che mờ Bảo mật, Biến sang Slide/Sheet, Thẻ Điều khoản & Dịch Song ngữ'
+                : 'VinaDoc Apex: Cross-Check, Smart Redaction, Doc to Slide/Sheet, Clause Q&A & Bilingual Mirror'
+            }
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>Apex</span>
+          </button>
+          <div className="relative shrink-0">
             <button
               ref={proMenuBtnRef}
               type="button"
@@ -5762,13 +5778,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                   return next;
                 });
               }}
-              className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+              className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap transition-colors ${
                 showGoogleProMenu ? 'bg-white text-[#2B579A]' : 'bg-white/15 hover:bg-white/25 text-white'
               }`}
               title={lang === 'vi' ? 'VinaDoc Pro: Radar Pháp chế, Biến Thông minh, Smart Chips, Tabs & Đề xuất' : 'VinaDoc Pro Suite'}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">{lang === 'vi' ? 'VinaDoc Pro' : 'Pro'}</span>
+              <span className="hidden sm:inline">Pro</span>
               <ChevronDown className="w-3 h-3 shrink-0" />
             </button>
             {showGoogleProMenu && (
@@ -5796,8 +5812,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     </button>
                   </div>
                   <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                    {lang === 'vi' ? 'VinaDoc Pro Max · Pháp chế & Tự động hóa' : 'VinaDoc Pro Max'}
+                    {lang === 'vi' ? 'VinaDoc Apex & Pro Max · Pháp chế & Tự động hóa' : 'VinaDoc Apex & Pro Max'}
                   </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowGoogleProMenu(false);
+                    setShowVinaDocApexModal(true);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-amber-50 dark:hover:bg-slate-800 flex items-center gap-2 font-bold text-amber-700 dark:text-amber-300"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'vi' ? 'Apex AI: Rà soát Số–Chữ, Che mờ, Biến Slide/Sheet & Dịch' : 'Apex AI: Cross-Check, Redact, Doc→Slide & Translate'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -6035,23 +6062,21 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           <button
             type="button"
             onClick={() => setShowVoiceBar((v) => !v)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold whitespace-nowrap transition-colors ${
+            className={`flex items-center gap-1 px-1.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap transition-colors shrink-0 ${
               showVoiceBar ? 'bg-red-500 text-white' : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
             title={lang === 'vi' ? 'Nói viết chữ (Voice Dictation)' : 'Voice Dictation'}
           >
             <Mic className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden 2xl:inline">{lang === 'vi' ? 'Nói viết chữ' : 'Dictate'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setBackstageTab('print')}
-            className="hidden sm:flex items-center gap-1 px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-xs font-semibold whitespace-nowrap"
+            className="hidden xl:flex items-center gap-1 px-1.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
             title={lang === 'vi' ? 'Xem trước khi in & Canh lề (Ctrl+P)' : 'Print Preview & Page Setup'}
           >
             <Printer className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden 2xl:inline">{lang === 'vi' ? 'In' : 'Print'}</span>
           </button>
 
           <div className="relative">
@@ -6218,10 +6243,9 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               type="button"
               onClick={onShareLink}
               title={lang === 'vi' ? 'Sao chép đường dẫn chia sẻ VinaDoc' : 'Copy share link'}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-1.5 py-1 rounded bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
             >
               <Link2 className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden 2xl:inline">{lang === 'vi' ? 'Chia sẻ' : 'Share'}</span>
             </button>
           )}
 
@@ -6230,10 +6254,10 @@ export const WordEditor: React.FC<WordEditorProps> = ({
               type="button"
               onClick={onClose}
               title={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/90 hover:bg-rose-600 text-white text-[11px] font-bold whitespace-nowrap"
+              aria-label={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
+              className="inline-flex items-center justify-center p-1 rounded bg-rose-500/90 hover:bg-rose-600 text-white shrink-0 transition-colors"
             >
               <X className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng tài liệu' : 'Close Doc'}</span>
             </button>
           )}
         </div>
@@ -13291,6 +13315,44 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             notify(toast);
           }}
           onClose={() => setShowVinaDocProMaxModal(false)}
+        />
+      )}
+      {showVinaDocApexModal && (
+        <VinaDocApexModal
+          open={showVinaDocApexModal}
+          title={title}
+          payload={{ ...payload, html: editorRef.current?.innerHTML ?? payload.html }}
+          lang={lang}
+          onClose={() => setShowVinaDocApexModal(false)}
+          onUpdateHtml={(nextHtml, note) => {
+            const clean = sanitizeDocumentHtml(nextHtml);
+            if (editorRef.current) {
+              editorRef.current.innerHTML = clean;
+            }
+            onChange({ ...payload, html: clean });
+            if (note) notify(note);
+          }}
+          onJumpToText={(snippet) => {
+            if (!editorRef.current || !snippet.trim()) return;
+            const needle = snippet.trim().toLowerCase().slice(0, 42);
+            const blocks = Array.from(
+              editorRef.current.querySelectorAll('p, li, td, th, h1, h2, h3, h4, div')
+            );
+            const hit = blocks.find((el) =>
+              (el.textContent || '').toLowerCase().includes(needle)
+            );
+            if (hit) {
+              hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              const origBg = (hit as HTMLElement).style.backgroundColor;
+              (hit as HTMLElement).style.backgroundColor = '#fef08a';
+              window.setTimeout(() => {
+                (hit as HTMLElement).style.backgroundColor = origBg;
+              }, 2600);
+            }
+          }}
+          onCreatePptDoc={onCreatePptDoc}
+          onCreateExcelDoc={onCreateExcelDoc}
+          onCreateWordDoc={onCreateWordDoc}
         />
       )}
       {floatingSelBar && !isDocLocked && (

@@ -3832,11 +3832,11 @@ function VinaOfficeApp() {
                 flushPendingCloudSave();
                 handleCloseTab(activeDoc.id);
               }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900 hover:bg-rose-600 hover:text-white text-xs font-semibold whitespace-nowrap transition-colors"
+              className="flex items-center justify-center p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-900 hover:bg-rose-600 hover:text-white shrink-0 transition-colors"
               title={lang === 'vi' ? 'Đóng tài liệu đang mở (giữ nguyên cửa sổ làm việc)' : 'Close current document tab'}
+              aria-label={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document tab'}
             >
               <X className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">{lang === 'vi' ? 'Đóng tài liệu' : 'Close Doc'}</span>
             </button>
           </div>
         </header>

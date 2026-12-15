@@ -3382,6 +3382,295 @@ Hãy đọc chính xác toàn bộ nội dung trong ảnh và trả về JSON th
     }
   });
 
+  // =========================================================================
+  // APEX SUITE AI ENDPOINTS (VinaDoc · VinaSheet · VinaSlide · Bilingual)
+  // =========================================================================
+
+  // 1. Instant Bilingual Mirroring (Việt <-> Anh / Nhật / Hàn / Trung)
+  app.post('/api/ai/apex/translate', async (req, res) => {
+    try {
+      const { mode, targetLang, payload } = req.body as {
+        mode?: 'doc' | 'sheet' | 'slide';
+        targetLang?: string;
+        payload?: unknown;
+      };
+      if (!mode || !targetLang || !payload) {
+        return res.status(400).json({ error: 'Thiếu dữ liệu cần dịch (mode, targetLang, payload).' });
+      }
+      const langNames: Record<string, string> = {
+        en: 'English (Professional Business)',
+        vi: 'Vietnamese (Tiếng Việt chuẩn hành chính & doanh nghiệp)',
+        ja: 'Japanese (Polite Business Japanese / Keigo)',
+        ko: 'Korean (Formal Business Korean)',
+        zh: 'Simplified Chinese (Formal Business Chinese)',
+      };
+      const targetName = langNames[targetLang] || targetLang;
+      const ai = getGeminiClient();
+
+      if (mode === 'doc') {
+        const html = String(payload).slice(0, 32000);
+        const interaction = await ai.interactions.create({
+          model: MODEL,
+          store: false,
+          system_instruction: `You are a professional legal & business document translator. Translate the HTML content into ${targetName}. STRICT RULES: Keep ALL HTML tags, attributes, table structure, numbers, dates, and currency amounts completely intact. Translate ONLY human-readable text nodes. Return valid HTML only without markdown code fences.`,
+          input: html,
+        });
+        const translatedHtml = (interaction.output_text || '')
+          .replace(/^```html\s*/i, '')
+          .replace(/```$/i, '')
+          .trim();
+        return res.json({ ok: true, translatedHtml });
+      }
+
+      if (mode === 'sheet') {
+        const entries = Array.isArray(payload) ? payload.slice(0, 180) : [];
+        const interaction = await ai.interactions.create({
+          model: MODEL,
+          store: false,
+          system_instruction: `Translate spreadsheet text labels into ${targetName}. Never modify cell coordinates. Keep short, crisp spreadsheet header style.`,
+          input: JSON.stringify(entries),
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                items: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      cell: { type: 'string' },
+                      text: { type: 'string' },
+                    },
+                    required: ['cell', 'text'],
+                  },
+                },
+              },
+              required: ['items'],
+            },
+          },
+        });
+        const parsed = JSON.parse(interaction.output_text || '{"items":[]}');
+        return res.json({ ok: true, items: Array.isArray(parsed.items) ? parsed.items : [] });
+      }
+
+      // mode === 'slide'
+      const slideItems = Array.isArray(payload) ? payload.slice(0, 220) : [];
+      const interaction = await ai.interactions.create({
+        model: MODEL,
+        store: false,
+        system_instruction: `Translate presentation slide texts into ${targetName}. Preserve every id exactly. Keep wording concise and executive-ready so it fits cleanly inside slide boxes.`,
+        input: JSON.stringify(slideItems),
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              items: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string' },
+                    text: { type: 'string' },
+                  },
+                  required: ['id', 'text'],
+                },
+              },
+            },
+            required: ['items'],
+          },
+        },
+      });
+      const parsed = JSON.parse(interaction.output_text || '{"items":[]}');
+      return res.json({ ok: true, items: Array.isArray(parsed.items) ? parsed.items : [] });
+    } catch (error) {
+      return sendAiError(res, 'POST /api/ai/apex/translate', error, 'Lỗi dịch song ngữ.');
+    }
+  });
+
+  // 2. VinaDoc Executive Clause Q&A
+  app.post('/api/ai/apex/doc-qa', async (req, res) => {
+    try {
+      const { docText, question, lang } = req.body as {
+        docText?: string;
+        question?: string;
+        lang?: string;
+      };
+      if (!docText || !question) {
+        return res.status(400).json({ error: 'Thiếu nội dung văn bản hoặc câu hỏi.' });
+      }
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: MODEL,
+        store: false,
+        system_instruction:
+          lang === 'en'
+            ? 'You are a senior Vietnamese & international legal/business analyst. Answer the question strictly based on the provided document. Always quote the exact short excerpt (10-25 words) from the document that supports your answer, and highlight any risk or missing clause.'
+            : 'Bạn là chuyên gia pháp chế & quản trị văn bản cấp cao tại Việt Nam. Hãy trả lời câu hỏi dựa chặt chẽ trên nội dung tài liệu được cung cấp, trích dẫn nguyên văn 1 đoạn ngắn (10-25 từ) có trong tài liệu làm căn cứ, và cảnh báo nếu điều khoản bị thiếu hoặc rủi ro.',
+        input: `DOCUMENT:\n${String(docText).slice(0, 26000)}\n\nQUESTION: ${String(question).slice(0, 600)}`,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              answer: { type: 'string' },
+              quotedExcerpt: { type: 'string' },
+              riskLevel: { type: 'string', enum: ['low', 'medium', 'high'] },
+              recommendation: { type: 'string' },
+            },
+            required: ['answer', 'quotedExcerpt', 'riskLevel', 'recommendation'],
+          },
+        },
+      });
+      const parsed = JSON.parse(interaction.output_text || '{}');
+      return res.json({ ok: true, ...parsed });
+    } catch (error) {
+      return sendAiError(res, 'POST /api/ai/apex/doc-qa', error, 'Lỗi hỏi đáp trên văn bản.');
+    }
+  });
+
+  // 3. VinaSheet Vietnamese Natural Language to Excel Formula (NL2Formula)
+  app.post('/api/ai/apex/nl2formula', async (req, res) => {
+    try {
+      const { query, sheetSummary, selectedCell, lang } = req.body as {
+        query?: string;
+        sheetSummary?: string;
+        selectedCell?: string;
+        lang?: string;
+      };
+      if (!query) {
+        return res.status(400).json({ error: 'Vui lòng nhập yêu cầu tính toán bằng tiếng Việt.' });
+      }
+      const ai = getGeminiClient();
+      const interaction = await ai.interactions.create({
+        model: MODEL,
+        store: false,
+        system_instruction: `You are an expert VinaSheet / Excel formula architect. Convert the user's natural language request into a clean Excel formula starting with "=". Supported functions include SUM, AVERAGE, COUNT, COUNTA, COUNTIF, COUNTIFS, SUMIF, SUMIFS, IF, IFS, IFERROR, MIN, MAX, MEDIAN, ROUND, VLOOKUP, XLOOKUP, INDEX, MATCH, CONCAT, LEFT, RIGHT, LEN, PMT, NPV, IRR, THUETNCN, DOCSO. Respond in ${lang === 'en' ? 'English' : 'Vietnamese'}.`,
+        input: `ACTIVE CELL: ${selectedCell || 'A1'}\nSHEET CONTEXT (headers & sample rows):\n${String(sheetSummary || '').slice(0, 12000)}\n\nUSER REQUEST: ${String(query).slice(0, 600)}`,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              formula: { type: 'string' },
+              explanation: { type: 'string' },
+              parts: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    token: { type: 'string' },
+                    meaning: { type: 'string' },
+                  },
+                  required: ['token', 'meaning'],
+                },
+              },
+              tip: { type: 'string' },
+            },
+            required: ['formula', 'explanation', 'parts', 'tip'],
+          },
+        },
+      });
+      const parsed = JSON.parse(interaction.output_text || '{}');
+      return res.json({ ok: true, ...parsed });
+    } catch (error) {
+      return sendAiError(res, 'POST /api/ai/apex/nl2formula', error, 'Lỗi tạo công thức AI.');
+    }
+  });
+
+  // 4. VinaSlide Apex (Tough Q&A Simulator & Adaptive 3-Minute Pitch)
+  app.post('/api/ai/apex/slide-apex', async (req, res) => {
+    try {
+      const { mode, persona, deckSummary, lang } = req.body as {
+        mode?: 'tough_qa' | 'adaptive_pitch';
+        persona?: string;
+        deckSummary?: string;
+        lang?: string;
+      };
+      if (!mode || !deckSummary) {
+        return res.status(400).json({ error: 'Thiếu dữ liệu bộ slide.' });
+      }
+      const ai = getGeminiClient();
+
+      if (mode === 'tough_qa') {
+        const interaction = await ai.interactions.create({
+          model: MODEL,
+          store: false,
+          system_instruction: `You are acting as a demanding ${persona || 'Executive Board & VC Investor'}. Review the slide deck and generate 8 tough, realistic Q&A challenge questions that presenters often get caught off-guard by. For each question, specify which slide number it references, difficulty ('hard' or 'critical'), a sharp winning 2-sentence answer script, and one proof point to mention. Write in ${lang === 'en' ? 'English' : 'Vietnamese'}.`,
+          input: String(deckSummary).slice(0, 20000),
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                questions: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      question: { type: 'string' },
+                      slideRef: { type: 'integer' },
+                      difficulty: { type: 'string', enum: ['hard', 'critical'] },
+                      suggestedAnswer: { type: 'string' },
+                      proofPoint: { type: 'string' },
+                    },
+                    required: ['question', 'slideRef', 'difficulty', 'suggestedAnswer', 'proofPoint'],
+                  },
+                },
+              },
+              required: ['questions'],
+            },
+          },
+        });
+        const parsed = JSON.parse(interaction.output_text || '{"questions":[]}');
+        return res.json({ ok: true, questions: Array.isArray(parsed.questions) ? parsed.questions : [] });
+      }
+
+      // mode === 'adaptive_pitch' -> condense into crisp 6-slide 3-minute executive pitch
+      const interaction = await ai.interactions.create({
+        model: MODEL,
+        store: false,
+        system_instruction: `Distill this full presentation into a razor-sharp 6-slide 3-Minute Executive Pitch (30 seconds per slide): 1) Title & Hook, 2) Core Problem/Context, 3) Strategic Solution, 4) Key Metrics/KPIs, 5) Execution Roadmap, 6) Decision & Call to Action. Write in ${lang === 'en' ? 'English' : 'Vietnamese'}.`,
+        input: String(deckSummary).slice(0, 20000),
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              slides: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    subtitle: { type: 'string' },
+                    bullets: { type: 'array', items: { type: 'string' } },
+                    kpiValue: { type: 'string' },
+                    kpiLabel: { type: 'string' },
+                    speakerNotes: { type: 'string' },
+                  },
+                  required: ['title', 'subtitle', 'bullets', 'speakerNotes'],
+                },
+              },
+            },
+            required: ['slides'],
+          },
+        },
+      });
+      const parsed = JSON.parse(interaction.output_text || '{"slides":[]}');
+      return res.json({ ok: true, slides: Array.isArray(parsed.slides) ? parsed.slides : [] });
+    } catch (error) {
+      return sendAiError(res, 'POST /api/ai/apex/slide-apex', error, 'Lỗi xử lý VinaSlide Apex AI.');
+    }
+  });
+
   // Ensure /api/* routes always return JSON (never fall through to Vite HTML <!doctype>)
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint không tồn tại hoặc máy chủ đang khởi động lại.' });

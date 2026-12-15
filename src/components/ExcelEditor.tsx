@@ -182,6 +182,7 @@ import {
   extractExcelSheetSnapshot,
 } from '../utils/automationEngine';
 import { VinaSheetProMaxModal } from './VinaSheetProMaxModal';
+import { VinaSheetApexModal } from './VinaSheetApexModal';
 import { ExcelWhatIfProModal } from './ExcelWhatIfModals';
 import { SheetGoalSeekScenarioModal } from './SheetGoalSeekScenarioModal';
 import {
@@ -411,6 +412,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showGoalSeek, setShowGoalSeek] = useState(false);
   const [showExecutiveKpiModal, setShowExecutiveKpiModal] = useState(false);
   const [showSheetProMaxModal, setShowSheetProMaxModal] = useState(false);
+  const [showSheetApexModal, setShowSheetApexModal] = useState(false);
   const [showDataTools, setShowDataTools] = useState(false);
   const [showSparklineModal, setShowSparklineModal] = useState(false);
   // Excel Pro+ (B1–B10) state
@@ -2689,6 +2691,21 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
 
           <button
             type="button"
+            onClick={() => setShowSheetApexModal(true)}
+            className="flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 whitespace-nowrap transition-colors shadow-2xs shrink-0"
+            title={
+              lang === 'vi'
+                ? 'VinaSheet Apex: Kanban · Lịch · KPI, Hỏi Công thức Tiếng Việt, Đối chiếu 2 Bảng, Phiếu VietQR & Dịch giữ công thức'
+                : 'VinaSheet Apex: Kanban/Calendar/KPI, NL2Formula, 2-Sheet Reconciliation, VietQR Batch & Translate'
+            }
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="xl:hidden">Apex</span>
+            <span className="hidden xl:inline">Apex AI</span>
+          </button>
+
+          <button
+            type="button"
             onClick={exportXlsx}
             className="flex items-center gap-1 px-2 py-1 text-xs font-semibold rounded-md bg-[#0f764a] hover:bg-[#0b5c39] text-white whitespace-nowrap transition-colors"
             title={lang === 'vi' ? 'Tải xuống tệp bảng tính chuẩn .XLSX' : 'Export .XLSX'}
@@ -2757,10 +2774,10 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               type="button"
               onClick={onClose}
               title={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold whitespace-nowrap"
+              aria-label={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
+              className="inline-flex items-center justify-center p-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white shrink-0 transition-colors"
             >
               <X className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng tài liệu' : 'Close Doc'}</span>
             </button>
           )}
         </div>
@@ -6719,6 +6736,19 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             setNameBoxDraft(cellId);
           }}
           onClose={() => setShowSheetProMaxModal(false)}
+        />
+      )}
+      {showSheetApexModal && (
+        <VinaSheetApexModal
+          open={showSheetApexModal}
+          title={title}
+          payload={payload}
+          selectedCell={anchorCell}
+          lang={lang}
+          allDocs={allDocs}
+          onClose={() => setShowSheetApexModal(false)}
+          onChange={(next) => onChange(next)}
+          onCreateWordDoc={onCreateWordDoc}
         />
       )}
       {pivotAnomalyTab && (

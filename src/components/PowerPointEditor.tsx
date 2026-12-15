@@ -85,6 +85,7 @@ import {
 } from './VinaSlideProMaxModals';
 import { VinaSlideSmartArtModal } from './VinaSlideSmartArtModal';
 import { VinaSlideStudioExtraModal } from './VinaSlideStudioExtraModal';
+import { VinaSlideApexModal } from './VinaSlideApexModal';
 import type { VinaUltraTabId } from './VinaUltraSuiteView';
 
 interface PowerPointEditorProps {
@@ -227,6 +228,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showSmartArtModal, setShowSmartArtModal] = useState(false);
   const [showPresenterStudio, setShowPresenterStudio] = useState(false);
   const [showStudioExtraModal, setShowStudioExtraModal] = useState(false);
+  const [showSlideApexModal, setShowSlideApexModal] = useState(false);
   const [spotlightQaId, setSpotlightQaId] = useState<string | null>(null);
   const [drawMode, setDrawMode] = useState(false);
   const [drawColor, setDrawColor] = useState('#facc15');
@@ -2009,6 +2011,20 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setShowSlideApexModal(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold whitespace-nowrap shadow-2xs shrink-0"
+              title={
+                lang === 'vi'
+                  ? 'VinaSlide Apex: Slide Kịch bản Sống What-If, Phản biện AI, Pitch 3 phút & Handout, Xuất Video + Giọng AI & Dịch giữ bố cục'
+                  : 'VinaSlide Apex: Live What-If Slide, AI Tough Q&A, 3-Min Pitch & Handout, Slide-to-Video & Bilingual Mirror'
+              }
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="xl:hidden">Apex</span>
+              <span className="hidden xl:inline">Apex AI</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setPresenting(true);
                 setPresenterViewMode(true);
@@ -2084,11 +2100,11 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold whitespace-nowrap"
+                className="inline-flex items-center justify-center p-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white shrink-0 transition-colors"
                 title={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
+                aria-label={lang === 'vi' ? 'Đóng tài liệu đang mở' : 'Close current document'}
               >
                 <X className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">{lang === 'vi' ? 'Đóng tài liệu' : 'Close Doc'}</span>
               </button>
             )}
           </div>
@@ -4149,6 +4165,19 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             }
           }}
           onClose={() => setShowStudioExtraModal(false)}
+        />
+      )}
+
+      {showSlideApexModal && (
+        <VinaSlideApexModal
+          open={showSlideApexModal}
+          title={title}
+          payload={payload}
+          lang={lang}
+          allDocs={allDocs}
+          onClose={() => setShowSlideApexModal(false)}
+          onChange={(next) => onChange(next)}
+          onCreateWordDoc={onCreateWordDoc}
         />
       )}
     </div>
