@@ -31,23 +31,44 @@ jobs:
         with:
           node-version: 20
 
-      - name: Generate fresh .ico and lightweight installers
+      - name: Sync app icon into desktop wrapper
+        shell: bash
         run: |
-          npm install --no-audit --no-fund jszip
-          node scripts/generate-installers.mjs
+          mkdir -p desktop-wrapper/build
+          cp public/pwa-512x512.png desktop-wrapper/build/icon.png
 
       - name: Install desktop wrapper dependencies
         working-directory: desktop-wrapper
         run: npm install --no-audit --no-fund
 
-      - name: Build & publish native installer to GitHub Releases
+      - name: Build native installer (Windows .exe / macOS .dmg)
         working-directory: desktop-wrapper
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          if [ "${{ matrix.platform }}" = "win" ]; then
-            npx electron-builder --win nsis --publish always
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            PUBLISH_MODE="always"
           else
-            npx electron-builder --mac dmg --publish always
+            PUBLISH_MODE="never"
           fi
-        shell: bash
+
+          if [ "${{ matrix.platform }}" = "win" ]; then
+            npx electron-builder --win nsis --publish "$PUBLISH_MODE"
+          else
+            npx electron-builder --mac dmg --publish "$PUBLISH_MODE"
+          fi
+
+      - name: Upload built installers as downloadable Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: VinaOffice-AI-${{ matrix.platform }}-installer
+          path: |
+            desktop-wrapper/dist-installers/*.exe
+            desktop-wrapper/dist-installers/*.dmg
+            desktop-wrapper/dist-installers/*.yml
+            public/installers/VinaOffice-AI-Windows-Setup.zip
+            public/installers/VinaOffice-AI-macOS-Setup.zip
+            public/installers/VinaOffice-AI-iOS.mobileconfig
+          if-no-files-found: warn

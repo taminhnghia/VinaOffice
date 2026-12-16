@@ -364,15 +364,13 @@ async function fetchUint8(url: string): Promise<Uint8Array> {
 
 export async function generateWindowsInstallerZip(appUrl?: string): Promise<Blob> {
   const url = sanitizeAppUrl(appUrl);
-  const [png32, png192, png512] = await Promise.all([
+  const [png32, png192] = await Promise.all([
     fetchUint8('/favicon-32x32.png'),
     fetchUint8('/pwa-192x192.png'),
-    fetchUint8('/pwa-512x512.png'),
   ]);
   const icoBytes = buildIcoFromPngBuffers([
     { width: 32, height: 32, png: png32 },
     { width: 192, height: 192, png: png192 },
-    { width: 256, height: 256, png: png512 },
   ]);
 
   const zip = new JSZip();

@@ -14,7 +14,7 @@ function createMainWindow() {
     minHeight: 680,
     title: 'VinaOffice AI',
     autoHideMenuBar: true,
-    icon: path.resolve(__dirname, '../public/installers/VinaOffice.ico'),
+    icon: path.resolve(__dirname, 'build/icon.png'),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

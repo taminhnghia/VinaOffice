@@ -259,7 +259,6 @@ async function main() {
   const icoBytes = buildIcoFromPngBuffers([
     { width: 32, height: 32, png: png32 },
     { width: 192, height: 192, png: png192 },
-    { width: 256, height: 256, png: png512 },
   ]);
   fs.writeFileSync(path.join(OUT_DIR, 'VinaOffice.ico'), icoBytes);
 
