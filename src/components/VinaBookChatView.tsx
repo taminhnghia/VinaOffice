@@ -41,12 +41,15 @@ import {
   Palette,
   Phone,
   PhoneCall,
+  Pin,
   PlusCircle,
   Presentation,
   Quote,
   Radio,
   RefreshCw,
+  Reply,
   RotateCcw,
+  Search,
   Send,
   Share2,
   ShieldCheck,
@@ -101,6 +104,8 @@ import {
   subscribePostReactions,
   subscribeSocialComments,
   subscribeSocialPosts,
+  toggleChatMessagePin,
+  toggleChatMessageReaction,
   toggleLikeSocialPost,
   updateSocialPostContent,
 } from '../services/officeStore';
@@ -1950,6 +1955,9 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [voiceSeconds, setVoiceSeconds] = useState(0);
   const [showChatDocPicker, setShowChatDocPicker] = useState(false);
+  const [replyTarget, setReplyTarget] = useState<VinaChatMessage | null>(null);
+  const [showChatSearch, setShowChatSearch] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const chatImgInputRef = useRef<HTMLInputElement | null>(null);
   const vinaChatWsRef = useRef<WebSocket | null>(null);
@@ -3175,6 +3183,12 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     if (!chatDraft.trim() && !chatMediaUrl) return;
     setChatSending(true);
     try {
+      const replyFields = replyTarget
+        ? {
+            replyToSender: replyTarget.senderName,
+            replyToText: (replyTarget.text || (replyTarget.mediaDataUrl ? '[Hình ảnh]' : '')).slice(0, 180),
+          }
+        : {};
       if (chatRoomMode === 'dm' && dmTarget) {
         await sendVinaChatMessage(user, {
           roomId: buildDmRoomId(user.uid, dmTarget.uid),
@@ -3183,6 +3197,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
           recipientName: dmTarget.name,
           text: chatDraft.trim(),
           mediaDataUrl: chatMediaUrl,
+          ...replyFields,
         });
       } else {
         await sendVinaChatMessage(user, {
@@ -3190,10 +3205,12 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
           roomType: 'community',
           text: chatDraft.trim(),
           mediaDataUrl: chatMediaUrl,
+          ...replyFields,
         });
       }
       setChatDraft('');
       setChatMediaUrl('');
+      setReplyTarget(null);
     } catch (err) {
       notify(formatFriendlyCloudError(err, lang));
     } finally {
@@ -4952,6 +4969,22 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 )}
                 <button
                   type="button"
+                  onClick={() => {
+                    setShowChatSearch((v) => !v);
+                    if (showChatSearch) setChatSearchQuery('');
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
+                    showChatSearch
+                      ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                  title="Tìm kiếm tin nhắn trong phòng chat"
+                >
+                  <Search className="w-3 h-3" />
+                  <span className="hidden sm:inline">Tìm</span>
+                </button>
+                <button
+                  type="button"
                   onClick={async () => {
                     const url = buildToolShareUrl({ section: 'vinabook', tab: 'chat' });
                     await navigator.clipboard?.writeText(url).catch(() => {});
@@ -4965,22 +4998,96 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               </div>
             </div>
 
+            {/* In-chat Search Bar */}
+            {showChatSearch && (
+              <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2">
+                <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <input
+                  type="text"
+                  value={chatSearchQuery}
+                  onChange={(e) => setChatSearchQuery(e.target.value)}
+                  placeholder="Tìm nội dung tin nhắn hoặc người gửi..."
+                  className="flex-1 text-xs bg-transparent focus:outline-none text-slate-800 dark:text-slate-100"
+                />
+                {chatSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setChatSearchQuery('')}
+                    className="text-slate-400 hover:text-slate-600"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Pinned Message Banner */}
+            {(() => {
+              const pinnedMsgs = chatMessages.filter((m) => m.pinned);
+              if (pinnedMsgs.length === 0) return null;
+              const latestPin = pinnedMsgs[pinnedMsgs.length - 1];
+              return (
+                <div className="px-4 py-1.5 border-b border-amber-200/80 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-1.5 min-w-0 text-amber-900 dark:text-amber-200">
+                    <Pin className="w-3 h-3 text-amber-600 shrink-0" />
+                    <span className="font-bold shrink-0">Tin đã ghim ({pinnedMsgs.length}):</span>
+                    <span className="font-semibold shrink-0">{latestPin.senderName}:</span>
+                    <span className="truncate">{latestPin.text || '[Tệp đính kèm]'}</span>
+                  </div>
+                  {user && (user.uid === latestPin.senderId || userProfile?.role === 'admin') && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleChatMessagePin(latestPin).catch(() => {})}
+                      className="text-[10px] font-semibold text-amber-700 hover:underline shrink-0"
+                    >
+                      Bỏ ghim
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Messages */}
             <div ref={chatScrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/40 dark:bg-slate-950/30">
-              {chatMessages.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-center text-xs text-slate-400 space-y-1.5">
-                  <MessageSquare className="w-7 h-7 opacity-40" />
-                  <p>
-                    {chatRoomMode === 'dm' && dmTarget
-                      ? `Hãy gửi tin nhắn đầu tiên tới ${dmTarget.name} (lưu lại kể cả khi đang offline)!`
-                      : 'Chưa có tin nhắn nào trong phòng này. Hãy gửi lời chào đầu tiên!'}
-                  </p>
-                </div>
-              ) : (
-                chatMessages.map((msg) => {
-                  const isMe = user?.uid === msg.senderId;
+              {(() => {
+                const q = chatSearchQuery.trim().toLowerCase();
+                const displayedMsgs = q
+                  ? chatMessages.filter(
+                      (m) =>
+                        (m.text || '').toLowerCase().includes(q) ||
+                        (m.senderName || '').toLowerCase().includes(q)
+                    )
+                  : chatMessages;
+                if (displayedMsgs.length === 0) {
                   return (
-                    <div key={msg.id} className={`flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}>
+                    <div className="h-full flex flex-col items-center justify-center text-center text-xs text-slate-400 space-y-1.5">
+                      <MessageSquare className="w-7 h-7 opacity-40" />
+                      <p>
+                        {q
+                          ? `Không tìm thấy tin nhắn khớp "${chatSearchQuery}".`
+                          : chatRoomMode === 'dm' && dmTarget
+                          ? `Hãy gửi tin nhắn đầu tiên tới ${dmTarget.name} (lưu lại kể cả khi đang offline)!`
+                          : 'Chưa có tin nhắn nào trong phòng này. Hãy gửi lời chào đầu tiên!'}
+                      </p>
+                    </div>
+                  );
+                }
+                return displayedMsgs.map((msg) => {
+                  const isMe = user?.uid === msg.senderId;
+                  let reactionsMap: Record<string, string[]> = {};
+                  try {
+                    if (msg.reactionsJson) {
+                      const parsed = JSON.parse(msg.reactionsJson);
+                      if (parsed && typeof parsed === 'object') reactionsMap = parsed;
+                    }
+                  } catch {
+                    reactionsMap = {};
+                  }
+                  const reactionEntries = Object.entries(reactionsMap).filter(
+                    ([, arr]) => Array.isArray(arr) && arr.length > 0
+                  );
+                  return (
+                    <div key={msg.id} className={`group flex items-end gap-2 ${isMe ? 'justify-end' : 'justify-start'}`}>
                       {!isMe &&
                         (msg.senderPhoto ? (
                           <img
@@ -4995,7 +5102,10 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                         ))}
                       <div className={`max-w-[78%] space-y-1 ${isMe ? 'items-end flex flex-col' : ''}`}>
                         {!isMe && (
-                          <div className="text-[10px] font-semibold text-slate-500 px-1">{msg.senderName}</div>
+                          <div className="text-[10px] font-semibold text-slate-500 px-1 flex items-center gap-1">
+                            <span>{msg.senderName}</span>
+                            {msg.pinned && <Pin className="w-2.5 h-2.5 text-amber-500" />}
+                          </div>
                         )}
                         <div
                           className={`rounded-2xl px-3.5 py-2 text-xs leading-[1.42] shadow-2xs ${
@@ -5004,6 +5114,18 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                               : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-bl-sm'
                           }`}
                         >
+                          {msg.replyToSender && msg.replyToText && (
+                            <div
+                              className={`mb-1.5 px-2.5 py-1 rounded-lg border-l-2 text-[11px] ${
+                                isMe
+                                  ? 'bg-white/15 border-white/70 text-white/95'
+                                  : 'bg-slate-100 dark:bg-slate-900 border-blue-500 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              <div className="font-bold text-[10px] opacity-85">↩ {msg.replyToSender}</div>
+                              <div className="truncate opacity-90">{msg.replyToText}</div>
+                            </div>
+                          )}
                           {msg.mediaDataUrl && (
                             <button
                               type="button"
@@ -5098,7 +5220,29 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                             return txt ? <p className="whitespace-pre-wrap break-words">{txt}</p> : null;
                           })()}
                         </div>
-                        <div className="text-[10px] text-slate-400 px-1 inline-flex items-center gap-1 tabular-nums">
+                        {reactionEntries.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1 px-1">
+                            {reactionEntries.map(([em, uids]) => {
+                              const mine = Boolean(user && uids.includes(user.uid));
+                              return (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => user && void toggleChatMessageReaction(msg, user.uid, em).catch(() => {})}
+                                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] border transition-colors ${
+                                    mine
+                                      ? 'bg-blue-50 border-blue-300 text-blue-700 dark:bg-blue-950/60 dark:border-blue-700 dark:text-blue-200'
+                                      : 'bg-white border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <span>{em}</span>
+                                  <span className="font-bold tabular-nums">{uids.length}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <div className="text-[10px] text-slate-400 px-1 inline-flex items-center gap-2 tabular-nums">
                           <span>
                             {new Date(msg.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                           </span>
@@ -5112,12 +5256,45 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                                 <span>Đã xem</span>
                               </span>
                             )}
+                          {user && (
+                            <span className="opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center gap-1">
+                              {['👍', '❤️', '😂', '🎉'].map((em) => (
+                                <button
+                                  key={em}
+                                  type="button"
+                                  onClick={() => void toggleChatMessageReaction(msg, user.uid, em).catch(() => {})}
+                                  className="hover:scale-125 transition-transform"
+                                  title={`Thả cảm xúc ${em}`}
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => setReplyTarget(msg)}
+                                className="inline-flex items-center gap-0.5 text-slate-500 hover:text-blue-600 ml-1"
+                                title="Trả lời tin nhắn này"
+                              >
+                                <Reply className="w-3 h-3" />
+                              </button>
+                              {(isMe || userProfile?.role === 'admin') && (
+                                <button
+                                  type="button"
+                                  onClick={() => void toggleChatMessagePin(msg).catch(() => {})}
+                                  className={`inline-flex items-center gap-0.5 ${msg.pinned ? 'text-amber-500' : 'text-slate-500 hover:text-amber-500'}`}
+                                  title={msg.pinned ? 'Bỏ ghim tin nhắn' : 'Ghim tin nhắn'}
+                                >
+                                  <Pin className="w-3 h-3" />
+                                </button>
+                              )}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
                   );
-                })
-              )}
+                });
+              })()}
             </div>
 
             {/* Real-time Typing Indicator */}
@@ -5173,6 +5350,26 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {replyTarget && (
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 border-l-2 border-blue-600 text-[11px]">
+                  <div className="min-w-0">
+                    <span className="font-bold text-blue-700 dark:text-blue-300">
+                      Đang trả lời {replyTarget.senderName}:
+                    </span>{' '}
+                    <span className="text-slate-600 dark:text-slate-300 truncate">
+                      {(replyTarget.text || '[Hình ảnh]').slice(0, 90)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyTarget(null)}
+                    className="text-slate-400 hover:text-slate-700 shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   AlarmClock,
@@ -134,18 +134,22 @@ import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { startAutoEnUiTranslator } from './utils/autoEnTranslator';
 import { NetVietProvider } from './components/NetVietProvider';
 import { NetVietTaskbarDock } from './components/NetVietTaskbarDock';
-import { WordEditor } from './components/WordEditor';
-import { ExcelEditor } from './components/ExcelEditor';
-import { PowerPointEditor } from './components/PowerPointEditor';
+import { sanitizeDocumentHtml } from './utils/sanitizeHtml';
 import { CollabDrawer, ShareModal } from './components/CollabDrawers';
 import { PlansAndSupportView, SecurityCenterView } from './components/EnterpriseViews';
-import { AdminCmsView } from './components/AdminCmsView';
 import { MemberAccountView, getSubscriptionExpiryStatus } from './components/MemberAccountView';
 import { MemberFeedbackView } from './components/MemberFeedbackView';
-import { AdvancedConverterHubView, type ConverterHubTab } from './components/AdvancedConverterHubView';
-import { VinaPdfModuleView, type VinaPdfTabId } from './components/VinaPdfModuleView';
+import type { ConverterHubTab } from './components/AdvancedConverterHubView';
+import type { VinaPdfTabId } from './components/VinaPdfModuleView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
+
+const WordEditor = lazy(() => import('./components/WordEditor').then((m) => ({ default: m.WordEditor })));
+const ExcelEditor = lazy(() => import('./components/ExcelEditor').then((m) => ({ default: m.ExcelEditor })));
+const PowerPointEditor = lazy(() => import('./components/PowerPointEditor').then((m) => ({ default: m.PowerPointEditor })));
+const AdminCmsView = lazy(() => import('./components/AdminCmsView').then((m) => ({ default: m.AdminCmsView })));
+const AdvancedConverterHubView = lazy(() => import('./components/AdvancedConverterHubView').then((m) => ({ default: m.AdvancedConverterHubView })));
+const VinaPdfModuleView = lazy(() => import('./components/VinaPdfModuleView').then((m) => ({ default: m.VinaPdfModuleView })));
 import {
   BatchInvoiceOcrModal,
   CompanyProfileAndWorkflowModal,
@@ -276,20 +280,21 @@ import {
   VinaCaptureStudioModal,
   VinaShiftOtModal,
 } from './components/VinaProductivityStudioModals';
-import { VinaFlowApprovalView } from './components/VinaFlowApprovalView';
-import { VinaHubProjectSyncView } from './components/VinaHubProjectSyncView';
-import { VinaDataIntakeView } from './components/VinaDataIntakeView';
 import { VinaBottomNavBar } from './components/VinaBottomNavBar';
-import { VinaNextSuiteView, type VinaNextTabId } from './components/VinaNextSuiteView';
-import { VinaUltraSuiteView, type VinaUltraTabId } from './components/VinaUltraSuiteView';
-import { VinaDriveCloudView } from './components/VinaDriveCloudView';
+import type { VinaNextTabId } from './components/VinaNextSuiteView';
+import type { VinaUltraTabId } from './components/VinaUltraSuiteView';
 import { FeatureGuideModal } from './components/FeatureGuideModal';
-import {
-  VinaBreakthroughSuiteView,
-  type VinaBreakthroughTabId,
-} from './components/VinaBreakthroughSuiteView';
-import { VinaBookChatView } from './components/VinaBookChatView';
+import type { VinaBreakthroughTabId } from './components/VinaBreakthroughSuiteView';
 import { VinaCallOverlay, type OutgoingCallRequest } from './components/VinaCallOverlay';
+
+const VinaFlowApprovalView = lazy(() => import('./components/VinaFlowApprovalView').then((m) => ({ default: m.VinaFlowApprovalView })));
+const VinaHubProjectSyncView = lazy(() => import('./components/VinaHubProjectSyncView').then((m) => ({ default: m.VinaHubProjectSyncView })));
+const VinaDataIntakeView = lazy(() => import('./components/VinaDataIntakeView').then((m) => ({ default: m.VinaDataIntakeView })));
+const VinaNextSuiteView = lazy(() => import('./components/VinaNextSuiteView').then((m) => ({ default: m.VinaNextSuiteView })));
+const VinaUltraSuiteView = lazy(() => import('./components/VinaUltraSuiteView').then((m) => ({ default: m.VinaUltraSuiteView })));
+const VinaDriveCloudView = lazy(() => import('./components/VinaDriveCloudView').then((m) => ({ default: m.VinaDriveCloudView })));
+const VinaBreakthroughSuiteView = lazy(() => import('./components/VinaBreakthroughSuiteView').then((m) => ({ default: m.VinaBreakthroughSuiteView })));
+const VinaBookChatView = lazy(() => import('./components/VinaBookChatView').then((m) => ({ default: m.VinaBookChatView })));
 import { VinaSlideAudiencePollPage } from './components/VinaSlideStudioExtraModal';
 import { RealtimeNotificationBell } from './components/RealtimeNotificationBell';
 import { VinaSlideRemoteController } from './components/VinaSlideRemoteController';
@@ -3031,7 +3036,7 @@ function VinaOfficeApp() {
                 const wp = previewTemplate.buildPayload() as WordPayload;
                 return (
                   <div className="bg-white text-slate-900 rounded-xl border border-slate-200 shadow-xs p-5 sm:p-7 max-h-[420px] overflow-y-auto word-editor-canvas text-xs">
-                    <div dangerouslySetInnerHTML={{ __html: wp.html }} />
+                    <div dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(wp.html) }} />
                   </div>
                 );
               })()}
@@ -5335,6 +5340,7 @@ function VinaOfficeApp() {
               <VinaFlowApprovalView
                 lang={lang}
                 allDocs={allDocs}
+                currentUserId={user?.uid}
                 currentUserName={user?.displayName || userProfile?.displayName || (lang === 'vi' ? 'Thành viên VinaOffice' : 'VinaOffice Member')}
                 onOpenDoc={(id) => setActiveDocId(id)}
                 onUpdateWordDocPayload={(id, wp) => handlePatchAnyDocPayload(id, wp)}
@@ -5363,6 +5369,7 @@ function VinaOfficeApp() {
               <VinaHubProjectSyncView
                 lang={lang}
                 allDocs={allDocs}
+                currentUserId={user?.uid}
                 onOpenDoc={(id) => setActiveDocId(id)}
                 onUpdateDocPayload={handlePatchAnyDocPayload}
               />
@@ -5389,6 +5396,7 @@ function VinaOfficeApp() {
               </div>
               <VinaDataIntakeView
                 lang={lang}
+                currentUserId={user?.uid}
                 onCreateExcelDoc={(t, p, f) => handleCreateCustomDoc('excel', t, p, f || 'VinaData')}
                 onCreateWordDoc={(t, p, f) => handleCreateCustomDoc('word', t, p, f || 'VinaData')}
               />
@@ -6750,7 +6758,18 @@ export default function App() {
     <ErrorBoundary>
       <NetVietProvider appLang={initialLang}>
         <VinaSplashScreen lang={initialLang} />
-        <VinaOfficeApp />
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center bg-[#F6F8FA] dark:bg-slate-950 text-slate-600 dark:text-slate-300 text-xs font-medium">
+              <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+                <div className="w-4 h-4 rounded-full border-2 border-[#0F766E] border-t-transparent animate-spin" />
+                <span>{initialLang === 'vi' ? 'Đang mở ứng dụng VinaOffice...' : 'Loading VinaOffice workspace...'}</span>
+              </div>
+            </div>
+          }
+        >
+          <VinaOfficeApp />
+        </Suspense>
         <NetVietTaskbarDock />
       </NetVietProvider>
     </ErrorBoundary>

@@ -1,3 +1,4 @@
+import { sanitizeDocumentHtml } from '../utils/sanitizeHtml';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
@@ -368,7 +369,7 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
                           <div
                             key={ci}
                             className="min-w-0"
-                            dangerouslySetInnerHTML={{ __html: renderInlineMarkdown(c) }}
+                            dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(renderInlineMarkdown(c)) }}
                           />
                         ))}
                       </div>
@@ -385,7 +386,7 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
                         </span>
                         <span
                           className="min-w-0"
-                          dangerouslySetInnerHTML={{ __html: renderInlineMarkdown(content) }}
+                          dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(renderInlineMarkdown(content)) }}
                         />
                       </div>
                     );
@@ -393,7 +394,7 @@ export const FeatureGuideModal: React.FC<FeatureGuideModalProps> = ({
                   return (
                     <p
                       key={i}
-                      dangerouslySetInnerHTML={{ __html: renderInlineMarkdown(line) }}
+                      dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(renderInlineMarkdown(line)) }}
                     />
                   );
                 })}

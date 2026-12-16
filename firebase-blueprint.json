@@ -520,6 +520,52 @@
         "originalCreatedAt",
         "archivedAt"
       ]
+    },
+    "ApprovalDossierRecord": {
+      "title": "ApprovalDossierRecord",
+      "description": "VinaFlow multi-level approval dossier synced across devices for the owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "priority": { "type": "string", "enum": ["normal", "urgent"] },
+        "deadline": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 160000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "code", "title", "priority", "deadline", "status", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "ProjectHubRecord": {
+      "title": "ProjectHubRecord",
+      "description": "VinaHub project dossier or live-sync binding synced across devices for the owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["project", "binding"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "review", "completed"] },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "title", "status", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "DataIntakeRecord": {
+      "title": "DataIntakeRecord",
+      "description": "VinaData invoice OCR ledger item or meeting intake record synced across devices for the owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["invoice", "meeting"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "title", "payloadJson", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -610,6 +656,18 @@
     "/users/{userId}/archivedPosts/{archiveId}": {
       "schema": { "$ref": "#/entities/ArchivedSocialPost" },
       "description": "Private archived VinaBook posts and videos isolated strictly to the owning account."
+    },
+    "/approvalDossiers/{dossierId}": {
+      "schema": { "$ref": "#/entities/ApprovalDossierRecord" },
+      "description": "VinaFlow multi-level approval dossiers synced per signed-in owner."
+    },
+    "/projectHubItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ProjectHubRecord" },
+      "description": "VinaHub project dossiers and Excel-to-Doc/Slide live sync bindings synced per owner."
+    },
+    "/dataIntakeRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/DataIntakeRecord" },
+      "description": "VinaData invoice OCR ledger rows and meeting intake items synced per owner."
     }
   }
 }

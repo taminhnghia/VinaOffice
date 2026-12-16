@@ -346,6 +346,37 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [search, setSearch] = useState('');
+  const [activeTagFilter, setActiveTagFilter] = useState<string>('');
+  const [fileTagsMap, setFileTagsMap] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem('vinaoffice_drive_color_tags_v1');
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const DRIVE_COLOR_TAGS = [
+    { id: 'important', labelVi: 'Quan trọng', labelEn: 'Important', dot: 'bg-rose-500', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
+    { id: 'finance', labelVi: 'Kế toán', labelEn: 'Finance', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+    { id: 'contract', labelVi: 'Hợp đồng', labelEn: 'Contract', dot: 'bg-blue-500', badge: 'bg-blue-50 text-blue-700 border-blue-200' },
+    { id: 'internal', labelVi: 'Nội bộ', labelEn: 'Internal', dot: 'bg-amber-500', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+  ];
+  const cycleFileTag = (fileId: string) => {
+    setFileTagsMap((prev) => {
+      const cur = prev[fileId] || '';
+      const ids = ['', ...DRIVE_COLOR_TAGS.map((t) => t.id)];
+      const nextTag = ids[(ids.indexOf(cur) + 1) % ids.length];
+      const next = { ...prev };
+      if (!nextTag) delete next[fileId];
+      else next[fileId] = nextTag;
+      try {
+        localStorage.setItem('vinaoffice_drive_color_tags_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [statusToast, setStatusToast] = useState('');
@@ -527,14 +558,18 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
           return false;
         }
       }
+      if (activeTagFilter && fileTagsMap[f.id] !== activeTagFilter) return false;
       if (!q) return true;
+      const tagMeta = DRIVE_COLOR_TAGS.find((t) => t.id === fileTagsMap[f.id]);
       return (
         f.name.toLowerCase().includes(q) ||
         f.folder.toLowerCase().includes(q) ||
-        f.extension.toLowerCase().includes(q)
+        f.extension.toLowerCase().includes(q) ||
+        (f.previewText || '').toLowerCase().includes(q) ||
+        Boolean(tagMeta && (tagMeta.labelVi.toLowerCase().includes(q) || tagMeta.labelEn.toLowerCase().includes(q)))
       );
     });
-  }, [cloudFiles, activeNav, search]);
+  }, [cloudFiles, activeNav, search, activeTagFilter, fileTagsMap]);
 
   const handleUploadFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -736,6 +771,40 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
       setCloudFiles((prev) => prev.filter((f) => f.id !== item.id));
     }
     notify(isVi ? `Đã xóa vĩnh viễn "${item.name}".` : `Permanently deleted "${item.name}".`);
+  };
+
+  const handleEmptyTrash = async () => {
+    const trashed = cloudFiles.filter((f) => f.trashed);
+    if (trashed.length === 0) return;
+    setBusy(true);
+    try {
+      for (const item of trashed) {
+        if (user && !item.id.startsWith('local_')) {
+          await deleteCloudFile(item.id);
+        }
+      }
+      setCloudFiles((prev) => prev.filter((f) => !f.trashed));
+      notify(isVi ? `Đã dọn sạch ${trashed.length} tệp trong Thùng rác.` : `Emptied ${trashed.length} items from Trash.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreAllTrash = async () => {
+    const trashed = cloudFiles.filter((f) => f.trashed);
+    if (trashed.length === 0) return;
+    setBusy(true);
+    try {
+      for (const item of trashed) {
+        if (user && !item.id.startsWith('local_')) {
+          await updateCloudFile(item.id, { trashed: false });
+        }
+      }
+      setCloudFiles((prev) => prev.map((f) => (f.trashed ? { ...f, trashed: false } : f)));
+      notify(isVi ? `Đã khôi phục ${trashed.length} tệp từ Thùng rác!` : `Restored ${trashed.length} files from Trash!`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleDownloadFile = (item: CloudFileItem) => {
@@ -1678,6 +1747,61 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
               </div>
             </div>
 
+            {/* Color Tags Quick Filter + Trash Bulk Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {isVi ? 'Nhãn màu:' : 'Color tags:'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTagFilter('')}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                    !activeTagFilter
+                      ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
+                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  {isVi ? 'Tất cả' : 'All'}
+                </button>
+                {DRIVE_COLOR_TAGS.map((tag) => (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    onClick={() => setActiveTagFilter((prev) => (prev === tag.id ? '' : tag.id))}
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+                      activeTagFilter === tag.id
+                        ? tag.badge
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${tag.dot}`} />
+                    <span>{isVi ? tag.labelVi : tag.labelEn}</span>
+                  </button>
+                ))}
+              </div>
+              {activeNav === 'trash' && storageBreakdown.trashCount > 0 && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRestoreAllTrash()}
+                    className="px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[11px] font-semibold"
+                  >
+                    {isVi ? 'Khôi phục tất cả' : 'Restore All'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleEmptyTrash()}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                  >
+                    {isVi ? 'Dọn sạch Thùng rác' : 'Empty Trash'}
+                  </button>
+                </div>
+              )}
+            </div>
+
             {/* File Table */}
             <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
               {visibleFiles.length === 0 ? (
@@ -1704,7 +1828,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
                     <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 text-left border-b border-slate-200 dark:border-slate-800">
                       <tr>
                         <th className="px-4 py-2.5 font-semibold">{isVi ? 'Tên tệp' : 'Name'}</th>
-                        <th className="px-3 py-2.5 font-semibold">{isVi ? 'Thư mục' : 'Folder'}</th>
+                        <th className="px-3 py-2.5 font-semibold">{isVi ? 'Thư mục & Nhãn' : 'Folder & Tag'}</th>
                         <th className="px-3 py-2.5 font-semibold text-right">{isVi ? 'Dung lượng' : 'Size'}</th>
                         <th className="px-3 py-2.5 font-semibold">{isVi ? 'Chia sẻ' : 'Access'}</th>
                         <th className="px-4 py-2.5 font-semibold text-right">{isVi ? 'Thao tác' : 'Actions'}</th>
@@ -1713,6 +1837,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
                     <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
                       {visibleFiles.map((f) => {
                         const { Icon, cls, bg } = categoryIcon(f.category);
+                        const activeTag = DRIVE_COLOR_TAGS.find((t) => t.id === fileTagsMap[f.id]);
                         return (
                           <tr key={f.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                             <td className="px-4 py-2.5">
@@ -1731,7 +1856,28 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
                               </div>
                             </td>
                             <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                              {f.folder}
+                              <div className="flex items-center gap-1.5">
+                                <span>{f.folder}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => cycleFileTag(f.id)}
+                                  title={isVi ? 'Bấm để đổi nhãn màu' : 'Click to cycle color tag'}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${
+                                    activeTag
+                                      ? activeTag.badge
+                                      : 'border-dashed border-slate-300 dark:border-slate-700 text-slate-400 hover:text-slate-600'
+                                  }`}
+                                >
+                                  {activeTag ? (
+                                    <>
+                                      <span className={`w-1.5 h-1.5 rounded-full ${activeTag.dot}`} />
+                                      <span>{isVi ? activeTag.labelVi : activeTag.labelEn}</span>
+                                    </>
+                                  ) : (
+                                    <span>+ {isVi ? 'Nhãn' : 'Tag'}</span>
+                                  )}
+                                </button>
+                              </div>
                             </td>
                             <td className="px-3 py-2.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                               {formatBytes(f.sizeBytes)}

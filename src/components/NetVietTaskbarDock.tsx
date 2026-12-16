@@ -850,10 +850,17 @@ export const NetVietTaskbarDock: React.FC = () => {
                   ))}
                 </div>
 
-                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1 border-t border-slate-100 dark:border-slate-800">
-                  {isVi
-                    ? 'Tự giữ kiểu viết hoa (Ko → Không, KO → KHÔNG) & tự thêm dấu (camon → cảm ơn, xinchao → xin chào).'
-                    : 'Preserves case (Ko → Không, KO → KHÔNG) & auto-accents common phrases.'}
+                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1 border-t border-slate-100 dark:border-slate-800 space-y-0.5">
+                  <div>
+                    {isVi
+                      ? 'Giữ viết hoa (Ko → Không) · Tự thêm dấu (camon → cảm ơn).'
+                      : 'Preserves case (Ko → Không) · Auto-accents common words.'}
+                  </div>
+                  <div className="font-mono text-[10px] text-[#0F766E] dark:text-teal-400">
+                    {isVi
+                      ? 'Gõ tắt động: /ngay · /gio · /ngayvn · /thu · /chuky'
+                      : 'Dynamic: /ngay · /gio · /ngayvn · /thu · /chuky'}
+                  </div>
                 </div>
               </div>
             )}

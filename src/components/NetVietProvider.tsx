@@ -192,6 +192,7 @@ const VIQR_MOD_KEYS = new Set(['^', '+', '(', "'", '`', '?', '~', '.']);
 
 function isWordBoundaryKey(key: string, method: NetVietInputMethod, hasActiveWord: boolean): boolean {
   if (key === ' ' || key === 'Enter') return true;
+  if (key === '/' && !hasActiveWord) return false;
   if (method === 'viqr' && hasActiveWord && VIQR_MOD_KEYS.has(key)) {
     return false;
   }

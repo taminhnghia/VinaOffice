@@ -2674,6 +2674,10 @@ function mapChatMessage(id: string, raw: Record<string, unknown>): VinaChatMessa
     text: String(raw.text || ''),
     mediaDataUrl: String(raw.mediaDataUrl || ''),
     sharedUrl: String(raw.sharedUrl || ''),
+    replyToSender: typeof raw.replyToSender === 'string' ? raw.replyToSender : undefined,
+    replyToText: typeof raw.replyToText === 'string' ? raw.replyToText : undefined,
+    reactionsJson: typeof raw.reactionsJson === 'string' ? raw.reactionsJson : undefined,
+    pinned: raw.pinned === true,
     createdAt: toMillis(raw.createdAt),
   };
 }
@@ -2774,11 +2778,13 @@ export async function sendVinaChatMessage(
     text?: string;
     mediaDataUrl?: string;
     sharedUrl?: string;
+    replyToSender?: string;
+    replyToText?: string;
   }
 ): Promise<VinaChatMessage> {
   const mid = sanitizeId(`msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
   const path = `chatMessages/${mid}`;
-  const payload = {
+  const basePayload: Record<string, unknown> = {
     roomId: clampString(input.roomId, 160, 'community_general'),
     roomType: input.roomType,
     senderId: sanitizeId(user.uid),
@@ -2791,15 +2797,69 @@ export async function sendVinaChatMessage(
     sharedUrl: (input.sharedUrl || '').trim().slice(0, 500),
     createdAt: serverTimestamp(),
   };
+  if (input.replyToSender && input.replyToText) {
+    basePayload.replyToSender = input.replyToSender.trim().slice(0, 100);
+    basePayload.replyToText = input.replyToText.trim().slice(0, 300);
+  }
   try {
-    await setDoc(doc(db, 'chatMessages', mid), payload);
+    await setDoc(doc(db, 'chatMessages', mid), basePayload);
     return {
       id: mid,
-      ...payload,
+      roomId: String(basePayload.roomId),
+      roomType: input.roomType,
+      senderId: String(basePayload.senderId),
+      senderName: String(basePayload.senderName),
+      senderPhoto: String(basePayload.senderPhoto),
+      recipientId: String(basePayload.recipientId),
+      recipientName: String(basePayload.recipientName),
+      text: String(basePayload.text),
+      mediaDataUrl: String(basePayload.mediaDataUrl),
+      sharedUrl: String(basePayload.sharedUrl),
+      replyToSender: typeof basePayload.replyToSender === 'string' ? basePayload.replyToSender : undefined,
+      replyToText: typeof basePayload.replyToText === 'string' ? basePayload.replyToText : undefined,
       createdAt: Date.now(),
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleChatMessageReaction(
+  msg: VinaChatMessage,
+  userId: string,
+  emoji: string
+): Promise<void> {
+  const safeId = sanitizeId(msg.id);
+  const path = `chatMessages/${safeId}`;
+  let map: Record<string, string[]> = {};
+  try {
+    if (msg.reactionsJson) {
+      const parsed = JSON.parse(msg.reactionsJson);
+      if (parsed && typeof parsed === 'object') map = parsed;
+    }
+  } catch {
+    map = {};
+  }
+  const current = Array.isArray(map[emoji]) ? map[emoji] : [];
+  const hasReacted = current.includes(userId);
+  const nextArr = hasReacted ? current.filter((u) => u !== userId) : [...current.slice(0, 49), userId];
+  if (nextArr.length === 0) delete map[emoji];
+  else map[emoji] = nextArr;
+  const serialized = JSON.stringify(map).slice(0, 3900);
+  try {
+    await updateDoc(doc(db, 'chatMessages', safeId), { reactionsJson: serialized });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleChatMessagePin(msg: VinaChatMessage): Promise<void> {
+  const safeId = sanitizeId(msg.id);
+  const path = `chatMessages/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'chatMessages', safeId), { pinned: !msg.pinned });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
@@ -3115,5 +3175,309 @@ export async function deleteCommunityTemplate(templateId: string): Promise<void>
     handleFirestoreError(error, OperationType.DELETE, `communityTemplates/${safeId}`);
   }
 }
+
+/* ============================================================================
+ * VinaFlow Real-Time Cloud Sync (/approvalDossiers/{dossierId})
+ * ========================================================================== */
+
+export interface CloudApprovalDossierDoc {
+  id: string;
+  ownerId: string;
+  code: string;
+  title: string;
+  priority: 'normal' | 'urgent';
+  deadline: string;
+  status: 'pending' | 'approved' | 'rejected';
+  payloadJson: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function subscribeApprovalDossiers(
+  ownerUid: string,
+  onChange: (items: CloudApprovalDossierDoc[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(ownerUid);
+  const q = query(
+    collection(db, 'approvalDossiers'),
+    where('ownerId', '==', safeUid),
+    limit(60)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: CloudApprovalDossierDoc[] = [];
+      snap.forEach((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        items.push({
+          id: d.id,
+          ownerId: String(raw.ownerId || ''),
+          code: String(raw.code || ''),
+          title: String(raw.title || ''),
+          priority: raw.priority === 'urgent' ? 'urgent' : 'normal',
+          deadline: String(raw.deadline || ''),
+          status:
+            raw.status === 'approved' || raw.status === 'rejected' ? raw.status : 'pending',
+          payloadJson: String(raw.payloadJson || '{}'),
+          createdAt: toMillis(raw.createdAt),
+          updatedAt: toMillis(raw.updatedAt),
+        });
+      });
+      items.sort((a, b) => b.updatedAt - a.updatedAt);
+      onChange(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeApprovalDossiers error:', err);
+    }
+  );
+}
+
+export async function upsertApprovalDossierCloud(
+  ownerUid: string,
+  input: {
+    id: string;
+    code: string;
+    title: string;
+    priority: 'normal' | 'urgent';
+    deadline: string;
+    status: 'pending' | 'approved' | 'rejected';
+    payloadJson: string;
+  }
+): Promise<void> {
+  const safeId = sanitizeId(input.id);
+  const path = `approvalDossiers/${safeId}`;
+  const ref = doc(db, 'approvalDossiers', safeId);
+  const safePayload = input.payloadJson.slice(0, 158_000);
+  const common = {
+    title: clampString(input.title, 200, 'Hồ sơ trình ký'),
+    priority: input.priority === 'urgent' ? 'urgent' : 'normal',
+    deadline: (input.deadline || '').slice(0, 32),
+    status: input.status,
+    payloadJson: safePayload.length >= 2 ? safePayload : '{}',
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, common);
+    } else {
+      await setDoc(ref, {
+        ownerId: sanitizeId(ownerUid),
+        code: clampString(input.code, 64, 'VF-001'),
+        ...common,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteApprovalDossierCloud(dossierId: string): Promise<void> {
+  const safeId = sanitizeId(dossierId);
+  try {
+    await deleteDoc(doc(db, 'approvalDossiers', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `approvalDossiers/${safeId}`);
+  }
+}
+
+/* ============================================================================
+ * VinaHub Real-Time Cloud Sync (/projectHubItems/{itemId})
+ * ========================================================================== */
+
+export interface CloudProjectHubDoc {
+  id: string;
+  ownerId: string;
+  kind: 'project' | 'binding';
+  title: string;
+  status: 'active' | 'review' | 'completed';
+  payloadJson: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function subscribeProjectHubItems(
+  ownerUid: string,
+  onChange: (items: CloudProjectHubDoc[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(ownerUid);
+  const q = query(
+    collection(db, 'projectHubItems'),
+    where('ownerId', '==', safeUid),
+    limit(80)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: CloudProjectHubDoc[] = [];
+      snap.forEach((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        items.push({
+          id: d.id,
+          ownerId: String(raw.ownerId || ''),
+          kind: raw.kind === 'binding' ? 'binding' : 'project',
+          title: String(raw.title || ''),
+          status:
+            raw.status === 'review' || raw.status === 'completed' ? raw.status : 'active',
+          payloadJson: String(raw.payloadJson || '{}'),
+          createdAt: toMillis(raw.createdAt),
+          updatedAt: toMillis(raw.updatedAt),
+        });
+      });
+      items.sort((a, b) => b.updatedAt - a.updatedAt);
+      onChange(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeProjectHubItems error:', err);
+    }
+  );
+}
+
+export async function upsertProjectHubItemCloud(
+  ownerUid: string,
+  input: {
+    id: string;
+    kind: 'project' | 'binding';
+    title: string;
+    status: 'active' | 'review' | 'completed';
+    payloadJson: string;
+  }
+): Promise<void> {
+  const safeId = sanitizeId(input.id);
+  const path = `projectHubItems/${safeId}`;
+  const ref = doc(db, 'projectHubItems', safeId);
+  const safePayload = input.payloadJson.slice(0, 118_000);
+  const common = {
+    title: clampString(input.title, 200, 'Dự án VinaHub'),
+    status: input.status,
+    payloadJson: safePayload.length >= 2 ? safePayload : '{}',
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, common);
+    } else {
+      await setDoc(ref, {
+        ownerId: sanitizeId(ownerUid),
+        kind: input.kind,
+        ...common,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteProjectHubItemCloud(itemId: string): Promise<void> {
+  const safeId = sanitizeId(itemId);
+  try {
+    await deleteDoc(doc(db, 'projectHubItems', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `projectHubItems/${safeId}`);
+  }
+}
+
+/* ============================================================================
+ * VinaData Real-Time Cloud Sync (/dataIntakeRecords/{recordId})
+ * ========================================================================== */
+
+export interface CloudDataIntakeDoc {
+  id: string;
+  ownerId: string;
+  kind: 'invoice' | 'meeting';
+  title: string;
+  payloadJson: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function subscribeDataIntakeRecords(
+  ownerUid: string,
+  onChange: (items: CloudDataIntakeDoc[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(ownerUid);
+  const q = query(
+    collection(db, 'dataIntakeRecords'),
+    where('ownerId', '==', safeUid),
+    limit(120)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items: CloudDataIntakeDoc[] = [];
+      snap.forEach((d) => {
+        const raw = d.data() as Record<string, unknown>;
+        items.push({
+          id: d.id,
+          ownerId: String(raw.ownerId || ''),
+          kind: raw.kind === 'meeting' ? 'meeting' : 'invoice',
+          title: String(raw.title || ''),
+          payloadJson: String(raw.payloadJson || '{}'),
+          createdAt: toMillis(raw.createdAt),
+          updatedAt: toMillis(raw.updatedAt),
+        });
+      });
+      items.sort((a, b) => b.updatedAt - a.updatedAt);
+      onChange(items);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('subscribeDataIntakeRecords error:', err);
+    }
+  );
+}
+
+export async function upsertDataIntakeRecordCloud(
+  ownerUid: string,
+  input: {
+    id: string;
+    kind: 'invoice' | 'meeting';
+    title: string;
+    payloadJson: string;
+  }
+): Promise<void> {
+  const safeId = sanitizeId(input.id);
+  const path = `dataIntakeRecords/${safeId}`;
+  const ref = doc(db, 'dataIntakeRecords', safeId);
+  const safePayload = input.payloadJson.slice(0, 118_000);
+  const common = {
+    title: clampString(input.title, 200, 'Bản ghi VinaData'),
+    payloadJson: safePayload.length >= 2 ? safePayload : '{}',
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, common);
+    } else {
+      await setDoc(ref, {
+        ownerId: sanitizeId(ownerUid),
+        kind: input.kind,
+        ...common,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteDataIntakeRecordCloud(recordId: string): Promise<void> {
+  const safeId = sanitizeId(recordId);
+  try {
+    await deleteDoc(doc(db, 'dataIntakeRecords', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `dataIntakeRecords/${safeId}`);
+  }
+}
+
 
 

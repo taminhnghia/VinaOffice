@@ -380,6 +380,42 @@ export const AUTO_ACCENT_SHORTHANDS: Record<string, string> = {
   chatluong: 'chất lượng',
 };
 
+export function resolveDynamicSlashMacro(token: string): string | null {
+  const lower = token.trim().toLowerCase();
+  if (!lower.startsWith('/')) return null;
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(now.getFullYear());
+  const hh = String(now.getHours()).padStart(2, '0');
+  const min = String(now.getMinutes()).padStart(2, '0');
+  const vnDays = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+
+  switch (lower) {
+    case '/ngay':
+    case '/today':
+      return `${dd}/${mm}/${yyyy}`;
+    case '/gio':
+    case '/time':
+      return `${hh}:${min}`;
+    case '/ngaygio':
+    case '/now':
+      return `${dd}/${mm}/${yyyy} ${hh}:${min}`;
+    case '/thang':
+      return `${mm}/${yyyy}`;
+    case '/nam':
+      return yyyy;
+    case '/thu':
+      return `${vnDays[now.getDay()]}, ngày ${dd} tháng ${mm} năm ${yyyy}`;
+    case '/ngayvn':
+      return `ngày ${dd} tháng ${mm} năm ${yyyy}`;
+    case '/chuky':
+      return 'Trân trọng cảm ơn,';
+    default:
+      return null;
+  }
+}
+
 export function resolveMacroOrAutoAccent(
   word: string,
   rawAscii: string,
@@ -391,6 +427,8 @@ export function resolveMacroOrAutoAccent(
 
   if (macrosEnabled) {
     for (const cand of candidates) {
+      const dyn = resolveDynamicSlashMacro(cand);
+      if (dyn) return dyn;
       const lower = cand.toLowerCase();
       const hit = macros.find((m) => m.enabled && m.trigger.toLowerCase() === lower);
       if (hit) {

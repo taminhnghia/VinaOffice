@@ -4002,25 +4002,60 @@ export const WordEditor: React.FC<WordEditorProps> = ({
     notify(lang === 'vi' ? 'Đã tạo Textbox có 8 handle kéo giãn!' : 'Inserted resizable Textbox!');
   };
 
+  const compressImageFileToDataUrl = (
+    file: File,
+    maxW = 1280,
+    quality = 0.82
+  ): Promise<{ dataUrl: string; width: number; height: number; savedPct: number }> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image'));
+      reader.onload = () => {
+        const origDataUrl = String(reader.result || '');
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image'));
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const scale = Math.min(1, maxW / Math.max(1, img.width));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve({ dataUrl: origDataUrl, width: canvas.width, height: canvas.height, savedPct: 0 });
+            return;
+          }
+          // Preserve white backdrop when converting large PNG screenshots to compact JPEG
+          const preferPng = file.type === 'image/png' && file.size < 160 * 1024;
+          if (!preferPng) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const mime = preferPng ? 'image/png' : 'image/jpeg';
+          let compressed = canvas.toDataURL(mime, quality);
+          // Second pass if still > 280KB so multi-image docs stay comfortably under Firestore 1MB limit
+          if (compressed.length > 380_000 && !preferPng) {
+            compressed = canvas.toDataURL('image/jpeg', 0.68);
+          }
+          const savedPct =
+            origDataUrl.length > 0
+              ? Math.max(0, Math.round(((origDataUrl.length - compressed.length) / origDataUrl.length) * 100))
+              : 0;
+          resolve({ dataUrl: compressed, width: canvas.width, height: canvas.height, savedPct });
+        };
+        img.src = origDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>, asFloating: boolean) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const maxW = 800;
-        const scale = Math.min(1, maxW / img.width);
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const isPng = file.type === 'image/png';
-        const compressed = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', 0.85);
+    void compressImageFileToDataUrl(file, 1280, 0.82)
+      .then(({ dataUrl: compressed, width, height, savedPct }) => {
         if (asFloating) {
-          const boxW = Math.min(340, canvas.width);
-          const boxH = Math.round((boxW / Math.max(1, canvas.width)) * canvas.height);
+          const boxW = Math.min(340, width);
+          const boxH = Math.round((boxW / Math.max(1, width)) * height);
           addFloatingObject({
             kind: 'image',
             x: 120,
@@ -4031,17 +4066,26 @@ export const WordEditor: React.FC<WordEditorProps> = ({
             rounded: 8,
             shadow: true,
           });
-          notify(lang === 'vi' ? 'Đã chèn ảnh tự do có 8 nút kéo & canh lề!' : 'Inserted floating image with 8 handles!');
-        } else {
-          insertHtmlAtCursor(
-            `<p><img src="${compressed}" alt="${file.name}" style="width:70%;height:auto;border-radius:8px;display:block;margin:12px auto;" /></p>`
+          notify(
+            lang === 'vi'
+              ? `Đã chèn ảnh tự do${savedPct > 15 ? ` (nén nhẹ ${savedPct}%)` : ''}!`
+              : `Inserted floating image${savedPct > 15 ? ` (${savedPct}% smaller)` : ''}!`
           );
-          notify(lang === 'vi' ? 'Bấm trực tiếp vào ảnh để chỉnh kích thước & canh lề.' : 'Click the image to resize & align.');
+        } else {
+          const safeAlt = file.name.replace(/"/g, '');
+          insertHtmlAtCursor(
+            `<p><img src="${compressed}" alt="${safeAlt}" style="width:70%;height:auto;border-radius:8px;display:block;margin:12px auto;" /></p>`
+          );
+          notify(
+            lang === 'vi'
+              ? `Đã chèn ảnh${savedPct > 15 ? ` (tự động nén ${savedPct}% tối ưu lưu đám mây)` : ''}. Bấm vào ảnh để chỉnh kích thước.`
+              : `Image inserted${savedPct > 15 ? ` (${savedPct}% compressed)` : ''}. Click image to resize.`
+          );
         }
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
+      })
+      .catch(() => {
+        notify(lang === 'vi' ? 'Không thể đọc tệp ảnh này.' : 'Unable to read image file.');
+      });
     e.target.value = '';
   };
 
@@ -10423,8 +10467,27 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     setIsEditorEmpty(false);
                     const cd = e.clipboardData;
                     if (!cd) return;
-                    // Let image file pastes pass through naturally
-                    if (cd.files && cd.files.length > 0) return;
+                    // Auto-compress pasted clipboard image files to prevent oversized base64 payloads
+                    if (cd.files && cd.files.length > 0) {
+                      const imgFile = Array.from(cd.files).find((f) => f.type.startsWith('image/'));
+                      if (imgFile) {
+                        e.preventDefault();
+                        void compressImageFileToDataUrl(imgFile, 1280, 0.82)
+                          .then(({ dataUrl: compressed, savedPct }) => {
+                            insertHtmlAtCursor(
+                              `<p><img src="${compressed}" alt="Pasted image" style="width:72%;height:auto;border-radius:8px;display:block;margin:12px auto;" /></p>`
+                            );
+                            notify(
+                              lang === 'vi'
+                                ? `Đã dán & tự động nén ảnh${savedPct > 10 ? ` (giảm ${savedPct}% dung lượng)` : ''}!`
+                                : `Pasted & auto-compressed image${savedPct > 10 ? ` (${savedPct}% smaller)` : ''}!`
+                            );
+                          })
+                          .catch(() => {});
+                        return;
+                      }
+                      return;
+                    }
                     const plain = cd.getData('text/plain') || '';
                     const htmlData = cd.getData('text/html') || '';
                     if (!plain && !htmlData) return;
@@ -11016,7 +11079,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                       {lang === 'vi' ? 'Xóa' : 'Clear'}
                     </button>
                   </div>
-                  <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 max-h-64 overflow-y-auto text-xs word-editor-canvas" dangerouslySetInnerHTML={{ __html: aiPreviewHtml }} />
+                  <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 max-h-64 overflow-y-auto text-xs word-editor-canvas" dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(aiPreviewHtml) }} />
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => applyAiResult('insert')} className="py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium">
                       {t(lang, 'wordInsertBelow')}

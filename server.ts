@@ -524,6 +524,34 @@ async function startServer() {
     mp3: 'audio/mpeg',
   };
 
+  // Lightweight per-IP sliding-window rate limiter for /api/* routes (prevents abuse without heavy deps)
+  const apiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.method === 'GET') {
+      next();
+      return;
+    }
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local').split(',')[0].trim();
+    const now = Date.now();
+    const bucket = apiRateBuckets.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      apiRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      if (apiRateBuckets.size > 1000) {
+        for (const [k, v] of apiRateBuckets) {
+          if (now > v.resetAt) apiRateBuckets.delete(k);
+        }
+      }
+      next();
+      return;
+    }
+    if (bucket.count >= 90) {
+      res.status(429).json({ error: 'Quá nhiều yêu cầu trong 1 phút. Vui lòng thử lại sau giây lát.' });
+      return;
+    }
+    bucket.count += 1;
+    next();
+  });
+
   app.post('/api/social/upload-media', (req, res) => {
     try {
       const { dataUrl, fileName } = req.body ?? {};

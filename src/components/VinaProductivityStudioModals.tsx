@@ -1,3 +1,4 @@
+import { sanitizeDocumentHtml } from '../utils/sanitizeHtml';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkPlus,
@@ -450,7 +451,7 @@ export const VinaBrandCardModal: React.FC<{
                   <div className="text-[11px] text-slate-400 mb-3 pb-2 border-b border-slate-100">
                     {isVi ? 'Xem trước khi gửi trong Gmail / Outlook:' : 'Live Gmail / Outlook preview:'}
                   </div>
-                  <div dangerouslySetInnerHTML={{ __html: signatureHtml }} />
+                  <div dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(signatureHtml) }} />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">

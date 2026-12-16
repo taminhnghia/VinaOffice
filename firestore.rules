@@ -434,7 +434,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'roomId', 'roomType', 'senderId', 'senderName', 'senderPhoto',
-          'recipientId', 'recipientName', 'text', 'mediaDataUrl', 'sharedUrl', 'createdAt'
+          'recipientId', 'recipientName', 'text', 'mediaDataUrl', 'sharedUrl', 'createdAt',
+          'replyToSender', 'replyToText', 'reactionsJson', 'pinned'
         ])
         && data.roomId is string && data.roomId.size() >= 1 && data.roomId.size() <= 160
         && data.roomType in ['community', 'dm']
@@ -446,7 +447,60 @@ service cloud.firestore {
         && data.text is string && data.text.size() <= 3000
         && data.mediaDataUrl is string && data.mediaDataUrl.size() <= 350000
         && data.sharedUrl is string && data.sharedUrl.size() <= 500
+        && (!('replyToSender' in data) || (data.replyToSender is string && data.replyToSender.size() <= 100))
+        && (!('replyToText' in data) || (data.replyToText is string && data.replyToText.size() <= 300))
+        && (!('reactionsJson' in data) || (data.reactionsJson is string && data.reactionsJson.size() <= 4000))
+        && (!('pinned' in data) || data.pinned is bool)
         && data.createdAt is timestamp;
+    }
+
+    function isValidApprovalDossier(data) {
+      return data.keys().hasAll([
+          'ownerId', 'code', 'title', 'priority', 'deadline', 'status', 'payloadJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'code', 'title', 'priority', 'deadline', 'status', 'payloadJson', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.priority in ['normal', 'urgent']
+        && data.deadline is string && data.deadline.size() <= 32
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 160000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectHubItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'kind', 'title', 'status', 'payloadJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'kind', 'title', 'status', 'payloadJson', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.kind in ['project', 'binding']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.status in ['active', 'review', 'completed']
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 120000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDataIntakeRecord(data) {
+      return data.keys().hasAll([
+          'ownerId', 'kind', 'title', 'payloadJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'kind', 'title', 'payloadJson', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.kind in ['invoice', 'meeting']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 120000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidPersonalBackup(data, userId) {
@@ -1243,8 +1297,95 @@ service cloud.firestore {
         && isValidChatMessage(incoming())
         && incoming().senderId == request.auth.uid
         && incoming().createdAt == request.time;
-      allow update: if false;
+      allow update: if isVerified()
+        && isValidId(msgId)
+        && isValidChatMessage(incoming())
+        && incoming().senderId == existing().senderId
+        && incoming().roomId == existing().roomId
+        && incoming().roomType == existing().roomType
+        && incoming().recipientId == existing().recipientId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            (
+              existing().roomType == 'community'
+              || existing().senderId == request.auth.uid
+              || existing().recipientId == request.auth.uid
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reactionsJson'])
+          )
+          || (
+            (existing().senderId == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['pinned'])
+          )
+        );
       allow delete: if isVerified() && isValidId(msgId) && (existing().senderId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /approvalDossiers/{dossierId} (VinaFlow Multi-Level Approval Sync) ---
+    match /approvalDossiers/{dossierId} {
+      allow get: if isSignedIn() && isValidId(dossierId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(dossierId)
+        && isValidApprovalDossier(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(dossierId)
+        && isValidApprovalDossier(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'priority', 'deadline', 'status', 'payloadJson', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(dossierId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /projectHubItems/{itemId} (VinaHub Dossiers & Live Sync Bindings) ---
+    match /projectHubItems/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidProjectHubItem(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isValidProjectHubItem(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'status', 'payloadJson', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(itemId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /dataIntakeRecords/{recordId} (VinaData Invoice OCR & Meeting Sync) ---
+    match /dataIntakeRecords/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(recordId)
+        && isValidDataIntakeRecord(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(recordId)
+        && isValidDataIntakeRecord(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'payloadJson', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // --- Connection validation sentinel (read-only) ---

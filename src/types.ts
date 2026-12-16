@@ -537,6 +537,7 @@ export interface SlideElement {
   tableData?: string[][];
   linkedChart?: SlideLinkedChartData;
   embedUrl?: string;
+  locked?: boolean;
   animation?: {
     effect: SlideAnimationEffect;
     order: number;
@@ -1004,6 +1005,10 @@ export interface VinaChatMessage {
   text: string;
   mediaDataUrl: string;
   sharedUrl: string;
+  replyToSender?: string;
+  replyToText?: string;
+  reactionsJson?: string;
+  pinned?: boolean;
   createdAt: number;
 }
 

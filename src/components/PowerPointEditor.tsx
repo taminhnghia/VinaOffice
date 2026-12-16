@@ -25,6 +25,7 @@ import {
   Link2,
   List,
   Loader2,
+  Lock,
   Maximize2,
   MessageCircleQuestion,
   Mic,
@@ -49,6 +50,7 @@ import {
   Trash2,
   Type as TypeIcon,
   Undo2,
+  Unlock,
   Video,
   Wand2,
   X,
@@ -73,7 +75,7 @@ import type {
   WordPayload,
 } from '../types';
 import { t } from '../i18n';
-import { downloadBlob, sanitizeFilename } from '../utils/officeIO';
+import { downloadBlob, exportSlidesToPptx, sanitizeFilename } from '../utils/officeIO';
 import { SKYLINE_IMAGE, STRATEGY_IMAGE } from '../data/defaultDocs';
 import { BackstageTab, OfficeBackstageModal } from './OfficeBackstageModal';
 import {
@@ -287,6 +289,8 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   onShareLink,
 }) => {
   const [selectedElId, setSelectedElId] = useState<string | null>(null);
+  const [selectedElIds, setSelectedElIds] = useState<string[]>([]);
+  const [exportingPptx, setExportingPptx] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [showPresenterNotes, setShowPresenterNotes] = useState(false);
   const [presenterViewMode, setPresenterViewMode] = useState(false);
@@ -458,6 +462,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     startY: number;
     origX: number;
     origY: number;
+    group?: Array<{ id: string; origX: number; origY: number }>;
   } | null>(null);
 
   useEffect(() => {
@@ -509,38 +514,55 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         toggleManualRibbonCollapse();
         return;
       }
-      if (!isForm && !presenting && selectedElId && activeSlide) {
-        const curEl = activeSlide.elements.find((item) => item.id === selectedElId);
-        if (curEl) {
-          if (e.key === 'Delete' || e.key === 'Backspace') {
-            e.preventDefault();
-            deleteElement(selectedElId);
-            return;
-          }
+      if (!isForm && !presenting && activeSlide) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+          e.preventDefault();
+          const unlockedIds = activeSlide.elements.filter((item) => !item.locked).map((item) => item.id);
+          setSelectedElIds(unlockedIds);
+          setSelectedElId(unlockedIds[0] || null);
+          return;
+        }
+        const activeSelection = selectedElIds.length > 0 ? selectedElIds : selectedElId ? [selectedElId] : [];
+        if (activeSelection.length > 0) {
           if (e.key === 'Escape') {
             setSelectedElId(null);
+            setSelectedElIds([]);
             return;
           }
-          const step = e.shiftKey ? 2 : 0.5;
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            updateElement(selectedElId, { x: Math.max(0, Math.round((curEl.x - step) * 10) / 10) });
-            return;
-          }
-          if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            updateElement(selectedElId, { x: Math.min(95, Math.round((curEl.x + step) * 10) / 10) });
-            return;
-          }
-          if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            updateElement(selectedElId, { y: Math.max(0, Math.round((curEl.y - step) * 10) / 10) });
-            return;
-          }
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            updateElement(selectedElId, { y: Math.min(95, Math.round((curEl.y + step) * 10) / 10) });
-            return;
+          const unlockedSel = activeSelection.filter((id) => {
+            const found = activeSlide.elements.find((item) => item.id === id);
+            return Boolean(found && !found.locked);
+          });
+          if (unlockedSel.length > 0) {
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              e.preventDefault();
+              updateSlide(activeIdx, (s) => ({
+                ...s,
+                elements: s.elements.filter((item) => !unlockedSel.includes(item.id)),
+              }));
+              setSelectedElId(null);
+              setSelectedElIds([]);
+              return;
+            }
+            const step = e.shiftKey ? 2 : 0.5;
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+              const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+              updateSlide(activeIdx, (s) => ({
+                ...s,
+                elements: s.elements.map((item) =>
+                  unlockedSel.includes(item.id)
+                    ? {
+                        ...item,
+                        x: Math.max(0, Math.min(95, Math.round((item.x + dx) * 10) / 10)),
+                        y: Math.max(0, Math.min(95, Math.round((item.y + dy) * 10) / 10)),
+                      }
+                    : item
+                ),
+              }));
+              return;
+            }
           }
         }
       }
@@ -1061,11 +1083,51 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   };
 
   const deleteElement = (elId: string) => {
+    const target = activeSlide?.elements.find((e) => e.id === elId);
+    if (target?.locked) return;
     updateSlide(activeIdx, (s) => ({
       ...s,
       elements: s.elements.filter((e) => e.id !== elId),
     }));
     if (selectedElId === elId) setSelectedElId(null);
+    setSelectedElIds((prev) => prev.filter((id) => id !== elId));
+  };
+
+  const alignSelectedGroup = (mode: 'left' | 'center' | 'top' | 'lock' | 'unlock' | 'delete') => {
+    if (!activeSlide || selectedElIds.length < 2) return;
+    const targets = activeSlide.elements.filter((el) => selectedElIds.includes(el.id));
+    if (targets.length === 0) return;
+    if (mode === 'lock' || mode === 'unlock') {
+      const nextLocked = mode === 'lock';
+      updateSlide(activeIdx, (s) => ({
+        ...s,
+        elements: s.elements.map((el) => (selectedElIds.includes(el.id) ? { ...el, locked: nextLocked } : el)),
+      }));
+      return;
+    }
+    if (mode === 'delete') {
+      updateSlide(activeIdx, (s) => ({
+        ...s,
+        elements: s.elements.filter((el) => !(selectedElIds.includes(el.id) && !el.locked)),
+      }));
+      setSelectedElId(null);
+      setSelectedElIds([]);
+      return;
+    }
+    const unlocked = targets.filter((t) => !t.locked);
+    if (unlocked.length === 0) return;
+    const minX = Math.min(...unlocked.map((t) => t.x));
+    const minY = Math.min(...unlocked.map((t) => t.y));
+    const avgCenterX = unlocked.reduce((acc, t) => acc + t.x + t.w / 2, 0) / unlocked.length;
+    updateSlide(activeIdx, (s) => ({
+      ...s,
+      elements: s.elements.map((el) => {
+        if (!selectedElIds.includes(el.id) || el.locked) return el;
+        if (mode === 'left') return { ...el, x: Math.round(minX * 10) / 10 };
+        if (mode === 'top') return { ...el, y: Math.round(minY * 10) / 10 };
+        return { ...el, x: Math.max(0, Math.min(95, Math.round((avgCenterX - el.w / 2) * 10) / 10)) };
+      }),
+    }));
   };
 
   const deleteSelectedElement = () => {
@@ -1255,7 +1317,25 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     }
     setSnapGuideX(gX);
     setSnapGuideY(gY);
-    updateElement(dragging.id, { x: nextX, y: nextY });
+    if (dragging.group && dragging.group.length > 1) {
+      const snappedDx = nextX - dragging.origX;
+      const snappedDy = nextY - dragging.origY;
+      const groupMap = new Map(dragging.group.map((g) => [g.id, g]));
+      updateSlide(activeIdx, (s) => ({
+        ...s,
+        elements: s.elements.map((el) => {
+          const orig = groupMap.get(el.id);
+          if (!orig || el.locked) return el;
+          return {
+            ...el,
+            x: Math.max(0, Math.min(94, Math.round((orig.origX + snappedDx) * 10) / 10)),
+            y: Math.max(0, Math.min(94, Math.round((orig.origY + snappedDy) * 10) / 10)),
+          };
+        }),
+      }));
+    } else {
+      updateElement(dragging.id, { x: nextX, y: nextY });
+    }
   };
 
   const distributeElements = (axis: 'horizontal' | 'vertical') => {
@@ -1321,6 +1401,22 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${title}</title><style>body{margin:0;background:#0f172a;font-family:system-ui,sans-serif;padding:24px;max-width:960px;margin:0 auto;}</style></head><body>${buildSlidesInnerHtml()}</body></html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     downloadBlob(blob, `${sanitizeFilename(title, 'VinaOffice_Deck')}.html`);
+  };
+
+  const exportPresentationPptx = async () => {
+    if (exportingPptx) return;
+    setExportingPptx(true);
+    try {
+      await exportSlidesToPptx(title, payload, {
+        bg: theme.bg,
+        headingColor: theme.headingColor,
+        textColor: theme.textColor,
+        accent: payload.master?.accentColor || theme.accent,
+        cardBg: theme.cardBg,
+      });
+    } finally {
+      setExportingPptx(false);
+    }
   };
 
   const runSlideAi = async () => {
@@ -1675,7 +1771,8 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   );
 
   const renderSlideElement = (el: SlideElement, interactive: boolean) => {
-    const isSelected = interactive && selectedElId === el.id;
+    const isPrimarySelected = interactive && selectedElId === el.id;
+    const isSelected = interactive && (selectedElId === el.id || selectedElIds.includes(el.id));
     const elDurMs = el.animation?.durationMs || 520;
     const style: React.CSSProperties & Record<string, string | number | undefined> = {
       left: `${el.x}%`,
@@ -1692,6 +1789,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             if ((e.target as HTMLElement).dataset?.resizeHandle) return;
             if ((e.target as HTMLElement).tagName === 'TEXTAREA' || (e.target as HTMLElement).tagName === 'INPUT') {
               setSelectedElId(el.id);
+              setSelectedElIds([el.id]);
               if (autoCollapseRibbon && !ribbonPinned) {
                 setRibbonCollapsed(true);
                 setRibbonHoverOpen(false);
@@ -1699,13 +1797,29 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               return;
             }
             e.stopPropagation();
+            if (e.shiftKey) {
+              setSelectedElIds((prev) => {
+                const base = prev.length > 0 ? prev : selectedElId ? [selectedElId] : [];
+                const next = base.includes(el.id) ? base.filter((id) => id !== el.id) : [...base, el.id];
+                setSelectedElId(next[next.length - 1] || null);
+                return next;
+              });
+              return;
+            }
+            const nextGroupIds = selectedElIds.includes(el.id) && selectedElIds.length > 1 ? selectedElIds : [el.id];
             setSelectedElId(el.id);
+            setSelectedElIds(nextGroupIds);
+            if (el.locked) return;
+            const groupOrigins = (activeSlide?.elements || [])
+              .filter((item) => nextGroupIds.includes(item.id) && !item.locked)
+              .map((item) => ({ id: item.id, origX: item.x, origY: item.y }));
             setDragging({
               id: el.id,
               startX: e.clientX,
               startY: e.clientY,
               origX: el.x,
               origY: el.y,
+              group: groupOrigins.length > 1 ? groupOrigins : undefined,
             });
           },
         }
@@ -1726,7 +1840,9 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
 
     const startResize = (handle: 'se' | 'e' | 's' | 'sw' | 'ne') => (e: React.PointerEvent) => {
       e.stopPropagation();
+      if (el.locked) return;
       setSelectedElId(el.id);
+      setSelectedElIds([el.id]);
       setResizing({
         id: el.id,
         handle,
@@ -1758,17 +1874,26 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         {...commonProps}
         className={`absolute ${
           isHiddenBeforeReveal ? 'opacity-0 pointer-events-none' : ''
-        } ${entranceAnimClass} ${interactive ? 'cursor-move' : ''} ${
-          isSelected ? 'ring-2 ring-orange-500 ring-offset-1 rounded z-30' : ''
+        } ${entranceAnimClass} ${interactive ? (el.locked ? 'cursor-not-allowed' : 'cursor-move') : ''} ${
+          isSelected
+            ? el.locked
+              ? 'ring-2 ring-amber-500 ring-offset-1 rounded z-30'
+              : 'ring-2 ring-orange-500 ring-offset-1 rounded z-30'
+            : ''
         }`}
       >
+        {interactive && el.locked && (
+          <span className="absolute -top-2.5 right-1 z-20 px-1 py-0.5 rounded bg-amber-500 text-white text-[9px] font-bold shadow-xs pointer-events-none flex items-center gap-0.5">
+            <Lock className="w-2.5 h-2.5" />
+          </span>
+        )}
         {interactive && (animEffect !== 'none' || emphasisEffect !== 'none') && (
           <span className="absolute -top-2.5 -left-2.5 z-20 px-1.5 py-0.5 rounded bg-orange-600 text-white text-[9px] font-bold tabular-nums shadow-xs pointer-events-none flex items-center gap-0.5">
             {animEffect !== 'none' ? `#${animOrder}` : 'FX'}
             {emphasisEffect !== 'none' ? ' · ✦' : ''}
           </span>
         )}
-        {interactive && isSelected && (
+        {interactive && isPrimarySelected && selectedElIds.length <= 1 && (
           <>
             {/* Floating Quick Action Bar */}
             <div
@@ -1777,51 +1902,67 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             >
               <button
                 type="button"
-                onClick={() => updateElement(el.id, { rotation: ((el.rotation || 0) + 15) % 360 })}
-                className="px-1.5 py-0.5 rounded hover:bg-slate-700"
-                title="Xoay +15°"
+                onClick={() => updateElement(el.id, { locked: !el.locked })}
+                className={`px-1.5 py-0.5 rounded hover:bg-slate-700 ${el.locked ? 'text-amber-400' : 'text-slate-300'}`}
+                title={el.locked ? (lang === 'vi' ? 'Mở khóa lớp' : 'Unlock layer') : (lang === 'vi' ? 'Khóa vị trí lớp' : 'Lock layer')}
               >
-                <RotateCw className="w-3 h-3 text-sky-400" />
+                {el.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
               </button>
-              <button
-                type="button"
-                onClick={() => duplicateSelectedElement(el)}
-                className="px-1.5 py-0.5 rounded hover:bg-slate-700 flex items-center gap-0.5"
-                title="Nhân bản (Ctrl+D)"
-              >
-                <Copy className="w-3 h-3 text-orange-400" />
-              </button>
-              <button
-                type="button"
-                onClick={() => reorderSelectedElement('front')}
-                className="px-1 py-0.5 rounded hover:bg-slate-700"
-                title="Lên lớp trên cùng"
-              >
-                <ArrowUp className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => reorderSelectedElement('back')}
-                className="px-1 py-0.5 rounded hover:bg-slate-700"
-                title="Xuống lớp dưới cùng"
-              >
-                <ArrowDown className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => deleteElement(el.id)}
-                className="px-1 py-0.5 rounded hover:bg-rose-600 text-rose-300 hover:text-white"
-                title="Xóa đối tượng (Delete)"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
+              {!el.locked && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => updateElement(el.id, { rotation: ((el.rotation || 0) + 15) % 360 })}
+                    className="px-1.5 py-0.5 rounded hover:bg-slate-700"
+                    title="Xoay +15°"
+                  >
+                    <RotateCw className="w-3 h-3 text-sky-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => duplicateSelectedElement(el)}
+                    className="px-1.5 py-0.5 rounded hover:bg-slate-700 flex items-center gap-0.5"
+                    title="Nhân bản (Ctrl+D)"
+                  >
+                    <Copy className="w-3 h-3 text-orange-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => reorderSelectedElement('front')}
+                    className="px-1 py-0.5 rounded hover:bg-slate-700"
+                    title="Lên lớp trên cùng"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => reorderSelectedElement('back')}
+                    className="px-1 py-0.5 rounded hover:bg-slate-700"
+                    title="Xuống lớp dưới cùng"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteElement(el.id)}
+                    className="px-1 py-0.5 rounded hover:bg-rose-600 text-rose-300 hover:text-white"
+                    title="Xóa đối tượng (Delete)"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </>
+              )}
             </div>
             {/* 5 Direct Resize Handles */}
-            <div data-resize-handle="se" onPointerDown={startResize('se')} className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nwse-resize z-40 shadow-xs" />
-            <div data-resize-handle="sw" onPointerDown={startResize('sw')} className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nesw-resize z-40 shadow-xs" />
-            <div data-resize-handle="ne" onPointerDown={startResize('ne')} className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nesw-resize z-40 shadow-xs" />
-            <div data-resize-handle="e" onPointerDown={startResize('e')} className="absolute -right-1 top-1/2 -translate-y-1/2 w-2 h-5 rounded-full bg-orange-500 cursor-ew-resize z-40 shadow-xs" />
-            <div data-resize-handle="s" onPointerDown={startResize('s')} className="absolute bottom-[-4px] left-1/2 -translate-x-1/2 h-2 w-5 rounded-full bg-orange-500 cursor-ns-resize z-40 shadow-xs" />
+            {!el.locked && (
+              <>
+                <div data-resize-handle="se" onPointerDown={startResize('se')} className="absolute -right-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nwse-resize z-40 shadow-xs" />
+                <div data-resize-handle="sw" onPointerDown={startResize('sw')} className="absolute -left-1.5 -bottom-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nesw-resize z-40 shadow-xs" />
+                <div data-resize-handle="ne" onPointerDown={startResize('ne')} className="absolute -right-1.5 -top-1.5 w-3 h-3 rounded-full bg-white border-2 border-orange-600 cursor-nesw-resize z-40 shadow-xs" />
+                <div data-resize-handle="e" onPointerDown={startResize('e')} className="absolute -right-1 top-1/2 -translate-y-1/2 w-2 h-5 rounded-full bg-orange-500 cursor-ew-resize z-40 shadow-xs" />
+                <div data-resize-handle="s" onPointerDown={startResize('s')} className="absolute bottom-[-4px] left-1/2 -translate-x-1/2 h-2 w-5 rounded-full bg-orange-500 cursor-ns-resize z-40 shadow-xs" />
+              </>
+            )}
           </>
         )}
 
@@ -3098,6 +3239,16 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={exportPresentationPptx}
+                      disabled={exportingPptx}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-xs font-semibold text-white whitespace-nowrap shadow-xs disabled:opacity-60"
+                      title={lang === 'vi' ? 'Xuất tệp PowerPoint chuẩn (.pptx)' : 'Export native PowerPoint (.pptx)'}
+                    >
+                      {exportingPptx ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                      <span>{lang === 'vi' ? 'Xuất .pptx' : 'Export .pptx'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={exportPresentationHtml}
                       className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap"
                     >
@@ -3669,8 +3820,11 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           <div
             ref={stageWrapRef}
-            className="flex-1 overflow-hidden p-2 sm:p-6 flex items-center justify-center"
-            onClick={() => setSelectedElId(null)}
+            className="flex-1 overflow-hidden p-2 sm:p-6 flex items-center justify-center relative"
+            onClick={() => {
+              setSelectedElId(null);
+              setSelectedElIds([]);
+            }}
             onPointerMove={handlePointerMove}
             onPointerUp={() => {
               setDragging(null);
@@ -3679,6 +3833,34 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               setSnapGuideY(null);
             }}
           >
+            {selectedElIds.length > 1 && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute top-3 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900/95 text-white shadow-xl border border-slate-700 text-xs"
+              >
+                <span className="font-semibold text-orange-400 mr-1">
+                  {selectedElIds.length} {lang === 'vi' ? 'đối tượng (Shift+Click)' : 'selected'}
+                </span>
+                <button type="button" onClick={() => alignSelectedGroup('left')} className="px-2 py-0.5 rounded hover:bg-slate-700">
+                  {lang === 'vi' ? 'Căn trái' : 'Align Left'}
+                </button>
+                <button type="button" onClick={() => alignSelectedGroup('center')} className="px-2 py-0.5 rounded hover:bg-slate-700">
+                  {lang === 'vi' ? 'Căn giữa' : 'Center'}
+                </button>
+                <button type="button" onClick={() => alignSelectedGroup('top')} className="px-2 py-0.5 rounded hover:bg-slate-700">
+                  {lang === 'vi' ? 'Căn trên' : 'Align Top'}
+                </button>
+                <button type="button" onClick={() => alignSelectedGroup('lock')} className="px-2 py-0.5 rounded hover:bg-slate-700 text-amber-300 flex items-center gap-1">
+                  <Lock className="w-3 h-3" /> {lang === 'vi' ? 'Khóa' : 'Lock'}
+                </button>
+                <button type="button" onClick={() => alignSelectedGroup('unlock')} className="px-2 py-0.5 rounded hover:bg-slate-700 text-emerald-300 flex items-center gap-1">
+                  <Unlock className="w-3 h-3" /> {lang === 'vi' ? 'Mở khóa' : 'Unlock'}
+                </button>
+                <button type="button" onClick={() => alignSelectedGroup('delete')} className="px-2 py-0.5 rounded hover:bg-rose-600 text-rose-300 hover:text-white flex items-center gap-1">
+                  <Trash2 className="w-3 h-3" /> {lang === 'vi' ? 'Xóa' : 'Delete'}
+                </button>
+              </div>
+            )}
             {activeSlide && (
               <div
                 style={{
@@ -4612,6 +4794,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           onSaveAs={(newTitle, folder) => onSaveAs?.(newTitle, folder)}
           onExportFormat={(fmt) => {
             if (fmt === 'html') exportPresentationHtml();
+            if (fmt === 'pptx') void exportPresentationPptx();
           }}
           onClose={() => setBackstageTab(null)}
         />

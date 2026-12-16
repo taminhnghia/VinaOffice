@@ -1234,7 +1234,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const computeSmartSeriesValue = (srcVals: string[], stepOffset: number, rowDelta: number, colDelta: number): string => {
     const base = srcVals[0] ?? '';
     if (base.startsWith('=')) {
-      return shiftFormulaRefs(base, rowDelta, colDelta);
+      return shiftFormulaRefs(base, colDelta, rowDelta);
     }
     // 2+ numeric seed cells -> arithmetic progression
     if (srcVals.length >= 2) {
@@ -1296,7 +1296,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                   const srcRefRow = minR + ((step - 1) % srcLen);
                   const srcRaw = sh.cells[`${colL}${srcRefRow}`] ?? '';
                   nextCells[destKey] = srcRaw.startsWith('=')
-                    ? shiftFormulaRefs(srcRaw, destR - srcRefRow, 0)
+                    ? shiftFormulaRefs(srcRaw, 0, destR - srcRefRow)
                     : computeSmartSeriesValue(srcVals, step, destR - minR, 0);
                   if (templateStyle) nextStyles[destKey] = { ...templateStyle };
                 }
@@ -1320,7 +1320,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                   const srcRefCol = minC + ((step - 1) % srcLen);
                   const srcRaw = sh.cells[`${colIndexToLetter(srcRefCol)}${r}`] ?? '';
                   nextCells[destKey] = srcRaw.startsWith('=')
-                    ? shiftFormulaRefs(srcRaw, 0, destC - srcRefCol)
+                    ? shiftFormulaRefs(srcRaw, destC - srcRefCol, 0)
                     : computeSmartSeriesValue(srcVals, step, 0, destC - minC);
                   if (templateStyle) nextStyles[destKey] = { ...templateStyle };
                 }
@@ -5542,10 +5542,55 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                                   setIsDraggingFillHandle(true);
                                   setFillDragTarget(key);
                                 }}
+                                onDoubleClick={(e) => {
+                                  e.stopPropagation();
+                                  e.preventDefault();
+                                  const { minR, maxR, minC, maxC } = selectedBounds;
+                                  const neighborCol = minC > 0 ? minC - 1 : maxC + 1;
+                                  const neighborLetter = colIndexToLetter(neighborCol);
+                                  let lastPopulatedRow = maxR;
+                                  for (let r = maxR + 1; r <= rowCount; r++) {
+                                    if ((activeSheet.cells[`${neighborLetter}${r}`] ?? '').trim() !== '') {
+                                      lastPopulatedRow = r;
+                                    } else {
+                                      break;
+                                    }
+                                  }
+                                  const downRows = lastPopulatedRow - maxR;
+                                  if (downRows <= 0) return;
+                                  updateActiveSheet((sh) => {
+                                    const nextCells = { ...sh.cells };
+                                    const nextStyles = { ...sh.styles };
+                                    const srcLen = maxR - minR + 1;
+                                    for (let c = minC; c <= maxC; c++) {
+                                      const colL = colIndexToLetter(c);
+                                      const srcVals: string[] = [];
+                                      for (let r = minR; r <= maxR; r++) srcVals.push(sh.cells[`${colL}${r}`] ?? '');
+                                      const templateStyle = sh.styles[`${colL}${maxR}`];
+                                      for (let step = 1; step <= downRows; step++) {
+                                        const destR = maxR + step;
+                                        const destKey = `${colL}${destR}`;
+                                        const srcRefRow = minR + ((step - 1) % srcLen);
+                                        const srcRaw = sh.cells[`${colL}${srcRefRow}`] ?? '';
+                                        nextCells[destKey] = srcRaw.startsWith('=')
+                                          ? shiftFormulaRefs(srcRaw, 0, destR - srcRefRow)
+                                          : computeSmartSeriesValue(srcVals, step, destR - minR, 0);
+                                        if (templateStyle) nextStyles[destKey] = { ...templateStyle };
+                                      }
+                                    }
+                                    return { ...sh, cells: nextCells, styles: nextStyles };
+                                  });
+                                  setFocusCell(`${colIndexToLetter(maxC)}${lastPopulatedRow}`);
+                                  notify(
+                                    lang === 'vi'
+                                      ? `Đã điền nhanh công thức xuống ${downRows} hàng!`
+                                      : `Flash-filled down ${downRows} rows!`
+                                  );
+                                }}
                                 title={
                                   lang === 'vi'
-                                    ? 'Kéo xuống hoặc kéo sang phải để AutoFill công thức / chuỗi số'
-                                    : 'Drag down or right to AutoFill series/formulas'
+                                    ? 'Kéo xuống/phải hoặc nhấp đúp để AutoFill công thức theo bảng'
+                                    : 'Drag down/right or double-click to flash-fill down'
                                 }
                                 className="absolute -bottom-1 -right-1 w-2.5 h-2.5 bg-emerald-600 hover:scale-125 border border-white dark:border-slate-900 z-30 cursor-crosshair transition-transform"
                               />
