@@ -31,11 +31,27 @@ jobs:
         with:
           node-version: 20
 
-      - name: Sync app icon into desktop wrapper
+      - name: Sync app icon and GitHub repository metadata
         shell: bash
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
         run: |
           mkdir -p desktop-wrapper/build
           cp public/pwa-512x512.png desktop-wrapper/build/icon.png
+          node -e '
+            const fs = require("fs");
+            const p = "desktop-wrapper/package.json";
+            const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+            const owner = process.env.REPO_OWNER;
+            const repo = process.env.REPO_NAME;
+            if (owner && repo) {
+              pkg.repository = { type: "git", url: `https://github.com/${owner}/${repo}.git` };
+              pkg.build.publish = [{ provider: "github", owner, repo, releaseType: "release" }];
+            }
+            fs.writeFileSync(p, JSON.stringify(pkg, null, 2));
+            console.log("Configured publish target:", owner + "/" + repo);
+          '
 
       - name: Install desktop wrapper dependencies
         working-directory: desktop-wrapper
@@ -59,6 +75,7 @@ jobs:
           else
             npx electron-builder --mac dmg --publish "$PUBLISH_MODE"
           fi
+          ls -la dist-installers
 
       - name: Upload built installers as downloadable Artifacts
         uses: actions/upload-artifact@v4

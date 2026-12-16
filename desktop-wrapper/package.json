@@ -3,6 +3,7 @@
   "productName": "VinaOffice AI",
   "version": "1.0.0",
   "description": "VinaOffice AI — Ứng dụng văn phòng đám mây & AI chuẩn Việt Nam (tự cập nhật từ GitHub)",
+  "author": "VinaOffice AI <support@vinaoffice.asia>",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
@@ -13,12 +14,13 @@
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {
-    "electron": "^35.1.5",
-    "electron-builder": "^25.1.8"
+    "electron": "33.4.1",
+    "electron-builder": "25.1.8"
   },
   "build": {
     "appId": "asia.vinaoffice.desktop",
     "productName": "VinaOffice AI",
+    "npmRebuild": false,
     "directories": {
       "buildResources": "build",
       "output": "dist-installers"
@@ -30,6 +32,7 @@
     ],
     "win": {
       "icon": "build/icon.png",
+      "signAndEditExecutable": false,
       "artifactName": "VinaOffice-AI-Setup-${version}.exe",
       "target": [
         {
@@ -48,6 +51,8 @@
     "mac": {
       "icon": "build/icon.png",
       "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
       "category": "public.app-category.productivity",
       "artifactName": "VinaOffice-AI-${version}-${arch}.dmg",
       "target": [
@@ -56,12 +61,6 @@
           "arch": ["arm64", "x64"]
         }
       ]
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "releaseType": "release"
-      }
-    ]
+    }
   }
 }
