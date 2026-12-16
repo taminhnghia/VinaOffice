@@ -1103,10 +1103,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            // Author edits post content/media only before any comment is posted & within 24 hours
+            // Author can edit within 24h (even with comments), or after 24h only before any comment (auto-locked after 24h with comments)
             existing().authorId == request.auth.uid
-            && existing().commentsCount == 0
-            && request.time <= existing().createdAt + duration.value(24, 'h')
+            && (
+              request.time <= existing().createdAt + duration.value(24, 'h')
+              || existing().commentsCount == 0
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'mediaType', 'mediaUrl', 'mediaDataUrl', 'mediaCaption', 'updatedAt'])
           )
           || (

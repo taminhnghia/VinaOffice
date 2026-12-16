@@ -42,6 +42,7 @@ import {
   Phone,
   PhoneCall,
   Pin,
+  Plus,
   PlusCircle,
   Presentation,
   Quote,
@@ -113,6 +114,7 @@ import { formatFriendlyCloudError } from '../firebase';
 import { buildToolShareUrl, copyToolShareUrl } from '../utils/licenseTrialEngine';
 import { downloadBlob } from '../utils/officeIO';
 import {
+  applyInlineColorFormat,
   applySmartMarkdownFormat,
   AUDIENCE_OPTIONS,
   compressInlineArticleImage,
@@ -122,28 +124,34 @@ import {
   FacebookReactionButton,
   hasRichMarkdownTokens,
   insertInlineImageToken,
+  isValidHexColor,
   normalizeCompactLines,
+  optimizeAlbumPhotosForStorage,
   parseCommentReply,
   parseVinaBookContent,
   ReactionSummaryBadges,
   removeInlineImageToken,
   STATUS_CARD_BACKGROUNDS,
   stripInlineImageTokens,
+  VINABOOK_MAX_ALBUM_PHOTOS,
   VINABOOK_MAX_ENCODED_CHARS,
   VinaBookEmojiButton,
   VinaBookInlineImagesPanel,
+  VinaBookPhotoAlbumGrid,
   VinaBookPhotoLightbox,
   VinaBookRichText,
+  VinaBookTextColorButton,
   type LightboxPhotoPayload,
   type VinaBookAlign,
   type VinaBookAudience,
   type VinaBookFont,
   type VinaBookInlineImage,
+  type VinaBookRichMeta,
 } from './VinaBookRichHelpers';
 import { VinaBookTemplatesTab } from './VinaBookTemplatesTab';
 import { VinaBookProfilePage, type ProfileTargetMember } from './VinaBookProfilePage';
 import { appendSharedPostStory, VinaBookStoriesBar } from './VinaBookStoriesBar';
-import { VinaBookShareModal } from './VinaBookShareModal';
+import { VinaBookShareModal, type ShareToStoryOptions } from './VinaBookShareModal';
 import { VinaBookAddToPostModal, type VinaBookPostExtrasDraft } from './VinaBookAddToPostModal';
 
 const EMPTY_POST_EXTRAS: VinaBookPostExtrasDraft = {
@@ -515,7 +523,7 @@ const PostCommentsBox: React.FC<{
 
 type FriendRelStatus = 'friends' | 'pending_out' | 'pending_in' | 'none';
 
-const POST_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000; // 24 giờ kể từ lúc đăng & chỉ khi chưa có bình luận
+const POST_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000; // Trong 24h đầu vẫn chỉnh sửa được kể cả khi có bình luận; sau 24h tự khóa ngay khi có bình luận hoặc đã chỉnh sửa
 
 const VinaBookPostCard: React.FC<{
   post: SocialPostItem;
@@ -542,7 +550,9 @@ const VinaBookPostCard: React.FC<{
       bg: string;
       font: VinaBookFont;
       align: VinaBookAlign;
+      textColor?: string;
       inlineImages?: Record<string, VinaBookInlineImage>;
+      galleryImages?: string[];
     },
     nextMedia?: {
       mediaType: SocialPostItem['mediaType'];
@@ -590,6 +600,7 @@ const VinaBookPostCard: React.FC<{
   const [editFont, setEditFont] = useState<VinaBookFont>(meta.font);
   const [editAlign, setEditAlign] = useState<VinaBookAlign>(meta.align);
   const [editBg, setEditBg] = useState<string>(meta.bg);
+  const [editTextColor, setEditTextColor] = useState<string>(meta.textColor || '');
   const [editInlineImages, setEditInlineImages] = useState<Record<string, VinaBookInlineImage>>(
     () => (meta.inlineImages ? { ...meta.inlineImages } : {})
   );
@@ -600,6 +611,10 @@ const VinaBookPostCard: React.FC<{
   const [editMediaType, setEditMediaType] = useState<SocialPostItem['mediaType']>(post.mediaType);
   const [editMediaUrl, setEditMediaUrl] = useState(post.mediaUrl || '');
   const [editMediaDataUrl, setEditMediaDataUrl] = useState(post.mediaDataUrl || '');
+  const [editPhotos, setEditPhotos] = useState<string[]>(() => {
+    const first = post.mediaType === 'image' ? post.mediaDataUrl || post.mediaUrl : '';
+    return [first, ...(meta.galleryImages || [])].filter(Boolean).slice(0, VINABOOK_MAX_ALBUM_PHOTOS);
+  });
   const [editMediaCaption, setEditMediaCaption] = useState(post.mediaCaption || '');
   const [editUploadingVideo, setEditUploadingVideo] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -655,15 +670,23 @@ const VinaBookPostCard: React.FC<{
 
   const isMine = user?.uid === post.authorId || isPrivateLocal;
   const ageMs = Date.now() - post.createdAt;
-  const editLockedByComments = !isPrivateLocal && post.commentsCount > 0;
-  const editLockedByTime = !isPrivateLocal && ageMs >= POST_EDIT_WINDOW_MS;
-  const canEditPost = isMine && (isPrivateLocal || (!editLockedByComments && !editLockedByTime));
+  const isPast24h = !isPrivateLocal && ageMs >= POST_EDIT_WINDOW_MS;
+  const hasEditedAfter24h =
+    !isPrivateLocal &&
+    typeof meta.editedAt === 'number' &&
+    meta.editedAt >= post.createdAt + POST_EDIT_WINDOW_MS;
+  const editLockedAfter24hByComments = isPast24h && post.commentsCount > 0;
+  const editLockedAfter24hByEdit = isPast24h && hasEditedAfter24h;
+  const canEditPost =
+    isMine && (isPrivateLocal || (!editLockedAfter24hByComments && !editLockedAfter24hByEdit));
   const remainingEditMins = Math.max(1, Math.ceil((POST_EDIT_WINDOW_MS - ageMs) / 60_000));
   const remainingEditLabel =
     remainingEditMins >= 60
       ? `${Math.floor(remainingEditMins / 60)} giờ ${remainingEditMins % 60 > 0 ? `${remainingEditMins % 60} phút` : ''}`.trim()
       : `${remainingEditMins} phút`;
-  const isEdited = !isPrivateLocal && post.updatedAt - post.createdAt > 10_000 && post.commentsCount === 0;
+  const isEdited =
+    Boolean(meta.editedAt) ||
+    (!isPrivateLocal && post.updatedAt - post.createdAt > 10_000 && post.commentsCount === 0);
 
   const applyEditFormat = (prefix: string, suffix = '', linePrefix = false) => {
     const ta = editTextareaRef.current;
@@ -676,6 +699,28 @@ const VinaBookPostCard: React.FC<{
       prefix,
       suffix,
       linePrefix
+    );
+    setEditDraft(nextValue);
+    window.setTimeout(() => {
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(selStart, selEnd);
+    }, 10);
+  };
+
+  const applyEditInlineColor = (
+    mode: 'color' | 'gradient' | 'highlight' | 'clear',
+    tokenVal = ''
+  ) => {
+    const ta = editTextareaRef.current;
+    const start = ta?.selectionStart ?? editDraft.length;
+    const end = ta?.selectionEnd ?? editDraft.length;
+    const { nextValue, selStart, selEnd } = applyInlineColorFormat(
+      editDraft,
+      start,
+      end,
+      mode,
+      tokenVal
     );
     setEditDraft(nextValue);
     window.setTimeout(() => {
@@ -832,15 +877,33 @@ const VinaBookPostCard: React.FC<{
   };
 
   const handleEditImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+    const baseList = editMediaType === 'image' ? editPhotos : [];
+    const remaining = Math.max(0, VINABOOK_MAX_ALBUM_PHOTOS - baseList.length);
+    if (remaining === 0) {
+      onNotify(`Mỗi bài đăng chỉ chứa tối đa ${VINABOOK_MAX_ALBUM_PHOTOS} ảnh.`);
+      e.target.value = '';
+      return;
+    }
+    const chosen = files.slice(0, remaining);
     try {
-      const compressed = await compressUploadImage(file, 280_000);
+      const targetBudget = baseList.length + chosen.length > 4 ? 55_000 : 180_000;
+      const compressed = await Promise.all(
+        chosen.map((file) => compressUploadImage(file, targetBudget))
+      );
+      const merged = [...baseList, ...compressed].slice(0, VINABOOK_MAX_ALBUM_PHOTOS);
       setEditMediaType('image');
-      setEditMediaDataUrl(compressed);
+      setEditPhotos(merged);
+      setEditMediaDataUrl(merged[0] || '');
       setEditMediaUrl('');
-      setEditMediaCaption(file.name);
+      if (!editMediaCaption.trim() && chosen.length === 1) {
+        setEditMediaCaption(chosen[0].name);
+      }
       setEditBg('none');
+      if (files.length > remaining) {
+        onNotify(`Giới hạn tối đa ${VINABOOK_MAX_ALBUM_PHOTOS} ảnh/bài — đã thêm ${chosen.length} ảnh.`);
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể nén ảnh.');
     }
@@ -850,9 +913,17 @@ const VinaBookPostCard: React.FC<{
   const handleSaveEdit = async () => {
     setSavingEdit(true);
     try {
+      let finalPrimary = editMediaDataUrl;
+      let finalGallery: string[] | undefined;
+      if (editMediaType === 'image') {
+        const list = editPhotos.length > 0 ? editPhotos : [editMediaDataUrl || editMediaUrl].filter(Boolean);
+        const opt = await optimizeAlbumPhotosForStorage(list);
+        finalPrimary = opt.primary;
+        finalGallery = opt.gallery.length > 0 ? opt.gallery : undefined;
+      }
       const hasEditMedia =
         editMediaType === 'image'
-          ? Boolean(editMediaDataUrl || editMediaUrl.trim())
+          ? Boolean(finalPrimary)
           : editMediaType !== 'none' && Boolean(editMediaUrl.trim());
       const finalMediaType: SocialPostItem['mediaType'] = hasEditMedia ? editMediaType : 'none';
       const hasEditInlineImgs = Object.keys(editInlineImages).length > 0;
@@ -864,12 +935,14 @@ const VinaBookPostCard: React.FC<{
           bg: finalMediaType === 'none' && !hasEditInlineImgs ? editBg : 'none',
           font: editFont,
           align: editAlign,
+          textColor: isValidHexColor(editTextColor) ? editTextColor : undefined,
           inlineImages: editInlineImages,
+          galleryImages: finalMediaType === 'image' ? finalGallery : undefined,
         },
         {
           mediaType: finalMediaType,
           mediaUrl: finalMediaType === 'image' ? '' : editMediaUrl.trim(),
-          mediaDataUrl: finalMediaType === 'image' ? editMediaDataUrl : '',
+          mediaDataUrl: finalMediaType === 'image' ? finalPrimary : '',
           mediaCaption: finalMediaType === 'none' ? '' : editMediaCaption.trim(),
         }
       );
@@ -997,7 +1070,18 @@ const VinaBookPostCard: React.FC<{
               {isEdited && (
                 <>
                   <span>·</span>
-                  <span className="text-slate-400 italic">Đã chỉnh sửa</span>
+                  <span
+                    className="text-slate-400 italic"
+                    title={
+                      meta.editedAt
+                        ? `Đã chỉnh sửa lúc ${new Date(meta.editedAt).toLocaleString('vi-VN')}${
+                            meta.editCount && meta.editCount > 1 ? ` (${meta.editCount} lần)` : ''
+                          }`
+                        : 'Bài viết đã được chỉnh sửa'
+                    }
+                  >
+                    Đã chỉnh sửa
+                  </span>
                 </>
               )}
               <span>·</span>
@@ -1101,10 +1185,16 @@ const VinaBookPostCard: React.FC<{
                       setEditFont(meta.font);
                       setEditAlign(meta.align);
                       setEditBg(meta.bg);
+                      setEditTextColor(meta.textColor || '');
                       setEditInlineImages(meta.inlineImages ? { ...meta.inlineImages } : {});
                       setEditMediaType(post.mediaType);
                       setEditMediaUrl(post.mediaUrl || '');
                       setEditMediaDataUrl(post.mediaDataUrl || '');
+                      const initPhotos =
+                        post.mediaType === 'image'
+                          ? [post.mediaDataUrl || post.mediaUrl, ...(meta.galleryImages || [])].filter(Boolean)
+                          : [];
+                      setEditPhotos(initPhotos.slice(0, VINABOOK_MAX_ALBUM_PHOTOS));
                       setEditMediaCaption(post.mediaCaption || '');
                       setEditPreview(false);
                       setIsEditingPost(true);
@@ -1118,7 +1208,9 @@ const VinaBookPostCard: React.FC<{
                   title={
                     isPrivateLocal
                       ? 'Chỉnh sửa bài viết riêng tư'
-                      : `Chỉnh sửa bài viết (còn ~${remainingEditLabel} · tự khóa khi có bình luận)`
+                      : isPast24h
+                      ? 'Đã qua 24 giờ (chưa có bình luận) · Tự khóa ngay khi có bình luận hoặc ngay sau khi lưu chỉnh sửa'
+                      : `Chỉnh sửa bài viết (còn ~${remainingEditLabel} sửa tự do · tự khóa sau 24 giờ khi có bình luận và chỉnh sửa)`
                   }
                 >
                   <Edit3 className="w-3.5 h-3.5" />
@@ -1128,9 +1220,9 @@ const VinaBookPostCard: React.FC<{
                 <span
                   className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-[10px] font-medium text-slate-400 cursor-not-allowed"
                   title={
-                    editLockedByComments
-                      ? 'Bài viết đã có bình luận nên đã khóa chỉnh sửa — chỉ có thể xóa bài'
-                      : 'Đã quá thời hạn 24 giờ chỉnh sửa — chỉ có thể xóa bài'
+                    editLockedAfter24hByComments
+                      ? 'Đã quá 24 giờ và bài viết đã có bình luận nên đã tự khóa chỉnh sửa — chỉ có thể lưu trữ hoặc xóa bài'
+                      : 'Đã quá 24 giờ và đã hoàn tất chỉnh sửa nên đã tự khóa — chỉ có thể lưu trữ hoặc xóa bài'
                   }
                 >
                   <Lock className="w-3 h-3" />
@@ -1203,6 +1295,12 @@ const VinaBookPostCard: React.FC<{
               >
                 <Highlighter className="w-3.5 h-3.5" />
               </button>
+              <VinaBookTextColorButton
+                compact
+                postTextColor={editTextColor}
+                onChangePostTextColor={setEditTextColor}
+                onApplyInlineColor={applyEditInlineColor}
+              />
               <span className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
               <button
                 type="button"
@@ -1305,6 +1403,7 @@ const VinaBookPostCard: React.FC<{
                   bg: editMediaType === 'none' && Object.keys(editInlineImages).length === 0 ? editBg : 'none',
                   font: editFont,
                   align: editAlign,
+                  textColor: editTextColor || undefined,
                   inlineImages: editInlineImages,
                 }}
                 onOpenImage={(src, caption) =>
@@ -1361,6 +1460,7 @@ const VinaBookPostCard: React.FC<{
                   Object.keys(editInlineImages).length > 0 ||
                   editFont !== 'sans' ||
                   editAlign !== 'left' ||
+                  isValidHexColor(editTextColor) ||
                   (editMediaType === 'none' && editBg !== 'none')) && (
                   <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 space-y-1">
                     <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
@@ -1376,6 +1476,7 @@ const VinaBookPostCard: React.FC<{
                             : 'none',
                         font: editFont,
                         align: editAlign,
+                        textColor: editTextColor || undefined,
                         inlineImages: editInlineImages,
                       }}
                       onOpenImage={(src, caption) =>
@@ -1423,6 +1524,7 @@ const VinaBookPostCard: React.FC<{
               ref={editImageInputRef}
               type="file"
               accept="image/*"
+              multiple
               className="hidden"
               onChange={(e) => void handleEditImageUpload(e)}
             />
@@ -1453,7 +1555,11 @@ const VinaBookPostCard: React.FC<{
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50"
               >
                 <ImageIcon className="w-3 h-3 text-emerald-600" />
-                <span>{editMediaType === 'image' ? 'Đổi ảnh' : 'Thêm ảnh'}</span>
+                <span>
+                  {editMediaType === 'image'
+                    ? `Thêm ảnh (${editPhotos.length}/${VINABOOK_MAX_ALBUM_PHOTOS})`
+                    : `Thêm ảnh (tối đa ${VINABOOK_MAX_ALBUM_PHOTOS})`}
+                </span>
               </button>
               {editMediaType !== 'none' && !confirmRemoveEditMedia && (
                 <button
@@ -1489,6 +1595,7 @@ const VinaBookPostCard: React.FC<{
                       setEditMediaType('none');
                       setEditMediaUrl('');
                       setEditMediaDataUrl('');
+                      setEditPhotos([]);
                       setEditMediaCaption('');
                       setConfirmRemoveEditMedia(false);
                     }}
@@ -1527,20 +1634,49 @@ const VinaBookPostCard: React.FC<{
               </div>
             )}
 
-            {editMediaType === 'image' && (editMediaDataUrl || editMediaUrl) && (
-              <img
-                src={editMediaDataUrl || editMediaUrl}
-                alt="Ảnh đang sửa"
-                className="max-h-48 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-              />
+            {editMediaType === 'image' && editPhotos.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-500">
+                  <span className="font-semibold tabular-nums">
+                    Album đang sửa: {editPhotos.length}/{VINABOOK_MAX_ALBUM_PHOTOS} ảnh
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                  {editPhotos.map((src, idx) => (
+                    <div
+                      key={`${idx}_${src.slice(0, 20)}`}
+                      className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    >
+                      <img src={src} alt={`Ảnh ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = editPhotos.filter((_, i) => i !== idx);
+                          setEditPhotos(next);
+                          setEditMediaDataUrl(next[0] || '');
+                          if (next.length === 0) setEditMediaType('none');
+                        }}
+                        className="absolute top-1 right-1 p-0.5 rounded-full bg-slate-900/80 text-white hover:bg-rose-600"
+                        title="Xóa ảnh này"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
-              {!isPrivateLocal
-                ? `Còn ~${remainingEditLabel} chỉnh sửa · Tự khóa ngay khi có bình luận`
-                : 'Bài viết riêng tư — chỉnh sửa bất cứ lúc nào'}
+              {isPrivateLocal
+                ? 'Bài viết riêng tư — chỉnh sửa bất cứ lúc nào'
+                : isPast24h
+                ? 'Đã qua 24 giờ (chưa có bình luận) · Tự khóa ngay khi có bình luận hoặc sau khi lưu chỉnh sửa này'
+                : post.commentsCount > 0
+                ? `Còn ~${remainingEditLabel} chỉnh sửa (vẫn sửa được trong 24h dù đã có bình luận) · Tự khóa sau 24h`
+                : `Còn ~${remainingEditLabel} chỉnh sửa tự do · Tự khóa ngay khi có bình luận sau 24h và chỉnh sửa`}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -1608,33 +1744,27 @@ const VinaBookPostCard: React.FC<{
         })()
       )}
 
-      {/* Clickable Facebook-Style Photo Viewer */}
-      {post.mediaType === 'image' && imgSrc && (
-        <button
-          type="button"
-          onClick={() =>
-            onOpenLightbox({
-              src: imgSrc,
-              caption: post.mediaCaption || body.slice(0, 180),
-              authorName: post.authorName,
-              authorPhoto: post.authorPhoto,
-              createdAt: post.createdAt,
-            })
-          }
-          className="group relative block w-full rounded-xl overflow-hidden border border-slate-100 dark:border-slate-800 bg-slate-100 dark:bg-slate-950 text-left focus:outline-none focus:ring-2 focus:ring-blue-500"
-          title="Nhấn để xem ảnh phóng to"
-        >
-          <img
-            src={imgSrc}
-            alt={post.mediaCaption || 'Ảnh VinaBook'}
-            className="max-h-[420px] w-full object-contain transition-transform duration-200 group-hover:scale-[1.01]"
+      {/* Clickable Facebook-Style Single Photo or Multi-Photo Album Grid (up to 20 photos) */}
+      {post.mediaType === 'image' && imgSrc && (() => {
+        const albumPhotos = [imgSrc, ...(meta.galleryImages || [])].filter(Boolean);
+        return (
+          <VinaBookPhotoAlbumGrid
+            photos={albumPhotos}
+            caption={post.mediaCaption}
+            onOpenIndex={(idx) =>
+              onOpenLightbox({
+                src: albumPhotos[idx] || imgSrc,
+                gallery: albumPhotos,
+                initialIndex: idx,
+                caption: post.mediaCaption || stripInlineImageTokens(body).slice(0, 180),
+                authorName: post.authorName,
+                authorPhoto: post.authorPhoto,
+                createdAt: post.createdAt,
+              })
+            }
           />
-          <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 text-white text-[11px] font-semibold">
-            <ZoomIn className="w-3.5 h-3.5" />
-            <span>Xem ảnh lớn</span>
-          </span>
-        </button>
-      )}
+        );
+      })()}
 
       {post.mediaType === 'video_link' && post.mediaUrl && (
         ytEmbed ? (
@@ -1915,11 +2045,13 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   const [postBg, setPostBg] = useState<string>('none');
   const [postFont, setPostFont] = useState<VinaBookFont>('sans');
   const [postAlign, setPostAlign] = useState<VinaBookAlign>('left');
+  const [postTextColor, setPostTextColor] = useState<string>('');
   const [showPreview, setShowPreview] = useState(false);
 
   const [mediaType, setMediaType] = useState<SocialPostItem['mediaType']>('none');
   const [mediaUrl, setMediaUrl] = useState('');
   const [mediaDataUrl, setMediaDataUrl] = useState('');
+  const [composerPhotos, setComposerPhotos] = useState<string[]>([]);
   const [mediaCaption, setMediaCaption] = useState('');
   const [postExtras, setPostExtras] = useState<VinaBookPostExtrasDraft>(EMPTY_POST_EXTRAS);
   const [showAddToPostModal, setShowAddToPostModal] = useState(false);
@@ -2331,6 +2463,28 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     }, 10);
   };
 
+  const applyComposerInlineColor = (
+    mode: 'color' | 'gradient' | 'highlight' | 'clear',
+    tokenVal = ''
+  ) => {
+    const ta = composerTextareaRef.current;
+    const start = ta?.selectionStart ?? postContent.length;
+    const end = ta?.selectionEnd ?? postContent.length;
+    const { nextValue, selStart, selEnd } = applyInlineColorFormat(
+      postContent,
+      start,
+      end,
+      mode,
+      tokenVal
+    );
+    setPostContent(nextValue);
+    window.setTimeout(() => {
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(selStart, selEnd);
+    }, 10);
+  };
+
   const insertComposerEmoji = (emoji: string) => {
     const ta = composerTextareaRef.current;
     if (!ta) {
@@ -2443,16 +2597,36 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
 
   // ---- HANDLERS ----
   const handlePostImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+    if (files.length === 0) return;
+    const baseList = mediaType === 'image' ? composerPhotos : [];
+    const remaining = Math.max(0, VINABOOK_MAX_ALBUM_PHOTOS - baseList.length);
+    if (remaining === 0) {
+      notify(`Mỗi bài đăng hỗ trợ tối đa ${VINABOOK_MAX_ALBUM_PHOTOS} ảnh.`);
+      e.target.value = '';
+      return;
+    }
+    const chosen = files.slice(0, remaining);
     try {
-      const compressed = await compressUploadImage(file, 280_000);
+      const targetBudget = baseList.length + chosen.length > 4 ? 55_000 : 180_000;
+      const compressed = await Promise.all(
+        chosen.map((file) => compressUploadImage(file, targetBudget))
+      );
+      const merged = [...baseList, ...compressed].slice(0, VINABOOK_MAX_ALBUM_PHOTOS);
       setMediaType('image');
-      setMediaDataUrl(compressed);
+      setComposerPhotos(merged);
+      setMediaDataUrl(merged[0] || '');
       setMediaUrl('');
-      setMediaCaption(file.name);
+      if (!mediaCaption.trim() && merged.length === 1 && chosen.length === 1) {
+        setMediaCaption(chosen[0].name);
+      }
       setPostBg('none');
       setComposerExpanded(true);
+      if (files.length > remaining) {
+        notify(`Giới hạn tối đa ${VINABOOK_MAX_ALBUM_PHOTOS} ảnh/bài — đã chọn ${chosen.length} ảnh.`);
+      } else if (merged.length > 1) {
+        notify(`Đã thêm ảnh vào bài (${merged.length}/${VINABOOK_MAX_ALBUM_PHOTOS} ảnh).`);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Không thể nén ảnh.');
     }
@@ -2510,7 +2684,15 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       onSignIn();
       return;
     }
-    const hasMedia = mediaType === 'image' ? Boolean(mediaDataUrl) : Boolean(mediaUrl.trim());
+    const rawPhotoList =
+      mediaType === 'image'
+        ? composerPhotos.length > 0
+          ? composerPhotos
+          : mediaDataUrl
+          ? [mediaDataUrl]
+          : []
+        : [];
+    const hasMedia = mediaType === 'image' ? rawPhotoList.length > 0 : Boolean(mediaUrl.trim());
     const hasInlineImgs = Object.keys(composerInlineImages).length > 0;
     const hasExtras = Boolean(
       postExtras.gifUrl ||
@@ -2527,36 +2709,46 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       return;
     }
 
-    const encodedContent = encodeVinaBookContent(
-      {
-        audience: postAudience,
-        bg: hasMedia || hasInlineImgs || postExtras.gifUrl ? 'none' : postBg,
-        font: postFont,
-        align: postAlign,
-        feeling: postExtras.feeling || undefined,
-        checkin: postExtras.checkin || undefined,
-        taggedUsers: postExtras.taggedUsers.length > 0 ? postExtras.taggedUsers : undefined,
-        gifUrl: postExtras.gifUrl || undefined,
-        ctaMessage: postExtras.ctaMessage || undefined,
-        ctaWhatsApp: postExtras.ctaWhatsApp || undefined,
-        ctaCall: postExtras.ctaCall || undefined,
-        ctaCallPhone: postExtras.ctaCallPhone || undefined,
-        inlineImages: hasInlineImgs ? composerInlineImages : undefined,
-      },
-      cleanText
-    );
-
-    if (encodedContent.length > VINABOOK_MAX_ENCODED_CHARS) {
-      notify(
-        `Bài viết kèm ảnh chèn hiện nặng ${Math.round(encodedContent.length / 1024)} KB (tối đa ${Math.floor(
-          VINABOOK_MAX_ENCODED_CHARS / 1024
-        )} KB). Hãy xóa bớt 1 ảnh để đăng mượt mà nhé.`
-      );
-      return;
-    }
-
     setPosting(true);
     try {
+      let finalPrimaryPhoto = mediaDataUrl;
+      let finalGalleryPhotos: string[] | undefined;
+      if (mediaType === 'image' && rawPhotoList.length > 0) {
+        const optimized = await optimizeAlbumPhotosForStorage(rawPhotoList);
+        finalPrimaryPhoto = optimized.primary;
+        finalGalleryPhotos = optimized.gallery.length > 0 ? optimized.gallery : undefined;
+      }
+
+      const encodedContent = encodeVinaBookContent(
+        {
+          audience: postAudience,
+          bg: hasMedia || hasInlineImgs || postExtras.gifUrl ? 'none' : postBg,
+          font: postFont,
+          align: postAlign,
+          textColor: isValidHexColor(postTextColor) ? postTextColor : undefined,
+          feeling: postExtras.feeling || undefined,
+          checkin: postExtras.checkin || undefined,
+          taggedUsers: postExtras.taggedUsers.length > 0 ? postExtras.taggedUsers : undefined,
+          gifUrl: postExtras.gifUrl || undefined,
+          ctaMessage: postExtras.ctaMessage || undefined,
+          ctaWhatsApp: postExtras.ctaWhatsApp || undefined,
+          ctaCall: postExtras.ctaCall || undefined,
+          ctaCallPhone: postExtras.ctaCallPhone || undefined,
+          inlineImages: hasInlineImgs ? composerInlineImages : undefined,
+          galleryImages: finalGalleryPhotos,
+        },
+        cleanText
+      );
+
+      if (encodedContent.length > VINABOOK_MAX_ENCODED_CHARS) {
+        notify(
+          `Bài viết kèm ảnh hiện nặng ${Math.round(encodedContent.length / 1024)} KB (tối đa ${Math.floor(
+            VINABOOK_MAX_ENCODED_CHARS / 1024
+          )} KB). Hãy xóa bớt 1–2 ảnh để đăng mượt mà nhé.`
+        );
+        return;
+      }
+
       if (postAudience === 'private') {
         const localItem: SocialPostItem = {
           id: `priv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -2567,7 +2759,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
           content: encodedContent,
           mediaType: hasMedia ? mediaType : 'none',
           mediaUrl: mediaType !== 'image' ? mediaUrl.trim() : '',
-          mediaDataUrl: mediaType === 'image' ? mediaDataUrl : '',
+          mediaDataUrl: mediaType === 'image' ? finalPrimaryPhoto : '',
           mediaCaption: mediaCaption.trim(),
           likesCount: 0,
           likedByUids: [],
@@ -2585,7 +2777,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
           category: postCategory,
           mediaType: hasMedia ? mediaType : 'none',
           mediaUrl: mediaType !== 'image' ? mediaUrl.trim() : '',
-          mediaDataUrl: mediaType === 'image' ? mediaDataUrl : '',
+          mediaDataUrl: mediaType === 'image' ? finalPrimaryPhoto : '',
           mediaCaption: mediaCaption.trim(),
         });
         notify(
@@ -2599,10 +2791,12 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       setMediaType('none');
       setMediaUrl('');
       setMediaDataUrl('');
+      setComposerPhotos([]);
       setMediaCaption('');
       setComposerInlineImages({});
       setPostExtras(EMPTY_POST_EXTRAS);
       setPostBg('none');
+      setPostTextColor('');
       setShowPreview(false);
       setComposerExpanded(false);
     } catch (err) {
@@ -2620,7 +2814,9 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       bg: string;
       font: VinaBookFont;
       align: VinaBookAlign;
+      textColor?: string;
       inlineImages?: Record<string, VinaBookInlineImage>;
+      galleryImages?: string[];
     },
     nextMedia?: {
       mediaType: SocialPostItem['mediaType'];
@@ -2639,8 +2835,13 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       notify('Nội dung bài viết không được để trống.');
       return false;
     }
+    const nowTs = Date.now();
     const { meta } = parseVinaBookContent(post.content);
-    const mergedMeta = nextMeta ? { ...meta, ...nextMeta } : meta;
+    const mergedMeta: VinaBookRichMeta = {
+      ...(nextMeta ? { ...meta, ...nextMeta } : meta),
+      editedAt: nowTs,
+      editCount: (meta.editCount || 0) + 1,
+    };
     const updatedContent = encodeVinaBookContent(mergedMeta, cleanText);
 
     if (updatedContent.length > VINABOOK_MAX_ENCODED_CHARS) {
@@ -2659,7 +2860,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               ...p,
               content: updatedContent,
               ...(nextMedia || {}),
-              updatedAt: Date.now(),
+              updatedAt: nowTs,
             }
           : p
       );
@@ -2669,18 +2870,30 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       return true;
     }
 
-    if (post.commentsCount > 0) {
-      notify('Bài viết đã có bình luận nên đã khóa chỉnh sửa — bạn chỉ có thể xóa bài viết.');
+    const isPast24h = nowTs - post.createdAt >= POST_EDIT_WINDOW_MS;
+    const alreadyEditedAfter24h =
+      typeof meta.editedAt === 'number' && meta.editedAt >= post.createdAt + POST_EDIT_WINDOW_MS;
+
+    if (isPast24h && post.commentsCount > 0) {
+      notify(
+        'Bài viết đã quá 24 giờ và có bình luận nên đã tự khóa chỉnh sửa — bạn chỉ có thể lưu trữ hoặc xóa bài.'
+      );
       return false;
     }
-    if (Date.now() - post.createdAt >= POST_EDIT_WINDOW_MS) {
-      notify('Đã quá thời hạn 24 giờ kể từ lúc đăng — bạn chỉ có thể xóa bài viết.');
+    if (isPast24h && alreadyEditedAfter24h) {
+      notify(
+        'Bài viết đã quá 24 giờ và đã hoàn tất chỉnh sửa nên đã tự khóa — bạn chỉ có thể lưu trữ hoặc xóa bài.'
+      );
       return false;
     }
 
     try {
       await updateSocialPostContent(post.id, updatedContent, nextMedia);
-      notify('Đã lưu chỉnh sửa bài viết & video VinaBook!');
+      notify(
+        isPast24h
+          ? 'Đã lưu chỉnh sửa sau 24 giờ — bài viết đã tự khóa chỉnh sửa để đảm bảo minh bạch!'
+          : 'Đã lưu chỉnh sửa bài viết & video VinaBook!'
+      );
       return true;
     } catch (err) {
       notify(formatFriendlyCloudError(err, lang));
@@ -2743,6 +2956,12 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
         await deleteSocialPost(post.id);
         notify('Đã chuyển bài viết sang chế độ riêng tư (Chỉ mình tôi)!');
       } else if (!isPrivateLocal) {
+        if (Date.now() - post.createdAt >= POST_EDIT_WINDOW_MS && post.commentsCount > 0) {
+          notify(
+            'Bài viết đã quá 24 giờ và có bình luận nên đã tự khóa chỉnh sửa — bạn vẫn có thể chuyển sang "Chỉ mình tôi" hoặc Lưu trữ.'
+          );
+          return;
+        }
         await updateSocialPostContent(post.id, updatedContent);
         notify(`Đã cập nhật quyền riêng tư: ${nextAudience === 'friends' ? 'Bạn bè' : 'Công khai'}!`);
       }
@@ -2986,19 +3205,46 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     }
   };
 
-  const handleSharePostToStory = (originalPost: SocialPostItem, excerpt: string) => {
+  const handleSharePostToStory = (originalPost: SocialPostItem, options: ShareToStoryOptions) => {
     if (!user) {
       onSignIn();
       return;
     }
+    const parsedOrig = parseVinaBookContent(originalPost.content);
+    const firstInlineSrc = parsedOrig.meta.inlineImages
+      ? Object.values(parsedOrig.meta.inlineImages)[0]?.src
+      : undefined;
+    const primaryPhoto =
+      originalPost.mediaType === 'image'
+        ? originalPost.mediaDataUrl || originalPost.mediaUrl
+        : firstInlineSrc;
     appendSharedPostStory({
       authorUid: user.uid,
       authorName: user.displayName || user.email?.split('@')[0] || 'Thành viên VinaOffice',
       authorPhoto: user.photoURL || '',
-      text: `🔁 ${originalPost.authorName}: "${excerpt}"`,
-      imageDataUrl: originalPost.mediaType === 'image' ? originalPost.mediaDataUrl || originalPost.mediaUrl : undefined,
+      text: options.note,
+      bgClass: options.bgClass,
+      imageDataUrl: primaryPhoto || undefined,
+      sharedPost: {
+        postId: originalPost.id,
+        authorName: originalPost.authorName,
+        authorPhoto: originalPost.authorPhoto,
+        excerpt: options.excerpt,
+        mediaType: originalPost.mediaType,
+        mediaUrl: originalPost.mediaUrl || undefined,
+        mediaDataUrl:
+          originalPost.mediaType === 'image'
+            ? originalPost.mediaDataUrl || originalPost.mediaUrl
+            : primaryPhoto,
+        mediaCaption: originalPost.mediaCaption || undefined,
+        createdAt: originalPost.createdAt,
+      },
     });
-    notify('Đã chia sẻ bài viết lên thanh Tin 24h VinaBook!');
+    notify(
+      originalPost.mediaType === 'video_link'
+        ? 'Đã chia sẻ Video lên Tin 24h như Facebook! (Hiển thị 24 giờ)'
+        : 'Đã chia sẻ bài viết lên Tin 24h như Facebook! (Hiển thị 24 giờ)'
+    );
   };
 
   const handleSendFriendRequest = async (target: { uid: string; name: string; photo?: string }) => {
@@ -3317,7 +3563,9 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   };
 
   const composerHasMedia =
-    (mediaType === 'image' ? Boolean(mediaDataUrl) : Boolean(mediaUrl.trim())) ||
+    (mediaType === 'image'
+      ? composerPhotos.length > 0 || Boolean(mediaDataUrl)
+      : Boolean(mediaUrl.trim())) ||
     Boolean(postExtras.gifUrl) ||
     Object.keys(composerInlineImages).length > 0;
   const activeDmIsFriend = dmTarget ? acceptedFriendUidSet.has(dmTarget.uid) : false;
@@ -3449,13 +3697,19 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
           {/* Feed Column */}
           <div className="lg:col-span-8 space-y-4">
             {/* 24h VinaBook Stories Bar */}
-            <VinaBookStoriesBar user={user} onSignIn={onSignIn} onNotify={notify} />
+            <VinaBookStoriesBar
+              user={user}
+              onSignIn={onSignIn}
+              onNotify={notify}
+              onJumpToPost={handleJumpToPost}
+            />
 
             {/* Hidden Image & Direct Video Inputs shared between Compact Trigger Bar & Expanded Composer */}
             <input
               ref={postImageInputRef}
               type="file"
               accept="image/*"
+              multiple
               className="hidden"
               onChange={(e) => void handlePostImageUpload(e)}
             />
@@ -3669,6 +3923,11 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 >
                   <Highlighter className="w-3.5 h-3.5" />
                 </button>
+                <VinaBookTextColorButton
+                  postTextColor={postTextColor}
+                  onChangePostTextColor={setPostTextColor}
+                  onApplyInlineColor={applyComposerInlineColor}
+                />
                 <span className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" />
                 <button
                   type="button"
@@ -3762,6 +4021,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                         bg: composerHasMedia ? 'none' : postBg,
                         font: postFont,
                         align: postAlign,
+                        textColor: postTextColor || undefined,
                         inlineImages: composerInlineImages,
                       }}
                       onOpenImage={(src, caption) =>
@@ -3824,10 +4084,11 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                       Object.keys(composerInlineImages).length > 0 ||
                       postFont !== 'sans' ||
                       postAlign !== 'left' ||
+                      isValidHexColor(postTextColor) ||
                       (!composerHasMedia && postBg !== 'none')) && (
                       <div className="rounded-xl border border-blue-100 dark:border-blue-900/70 bg-blue-50/30 dark:bg-slate-950/50 p-3 space-y-1">
                         <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
-                          Xem trước trực tiếp bài viết (chữ + ảnh xen kẽ):
+                          Xem trước trực tiếp bài viết (sắc chữ &amp; ảnh xen kẽ):
                         </div>
                         <VinaBookRichText
                           body={postContent}
@@ -3836,6 +4097,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                             bg: composerHasMedia ? 'none' : postBg,
                             font: postFont,
                             align: postAlign,
+                            textColor: postTextColor || undefined,
                             inlineImages: composerInlineImages,
                           }}
                           onOpenImage={(src, caption) =>
@@ -3874,21 +4136,90 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 </div>
               )}
 
-              {/* Media Attachment Preview / Link Input */}
-              {mediaType === 'image' && mediaDataUrl && (
-                <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
-                  <img src={mediaDataUrl} alt="Ảnh đính kèm" className="max-h-72 w-full object-contain" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMediaType('none');
-                      setMediaDataUrl('');
-                      setMediaCaption('');
-                    }}
-                    className="absolute top-2 right-2 p-1 rounded-full bg-slate-900/75 text-white hover:bg-slate-900"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+              {/* Media Attachment Preview / Multi-Photo Album (up to 20 photos) */}
+              {mediaType === 'image' && composerPhotos.length > 0 && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="tabular-nums">
+                        Album ảnh đính kèm: {composerPhotos.length} / {VINABOOK_MAX_ALBUM_PHOTOS} ảnh
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {composerPhotos.length < VINABOOK_MAX_ALBUM_PHOTOS && (
+                        <button
+                          type="button"
+                          onClick={() => postImageInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Thêm ảnh ({VINABOOK_MAX_ALBUM_PHOTOS - composerPhotos.length} còn lại)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMediaType('none');
+                          setMediaDataUrl('');
+                          setComposerPhotos([]);
+                          setMediaCaption('');
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Xóa hết</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {composerPhotos.length === 1 ? (
+                    <div className="relative rounded-lg overflow-hidden bg-slate-100 dark:bg-slate-900">
+                      <img src={composerPhotos[0]} alt="Ảnh đính kèm" className="max-h-72 w-full object-contain" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMediaType('none');
+                          setMediaDataUrl('');
+                          setComposerPhotos([]);
+                          setMediaCaption('');
+                        }}
+                        className="absolute top-2 right-2 p-1 rounded-full bg-slate-900/75 text-white hover:bg-rose-600"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-4 sm:grid-cols-5 gap-1.5 max-h-64 overflow-y-auto pr-0.5">
+                      {composerPhotos.map((src, idx) => (
+                        <div
+                          key={`${idx}_${src.slice(0, 20)}`}
+                          className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 group"
+                        >
+                          <img src={src} alt={`Ảnh ${idx + 1}`} className="w-full h-full object-cover" />
+                          <span className="absolute bottom-1 left-1 px-1.5 py-0.2 rounded bg-black/65 text-white text-[9.5px] font-bold tabular-nums">
+                            {idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = composerPhotos.filter((_, i) => i !== idx);
+                              setComposerPhotos(next);
+                              setMediaDataUrl(next[0] || '');
+                              if (next.length === 0) {
+                                setMediaType('none');
+                                setMediaCaption('');
+                              }
+                            }}
+                            className="absolute top-1 right-1 p-0.5 rounded-full bg-slate-900/80 text-white hover:bg-rose-600"
+                            title="Gỡ ảnh này"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -5672,25 +6003,31 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       )}
 
       {/* Facebook-Style Multi-Channel Share Modal */}
-      {sharingPost && (
-        <VinaBookShareModal
-          post={sharingPost}
-          postPlainBody={parseVinaBookContent(sharingPost.content).body.replace(
-            /\[\[VINA_REPOST:[^\]]+\]\]/g,
-            ''
-          )}
-          user={user}
-          friends={acceptedFriends}
-          communityChannels={COMMUNITY_CHANNELS.map((c) => ({ id: c.id, labelVi: c.labelVi }))}
-          onRepostToFeed={handleRepostToFeed}
-          onSendToFriendChat={handleSendPostToFriendChat}
-          onSendToCommunityChat={handleSendPostToCommunityChat}
-          onShareToStory={handleSharePostToStory}
-          onSignIn={onSignIn}
-          onNotify={notify}
-          onClose={() => setSharingPost(null)}
-        />
-      )}
+      {sharingPost && (() => {
+        const parsedSharing = parseVinaBookContent(sharingPost.content);
+        const firstInlineImg = parsedSharing.meta.inlineImages
+          ? Object.values(parsedSharing.meta.inlineImages)[0]?.src
+          : undefined;
+        return (
+          <VinaBookShareModal
+            post={sharingPost}
+            postPlainBody={stripInlineImageTokens(
+              parsedSharing.body.replace(/\[\[VINA_REPOST:[^\]]+\]\]/g, '')
+            )}
+            postPreviewImage={firstInlineImg}
+            user={user}
+            friends={acceptedFriends}
+            communityChannels={COMMUNITY_CHANNELS.map((c) => ({ id: c.id, labelVi: c.labelVi }))}
+            onRepostToFeed={handleRepostToFeed}
+            onSendToFriendChat={handleSendPostToFriendChat}
+            onSendToCommunityChat={handleSendPostToCommunityChat}
+            onShareToStory={handleSharePostToStory}
+            onSignIn={onSignIn}
+            onNotify={notify}
+            onClose={() => setSharingPost(null)}
+          />
+        );
+      })()}
 
       {/* Facebook-Style "Thêm vào bài viết của bạn" Modal */}
       {showAddToPostModal && (

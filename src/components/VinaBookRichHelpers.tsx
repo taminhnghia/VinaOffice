@@ -3,13 +3,20 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Eraser,
   Globe,
+  Highlighter,
   ImagePlus,
   Lock,
+  Palette,
   Smile,
+  Sparkles,
   ThumbsUp,
   Trash2,
+  Type,
   Users,
   X,
   ZoomIn,
@@ -45,6 +52,7 @@ export interface VinaBookRichMeta {
   bg: string;
   font: VinaBookFont;
   align: VinaBookAlign;
+  textColor?: string;
   feeling?: string;
   checkin?: string;
   taggedUsers?: VinaBookTaggedPerson[];
@@ -54,6 +62,88 @@ export interface VinaBookRichMeta {
   ctaCall?: boolean;
   ctaCallPhone?: string;
   inlineImages?: Record<string, VinaBookInlineImage>;
+  galleryImages?: string[];
+  editedAt?: number;
+  editCount?: number;
+}
+
+export const VINABOOK_MAX_ALBUM_PHOTOS = 20;
+
+export const VINABOOK_TEXT_COLORS: Array<{ hex: string; label: string }> = [
+  { hex: '#0F172A', label: 'Đen than' },
+  { hex: '#334155', label: 'Xám đậm' },
+  { hex: '#1E3A8A', label: 'Xanh Navy' },
+  { hex: '#2563EB', label: 'Xanh Dương' },
+  { hex: '#0284C7', label: 'Xanh Biển' },
+  { hex: '#0D9488', label: 'Xanh Cổ Vịt' },
+  { hex: '#059669', label: 'Ngọc Lục' },
+  { hex: '#16A34A', label: 'Xanh Lá' },
+  { hex: '#65A30D', label: 'Xanh Olive' },
+  { hex: '#CA8A04', label: 'Vàng Nghệ' },
+  { hex: '#D97706', label: 'Hổ Phách' },
+  { hex: '#EA580C', label: 'Cam Cháy' },
+  { hex: '#DC2626', label: 'Đỏ Son' },
+  { hex: '#991B1B', label: 'Đỏ Đô' },
+  { hex: '#E11D48', label: 'Hồng Đỏ' },
+  { hex: '#DB2777', label: 'Hồng Cánh Sen' },
+  { hex: '#9333EA', label: 'Tím Hoàng Gia' },
+  { hex: '#4F46E5', label: 'Chàm Indigo' },
+  { hex: '#78350F', label: 'Nâu Cà Phê' },
+  { hex: '#FFFFFF', label: 'Trắng Sáng' },
+];
+
+export const VINABOOK_TEXT_GRADIENTS: Array<{ id: string; label: string; cls: string; previewBg: string }> = [
+  {
+    id: 'ocean',
+    label: 'Biển Xanh',
+    cls: 'bg-gradient-to-r from-blue-600 via-cyan-500 to-teal-500 bg-clip-text text-transparent font-extrabold',
+    previewBg: 'bg-gradient-to-r from-blue-600 via-cyan-500 to-teal-500',
+  },
+  {
+    id: 'sunset',
+    label: 'Hoàng Hôn',
+    cls: 'bg-gradient-to-r from-rose-600 via-orange-500 to-amber-500 bg-clip-text text-transparent font-extrabold',
+    previewBg: 'bg-gradient-to-r from-rose-600 via-orange-500 to-amber-500',
+  },
+  {
+    id: 'royal',
+    label: 'Tím Hoàng Gia',
+    cls: 'bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-500 bg-clip-text text-transparent font-extrabold',
+    previewBg: 'bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-500',
+  },
+  {
+    id: 'emerald',
+    label: 'Ngọc Lục',
+    cls: 'bg-gradient-to-r from-emerald-600 via-teal-500 to-lime-500 bg-clip-text text-transparent font-extrabold',
+    previewBg: 'bg-gradient-to-r from-emerald-600 via-teal-500 to-lime-500',
+  },
+  {
+    id: 'gold',
+    label: 'Vàng Kim',
+    cls: 'bg-gradient-to-r from-amber-600 via-yellow-500 to-orange-500 bg-clip-text text-transparent font-extrabold',
+    previewBg: 'bg-gradient-to-r from-amber-600 via-yellow-500 to-orange-500',
+  },
+  {
+    id: 'berry',
+    label: 'Hồng Ngọc',
+    cls: 'bg-gradient-to-r from-pink-600 via-rose-500 to-purple-600 bg-clip-text text-transparent font-extrabold',
+    previewBg: 'bg-gradient-to-r from-pink-600 via-rose-500 to-purple-600',
+  },
+];
+
+export const VINABOOK_HIGHLIGHT_COLORS: Array<{ hex: string; label: string }> = [
+  { hex: '#FEF08A', label: 'Vàng chanh' },
+  { hex: '#BBF7D0', label: 'Xanh bạc hà' },
+  { hex: '#BAE6FD', label: 'Xanh da trời' },
+  { hex: '#FBCFE8', label: 'Hồng phấn' },
+  { hex: '#E9D5FF', label: 'Tím oải hương' },
+  { hex: '#FED7AA', label: 'Cam đào' },
+];
+
+const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function isValidHexColor(val: unknown): val is string {
+  return typeof val === 'string' && SAFE_HEX_COLOR_RE.test(val.trim());
 }
 
 export const DEFAULT_VINABOOK_META: VinaBookRichMeta = {
@@ -86,6 +176,9 @@ export function extractReferencedInlineImageIds(body: string): string[] {
 export function stripInlineImageTokens(body: string): string {
   return String(body || '')
     .replace(INLINE_IMAGE_ANY_RE, '[Hình ảnh]')
+    .replace(/\[c:#[0-9a-fA-F]{6}\]([\s\S]*?)\[\/c\]/g, '$1')
+    .replace(/\[g:[a-z0-9_]+\]([\s\S]*?)\[\/g\]/gi, '$1')
+    .replace(/\[hl:#[0-9a-fA-F]{6}\]([\s\S]*?)\[\/hl\]/g, '$1')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -165,6 +258,66 @@ export async function compressInlineArticleImage(file: File, maxBytes = 68_000):
     };
     reader.readAsDataURL(file);
   });
+}
+
+async function recompressDataUrlToBudget(src: string, maxBytes: number, maxDim: number): Promise<string> {
+  if (!src.startsWith('data:image/') || src.length <= maxBytes) return src;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(src);
+    img.onload = () => {
+      const attempt = (dim: number, startQ: number) => {
+        let w = img.width;
+        let h = img.height;
+        if (w > dim || h > dim) {
+          const r = Math.min(dim / w, dim / h);
+          w = Math.max(1, Math.round(w * r));
+          h = Math.max(1, Math.round(h * r));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return src;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        let q = startQ;
+        let out = canvas.toDataURL('image/jpeg', q);
+        while (out.length > maxBytes && q > 0.34) {
+          q = Number((q - 0.08).toFixed(2));
+          out = canvas.toDataURL('image/jpeg', q);
+        }
+        return out;
+      };
+      let out = attempt(maxDim, 0.74);
+      if (out.length > maxBytes) out = attempt(Math.round(maxDim * 0.75), 0.62);
+      if (out.length > maxBytes) out = attempt(Math.round(maxDim * 0.55), 0.5);
+      resolve(out);
+    };
+    img.src = src;
+  });
+}
+
+export async function optimizeAlbumPhotosForStorage(
+  photos: string[]
+): Promise<{ primary: string; gallery: string[] }> {
+  const valid = photos.filter((p) => isSafeInlineImageSrc(p)).slice(0, VINABOOK_MAX_ALBUM_PHOTOS);
+  if (valid.length === 0) return { primary: '', gallery: [] };
+  if (valid.length === 1) {
+    const primary = await recompressDataUrlToBudget(valid[0], 280_000, 1280);
+    return { primary, gallery: [] };
+  }
+  const extraCount = valid.length - 1;
+  // Base64 JSON wrapper expands ~1.34x; keep raw gallery JSON comfortably under ~290 KB (so total encoded content < 440 KB)
+  const perExtraBudget = Math.max(13_200, Math.min(62_000, Math.floor(285_000 / extraCount)));
+  const extraMaxDim = extraCount >= 12 ? 460 : extraCount >= 6 ? 580 : 760;
+  const primaryBudget = extraCount >= 10 ? 110_000 : 180_000;
+  const primary = await recompressDataUrlToBudget(valid[0], primaryBudget, 1080);
+  const gallery = await Promise.all(
+    valid.slice(1).map((src) => recompressDataUrlToBudget(src, perExtraBudget, extraMaxDim))
+  );
+  return { primary, gallery };
 }
 
 function isSafeInlineImageSrc(src: unknown): src is string {
@@ -278,6 +431,7 @@ export function normalizeCompactLines(raw: string): string {
 export function encodeVinaBookContent(meta: VinaBookRichMeta, body: string): string {
   const cleanBody = normalizeCompactLines(body);
   const extObj: Record<string, unknown> = {};
+  if (isValidHexColor(meta.textColor)) extObj.textColor = meta.textColor.trim().toUpperCase();
   if (meta.feeling) extObj.feeling = meta.feeling;
   if (meta.checkin) extObj.checkin = meta.checkin;
   if (meta.taggedUsers && meta.taggedUsers.length > 0) extObj.taggedUsers = meta.taggedUsers.slice(0, 15);
@@ -303,6 +457,21 @@ export function encodeVinaBookContent(meta: VinaBookRichMeta, body: string): str
     if (Object.keys(pruned).length > 0) {
       extObj.inlineImages = pruned;
     }
+  }
+
+  if (Array.isArray(meta.galleryImages) && meta.galleryImages.length > 0) {
+    const cleanGallery = meta.galleryImages
+      .filter((src) => isSafeInlineImageSrc(src))
+      .slice(0, VINABOOK_MAX_ALBUM_PHOTOS - 1);
+    if (cleanGallery.length > 0) {
+      extObj.galleryImages = cleanGallery;
+    }
+  }
+  if (typeof meta.editedAt === 'number' && Number.isFinite(meta.editedAt) && meta.editedAt > 0) {
+    extObj.editedAt = Math.floor(meta.editedAt);
+  }
+  if (typeof meta.editCount === 'number' && Number.isFinite(meta.editCount) && meta.editCount > 0) {
+    extObj.editCount = Math.min(999, Math.floor(meta.editCount));
   }
 
   const hasExt = Object.keys(extObj).length > 0;
@@ -350,6 +519,7 @@ export function parseVinaBookContent(raw: string): { meta: VinaBookRichMeta; bod
   if (extMatch) {
     try {
       const parsed = JSON.parse(decodeUtf8Base64(extMatch[1])) as Partial<VinaBookRichMeta>;
+      if (isValidHexColor(parsed.textColor)) meta.textColor = parsed.textColor.trim().toUpperCase();
       if (typeof parsed.feeling === 'string') meta.feeling = parsed.feeling;
       if (typeof parsed.checkin === 'string') meta.checkin = parsed.checkin;
       if (Array.isArray(parsed.taggedUsers)) {
@@ -383,6 +553,20 @@ export function parseVinaBookContent(raw: string): { meta: VinaBookRichMeta; bod
         if (Object.keys(cleanImages).length > 0) {
           meta.inlineImages = cleanImages;
         }
+      }
+      if (Array.isArray(parsed.galleryImages)) {
+        const cleanGallery = parsed.galleryImages
+          .filter((src): src is string => isSafeInlineImageSrc(src))
+          .slice(0, VINABOOK_MAX_ALBUM_PHOTOS - 1);
+        if (cleanGallery.length > 0) {
+          meta.galleryImages = cleanGallery;
+        }
+      }
+      if (typeof parsed.editedAt === 'number' && Number.isFinite(parsed.editedAt) && parsed.editedAt > 0) {
+        meta.editedAt = Math.floor(parsed.editedAt);
+      }
+      if (typeof parsed.editCount === 'number' && Number.isFinite(parsed.editCount) && parsed.editCount > 0) {
+        meta.editCount = Math.min(999, Math.floor(parsed.editCount));
       }
     } catch {
       // ignore malformed ext
@@ -424,9 +608,92 @@ export function parseCommentReply(raw: string): {
  * ========================================================================== */
 
 export function hasRichMarkdownTokens(text: string): boolean {
-  return /(\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|\[\[img:[a-zA-Z0-9_\-]+(?:\|[^\]]*)?\]\]|^##\s+|^-\s+|^>\s+)/m.test(
+  return /(\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|\[c:#[0-9a-fA-F]{6}\][^\n]+\[\/c\]|\[g:[a-z0-9_]+\][^\n]+\[\/g\]|\[hl:#[0-9a-fA-F]{6}\][^\n]+\[\/hl\]|\[\[img:[a-zA-Z0-9_\-]+(?:\|[^\]]*)?\]\]|^##\s+|^-\s+|^>\s+)/m.test(
     text || ''
   );
+}
+
+export function applyInlineColorFormat(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  mode: 'color' | 'gradient' | 'highlight' | 'clear',
+  tokenVal = ''
+): { nextValue: string; selStart: number; selEnd: number } {
+  const start = Math.max(0, Math.min(selectionStart, value.length));
+  const end = Math.max(start, Math.min(selectionEnd, value.length));
+  const selected = value.slice(start, end);
+
+  const stripColorTags = (s: string) =>
+    s
+      .replace(/\[c:#[0-9a-fA-F]{6}\]([^\n]*?)\[\/c\]/g, '$1')
+      .replace(/\[g:[a-z0-9_]+\]([^\n]*?)\[\/g\]/gi, '$1')
+      .replace(/\[hl:#[0-9a-fA-F]{6}\]([^\n]*?)\[\/hl\]/g, '$1');
+
+  if (mode === 'clear') {
+    const cleaned = stripColorTags(selected);
+    const nextValue = value.slice(0, start) + cleaned + value.slice(end);
+    return { nextValue, selStart: start, selEnd: start + cleaned.length };
+  }
+
+  let prefix = '';
+  let suffix = '';
+  let placeholder = 'chữ nổi bật';
+  if (mode === 'color') {
+    if (!isValidHexColor(tokenVal)) return { nextValue: value, selStart: start, selEnd: end };
+    prefix = `[c:${tokenVal.trim().toUpperCase()}]`;
+    suffix = '[/c]';
+    placeholder = 'chữ có màu';
+  } else if (mode === 'gradient') {
+    const valid = VINABOOK_TEXT_GRADIENTS.find((g) => g.id === tokenVal);
+    if (!valid) return { nextValue: value, selStart: start, selEnd: end };
+    prefix = `[g:${valid.id}]`;
+    suffix = '[/g]';
+    placeholder = 'chữ chuyển sắc';
+  } else if (mode === 'highlight') {
+    if (!isValidHexColor(tokenVal)) return { nextValue: value, selStart: start, selEnd: end };
+    prefix = `[hl:${tokenVal.trim().toUpperCase()}]`;
+    suffix = '[/hl]';
+    placeholder = 'chữ tô nền';
+  }
+
+  if (!selected) {
+    const nextValue = value.slice(0, start) + prefix + placeholder + suffix + value.slice(end);
+    return {
+      nextValue,
+      selStart: start + prefix.length,
+      selEnd: start + prefix.length + placeholder.length,
+    };
+  }
+
+  // Strip existing tags of the same family (or color/gradient when switching between them) to avoid ugly nesting
+  const stripSame = (s: string) => {
+    if (mode === 'highlight') {
+      return s.replace(/\[hl:#[0-9a-fA-F]{6}\]([^\n]*?)\[\/hl\]/g, '$1');
+    }
+    return s
+      .replace(/\[c:#[0-9a-fA-F]{6}\]([^\n]*?)\[\/c\]/g, '$1')
+      .replace(/\[g:[a-z0-9_]+\]([^\n]*?)\[\/g\]/gi, '$1');
+  };
+
+  const formatted = selected
+    .split('\n')
+    .map((ln) => {
+      if (!ln.trim()) return ln;
+      const lead = (ln.match(/^(\s*)/) || ['', ''])[1];
+      const trail = (ln.match(/(\s*)$/) || ['', ''])[1];
+      const core = stripSame(ln.slice(lead.length, ln.length - trail.length));
+      if (!core) return ln;
+      return `${lead}${prefix}${core}${suffix}${trail}`;
+    })
+    .join('\n');
+
+  const nextValue = value.slice(0, start) + formatted + value.slice(end);
+  return {
+    nextValue,
+    selStart: start,
+    selEnd: start + formatted.length,
+  };
 }
 
 export function applySmartMarkdownFormat(
@@ -538,9 +805,9 @@ function renderInlineRichTokens(
   isOnDarkBg: boolean,
   depth = 0
 ): React.ReactNode[] {
-  if (depth > 4) return [line];
+  if (depth > 5) return [line];
   const tokenRegex =
-    /(\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|#[A-Za-zÀ-ỹ0-9_]+)/g;
+    /(\[c:#[0-9a-fA-F]{6}\][^\n]+?\[\/c\]|\[g:[a-z0-9_]+\][^\n]+?\[\/g\]|\[hl:#[0-9a-fA-F]{6}\][^\n]+?\[\/hl\]|\*\*\*[^*\n]+\*\*\*|\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|#[A-Za-zÀ-ỹ0-9_]+)/gi;
   const parts: React.ReactNode[] = [];
   let lastIdx = 0;
   let match: RegExpExecArray | null;
@@ -552,7 +819,49 @@ function renderInlineRichTokens(
     }
     const token = match[0];
     const k = `rt_${depth}_${keyIdx++}`;
-    if (token.startsWith('***') && token.endsWith('***') && token.length > 6) {
+    const colorMatch = token.match(/^\[c:(#[0-9a-fA-F]{6})\]([\s\S]+)\[\/c\]$/i);
+    const gradMatch = token.match(/^\[g:([a-z0-9_]+)\]([\s\S]+)\[\/g\]$/i);
+    const hlMatch = token.match(/^\[hl:(#[0-9a-fA-F]{6})\]([\s\S]+)\[\/hl\]$/i);
+
+    if (colorMatch) {
+      const hex = colorMatch[1].toUpperCase();
+      parts.push(
+        <span key={k} style={{ color: hex }}>
+          {renderInlineRichTokens(colorMatch[2], isOnDarkBg, depth + 1)}
+        </span>
+      );
+    } else if (gradMatch) {
+      const gradObj = VINABOOK_TEXT_GRADIENTS.find((g) => g.id === gradMatch[1].toLowerCase());
+      if (gradObj) {
+        parts.push(
+          <span
+            key={k}
+            className={
+              isOnDarkBg
+                ? 'px-1.5 py-0.5 rounded bg-white/95 inline-block'
+                : undefined
+            }
+          >
+            <span className={gradObj.cls}>
+              {renderInlineRichTokens(gradMatch[2], false, depth + 1)}
+            </span>
+          </span>
+        );
+      } else {
+        parts.push(renderInlineRichTokens(gradMatch[2], isOnDarkBg, depth + 1));
+      }
+    } else if (hlMatch) {
+      const bgHex = hlMatch[1].toUpperCase();
+      parts.push(
+        <mark
+          key={k}
+          style={{ backgroundColor: bgHex, color: '#0F172A' }}
+          className="px-1.5 py-0.5 rounded font-semibold"
+        >
+          {renderInlineRichTokens(hlMatch[2], false, depth + 1)}
+        </mark>
+      );
+    } else if (token.startsWith('***') && token.endsWith('***') && token.length > 6) {
       parts.push(
         <strong key={k} className="font-extrabold italic">
           {renderInlineRichTokens(token.slice(3, -3), isOnDarkBg, depth + 1)}
@@ -565,7 +874,7 @@ function renderInlineRichTokens(
           className={
             isOnDarkBg
               ? 'font-black tracking-tight underline decoration-white/30 underline-offset-4'
-              : 'font-extrabold text-slate-950 dark:text-white'
+              : 'font-extrabold'
           }
         >
           {renderInlineRichTokens(token.slice(2, -2), isOnDarkBg, depth + 1)}
@@ -755,9 +1064,14 @@ export const VinaBookRichText: React.FC<{
     return out;
   }, [lines, isLongPost, expanded]);
 
+  const postTextColorStyle = isValidHexColor(meta.textColor)
+    ? { color: meta.textColor.trim().toUpperCase() }
+    : undefined;
+
   if (isCardBg) {
     return (
       <div
+        style={postTextColorStyle}
         className={`rounded-xl px-5 py-7 sm:py-9 shadow-sm ${bgOption.cardClass} ${fontClass} ${alignClass} space-y-1`}
       >
         {displayLines.map((ln, idx) =>
@@ -784,9 +1098,10 @@ export const VinaBookRichText: React.FC<{
 
   return (
     <div
+      style={postTextColorStyle}
       className={`${fontClass} ${alignClass} ${
         compact ? 'text-xs' : 'text-[13.5px]'
-      } text-slate-800 dark:text-slate-100 space-y-0.5 break-words`}
+      } ${postTextColorStyle ? '' : 'text-slate-800 dark:text-slate-100'} space-y-0.5 break-words`}
     >
       {displayLines.map((ln, idx) => {
         if (ln === '') {
@@ -811,7 +1126,9 @@ export const VinaBookRichText: React.FC<{
           return (
             <div
               key={idx}
-              className="text-[15px] font-extrabold leading-[1.32] text-slate-900 dark:text-white pt-0.5"
+              className={`text-[15px] font-extrabold leading-[1.32] pt-0.5 ${
+                postTextColorStyle ? '' : 'text-slate-900 dark:text-white'
+              }`}
             >
               {renderInlineRichTokens(trimStart.slice(3), false)}
             </div>
@@ -1444,17 +1761,141 @@ export interface LightboxPhotoPayload {
   authorName?: string;
   authorPhoto?: string;
   createdAt?: number;
+  gallery?: string[];
+  initialIndex?: number;
 }
+
+export const VinaBookPhotoAlbumGrid: React.FC<{
+  photos: string[];
+  caption?: string;
+  onOpenIndex: (index: number) => void;
+}> = ({ photos, caption, onOpenIndex }) => {
+  if (photos.length === 0) return null;
+
+  if (photos.length === 1) {
+    return (
+      <figure className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950">
+        <button
+          type="button"
+          onClick={() => onOpenIndex(0)}
+          className="group relative block w-full focus:outline-none"
+          title="Nhấn để xem ảnh phóng to"
+        >
+          <img
+            src={photos[0]}
+            alt={caption || 'Ảnh chia sẻ'}
+            referrerPolicy="no-referrer"
+            className="w-full max-h-[440px] object-contain bg-slate-900/5 dark:bg-slate-950 transition-transform duration-200 group-hover:scale-[1.01]"
+          />
+          <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-900/75 text-white text-[11px] font-semibold">
+            <ZoomIn className="w-3.5 h-3.5" />
+            <span>Xem lớn</span>
+          </span>
+        </button>
+        {caption && (
+          <figcaption className="px-3 py-1.5 text-[11px] text-slate-500 border-t border-slate-200/70 dark:border-slate-800">
+            {caption}
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+
+  const renderTile = (src: string, idx: number, heightCls: string, extraOverlayCount = 0) => (
+    <button
+      key={`${idx}_${src.slice(0, 24)}`}
+      type="button"
+      onClick={() => onOpenIndex(idx)}
+      className={`group relative block w-full ${heightCls} overflow-hidden bg-slate-200 dark:bg-slate-900 focus:outline-none`}
+      title={`Xem ảnh ${idx + 1}/${photos.length}`}
+    >
+      <img
+        src={src}
+        alt={caption ? `${caption} (${idx + 1})` : `Ảnh ${idx + 1}`}
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+      />
+      {extraOverlayCount > 0 && (
+        <div className="absolute inset-0 bg-slate-950/60 flex flex-col items-center justify-center text-white">
+          <span className="text-2xl sm:text-3xl font-black tabular-nums">+{extraOverlayCount}</span>
+          <span className="text-[11px] font-semibold opacity-90">Xem tất cả {photos.length} ảnh</span>
+        </div>
+      )}
+    </button>
+  );
+
+  return (
+    <figure className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-950">
+      {photos.length === 2 && (
+        <div className="grid grid-cols-2 gap-0.5">
+          {renderTile(photos[0], 0, 'h-56 sm:h-64')}
+          {renderTile(photos[1], 1, 'h-56 sm:h-64')}
+        </div>
+      )}
+
+      {photos.length === 3 && (
+        <div className="grid grid-cols-2 gap-0.5">
+          {renderTile(photos[0], 0, 'h-64 sm:h-80')}
+          <div className="grid grid-rows-2 gap-0.5">
+            {renderTile(photos[1], 1, 'h-[127px] sm:h-[159px]')}
+            {renderTile(photos[2], 2, 'h-[127px] sm:h-[159px]')}
+          </div>
+        </div>
+      )}
+
+      {photos.length === 4 && (
+        <div className="grid grid-cols-2 gap-0.5">
+          {photos.map((src, idx) => renderTile(src, idx, 'h-44 sm:h-52'))}
+        </div>
+      )}
+
+      {photos.length >= 5 && (
+        <div className="space-y-0.5">
+          <div className="grid grid-cols-2 gap-0.5">
+            {renderTile(photos[0], 0, 'h-48 sm:h-56')}
+            {renderTile(photos[1], 1, 'h-48 sm:h-56')}
+          </div>
+          <div className="grid grid-cols-3 gap-0.5">
+            {renderTile(photos[2], 2, 'h-32 sm:h-40')}
+            {renderTile(photos[3], 3, 'h-32 sm:h-40')}
+            {renderTile(photos[4], 4, 'h-32 sm:h-40', photos.length > 5 ? photos.length - 5 : 0)}
+          </div>
+        </div>
+      )}
+
+      <figcaption className="px-3 py-1.5 text-[11px] text-slate-500 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+        <span className="truncate">{caption || `Album ${photos.length} ảnh`}</span>
+        <span className="font-bold text-slate-600 dark:text-slate-300 shrink-0 tabular-nums">
+          {photos.length} ảnh
+        </span>
+      </figcaption>
+    </figure>
+  );
+};
 
 export const VinaBookPhotoLightbox: React.FC<{
   photo: LightboxPhotoPayload | null;
   onClose: () => void;
 }> = ({ photo, onClose }) => {
   const [zoom, setZoom] = useState(1);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const items = useMemo(() => {
+    if (!photo) return [];
+    if (photo.gallery && photo.gallery.length > 0) return photo.gallery;
+    return [photo.src];
+  }, [photo]);
 
   useEffect(() => {
+    if (!photo) return;
     setZoom(1);
-  }, [photo?.src]);
+    const init = photo.initialIndex ?? 0;
+    setActiveIndex(Math.max(0, Math.min(init, Math.max(0, items.length - 1))));
+  }, [photo, items.length]);
+
+  const currentSrc = items[activeIndex] || photo?.src || '';
+  const hasMulti = items.length > 1;
 
   useEffect(() => {
     if (!photo) return;
@@ -1462,17 +1903,24 @@ export const VinaBookPhotoLightbox: React.FC<{
       if (e.key === 'Escape') onClose();
       else if (e.key === '+' || e.key === '=') setZoom((z) => Math.min(3, +(z + 0.5).toFixed(1)));
       else if (e.key === '-') setZoom((z) => Math.max(1, +(z - 0.5).toFixed(1)));
+      else if (hasMulti && e.key === 'ArrowRight') {
+        setZoom(1);
+        setActiveIndex((i) => (i + 1) % items.length);
+      } else if (hasMulti && e.key === 'ArrowLeft') {
+        setZoom(1);
+        setActiveIndex((i) => (i - 1 + items.length) % items.length);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [photo, onClose]);
+  }, [photo, onClose, hasMulti, items.length]);
 
   if (!photo) return null;
 
   const handleDownload = () => {
     const a = document.createElement('a');
-    a.href = photo.src;
-    a.download = `vinabook-photo-${Date.now()}.jpg`;
+    a.href = currentSrc;
+    a.download = `vinabook-photo-${activeIndex + 1}-${Date.now()}.jpg`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1504,8 +1952,13 @@ export const VinaBookPhotoLightbox: React.FC<{
             </div>
           )}
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-bold truncate">
-              {photo.authorName || 'Ảnh VinaBook'}
+            <div className="text-xs sm:text-sm font-bold truncate flex items-center gap-2">
+              <span>{photo.authorName || 'Ảnh VinaBook'}</span>
+              {hasMulti && (
+                <span className="text-[11px] font-semibold text-white/75 tabular-nums">
+                  · Ảnh {activeIndex + 1} / {items.length}
+                </span>
+              )}
             </div>
             {photo.createdAt && (
               <div className="text-[11px] text-white/60">
@@ -1556,26 +2009,81 @@ export const VinaBookPhotoLightbox: React.FC<{
         </div>
       </div>
 
-      {/* Main Image Stage */}
-      <div className="flex-1 overflow-auto flex items-center justify-center p-4 sm:p-8">
+      {/* Main Image Stage with Prev/Next */}
+      <div className="relative flex-1 overflow-auto flex items-center justify-center p-4 sm:p-8">
+        {hasMulti && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoom(1);
+              setActiveIndex((i) => (i - 1 + items.length) % items.length);
+            }}
+            className="fixed left-3 sm:left-5 top-1/2 -translate-y-1/2 z-20 p-2.5 rounded-full bg-black/60 hover:bg-white/20 text-white border border-white/15 transition-colors"
+            title="Ảnh trước (←)"
+          >
+            <ChevronLeft className="w-6 h-6" />
+          </button>
+        )}
         <img
-          src={photo.src}
+          src={currentSrc}
           alt={photo.caption || 'Ảnh VinaBook'}
           onClick={(e) => {
             e.stopPropagation();
             setZoom((z) => (z > 1 ? 1 : 2));
           }}
           style={{ transform: `scale(${zoom})` }}
-          className={`max-h-[80vh] max-w-[92vw] object-contain rounded-lg shadow-2xl transition-transform duration-200 select-none ${
+          className={`max-h-[74vh] max-w-[90vw] object-contain rounded-lg shadow-2xl transition-transform duration-200 select-none ${
             zoom > 1 ? 'cursor-zoom-out' : 'cursor-zoom-in'
           }`}
         />
+        {hasMulti && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setZoom(1);
+              setActiveIndex((i) => (i + 1) % items.length);
+            }}
+            className="fixed right-3 sm:right-5 top-1/2 -translate-y-1/2 z-20 p-2.5 rounded-full bg-black/60 hover:bg-white/20 text-white border border-white/15 transition-colors"
+            title="Ảnh tiếp theo (→)"
+          >
+            <ChevronRight className="w-6 h-6" />
+          </button>
+        )}
       </div>
+
+      {/* Multi-photo Thumbnail Filmstrip */}
+      {hasMulti && (
+        <div
+          className="px-4 py-2 bg-black/75 border-t border-white/10 flex items-center justify-center gap-1.5 overflow-x-auto shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {items.map((src, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                setZoom(1);
+                setActiveIndex(idx);
+              }}
+              className={`w-11 h-11 rounded-md overflow-hidden shrink-0 border-2 transition-all ${
+                idx === activeIndex
+                  ? 'border-blue-500 scale-105 opacity-100'
+                  : 'border-transparent opacity-55 hover:opacity-90'
+              }`}
+              title={`Ảnh ${idx + 1}`}
+            >
+              <img src={src} alt="" className="w-full h-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Bottom Caption Bar */}
       {photo.caption && (
         <div
-          className="px-5 py-3 bg-black/70 border-t border-white/10 text-center text-xs sm:text-sm text-white/90 max-h-24 overflow-y-auto shrink-0"
+          className="px-5 py-2.5 bg-black/75 border-t border-white/10 text-center text-xs sm:text-sm text-white/90 max-h-20 overflow-y-auto shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
           {photo.caption}
@@ -1584,3 +2092,276 @@ export const VinaBookPhotoLightbox: React.FC<{
     </div>
   );
 };
+
+/* ============================================================================
+ * 7. Multi-Tone Text Color, Gradient & Highlight Picker Popover for VinaBook
+ * ========================================================================== */
+
+export const VinaBookTextColorButton: React.FC<{
+  postTextColor: string;
+  onChangePostTextColor: (hex: string) => void;
+  onApplyInlineColor: (
+    mode: 'color' | 'gradient' | 'highlight' | 'clear',
+    tokenVal?: string
+  ) => void;
+  compact?: boolean;
+}> = ({ postTextColor, onChangePostTextColor, onApplyInlineColor, compact = false }) => {
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<'solid' | 'gradient' | 'highlight'>('solid');
+  const [lastColor, setLastColor] = useState('#DC2626');
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const indicatorHex = isValidHexColor(postTextColor) ? postTextColor : lastColor;
+
+  return (
+    <div ref={wrapRef} className="relative inline-flex">
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setOpen((v) => !v)}
+        title="Màu chữ, chữ chuyển sắc & tô nền nổi bật (bôi đen chữ rồi chọn màu)"
+        className={`inline-flex items-center gap-1 rounded-lg border transition-colors whitespace-nowrap ${
+          compact ? 'px-1.5 py-1 text-[11px]' : 'px-2 py-1 text-xs'
+        } ${
+          open || isValidHexColor(postTextColor)
+            ? 'bg-white dark:bg-slate-800 border-blue-400 dark:border-blue-600 text-slate-900 dark:text-white shadow-2xs'
+            : 'border-slate-200/80 dark:border-slate-700/80 bg-white/80 dark:bg-slate-900/70 hover:bg-white dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+        }`}
+      >
+        <span className="flex flex-col items-center leading-none">
+          <span className="font-extrabold text-[12px]">A</span>
+          <span
+            className="w-3.5 h-[3px] rounded-full mt-0.5"
+            style={{ backgroundColor: indicatorHex }}
+          />
+        </span>
+        {!compact && <span className="hidden sm:inline font-semibold">Sắc chữ</span>}
+      </button>
+
+      {open && (
+        <div
+          className="absolute left-0 top-full mt-1.5 z-50 w-72 sm:w-80 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl p-2.5 space-y-2.5"
+          onMouseDown={(e) => {
+            if ((e.target as HTMLElement).tagName !== 'INPUT') {
+              e.preventDefault();
+            }
+          }}
+        >
+          {/* Mode Tabs */}
+          <div className="flex items-center gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+            {(
+              [
+                { id: 'solid', label: 'Màu chữ', Icon: Palette },
+                { id: 'gradient', label: 'Chuyển sắc', Icon: Sparkles },
+                { id: 'highlight', label: 'Tô nền', Icon: Highlighter },
+              ] as const
+            ).map((t) => {
+              const Icon = t.Icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setTab(t.id)}
+                  className={`flex-1 inline-flex items-center justify-center gap-1 py-1 px-1.5 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3 h-3 shrink-0" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {tab === 'solid' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-slate-400">
+                <span className="font-semibold">Tô màu đoạn chữ đang bôi đen</span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onApplyInlineColor('clear');
+                    setOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 hover:underline font-semibold"
+                  title="Xóa thẻ màu trên đoạn chữ đang chọn"
+                >
+                  <Eraser className="w-3 h-3" />
+                  <span>Xóa màu</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-10 gap-1.5">
+                {VINABOOK_TEXT_COLORS.map((c) => (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setLastColor(c.hex);
+                      onApplyInlineColor('color', c.hex);
+                      setOpen(false);
+                    }}
+                    title={c.label}
+                    style={{ backgroundColor: c.hex }}
+                    className={`w-6 h-6 rounded-md border transition-transform hover:scale-110 ${
+                      c.hex === '#FFFFFF'
+                        ? 'border-slate-300 dark:border-slate-500'
+                        : 'border-black/10 dark:border-white/15'
+                    }`}
+                  />
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="color"
+                    value={lastColor}
+                    onChange={(e) => {
+                      const hex = e.target.value.toUpperCase();
+                      setLastColor(hex);
+                      onApplyInlineColor('color', hex);
+                    }}
+                    className="w-6 h-6 rounded border border-slate-200 dark:border-slate-700 cursor-pointer bg-transparent p-0"
+                  />
+                  <span>Tự chọn mã màu bất kỳ</span>
+                </label>
+                <span className="text-[10px] font-mono text-slate-400 tabular-nums">{lastColor}</span>
+              </div>
+            </div>
+          )}
+
+          {tab === 'gradient' && (
+            <div className="space-y-2">
+              <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                Chữ chuyển sắc nổi bật cho tiêu đề &amp; điểm nhấn
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {VINABOOK_TEXT_GRADIENTS.map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onApplyInlineColor('gradient', g.id);
+                      setOpen(false);
+                    }}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 hover:border-blue-400 transition-colors text-left"
+                  >
+                    <span className={`w-3.5 h-3.5 rounded-full shrink-0 ${g.previewBg}`} />
+                    <span className={`text-xs truncate ${g.cls}`}>{g.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'highlight' && (
+            <div className="space-y-2">
+              <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                Bút dạ quang tô nền nhiều màu (dễ đọc trên mọi màn hình)
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {VINABOOK_HIGHLIGHT_COLORS.map((h) => (
+                  <button
+                    key={h.hex}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onApplyInlineColor('highlight', h.hex);
+                      setOpen(false);
+                    }}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-blue-400 transition-colors text-left"
+                  >
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[11px] font-bold text-slate-900 shrink-0"
+                      style={{ backgroundColor: h.hex }}
+                    >
+                      Aa
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">
+                      {h.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Whole-Post Default Text Color */}
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+            <div className="flex items-center justify-between text-[10.5px]">
+              <span className="inline-flex items-center gap-1 font-bold text-slate-700 dark:text-slate-200">
+                <Type className="w-3 h-3 text-blue-600" />
+                <span>Màu chữ mặc định cả bài</span>
+              </span>
+              {isValidHexColor(postTextColor) && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onChangePostTextColor('')}
+                  className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                >
+                  Về mặc định
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChangePostTextColor('')}
+                title="Màu mặc định theo giao diện Sáng/Tối"
+                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors ${
+                  !isValidHexColor(postTextColor)
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                }`}
+              >
+                Tự động
+              </button>
+              {['#1E3A8A', '#DC2626', '#059669', '#7C3AED', '#B45309', '#BE123C', '#0F766E', '#475569'].map(
+                (hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onChangePostTextColor(hex)}
+                    style={{ backgroundColor: hex }}
+                    title={`Đổi màu cả bài: ${hex}`}
+                    className={`w-5 h-5 rounded-full border border-black/10 transition-transform hover:scale-110 ${
+                      postTextColor.toUpperCase() === hex ? 'ring-2 ring-blue-500 ring-offset-1 scale-110' : ''
+                    }`}
+                  />
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
