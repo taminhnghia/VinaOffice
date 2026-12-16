@@ -1,0 +1,53 @@
+name: Build Desktop Installers (Windows .exe & macOS .dmg)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+          - os: macos-latest
+            platform: mac
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Generate fresh .ico and lightweight installers
+        run: |
+          npm install --no-audit --no-fund jszip
+          node scripts/generate-installers.mjs
+
+      - name: Install desktop wrapper dependencies
+        working-directory: desktop-wrapper
+        run: npm install --no-audit --no-fund
+
+      - name: Build & publish native installer to GitHub Releases
+        working-directory: desktop-wrapper
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ matrix.platform }}" = "win" ]; then
+            npx electron-builder --win nsis --publish always
+          else
+            npx electron-builder --mac dmg --publish always
+          fi
+        shell: bash

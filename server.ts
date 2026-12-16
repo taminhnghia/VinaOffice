@@ -3699,6 +3699,98 @@ Hãy đọc chính xác toàn bộ nội dung trong ảnh và trả về JSON th
     }
   });
 
+  // Apple iOS / iPadOS Configuration Profile (.mobileconfig) with native MIME type
+  app.get('/api/installers/ios.mobileconfig', (req, res) => {
+    try {
+      const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+      let targetUrl = 'https://www.vinaoffice.asia';
+      if (rawUrl) {
+        try {
+          const parsed = new URL(rawUrl);
+          if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && parsed.hostname === 'localhost')) {
+            targetUrl = parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname);
+          }
+        } catch {
+          // keep default production URL
+        }
+      }
+
+      const iconPath = path.resolve(__dirname, 'public', 'apple-touch-icon.png');
+      const iconB64 = fs.existsSync(iconPath) ? fs.readFileSync(iconPath).toString('base64') : '';
+      const formattedIcon = iconB64.replace(/(.{76})/g, '$1\n        ');
+      const safeXmlUrl = targetUrl
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>FullScreen</key>
+      <true/>
+      <key>Icon</key>
+      <data>
+        ${formattedIcon}
+      </data>
+      <key>IgnoreManifestScope</key>
+      <false/>
+      <key>IsRemovable</key>
+      <true/>
+      <key>Label</key>
+      <string>VinaOffice AI</string>
+      <key>PayloadDescription</key>
+      <string>Biểu tượng và lối tắt toàn màn hình VinaOffice AI — tự động cập nhật từ web không cần cài lại.</string>
+      <key>PayloadDisplayName</key>
+      <string>VinaOffice AI Web Clip</string>
+      <key>PayloadIdentifier</key>
+      <string>asia.vinaoffice.webclip.main</string>
+      <key>PayloadType</key>
+      <string>com.apple.webClip.managed</string>
+      <key>PayloadUUID</key>
+      <string>8F3B5D9E-4C12-4A81-9E72-5C31A094B102</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+      <key>Precomposed</key>
+      <true/>
+      <key>URL</key>
+      <string>${safeXmlUrl}</string>
+    </dict>
+  </array>
+  <key>PayloadDescription</key>
+  <string>Cài đặt biểu tượng ứng dụng VinaOffice AI lên Màn hình chính iPhone / iPad (tự cập nhật tự động theo GitHub &amp; Web).</string>
+  <key>PayloadDisplayName</key>
+  <string>VinaOffice AI (iOS / iPadOS)</string>
+  <key>PayloadIdentifier</key>
+  <string>asia.vinaoffice.profile.ios</string>
+  <key>PayloadOrganization</key>
+  <string>VinaOffice AI (vinaoffice.asia)</string>
+  <key>PayloadRemovalDisallowed</key>
+  <false/>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>2A94F1C0-7B68-4E33-B219-6E0C4D11F801</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>
+`;
+
+      res.setHeader('Content-Type', 'application/x-apple-aspen-config; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="VinaOffice-AI-iOS.mobileconfig"');
+      res.setHeader('Cache-Control', 'no-cache');
+      return res.status(200).send(xml);
+    } catch {
+      return res.status(500).json({ error: 'Không thể tạo hồ sơ cài đặt iOS.' });
+    }
+  });
+
   // Ensure /api/* routes always return JSON (never fall through to Vite HTML <!doctype>)
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint không tồn tại hoặc máy chủ đang khởi động lại.' });
