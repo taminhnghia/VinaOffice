@@ -1,10 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Download,
   Globe,
+  ImagePlus,
   Lock,
   Smile,
   ThumbsUp,
+  Trash2,
   Users,
   X,
   ZoomIn,
@@ -13,12 +18,22 @@ import {
 import type { SocialReactionItem, SocialReactionType } from '../types';
 
 /* ============================================================================
- * 1. Rich Post Metadata Codec (Audience, Status Card BG, Font, Align)
+ * 1. Rich Post Metadata Codec (Audience, Status Card BG, Font, Align, Inline Images)
  * ========================================================================== */
 
 export type VinaBookAudience = 'public' | 'friends' | 'private';
 export type VinaBookFont = 'sans' | 'serif' | 'mono';
 export type VinaBookAlign = 'left' | 'center';
+export type VinaBookInlineImageAlign = 'left' | 'center' | 'right';
+export type VinaBookInlineImageSize = 'sm' | 'md' | 'full';
+
+export interface VinaBookInlineImage {
+  id: string;
+  src: string;
+  caption?: string;
+  align?: VinaBookInlineImageAlign;
+  size?: VinaBookInlineImageSize;
+}
 
 export interface VinaBookTaggedPerson {
   uid: string;
@@ -38,6 +53,7 @@ export interface VinaBookRichMeta {
   ctaWhatsApp?: string;
   ctaCall?: boolean;
   ctaCallPhone?: string;
+  inlineImages?: Record<string, VinaBookInlineImage>;
 }
 
 export const DEFAULT_VINABOOK_META: VinaBookRichMeta = {
@@ -46,6 +62,121 @@ export const DEFAULT_VINABOOK_META: VinaBookRichMeta = {
   font: 'sans',
   align: 'left',
 };
+
+export const VINABOOK_MAX_ENCODED_CHARS = 440_000;
+export const INLINE_IMAGE_LINE_RE = /^\[\[img:([a-zA-Z0-9_\-]+)(?:\|([^\]]*))?\]\]$/;
+const INLINE_IMAGE_ANY_RE = /\[\[img:([a-zA-Z0-9_\-]+)(?:\|[^\]]*)?\]\]/g;
+
+export function extractReferencedInlineImageIds(body: string): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  const text = String(body || '');
+  let m: RegExpExecArray | null;
+  const re = new RegExp(INLINE_IMAGE_ANY_RE.source, 'g');
+  while ((m = re.exec(text)) !== null) {
+    const id = m[1];
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+export function stripInlineImageTokens(body: string): string {
+  return String(body || '')
+    .replace(INLINE_IMAGE_ANY_RE, '[Hình ảnh]')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function insertInlineImageToken(
+  value: string,
+  selectionStart: number,
+  selectionEnd: number,
+  imageId: string
+): { nextValue: string; caretPos: number } {
+  const start = Math.max(0, Math.min(selectionStart, value.length));
+  const end = Math.max(start, Math.min(selectionEnd, value.length));
+  const before = value.slice(0, start);
+  const after = value.slice(end);
+  const lead = before.length === 0 ? '' : before.endsWith('\n') ? '' : '\n';
+  const trail = after.length === 0 ? '\n' : after.startsWith('\n') ? '' : '\n';
+  const token = `${lead}[[img:${imageId}]]${trail}`;
+  const nextValue = before + token + after;
+  return {
+    nextValue,
+    caretPos: before.length + token.length,
+  };
+}
+
+export function removeInlineImageToken(value: string, imageId: string): string {
+  const safeId = imageId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const lineRe = new RegExp(`(^|\\n)\\[\\[img:${safeId}(?:\\|[^\\]]*)?\\]\\](?=\\n|$)`, 'g');
+  return value
+    .replace(lineRe, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/^\n+/, '');
+}
+
+export async function compressInlineArticleImage(file: File, maxBytes = 68_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Định dạng ảnh không hợp lệ.'));
+      img.onload = () => {
+        const tryEncode = (maxDim: number, startQ: number): string => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            const r = Math.min(maxDim / w, maxDim / h);
+            w = Math.max(1, Math.round(w * r));
+            h = Math.max(1, Math.round(h * r));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return String(reader.result || '').slice(0, maxBytes);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          let q = startQ;
+          let out = canvas.toDataURL('image/jpeg', q);
+          while (out.length > maxBytes && q > 0.34) {
+            q = Number((q - 0.08).toFixed(2));
+            out = canvas.toDataURL('image/jpeg', q);
+          }
+          return out;
+        };
+
+        let dataUrl = tryEncode(960, 0.78);
+        if (dataUrl.length > maxBytes) {
+          dataUrl = tryEncode(720, 0.68);
+        }
+        if (dataUrl.length > maxBytes) {
+          dataUrl = tryEncode(540, 0.56);
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function isSafeInlineImageSrc(src: unknown): src is string {
+  if (typeof src !== 'string') return false;
+  const trimmed = src.trim();
+  return (
+    trimmed.startsWith('data:image/') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/')
+  );
+}
 
 export interface StatusCardBgOption {
   id: string;
@@ -156,6 +287,24 @@ export function encodeVinaBookContent(meta: VinaBookRichMeta, body: string): str
   if (meta.ctaCall) extObj.ctaCall = true;
   if (meta.ctaCallPhone) extObj.ctaCallPhone = meta.ctaCallPhone;
 
+  if (meta.inlineImages && Object.keys(meta.inlineImages).length > 0) {
+    const referencedIds = new Set(extractReferencedInlineImageIds(cleanBody));
+    const pruned: Record<string, VinaBookInlineImage> = {};
+    for (const [id, item] of Object.entries(meta.inlineImages)) {
+      if (!referencedIds.has(id) || !item || !isSafeInlineImageSrc(item.src)) continue;
+      pruned[id] = {
+        id,
+        src: item.src,
+        ...(item.caption?.trim() ? { caption: item.caption.trim().slice(0, 220) } : {}),
+        ...(item.align && item.align !== 'center' ? { align: item.align } : {}),
+        ...(item.size && item.size !== 'full' ? { size: item.size } : {}),
+      };
+    }
+    if (Object.keys(pruned).length > 0) {
+      extObj.inlineImages = pruned;
+    }
+  }
+
   const hasExt = Object.keys(extObj).length > 0;
   const isDefaultBase =
     meta.audience === 'public' &&
@@ -213,6 +362,28 @@ export function parseVinaBookContent(raw: string): { meta: VinaBookRichMeta; bod
       if (typeof parsed.ctaWhatsApp === 'string') meta.ctaWhatsApp = parsed.ctaWhatsApp;
       if (parsed.ctaCall) meta.ctaCall = true;
       if (typeof parsed.ctaCallPhone === 'string') meta.ctaCallPhone = parsed.ctaCallPhone;
+      if (parsed.inlineImages && typeof parsed.inlineImages === 'object') {
+        const cleanImages: Record<string, VinaBookInlineImage> = {};
+        for (const [id, rawImg] of Object.entries(parsed.inlineImages)) {
+          if (!rawImg || typeof rawImg !== 'object' || !isSafeInlineImageSrc(rawImg.src)) continue;
+          cleanImages[id] = {
+            id,
+            src: rawImg.src,
+            caption: typeof rawImg.caption === 'string' ? rawImg.caption : undefined,
+            align:
+              rawImg.align === 'left' || rawImg.align === 'center' || rawImg.align === 'right'
+                ? rawImg.align
+                : 'center',
+            size:
+              rawImg.size === 'sm' || rawImg.size === 'md' || rawImg.size === 'full'
+                ? rawImg.size
+                : 'full',
+          };
+        }
+        if (Object.keys(cleanImages).length > 0) {
+          meta.inlineImages = cleanImages;
+        }
+      }
     } catch {
       // ignore malformed ext
     }
@@ -253,7 +424,7 @@ export function parseCommentReply(raw: string): {
  * ========================================================================== */
 
 export function hasRichMarkdownTokens(text: string): boolean {
-  return /(\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|^##\s+|^-\s+|^>\s+)/m.test(
+  return /(\*\*[^*\n]+\*\*|__[^_\n]+__|==[^=\n]+==|`[^`\n]+`|\*[^*\n]+\*|\[\[img:[a-zA-Z0-9_\-]+(?:\|[^\]]*)?\]\]|^##\s+|^-\s+|^>\s+)/m.test(
     text || ''
   );
 }
@@ -463,14 +634,85 @@ function renderInlineRichTokens(
   return parts;
 }
 
+function renderInlineArticleFigure(
+  img: VinaBookInlineImage,
+  captionOverride: string | undefined,
+  compact: boolean,
+  isOnDarkBg: boolean,
+  onOpenImage?: (src: string, caption?: string) => void
+) {
+  const caption = (captionOverride ?? img.caption ?? '').trim();
+  const sizeClass =
+    compact
+      ? 'max-w-[240px]'
+      : img.size === 'sm'
+      ? 'max-w-[260px]'
+      : img.size === 'md'
+      ? 'max-w-[440px]'
+      : 'w-full';
+  const alignClass =
+    img.align === 'left'
+      ? 'mr-auto text-left'
+      : img.align === 'right'
+      ? 'ml-auto text-right'
+      : 'mx-auto text-center';
+
+  const imageEl = (
+    <img
+      src={img.src}
+      alt={caption || 'Hình minh họa trong bài viết'}
+      loading="lazy"
+      className={`block w-full ${
+        compact ? 'max-h-44' : 'max-h-[520px]'
+      } object-contain rounded-xl border ${
+        isOnDarkBg
+          ? 'border-white/25 bg-black/20'
+          : 'border-slate-200/90 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-950/60'
+      }`}
+    />
+  );
+
+  return (
+    <figure className={`my-2 ${sizeClass} ${alignClass}`}>
+      {onOpenImage ? (
+        <button
+          type="button"
+          onClick={() => onOpenImage(img.src, caption || undefined)}
+          className="group relative block w-full rounded-xl overflow-hidden focus:outline-none focus:ring-2 focus:ring-blue-500"
+          title="Nhấn để phóng to hình ảnh"
+        >
+          {imageEl}
+          <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute bottom-2 right-2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900/75 text-white text-[10px] font-semibold">
+            <ZoomIn className="w-3 h-3" />
+            <span>Phóng to</span>
+          </span>
+        </button>
+      ) : (
+        <div className="rounded-xl overflow-hidden">{imageEl}</div>
+      )}
+      {caption && (
+        <figcaption
+          className={`mt-1 text-[11.5px] italic leading-snug ${
+            isOnDarkBg ? 'text-white/85' : 'text-slate-500 dark:text-slate-400'
+          }`}
+        >
+          {caption}
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
 export const VinaBookRichText: React.FC<{
   body: string;
   meta: VinaBookRichMeta;
   compact?: boolean;
-}> = ({ body, meta, compact = false }) => {
+  onOpenImage?: (src: string, caption?: string) => void;
+}> = ({ body, meta, compact = false, onOpenImage }) => {
   const [expanded, setExpanded] = useState(false);
   const bgOption = STATUS_CARD_BACKGROUNDS.find((b) => b.id === meta.bg) || STATUS_CARD_BACKGROUNDS[0];
-  const isCardBg = bgOption.id !== 'none';
+  const hasInlineImages = Boolean(meta.inlineImages && Object.keys(meta.inlineImages).length > 0);
+  const isCardBg = bgOption.id !== 'none' && !hasInlineImages;
   const fontClass =
     meta.font === 'serif' ? 'font-serif' : meta.font === 'mono' ? 'font-mono' : 'font-sans';
   const alignClass = meta.align === 'center' || isCardBg ? 'text-center' : 'text-left';
@@ -489,13 +731,20 @@ export const VinaBookRichText: React.FC<{
     }
   }
 
-  const isLongPost = !compact && (body.length > 1500 || lines.length > 18);
+  const plainCharCount = useMemo(() => stripInlineImageTokens(body).length, [body]);
+  const isLongPost = !compact && (plainCharCount > 1500 || lines.length > 22);
   const displayLines = useMemo(() => {
     if (!isLongPost || expanded) return lines;
     const out: string[] = [];
     let charBudget = 1200;
     for (const ln of lines) {
-      if (out.length >= 14 || charBudget <= 0) break;
+      if (out.length >= 16 || charBudget <= 0) break;
+      const isImgLine = INLINE_IMAGE_LINE_RE.test(ln.trim());
+      if (isImgLine) {
+        out.push(ln);
+        charBudget -= 90;
+        continue;
+      }
       if (ln.length > charBudget && out.length > 0) {
         out.push(`${ln.slice(0, Math.max(80, charBudget)).trimEnd()}…`);
         break;
@@ -544,28 +793,41 @@ export const VinaBookRichText: React.FC<{
           // Compact single paragraph break (6px) — strictly avoids double-line empty gap
           return <div key={idx} className="h-1.5" aria-hidden="true" />;
         }
-        const trimmed = ln.trimStart();
-        if (trimmed.startsWith('## ')) {
+        const trimmed = ln.trim();
+        const imgMatch = trimmed.match(INLINE_IMAGE_LINE_RE);
+        if (imgMatch) {
+          const imgId = imgMatch[1];
+          const captionOverride = imgMatch[2];
+          const imgObj = meta.inlineImages?.[imgId];
+          if (!imgObj) return null;
+          return (
+            <React.Fragment key={idx}>
+              {renderInlineArticleFigure(imgObj, captionOverride, compact, false, onOpenImage)}
+            </React.Fragment>
+          );
+        }
+        const trimStart = ln.trimStart();
+        if (trimStart.startsWith('## ')) {
           return (
             <div
               key={idx}
               className="text-[15px] font-extrabold leading-[1.32] text-slate-900 dark:text-white pt-0.5"
             >
-              {renderInlineRichTokens(trimmed.slice(3), false)}
+              {renderInlineRichTokens(trimStart.slice(3), false)}
             </div>
           );
         }
-        if (trimmed.startsWith('> ')) {
+        if (trimStart.startsWith('> ')) {
           return (
             <div
               key={idx}
               className="border-l-2 border-blue-500 pl-2.5 py-0.5 my-0.5 italic text-slate-600 dark:text-slate-300 bg-slate-50/80 dark:bg-slate-800/40 rounded-r leading-[1.4]"
             >
-              {renderInlineRichTokens(trimmed.slice(2), false)}
+              {renderInlineRichTokens(trimStart.slice(2), false)}
             </div>
           );
         }
-        if (/^[-•]\s+/.test(trimmed)) {
+        if (/^[-•]\s+/.test(trimStart)) {
           return (
             <div
               key={idx}
@@ -574,7 +836,7 @@ export const VinaBookRichText: React.FC<{
               }`}
             >
               <span className="text-blue-600 dark:text-blue-400 font-bold select-none">•</span>
-              <span>{renderInlineRichTokens(trimmed.replace(/^[-•]\s+/, ''), false)}</span>
+              <span>{renderInlineRichTokens(trimStart.replace(/^[-•]\s+/, ''), false)}</span>
             </div>
           );
         }
@@ -592,8 +854,208 @@ export const VinaBookRichText: React.FC<{
         >
           {expanded
             ? 'Thu gọn bài viết'
-            : `Xem thêm toàn bộ (${body.length.toLocaleString('vi-VN')} ký tự)…`}
+            : `Xem thêm toàn bộ (${plainCharCount.toLocaleString('vi-VN')} ký tự)…`}
         </button>
+      )}
+    </div>
+  );
+};
+
+/* ============================================================================
+ * 3b. Inline Article Images Inspector Panel (Used in Composer & 24h Edit Flow)
+ * ========================================================================== */
+
+export const VinaBookInlineImagesPanel: React.FC<{
+  body: string;
+  images: Record<string, VinaBookInlineImage>;
+  onChangeImage: (id: string, patch: Partial<VinaBookInlineImage>) => void;
+  onReinsertToken: (id: string) => void;
+  onRemoveImage: (id: string) => void;
+  onRequestInsertMore: () => void;
+  busy?: boolean;
+}> = ({
+  body,
+  images,
+  onChangeImage,
+  onReinsertToken,
+  onRemoveImage,
+  onRequestInsertMore,
+  busy = false,
+}) => {
+  const entries = Object.values(images);
+  if (entries.length === 0) return null;
+
+  const referencedSet = new Set(extractReferencedInlineImageIds(body));
+  const estimatedBytes = entries.reduce((sum, img) => {
+    if (!referencedSet.has(img.id)) return sum;
+    return sum + img.src.length + (img.caption?.length || 0) + 120;
+  }, body.length);
+  const usedKb = Math.max(1, Math.round((estimatedBytes * 1.35) / 1024));
+  const maxKb = Math.floor(VINABOOK_MAX_ENCODED_CHARS / 1024);
+  const nearLimit = usedKb > maxKb * 0.85;
+  const overLimit = usedKb > maxKb;
+
+  return (
+    <div className="rounded-xl border border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/35 dark:bg-emerald-950/20 p-2.5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+          <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+          <span>Ảnh chèn trong nội dung ({entries.length})</span>
+          <span
+            className={`text-[10px] font-semibold tabular-nums ${
+              overLimit
+                ? 'text-rose-600 dark:text-rose-400'
+                : nearLimit
+                ? 'text-amber-600 dark:text-amber-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+            title="Dung lượng bài viết ước tính (tối đa ~429 KB)"
+          >
+            · {usedKb}/{maxKb} KB
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={busy || overLimit}
+          onClick={onRequestInsertMore}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-bold transition-colors whitespace-nowrap"
+        >
+          <ImagePlus className="w-3 h-3" />
+          <span>{busy ? 'Đang nén ảnh...' : 'Chèn thêm ảnh'}</span>
+        </button>
+      </div>
+
+      <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+        {entries.map((img, idx) => {
+          const isPlaced = referencedSet.has(img.id);
+          const currentSize = img.size || 'full';
+          const currentAlign = img.align || 'center';
+          return (
+            <div
+              key={img.id}
+              className="flex flex-col sm:flex-row sm:items-center gap-2 p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="relative shrink-0">
+                  <img
+                    src={img.src}
+                    alt={img.caption || `Ảnh ${idx + 1}`}
+                    className="w-11 h-11 rounded-md object-cover border border-slate-200 dark:border-slate-700 bg-slate-100"
+                  />
+                  <span className="absolute -top-1.5 -left-1.5 px-1 py-0.2 rounded bg-slate-900/85 text-white text-[9px] font-bold">
+                    #{idx + 1}
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <code className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 rounded">
+                      [[img:{img.id}]]
+                    </code>
+                    {!isPlaced && (
+                      <button
+                        type="button"
+                        onClick={() => onReinsertToken(img.id)}
+                        className="text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:underline"
+                        title="Bạn đã xóa thẻ vị trí ảnh khỏi văn bản — nhấn để chèn lại vào vị trí con trỏ"
+                      >
+                        Chưa đặt trong chữ · Chèn lại
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={img.caption || ''}
+                    onChange={(e) => onChangeImage(img.id, { caption: e.target.value })}
+                    placeholder="Chú thích dưới ảnh (tùy chọn)..."
+                    className="w-full px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-[11px] text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between sm:justify-end gap-1.5 shrink-0">
+                {/* Size control */}
+                <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-800">
+                  {(
+                    [
+                      { id: 'sm', label: 'Nhỏ' },
+                      { id: 'md', label: 'Vừa' },
+                      { id: 'full', label: 'Rộng' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onChangeImage(img.id, { size: opt.id })}
+                      className={`px-1.5 py-1 text-[10px] font-semibold transition-colors ${
+                        currentSize === opt.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                      }`}
+                      title={`Cỡ ảnh: ${opt.label}`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Alignment control */}
+                <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => onChangeImage(img.id, { align: 'left' })}
+                    className={`p-1 transition-colors ${
+                      currentAlign === 'left'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                    }`}
+                    title="Căn trái"
+                  >
+                    <AlignLeft className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeImage(img.id, { align: 'center' })}
+                    className={`p-1 transition-colors ${
+                      currentAlign === 'center'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                    }`}
+                    title="Căn giữa"
+                  >
+                    <AlignCenter className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeImage(img.id, { align: 'right' })}
+                    className={`p-1 transition-colors ${
+                      currentAlign === 'right'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                    }`}
+                    title="Căn phải"
+                  >
+                    <AlignRight className="w-3 h-3" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onRemoveImage(img.id)}
+                  className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                  title="Xóa ảnh này khỏi bài viết"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {overLimit && (
+        <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+          Dung lượng ảnh trong bài vượt mức lưu trực tuyến ({usedKb}/{maxKb} KB). Hãy xóa bớt 1–2 ảnh để đăng bài mượt mà nhé.
+        </div>
       )}
     </div>
   );

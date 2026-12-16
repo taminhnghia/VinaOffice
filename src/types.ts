@@ -442,17 +442,55 @@ export interface ExcelPayload {
   };
 }
 
-export type SlideElementType = 'text' | 'heading' | 'bullets' | 'shape' | 'kpi' | 'image' | 'table' | 'chart' | 'embed';
+export type SlideElementType =
+  | 'text'
+  | 'heading'
+  | 'bullets'
+  | 'shape'
+  | 'kpi'
+  | 'image'
+  | 'table'
+  | 'chart'
+  | 'embed'
+  | 'progress';
 
 export type SlideAnimationEffect =
   | 'none'
   | 'fade'
   | 'fly_up'
+  | 'fly_down'
   | 'fly_left'
   | 'fly_right'
   | 'zoom'
   | 'pop'
-  | 'blur_reveal';
+  | 'blur_reveal'
+  | 'bounce_in'
+  | 'flip_in'
+  | 'rotate_in'
+  | 'wipe_reveal'
+  | 'elastic_scale'
+  | 'rise_tilt'
+  | 'drop_stamp';
+
+export type SlideEmphasisEffect = 'none' | 'pulse' | 'float' | 'glow' | 'shimmer' | 'wiggle';
+
+export type SlideShapeKind =
+  | 'rect'
+  | 'rounded'
+  | 'circle'
+  | 'pill'
+  | 'diamond'
+  | 'triangle'
+  | 'arrow_right'
+  | 'chevron'
+  | 'star'
+  | 'hexagon'
+  | 'callout'
+  | 'divider';
+
+export type SlideImageFilter = 'none' | 'grayscale' | 'warm' | 'vivid' | 'cinematic' | 'circle_frame';
+
+export type SlideBgPattern = 'none' | 'dots' | 'grid' | 'diagonal' | 'spotlight' | 'mesh';
 
 export interface SlideLinkedChartData {
   sourceDocId: string;
@@ -482,19 +520,29 @@ export interface SlideElement {
   bold?: boolean;
   italic?: boolean;
   shadow?: boolean;
+  glass?: boolean;
+  rotation?: number; // degrees -180..180
   align?: 'left' | 'center' | 'right';
   color?: string;
   bg?: string;
+  bgGradient?: string;
+  borderColor?: string;
+  borderWidth?: number;
   borderRadius?: number;
   opacity?: number;
-  shapeKind?: 'rect' | 'rounded' | 'circle';
+  shapeKind?: SlideShapeKind;
   imageUrl?: string;
+  imageFilter?: SlideImageFilter;
+  progressValue?: number; // 0..100 for progress bar element
   tableData?: string[][];
   linkedChart?: SlideLinkedChartData;
   embedUrl?: string;
   animation?: {
     effect: SlideAnimationEffect;
     order: number;
+    durationMs?: number;
+    delayMs?: number;
+    emphasis?: SlideEmphasisEffect;
   };
 }
 
@@ -505,7 +553,12 @@ export type SlideThemeId =
   | 'midnight'
   | 'terracotta'
   | 'royal'
-  | 'obsidian';
+  | 'obsidian'
+  | 'aurora'
+  | 'swiss'
+  | 'botanical'
+  | 'cyber_slate';
+
 export type SlideTransition =
   | 'fade'
   | 'slide'
@@ -514,6 +567,14 @@ export type SlideTransition =
   | 'morph'
   | 'cube'
   | 'blur_in'
+  | 'flip_x'
+  | 'flip_y'
+  | 'curtain'
+  | 'iris'
+  | 'wipe_right'
+  | 'swirl'
+  | 'drop'
+  | 'shutter'
   | 'none';
 
 export interface SlideMasterConfig {
@@ -540,6 +601,8 @@ export interface SlideItem {
   layout: 'title' | 'bullets' | 'two-column' | 'kpi' | 'quote' | 'blank';
   bgOverride?: string;
   bgGradient?: string;
+  bgPattern?: SlideBgPattern;
+  transitionOverride?: SlideTransition;
   speakerNotes: string;
   elements: SlideElement[];
   skipped?: boolean;
@@ -549,6 +612,8 @@ export interface SlideItem {
 export interface PptPayload {
   theme: SlideThemeId;
   transition: SlideTransition;
+  transitionDurationMs?: number;
+  autoAdvanceSec?: number;
   slides: SlideItem[];
   activeSlideIndex: number;
   master?: SlideMasterConfig;

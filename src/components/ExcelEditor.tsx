@@ -5059,6 +5059,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           >
             <table
               ref={tableRef}
+              data-no-autotranslate="true"
               style={gridZoom !== 100 ? { zoom: `${gridZoom}%` } : undefined}
               className="border-collapse table-fixed text-xs"
             >

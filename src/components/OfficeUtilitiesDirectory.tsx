@@ -47,6 +47,11 @@ import {
   X,
   Globe,
   Link2,
+  EyeOff,
+  GitCompare,
+  CreditCard,
+  Video,
+  CalendarClock,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 
@@ -102,7 +107,13 @@ export type UnifiedOfficeToolId =
   | 'client_esign_portal'
   | 'contract_crosscheck'
   | 'batch_file_lab'
-  | 'mini_wiki_publish';
+  | 'mini_wiki_publish'
+  | 'vina_redact'
+  | 'bank_reconcile'
+  | 'excel_splitter'
+  | 'brand_card'
+  | 'capture_studio'
+  | 'shift_ot';
 
 export type UtilityCategoryKey =
   | 'featured'
@@ -128,6 +139,84 @@ interface UtilityCardDef {
 }
 
 export const ALL_UTILITIES: UtilityCardDef[] = [
+  {
+    id: 'vina_redact',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ',
+    icon: EyeOff,
+    iconStyle: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
+    titleVi: 'VinaRedact Pro · Che mờ & Ẩn thông tin mật Ảnh/PDF',
+    titleEn: 'VinaRedact Pro · Local Image & PDF Redaction',
+    descVi: 'Che mờ (Blur/Ô vuông/Bôi đen) CCCD, STK, bảng lương trực tiếp tại trình duyệt + đóng chữ chéo chống lạm dụng, xuất PNG/PDF phẳng an toàn.',
+    descEn: 'Blur, pixelate, or blackout sensitive IDs & bank accounts locally in browser with anti-misuse watermark.',
+    keywords: 'che mo an thong tin mat cccd stk bang luong redact blur pixelate pdf anh bao mat',
+  },
+  {
+    id: 'bank_reconcile',
+    category: 'finance',
+    featured: true,
+    pricing: '0đ',
+    icon: GitCompare,
+    iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400',
+    titleVi: 'Đối soát Sao kê Ngân hàng & Công nợ Tự động',
+    titleEn: 'Auto Bank Statement & Invoice Reconciler',
+    descVi: 'Tải 2 file Excel/CSV sao kê ngân hàng & bảng hóa đơn, tự khớp theo mã đơn/số tiền, lọc chênh lệch & chưa thanh toán rồi xuất thẳng VinaSheet.',
+    descEn: 'Match bank statement and invoice spreadsheets automatically, flag gaps & export directly to VinaSheet.',
+    keywords: 'doi soat sao ke ngan hang cong no hoa don ke toan vcb tcb mb chuyen khoan reconcile',
+  },
+  {
+    id: 'excel_splitter',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ',
+    icon: FolderArchive,
+    iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400',
+    titleVi: 'Tách File Excel Hàng loạt theo Nhóm & Nén ZIP',
+    titleEn: 'Batch Excel Splitter by Column & ZIP',
+    descVi: 'Tách 1 file Excel tổng (bảng lương, doanh số chi nhánh) theo cột Phòng ban/Chi nhánh thành hàng loạt file .xlsx riêng và đóng gói 1 file .ZIP.',
+    descEn: 'Split a master Excel sheet by department or branch into separate .xlsx files packed in one ZIP.',
+    keywords: 'tach file excel hang loat chia nhom phong ban chi nhanh bang luong zip xlsx splitter',
+  },
+  {
+    id: 'brand_card',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: CreditCard,
+    iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+    titleVi: 'Studio Chữ ký Email HTML & Danh thiếp QR vCard',
+    titleEn: 'HTML Email Signature & QR vCard Studio',
+    descVi: 'Tạo chữ ký Email chuẩn thương hiệu dán thẳng vào Gmail/Outlook giữ nguyên bố cục + tạo mã QR Danh thiếp (.VCF) quét lưu danh bạ ngay.',
+    descEn: 'Build Gmail/Outlook HTML signatures and scannable vCard QR codes with instant .VCF download.',
+    keywords: 'chu ky email html gmail outlook danh thiep so vcard qr vcf thuong hieu namecard',
+  },
+  {
+    id: 'capture_studio',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: Video,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'Quay Màn hình / Ghi âm Cuộc họp + Mốc thời gian',
+    titleEn: 'Screen & Voice Recorder with Timeline Markers',
+    descVi: 'Ghi âm họp hoặc quay màn hình hướng dẫn trực tiếp trên trình duyệt, gắn mốc giờ quan trọng lúc đang ghi và xuất biên bản sang VinaDoc.',
+    descEn: 'Record voice or screen with live clickable timestamp markers and export minutes to VinaDoc.',
+    keywords: 'quay man hinh ghi am cuoc hop moc thoi gian video audio bien ban huong dan capture',
+  },
+  {
+    id: 'shift_ot',
+    category: 'finance',
+    featured: true,
+    pricing: '0đ',
+    icon: CalendarClock,
+    iconStyle: 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400',
+    titleVi: 'Xếp Ca, Tính Tăng ca OT (150/200/300%) & Phép năm',
+    titleEn: 'Vietnam Labor Code Shift, OT & Leave Calculator',
+    descVi: 'Tính công thực tế, tăng ca ngày thường 150%, cuối tuần 200%, Lễ/Tết 300%, phụ cấp ca đêm +30% và quỹ phép năm → xuất VinaSheet có sẵn công thức.',
+    descEn: 'Compute VN Labor Code OT (150/200/300%), night shift +30% & leave balances, export to VinaSheet.',
+    keywords: 'xep ca tinh tang ca ot 150 200 300 ca dem phep nam bang cong luong nhan su hr',
+  },
   {
     id: 'vina_invoice',
     category: 'finance',
@@ -993,7 +1082,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
                               : 'text-indigo-600 dark:text-indigo-400'
                           }`}
                         >
-                          {tool.pricing}
+                          {isVi ? tool.pricing : tool.pricing === '0đ' ? 'Free' : tool.pricing === '0đ+AI' ? 'Free+AI' : tool.pricing}
                         </span>
                         {onTogglePinTool && (
                           <button
@@ -1007,7 +1096,15 @@ export const OfficeUtilitiesDirectory: React.FC<{
                                 ? 'text-amber-500 bg-amber-50 dark:bg-amber-950/40'
                                 : 'text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800'
                             }`}
-                            title={isPinned ? 'Bỏ ghim khỏi Top 5 Hub' : 'Ghim vào Top 5 Hub'}
+                            title={
+                              isVi
+                                ? isPinned
+                                  ? 'Bỏ ghim khỏi Top 5 Hub'
+                                  : 'Ghim vào Top 5 Hub'
+                                : isPinned
+                                ? 'Unpin from Top 5 Hub'
+                                : 'Pin to Top 5 Hub'
+                            }
                           >
                             <Star className={`w-3.5 h-3.5 ${isPinned ? 'fill-current' : ''}`} />
                           </button>
@@ -1020,7 +1117,7 @@ export const OfficeUtilitiesDirectory: React.FC<{
                               onShareTool(tool.id, isVi ? tool.titleVi : tool.titleEn);
                             }}
                             className="p-1 rounded-md text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
-                            title="Sao chép đường dẫn chia sẻ tiện ích này"
+                            title={isVi ? 'Sao chép đường dẫn chia sẻ tiện ích này' : 'Copy share link for this tool'}
                           >
                             <Link2 className="w-3.5 h-3.5" />
                           </button>

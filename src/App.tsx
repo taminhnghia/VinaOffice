@@ -131,6 +131,9 @@ import {
 } from './services/officeStore';
 import { useCollabSocket } from './hooks/useCollabSocket';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { startAutoEnUiTranslator } from './utils/autoEnTranslator';
+import { NetVietProvider } from './components/NetVietProvider';
+import { NetVietTaskbarDock } from './components/NetVietTaskbarDock';
 import { WordEditor } from './components/WordEditor';
 import { ExcelEditor } from './components/ExcelEditor';
 import { PowerPointEditor } from './components/PowerPointEditor';
@@ -263,6 +266,16 @@ import {
   BatchFileLabModal,
   MiniWikiPublishModal,
 } from './components/BatchFileLabAndMiniWikiModals';
+import {
+  VinaRedactProModal,
+  VinaBankReconcileModal,
+  VinaExcelSplitterModal,
+} from './components/VinaAdvancedOpsModals';
+import {
+  VinaBrandCardModal,
+  VinaCaptureStudioModal,
+  VinaShiftOtModal,
+} from './components/VinaProductivityStudioModals';
 import { VinaFlowApprovalView } from './components/VinaFlowApprovalView';
 import { VinaHubProjectSyncView } from './components/VinaHubProjectSyncView';
 import { VinaDataIntakeView } from './components/VinaDataIntakeView';
@@ -357,6 +370,13 @@ function VinaOfficeApp() {
     return saved === 'en' ? 'en' : 'vi';
   });
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('vinaoffice_theme') === 'dark');
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    window.dispatchEvent(new CustomEvent('vinaoffice:lang', { detail: lang }));
+    if (lang !== 'en') return;
+    return startAutoEnUiTranslator();
+  }, [lang]);
 
   // Auth & RBAC State
   const [user, setUser] = useState<User | null>(null);
@@ -750,6 +770,12 @@ function VinaOfficeApp() {
   const [showContractCrossCheckModal, setShowContractCrossCheckModal] = useState(false);
   const [showBatchFileLabModal, setShowBatchFileLabModal] = useState(false);
   const [showMiniWikiModal, setShowMiniWikiModal] = useState(false);
+  const [showVinaRedactModal, setShowVinaRedactModal] = useState(false);
+  const [showBankReconcileModal, setShowBankReconcileModal] = useState(false);
+  const [showExcelSplitterModal, setShowExcelSplitterModal] = useState(false);
+  const [showBrandCardModal, setShowBrandCardModal] = useState(false);
+  const [showCaptureStudioModal, setShowCaptureStudioModal] = useState(false);
+  const [showShiftOtModal, setShowShiftOtModal] = useState(false);
   const [openTabIds, setOpenTabIds] = useState<string[]>(() =>
     loadJson<string[]>('vinaoffice_open_tabs_v1', [])
   );
@@ -2140,6 +2166,54 @@ function VinaOfficeApp() {
         onRun: () => setShowMiniWikiModal(true),
       },
       {
+        id: 'tool_vina_redact',
+        group: 'tools',
+        label: isVi ? 'VinaRedact Pro · Che mờ & Ẩn thông tin mật Ảnh/PDF (0đ)' : 'VinaRedact Pro · Local Image & PDF Redaction (0đ)',
+        keywords: 'che mo an thong tin mat cccd stk bang luong redact blur pdf',
+        subtitle: isVi ? 'Che số CCCD, STK, bảng lương 100% tại máy + chữ chéo chống lạm dụng' : 'Blur/blackout sensitive info locally + anti-misuse watermark',
+        onRun: () => setShowVinaRedactModal(true),
+      },
+      {
+        id: 'tool_bank_reconcile',
+        group: 'tools',
+        label: isVi ? 'Đối soát Sao kê Ngân hàng & Công nợ Tự động (0đ)' : 'Automated Bank & Invoice Reconciliation (0đ)',
+        keywords: 'doi soat sao ke ngan hang cong no hoa don vcb tcb mb',
+        subtitle: isVi ? 'Khớp Excel/CSV sao kê ngân hàng với hóa đơn & xuất VinaSheet' : 'Match bank statement & invoices, export to VinaSheet',
+        onRun: () => setShowBankReconcileModal(true),
+      },
+      {
+        id: 'tool_excel_splitter',
+        group: 'tools',
+        label: isVi ? 'Tách File Excel Hàng loạt theo Nhóm & Nén ZIP (0đ)' : 'Batch Excel Splitter by Group & ZIP (0đ)',
+        keywords: 'tach file excel hang loat phong ban chi nhanh bang luong zip',
+        subtitle: isVi ? 'Tách 1 file Excel tổng thành hàng chục file .xlsx đóng gói ZIP' : 'Split master Excel by column into separate .xlsx files in ZIP',
+        onRun: () => setShowExcelSplitterModal(true),
+      },
+      {
+        id: 'tool_brand_card',
+        group: 'tools',
+        label: isVi ? 'Studio Chữ ký Email HTML & Danh thiếp QR vCard (0đ)' : 'HTML Email Signature & QR vCard Studio (0đ)',
+        keywords: 'chu ky email html gmail outlook danh thiep so vcard qr vcf',
+        subtitle: isVi ? 'Copy chữ ký dán thẳng Gmail/Outlook + tải QR lưu danh bạ' : 'Copy Gmail/Outlook signature + scannable vCard QR',
+        onRun: () => setShowBrandCardModal(true),
+      },
+      {
+        id: 'tool_capture_studio',
+        group: 'tools',
+        label: isVi ? 'Quay Màn hình / Ghi âm Cuộc họp + Mốc thời gian' : 'Screen & Voice Recorder with Timestamp Markers',
+        keywords: 'quay man hinh ghi am cuoc hop moc thoi gian video audio bien ban',
+        subtitle: isVi ? 'Ghi ngay trên trình duyệt, gắn mốc giờ & xuất biên bản VinaDoc' : 'Record locally with timeline notes & export to VinaDoc',
+        onRun: () => setShowCaptureStudioModal(true),
+      },
+      {
+        id: 'tool_shift_ot',
+        group: 'tools',
+        label: isVi ? 'Xếp Ca, Tính Tăng ca OT (150/200/300%) & Phép năm (0đ)' : 'VN Shift, Overtime (150/200/300%) & Leave Calculator',
+        keywords: 'xep ca tinh tang ca ot 150 200 300 ca dem phep nam bang cong luong',
+        subtitle: isVi ? 'Tính OT chuẩn Bộ luật Lao động VN & xuất bảng công VinaSheet' : 'Calculate VN Labor Code OT & export formula sheet',
+        onRun: () => setShowShiftOtModal(true),
+      },
+      {
         id: 'tool_id_ocr',
         group: 'tools',
         label: isVi ? 'Quét CCCD gắn chip & GPKD (0đ)' : 'Free ID Card QR & Business License OCR',
@@ -2855,6 +2929,57 @@ function VinaOfficeApp() {
         />
       )}
 
+      {showVinaRedactModal && (
+        <VinaRedactProModal
+          lang={lang}
+          onClose={() => setShowVinaRedactModal(false)}
+        />
+      )}
+
+      {showBankReconcileModal && (
+        <VinaBankReconcileModal
+          lang={lang}
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'Kế toán & Đối soát')
+          }
+          onClose={() => setShowBankReconcileModal(false)}
+        />
+      )}
+
+      {showExcelSplitterModal && (
+        <VinaExcelSplitterModal
+          lang={lang}
+          onClose={() => setShowExcelSplitterModal(false)}
+        />
+      )}
+
+      {showBrandCardModal && (
+        <VinaBrandCardModal
+          lang={lang}
+          onClose={() => setShowBrandCardModal(false)}
+        />
+      )}
+
+      {showCaptureStudioModal && (
+        <VinaCaptureStudioModal
+          lang={lang}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Biên bản & Ghi chú')
+          }
+          onClose={() => setShowCaptureStudioModal(false)}
+        />
+      )}
+
+      {showShiftOtModal && (
+        <VinaShiftOtModal
+          lang={lang}
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'Nhân sự & Tiền lương')
+          }
+          onClose={() => setShowShiftOtModal(false)}
+        />
+      )}
+
       {/* Live Template Preview Modal */}
       {previewTemplate && (
         <div
@@ -3463,6 +3588,30 @@ function VinaOfficeApp() {
     }
     if (toolId === 'mini_wiki_publish') {
       setShowMiniWikiModal(true);
+      return;
+    }
+    if (toolId === 'vina_redact') {
+      setShowVinaRedactModal(true);
+      return;
+    }
+    if (toolId === 'bank_reconcile') {
+      setShowBankReconcileModal(true);
+      return;
+    }
+    if (toolId === 'excel_splitter') {
+      setShowExcelSplitterModal(true);
+      return;
+    }
+    if (toolId === 'brand_card') {
+      setShowBrandCardModal(true);
+      return;
+    }
+    if (toolId === 'capture_studio') {
+      setShowCaptureStudioModal(true);
+      return;
+    }
+    if (toolId === 'shift_ot') {
+      setShowShiftOtModal(true);
       return;
     }
     setProOfficeModal(toolId);
@@ -4594,13 +4743,21 @@ function VinaOfficeApp() {
                   : section === 'vinadrive'
                   ? 'VinaDrive Cloud'
                   : section === 'vinabook'
-                  ? 'VinaBook & VinaChat · Sao lưu Google Riêng'
+                  ? lang === 'vi'
+                    ? 'VinaBook & VinaChat · Sao lưu Google Riêng'
+                    : 'VinaBook & VinaChat · Private Google Backup'
                   : section === 'vinaflow'
-                  ? 'VinaFlow · Trình ký & SHA-256'
+                  ? lang === 'vi'
+                    ? 'VinaFlow · Trình ký & SHA-256'
+                    : 'VinaFlow · E-Approval & SHA-256'
                   : section === 'vinahub'
-                  ? 'VinaHub · Dự án & Sync sống'
+                  ? lang === 'vi'
+                    ? 'VinaHub · Dự án & Sync sống'
+                    : 'VinaHub · Projects & Live Sync'
                   : section === 'vinadata'
-                  ? 'VinaData · Quét Hóa đơn & Biên bản'
+                  ? lang === 'vi'
+                    ? 'VinaData · Quét Hóa đơn & Biên bản'
+                    : 'VinaData · Invoice & Minutes OCR'
                   : section === 'vinanext'
                   ? lang === 'vi'
                     ? 'VinaNext · 6 Công cụ AI'
@@ -4932,7 +5089,7 @@ function VinaOfficeApp() {
                 <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl max-w-full overflow-x-auto">
                   {(
                     [
-                      { id: 'all', label: `Tất cả (${WORKSPACE_TEMPLATES.length})` },
+                      { id: 'all', label: `${lang === 'vi' ? 'Tất cả' : 'All'} (${WORKSPACE_TEMPLATES.length})` },
                       { id: 'word', label: `VinaDoc (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'word').length})` },
                       { id: 'excel', label: `VinaSheet (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'excel').length})` },
                       { id: 'ppt', label: `VinaSlide (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'ppt').length})` },
@@ -5016,7 +5173,9 @@ function VinaOfficeApp() {
                                 <div className={`w-7 h-7 rounded-lg ${meta.bg} ${meta.color} flex items-center justify-center`}>
                                   <IconComp className="w-3.5 h-3.5" />
                                 </div>
-                                <span className="text-[11px] font-semibold text-slate-500">{meta.label} · Mẫu cá nhân</span>
+                                <span className="text-[11px] font-semibold text-slate-500">
+                                  {meta.label} · {lang === 'vi' ? 'Mẫu cá nhân' : 'Personal Template'}
+                                </span>
                               </div>
                               <div className="text-sm font-bold text-slate-900 dark:text-white">{ct.title}</div>
                               <p className="text-xs text-slate-500">{ct.subtitle}</p>
@@ -5162,7 +5321,7 @@ function VinaOfficeApp() {
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
                   <Share2 className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Chia sẻ</span>
+                  <span>{lang === 'vi' ? 'Chia sẻ' : 'Share'}</span>
                 </button>
                 <button
                   type="button"
@@ -5170,13 +5329,13 @@ function VinaOfficeApp() {
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300"
                 >
                   <X className="w-3.5 h-3.5" />
-                  <span>Đóng</span>
+                  <span>{lang === 'vi' ? 'Đóng' : 'Close'}</span>
                 </button>
               </div>
               <VinaFlowApprovalView
                 lang={lang}
                 allDocs={allDocs}
-                currentUserName={user?.displayName || userProfile?.displayName || 'Thành viên VinaOffice'}
+                currentUserName={user?.displayName || userProfile?.displayName || (lang === 'vi' ? 'Thành viên VinaOffice' : 'VinaOffice Member')}
                 onOpenDoc={(id) => setActiveDocId(id)}
                 onUpdateWordDocPayload={(id, wp) => handlePatchAnyDocPayload(id, wp)}
               />
@@ -5186,11 +5345,11 @@ function VinaOfficeApp() {
               <div className="max-w-7xl mx-auto px-4 pt-3 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleShareDeepLink({ section: 'vinahub' }, 'VinaHub Dự án')}
+                  onClick={() => void handleShareDeepLink({ section: 'vinahub' }, 'VinaHub')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
                   <Share2 className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Chia sẻ</span>
+                  <span>{lang === 'vi' ? 'Chia sẻ' : 'Share'}</span>
                 </button>
                 <button
                   type="button"
@@ -5198,7 +5357,7 @@ function VinaOfficeApp() {
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300"
                 >
                   <X className="w-3.5 h-3.5" />
-                  <span>Đóng</span>
+                  <span>{lang === 'vi' ? 'Đóng' : 'Close'}</span>
                 </button>
               </div>
               <VinaHubProjectSyncView
@@ -5213,11 +5372,11 @@ function VinaOfficeApp() {
               <div className="max-w-7xl mx-auto px-4 pt-3 flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleShareDeepLink({ section: 'vinadata' }, 'VinaData Quét Hóa đơn')}
+                  onClick={() => void handleShareDeepLink({ section: 'vinadata' }, 'VinaData')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200"
                 >
                   <Share2 className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Chia sẻ</span>
+                  <span>{lang === 'vi' ? 'Chia sẻ' : 'Share'}</span>
                 </button>
                 <button
                   type="button"
@@ -5225,7 +5384,7 @@ function VinaOfficeApp() {
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300"
                 >
                   <X className="w-3.5 h-3.5" />
-                  <span>Đóng</span>
+                  <span>{lang === 'vi' ? 'Đóng' : 'Close'}</span>
                 </button>
               </div>
               <VinaDataIntakeView
@@ -5473,12 +5632,18 @@ function VinaOfficeApp() {
                         <span className="truncate flex items-center gap-1.5">
                           <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
                           <span className="truncate">
-                            Chế độ:{' '}
+                            {lang === 'vi' ? 'Chế độ: ' : 'Mode: '}
                             {rolePreset === 'student'
-                              ? 'HS – SV'
+                              ? lang === 'vi'
+                                ? 'HS – SV'
+                                : 'Student'
                               : rolePreset === 'accounting'
-                              ? 'Kế toán'
-                              : 'Văn phòng'}
+                              ? lang === 'vi'
+                                ? 'Kế toán'
+                                : 'Finance'
+                              : lang === 'vi'
+                              ? 'Văn phòng'
+                              : 'Office'}
                           </span>
                         </span>
                         <ChevronDown
@@ -5504,7 +5669,9 @@ function VinaOfficeApp() {
                         >
                           <span className="truncate inline-flex items-center gap-1">
                             <Star className="w-3 h-3 fill-current shrink-0" />
-                            <span className="truncate">Top {pinnedToolIds.length} Đã ghim</span>
+                            <span className="truncate">
+                              {lang === 'vi' ? `Top ${pinnedToolIds.length} Đã ghim` : `Top ${pinnedToolIds.length} Pinned`}
+                            </span>
                           </span>
                           <ChevronDown
                             className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
@@ -5523,13 +5690,13 @@ function VinaOfficeApp() {
                     >
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                          Chế độ dùng nhanh:
+                          {lang === 'vi' ? 'Chế độ dùng nhanh:' : 'Quick Mode:'}
                         </span>
                         {(
                           [
-                            { id: 'student', label: 'Học sinh – Sinh viên (0đ)' },
-                            { id: 'office', label: 'Nhân viên Văn phòng' },
-                            { id: 'accounting', label: 'Kế toán – Doanh nghiệp' },
+                            { id: 'student', label: lang === 'vi' ? 'Học sinh – Sinh viên (0đ)' : 'Students (Free)' },
+                            { id: 'office', label: lang === 'vi' ? 'Nhân viên Văn phòng' : 'Office Staff' },
+                            { id: 'accounting', label: lang === 'vi' ? 'Kế toán – Doanh nghiệp' : 'Accounting & Finance' },
                           ] as const
                         ).map((r) => (
                           <button
@@ -5549,23 +5716,23 @@ function VinaOfficeApp() {
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {(rolePreset === 'student'
                           ? [
-                              { label: 'Tính GPA 4.0', action: () => { setConverterTab('gpa'); setSection('converters'); } },
-                              { label: 'Tạo Slide thuyết trình', action: () => handleCreateDoc('ppt') },
-                              { label: 'Luận văn & Pomodoro', action: () => handleLaunchUnifiedTool('student_study') },
-                              { label: 'Hỏi đáp VinaChat', action: () => { setVinaBookTab('chat'); setSection('vinabook'); } },
+                              { label: lang === 'vi' ? 'Tính GPA 4.0' : 'GPA 4.0 Calc', action: () => { setConverterTab('gpa'); setSection('converters'); } },
+                              { label: lang === 'vi' ? 'Tạo Slide thuyết trình' : 'Create Slide Deck', action: () => handleCreateDoc('ppt') },
+                              { label: lang === 'vi' ? 'Luận văn & Pomodoro' : 'Thesis & Pomodoro', action: () => handleLaunchUnifiedTool('student_study') },
+                              { label: lang === 'vi' ? 'Hỏi đáp VinaChat' : 'VinaChat Q&A', action: () => { setVinaBookTab('chat'); setSection('vinabook'); } },
                             ]
                           : rolePreset === 'accounting'
                           ? [
-                              { label: 'Tỷ giá VCB Realtime', action: () => { setConverterTab('vcb_fx'); setSection('converters'); } },
-                              { label: 'Hóa đơn & VietQR', action: () => handleLaunchUnifiedTool('vina_invoice') },
-                              { label: 'Bảng kê VAT', action: () => handleLaunchUnifiedTool('vat_ledger') },
-                              { label: 'Tra cứu MST VN', action: () => { setVinaProTab('tax_lookup'); setSection('vinapro'); } },
+                              { label: lang === 'vi' ? 'Tỷ giá VCB Realtime' : 'Live VCB FX Rates', action: () => { setConverterTab('vcb_fx'); setSection('converters'); } },
+                              { label: lang === 'vi' ? 'Hóa đơn & VietQR' : 'Invoice & VietQR', action: () => handleLaunchUnifiedTool('vina_invoice') },
+                              { label: lang === 'vi' ? 'Bảng kê VAT' : 'VAT Ledger', action: () => handleLaunchUnifiedTool('vat_ledger') },
+                              { label: lang === 'vi' ? 'Tra cứu MST VN' : 'Tax ID Lookup', action: () => { setVinaProTab('tax_lookup'); setSection('vinapro'); } },
                             ]
                           : [
-                              { label: 'Soạn Công văn NĐ 30', action: () => handleCreateDoc('word') },
-                              { label: 'Ký số & Dấu đỏ PDF', action: () => setSection('vinapdf') },
-                              { label: 'Thời tiết & Giờ TG', action: () => { setConverterTab('weather_clock'); setSection('converters'); } },
-                              { label: 'Sao lưu Google Riêng', action: () => { setVinaBookTab('backup'); setSection('vinabook'); } },
+                              { label: lang === 'vi' ? 'Soạn Công văn NĐ 30' : 'Decree 30 Letter', action: () => handleCreateDoc('word') },
+                              { label: lang === 'vi' ? 'Ký số & Dấu đỏ PDF' : 'PDF E-Sign & Stamp', action: () => setSection('vinapdf') },
+                              { label: lang === 'vi' ? 'Thời tiết & Giờ TG' : 'Weather & World Clock', action: () => { setConverterTab('weather_clock'); setSection('converters'); } },
+                              { label: lang === 'vi' ? 'Sao lưu Google Riêng' : 'Private Google Backup', action: () => { setVinaBookTab('backup'); setSection('vinabook'); } },
                             ]
                         ).map((qa) => (
                           <button
@@ -5592,11 +5759,12 @@ function VinaOfficeApp() {
                       >
                         <span className="hidden md:inline-flex text-[11px] font-bold text-amber-600 dark:text-amber-400 items-center gap-1">
                           <Star className="w-3 h-3 fill-current" />
-                          <span>Top {pinnedToolIds.length} Đã ghim:</span>
+                          <span>{lang === 'vi' ? `Top ${pinnedToolIds.length} Đã ghim:` : `Top ${pinnedToolIds.length} Pinned:`}</span>
                         </span>
                         {pinnedToolIds.map((pid) => {
                           const meta = ALL_UTILITIES.find((u) => u.id === pid);
                           if (!meta) return null;
+                          const toolLabel = lang === 'vi' ? meta.titleVi : meta.titleEn;
                           return (
                             <span
                               key={pid}
@@ -5610,18 +5778,18 @@ function VinaOfficeApp() {
                                 }}
                                 className="hover:text-blue-600 dark:hover:text-blue-400 text-left"
                               >
-                                {meta.titleVi}
+                                {toolLabel}
                               </button>
                               <button
                                 type="button"
                                 onClick={() =>
                                   void handleShareDeepLink(
                                     { section: 'utilities', tool: meta.id },
-                                    meta.titleVi
+                                    toolLabel
                                   )
                                 }
                                 className="p-0.5 text-slate-400 hover:text-blue-600"
-                                title="Sao chép link tiện ích"
+                                title={lang === 'vi' ? 'Sao chép link tiện ích' : 'Copy tool link'}
                               >
                                 <Share2 className="w-2.5 h-2.5" />
                               </button>
@@ -6580,8 +6748,11 @@ export default function App() {
     typeof window !== 'undefined' && localStorage.getItem('vinaoffice_lang') === 'en' ? 'en' : 'vi';
   return (
     <ErrorBoundary>
-      <VinaSplashScreen lang={initialLang} />
-      <VinaOfficeApp />
+      <NetVietProvider appLang={initialLang}>
+        <VinaSplashScreen lang={initialLang} />
+        <VinaOfficeApp />
+        <NetVietTaskbarDock />
+      </NetVietProvider>
     </ErrorBoundary>
   );
 }

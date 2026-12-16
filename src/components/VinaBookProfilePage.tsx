@@ -234,15 +234,28 @@ export const VinaBookProfilePage: React.FC<VinaBookProfilePageProps> = ({
   const memberPhotos = useMemo(() => {
     const list: LightboxPhotoPayload[] = [];
     memberPosts.forEach(({ post }) => {
+      const parsed = parseVinaBookContent(post.content);
       const src = post.mediaDataUrl || (post.mediaType === 'image' ? post.mediaUrl : '');
       if (post.mediaType === 'image' && src) {
-        const parsed = parseVinaBookContent(post.content);
         list.push({
           src,
           caption: post.mediaCaption || parsed.body.slice(0, 120),
           authorName: post.authorName,
           authorPhoto: post.authorPhoto,
           createdAt: post.createdAt,
+        });
+      }
+      if (parsed.meta.inlineImages) {
+        Object.values(parsed.meta.inlineImages).forEach((img) => {
+          if (img?.src) {
+            list.push({
+              src: img.src,
+              caption: img.caption || post.mediaCaption || 'Ảnh trong bài viết VinaBook',
+              authorName: post.authorName,
+              authorPhoto: post.authorPhoto,
+              createdAt: post.createdAt,
+            });
+          }
         });
       }
     });
