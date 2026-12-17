@@ -62,6 +62,8 @@ import {
   Moon,
   Palette,
   PanelLeft,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pin,
   PinOff,
   Plus,
@@ -653,9 +655,9 @@ function VinaOfficeApp() {
   }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileCreateSheetOpen, setMobileCreateSheetOpen] = useState(false);
-  const [sidebarPinned, setSidebarPinned] = useState<boolean>(() => {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('vinaoffice_sidebar_pinned_v1') === '1';
+      return localStorage.getItem('vinaoffice_sidebar_collapsed_v2') === '1';
     } catch {
       return false;
     }
@@ -663,34 +665,13 @@ function VinaOfficeApp() {
   const [sidebarHoverOpen, setSidebarHoverOpen] = useState(false);
   const sidebarHoverTimerRef = useRef<number | null>(null);
 
-  const openHoverSidebar = useCallback(() => {
-    if (sidebarHoverTimerRef.current) {
-      window.clearTimeout(sidebarHoverTimerRef.current);
-      sidebarHoverTimerRef.current = null;
-    }
-    setSidebarHoverOpen(true);
-  }, []);
-
-  const scheduleCloseHoverSidebar = useCallback(() => {
-    if (sidebarHoverTimerRef.current) {
-      window.clearTimeout(sidebarHoverTimerRef.current);
-    }
-    sidebarHoverTimerRef.current = window.setTimeout(() => {
-      setSidebarHoverOpen(false);
-      sidebarHoverTimerRef.current = null;
-    }, 180);
-  }, []);
-
-  const toggleSidebarPin = useCallback(() => {
-    setSidebarPinned((prev) => {
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('vinaoffice_sidebar_pinned_v1', next ? '1' : '0');
+        localStorage.setItem('vinaoffice_sidebar_collapsed_v2', next ? '1' : '0');
       } catch {
         // ignore storage error
-      }
-      if (!next) {
-        setSidebarHoverOpen(false);
       }
       return next;
     });
@@ -4316,488 +4297,581 @@ function VinaOfficeApp() {
     );
   }
 
-  // Workspace Sidebar Content (reused for desktop fixed sidebar & mobile slide-over)
-  const sidebarContent = (
-    <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
-      <div className="h-11 lg:h-14 px-3 lg:px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <button
-          type="button"
-          onClick={() => {
-            setSection('hub');
-            setMobileMenuOpen(false);
-          }}
-          className="flex items-center gap-2 lg:gap-2.5 text-left whitespace-nowrap shrink-0 group"
-        >
-          <img
-            src={BRAND_LOGO_URL}
-            alt="VinaOffice AI"
-            referrerPolicy="no-referrer"
-            className="w-7 h-7 min-w-7 min-h-7 lg:w-8 lg:h-8 lg:min-w-8 lg:min-h-8 aspect-square rounded-lg lg:rounded-xl object-contain shadow-xs shrink-0 flex-none select-none"
-          />
-          <div className="leading-tight">
-            <div className="text-xs lg:text-sm font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-              {t(lang, 'brand')}
-            </div>
-            <div className="hidden lg:block text-[10px] font-medium text-slate-400 dark:text-slate-500">
-              {lang === 'vi' ? 'Văn phòng Đám mây' : 'Cloud Office Suite'}
-            </div>
-          </div>
-        </button>
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={toggleSidebarPin}
-            className={`hidden lg:inline-flex items-center justify-center p-1.5 rounded-lg transition-colors ${
-              sidebarPinned
-                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
-                : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-            title={
-              sidebarPinned
-                ? lang === 'vi'
-                  ? 'Bỏ ghim (tự thu gọn ẩn khi rời chuột)'
-                  : 'Unpin sidebar (auto-hide on mouse leave)'
-                : lang === 'vi'
-                ? 'Ghim cố định thanh điều hướng'
-                : 'Pin sidebar open'
-            }
-            aria-label={sidebarPinned ? 'Unpin sidebar' : 'Pin sidebar'}
-          >
-            {sidebarPinned ? <PinOff className="w-4 h-4" /> : <Pin className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+  // Workspace Sidebar Content (reused for desktop expanded/collapsed icon rail & mobile slide-over)
+  const renderSidebar = (isIconRail: boolean) => {
+    type NavItemDef = {
+      id: MainSection;
+      modKey?: string;
+      icon: React.FC<{ className?: string }>;
+      label: string;
+      iconColor?: string;
+    };
+    const navGroups: { key: string; title: string; items: NavItemDef[] }[] = [
+      {
+        key: 'core',
+        title: lang === 'vi' ? 'Soạn thảo chính' : 'Core Suite',
+        items: [
+          { id: 'hub', icon: FolderOpen, label: t(lang, 'navDashboard'), iconColor: 'text-blue-600 dark:text-blue-400' },
+          { id: 'templates', modKey: 'templates', icon: Sparkles, label: lang === 'vi' ? 'Kho mẫu tài liệu' : 'Template Gallery', iconColor: 'text-amber-500 dark:text-amber-400' },
+          { id: 'word', modKey: 'word', icon: FileText, label: t(lang, 'navWord'), iconColor: 'text-sky-600 dark:text-sky-400' },
+          { id: 'excel', modKey: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel'), iconColor: 'text-emerald-600 dark:text-emerald-400' },
+          { id: 'ppt', modKey: 'ppt', icon: Presentation, label: t(lang, 'navPpt'), iconColor: 'text-orange-500 dark:text-orange-400' },
+          { id: 'vinapdf', icon: FileCheck2, label: lang === 'vi' ? 'VinaPDF · Ký & Biên tập' : 'VinaPDF Studio', iconColor: 'text-rose-500 dark:text-rose-400' },
+        ],
+      },
+      {
+        key: 'pro',
+        title: lang === 'vi' ? 'Cloud & Siêu công cụ' : 'Cloud & Pro Tools',
+        items: [
+          { id: 'vinadrive', icon: Cloud, label: lang === 'vi' ? 'VinaDrive · Lưu trữ Cloud' : 'VinaDrive Cloud', iconColor: 'text-teal-600 dark:text-teal-400' },
+          { id: 'vinabook', icon: Users, label: lang === 'vi' ? 'VinaBook & VinaChat' : 'VinaBook & Chat', iconColor: 'text-cyan-600 dark:text-cyan-400' },
+          { id: 'vinapro', icon: Sparkles, label: lang === 'vi' ? '6 Công nghệ Vượt trội' : '6 Breakthrough Tech', iconColor: 'text-violet-600 dark:text-violet-400' },
+          { id: 'vinaultra', icon: Layers, label: lang === 'vi' ? 'VinaUltra · 9 Siêu Công cụ' : 'VinaUltra · 9 Pro Tools', iconColor: 'text-indigo-600 dark:text-indigo-400' },
+          { id: 'vinaflow', icon: Stamp, label: lang === 'vi' ? 'VinaFlow · Trình ký & QR' : 'VinaFlow Approvals', iconColor: 'text-emerald-600 dark:text-emerald-400' },
+          { id: 'vinahub', icon: RefreshCw, label: lang === 'vi' ? 'VinaHub · Dự án & Sync sống' : 'VinaHub Live Sync', iconColor: 'text-blue-600 dark:text-blue-400' },
+          { id: 'vinadata', icon: Receipt, label: lang === 'vi' ? 'VinaData · Quét HĐ & Biên bản' : 'VinaData Intake', iconColor: 'text-amber-600 dark:text-amber-400' },
+          { id: 'vinanext', icon: Workflow, label: lang === 'vi' ? 'VinaNext · 6 Công cụ AI' : 'VinaNext · 6 AI Tools', iconColor: 'text-fuchsia-600 dark:text-fuchsia-400' },
+          { id: 'converters', modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích (14)' : 'Converters & Tools', iconColor: 'text-rose-500 dark:text-rose-400' },
+        ],
+      },
+      {
+        key: 'system',
+        title: lang === 'vi' ? 'Tài khoản & Hệ thống' : 'Account & System',
+        items: [
+          { id: 'account', icon: UserCheck, label: lang === 'vi' ? 'Tài khoản & Điểm thưởng' : 'Account & Rewards', iconColor: 'text-emerald-600 dark:text-emerald-400' },
+          { id: 'feedback', modKey: 'feedback', icon: MessageSquareText, label: lang === 'vi' ? 'Góp ý & Cải thiện' : 'Feedback & Updates', iconColor: 'text-sky-600 dark:text-sky-400' },
+          { id: 'security', icon: ShieldCheck, label: t(lang, 'navSecurity'), iconColor: 'text-slate-600 dark:text-slate-300' },
+          { id: 'plans', icon: Headphones, label: t(lang, 'navPlans'), iconColor: 'text-indigo-500 dark:text-indigo-400' },
+          { id: 'landing', icon: Megaphone, label: lang === 'vi' ? 'Trang giới thiệu & Bán hàng' : 'Product Sales Page', iconColor: 'text-pink-500 dark:text-pink-400' },
+        ],
+      },
+    ];
 
-      {/* Quick Create Suite Actions */}
-      <div className="p-2 lg:p-4 space-y-1 lg:space-y-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <div className="hidden lg:block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
-          {t(lang, 'newDoc')}
-        </div>
-        <div className="grid grid-cols-4 lg:grid-cols-2 gap-1 lg:gap-1.5">
-          <button
-            type="button"
-            onClick={() => handleCreateDoc('word')}
-            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-colors"
-          >
-            <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-              <span className="lg:hidden">Doc</span>
-              <span className="hidden lg:inline">VinaDoc</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCreateDoc('excel')}
-            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-              <span className="lg:hidden">Sheet</span>
-              <span className="hidden lg:inline">VinaSheet</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleCreateDoc('ppt')}
-            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30 transition-colors"
-          >
-            <Presentation className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
-            <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-              <span className="lg:hidden">Slide</span>
-              <span className="hidden lg:inline">VinaSlide</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSection('vinapdf');
-              setMobileMenuOpen(false);
-            }}
-            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-          >
-            <FileCheck2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
-            <span className="text-[10px] lg:text-[11px] font-semibold text-rose-700 dark:text-rose-300">
-              <span className="lg:hidden">PDF</span>
-              <span className="hidden lg:inline">VinaPDF</span>
-            </span>
-          </button>
-        </div>
-      </div>
+    const allVisibleItems = navGroups
+      .flatMap((g) => g.items)
+      .filter((item) => !(item.modKey && (cmsConfig.disabledModules || []).includes(item.modKey)));
 
-      {/* Navigation Links: Quick Pinned Access + 3 Clean Collapsible Groups */}
-      <nav className="flex-1 p-2 lg:p-3 space-y-1.5 lg:space-y-3 overflow-y-auto">
-        {(() => {
-          type NavItemDef = {
-            id: MainSection;
-            modKey?: string;
-            icon: React.FC<{ className?: string }>;
-            label: string;
-          };
-          const navGroups: { key: string; title: string; items: NavItemDef[] }[] = [
-            {
-              key: 'core',
-              title: lang === 'vi' ? 'Soạn thảo chính' : 'Core Suite',
-              items: [
-                { id: 'hub', icon: FolderOpen, label: t(lang, 'navDashboard') },
-                { id: 'templates', modKey: 'templates', icon: Sparkles, label: lang === 'vi' ? 'Kho mẫu tài liệu' : 'Template Gallery' },
-                { id: 'word', modKey: 'word', icon: FileText, label: t(lang, 'navWord') },
-                { id: 'excel', modKey: 'excel', icon: FileSpreadsheet, label: t(lang, 'navExcel') },
-                { id: 'ppt', modKey: 'ppt', icon: Presentation, label: t(lang, 'navPpt') },
-                { id: 'vinapdf', icon: FileCheck2, label: lang === 'vi' ? 'VinaPDF · Ký & Biên tập' : 'VinaPDF Studio' },
-              ],
-            },
-            {
-              key: 'pro',
-              title: lang === 'vi' ? 'Cloud & Siêu công cụ' : 'Cloud & Pro Tools',
-              items: [
-                { id: 'vinadrive', icon: Cloud, label: lang === 'vi' ? 'VinaDrive · Lưu trữ Cloud' : 'VinaDrive Cloud' },
-                { id: 'vinabook', icon: Users, label: lang === 'vi' ? 'VinaBook & VinaChat' : 'VinaBook & Chat' },
-                { id: 'vinapro', icon: Sparkles, label: lang === 'vi' ? '6 Công nghệ Vượt trội' : '6 Breakthrough Tech' },
-                { id: 'vinaultra', icon: Layers, label: lang === 'vi' ? 'VinaUltra · 9 Siêu Công cụ' : 'VinaUltra · 9 Pro Tools' },
-                { id: 'vinaflow', icon: Stamp, label: lang === 'vi' ? 'VinaFlow · Trình ký & QR' : 'VinaFlow Approvals' },
-                { id: 'vinahub', icon: RefreshCw, label: lang === 'vi' ? 'VinaHub · Dự án & Sync sống' : 'VinaHub Live Sync' },
-                { id: 'vinadata', icon: Receipt, label: lang === 'vi' ? 'VinaData · Quét HĐ & Biên bản' : 'VinaData Intake' },
-                { id: 'vinanext', icon: Workflow, label: lang === 'vi' ? 'VinaNext · 6 Công cụ AI' : 'VinaNext · 6 AI Tools' },
-                { id: 'converters', modKey: 'converters', icon: ArrowLeftRight, label: lang === 'vi' ? 'Chuyển đổi & Tiện ích (14)' : 'Converters & Tools' },
-              ],
-            },
-            {
-              key: 'system',
-              title: lang === 'vi' ? 'Tài khoản & Hệ thống' : 'Account & System',
-              items: [
-                { id: 'account', icon: UserCheck, label: lang === 'vi' ? 'Tài khoản & Điểm thưởng' : 'Account & Rewards' },
-                { id: 'feedback', modKey: 'feedback', icon: MessageSquareText, label: lang === 'vi' ? 'Góp ý & Cải thiện' : 'Feedback & Updates' },
-                { id: 'security', icon: ShieldCheck, label: t(lang, 'navSecurity') },
-                { id: 'plans', icon: Headphones, label: t(lang, 'navPlans') },
-                { id: 'landing', icon: Megaphone, label: lang === 'vi' ? 'Trang giới thiệu & Bán hàng' : 'Product Sales Page' },
-              ],
-            },
-          ];
+    const pinnedItems = pinnedNavIds
+      .map((pid) => allVisibleItems.find((i) => i.id === pid))
+      .filter((x): x is NavItemDef => Boolean(x));
 
-          const allVisibleItems = navGroups
-            .flatMap((g) => g.items)
-            .filter((item) => !(item.modKey && (cmsConfig.disabledModules || []).includes(item.modKey)));
-
-          const pinnedItems = pinnedNavIds
-            .map((pid) => allVisibleItems.find((i) => i.id === pid))
-            .filter((x): x is NavItemDef => Boolean(x));
-
-          const renderNavRow = (item: NavItemDef, isPinnedRow = false) => {
-            const active = section === item.id;
-            const isPinned = pinnedNavIds.includes(item.id);
-            return (
-              <div key={`${isPinnedRow ? 'pin_' : ''}${item.id}`} className="group/nav flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    userManuallyOpenedLandingRef.current = item.id === 'landing';
-                    setSection(item.id);
-                    setMobileMenuOpen(false);
-                    setSidebarHoverOpen(false);
-                  }}
-                  className={`flex-1 min-w-0 flex items-center gap-2 lg:gap-2.5 px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg text-[11.5px] lg:text-xs font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <item.icon className={`w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 ${active ? 'text-emerald-700 dark:text-emerald-400' : ''}`} />
-                  <span className="truncate">{item.label}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => togglePinNav(item.id)}
-                  title={
-                    isPinned
-                      ? lang === 'vi'
-                        ? 'Bỏ ghim khỏi Truy cập nhanh'
-                        : 'Unpin from Quick Access'
-                      : lang === 'vi'
-                      ? 'Ghim lên Truy cập nhanh'
-                      : 'Pin to Quick Access'
-                  }
-                  className={`p-1 rounded-md transition-opacity shrink-0 ${
-                    isPinned
-                      ? 'text-amber-500 opacity-90 hover:bg-slate-100 dark:hover:bg-slate-800'
-                      : 'text-slate-300 dark:text-slate-600 opacity-0 group-hover/nav:opacity-100 hover:text-amber-500'
-                  }`}
-                >
-                  <Star className={`w-3 h-3 ${isPinned ? 'fill-current' : ''}`} />
-                </button>
-              </div>
-            );
-          };
-
-          return (
-            <>
-              {pinnedItems.length > 0 && (
-                <div className="space-y-0.5 pb-1.5 lg:pb-2 border-b border-slate-100 dark:border-slate-800/80">
-                  <div className="px-2 lg:px-2.5 pb-0.5 lg:pb-1 text-[10px] lg:text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
-                    {lang === 'vi' ? 'Truy cập nhanh (Đã ghim)' : 'Pinned Quick Access'}
-                  </div>
-                  {pinnedItems.map((item) => renderNavRow(item, true))}
-                </div>
-              )}
-
-              {navGroups.map((group) => {
-                const items = group.items.filter(
-                  (item) => !(item.modKey && (cmsConfig.disabledModules || []).includes(item.modKey))
-                );
-                if (items.length === 0) return null;
-                const isCollapsed = Boolean(collapsedNavGroups[group.key]);
-                return (
-                  <div key={group.key} className="space-y-0.5">
-                    <button
-                      type="button"
-                      onClick={() => toggleNavGroup(group.key)}
-                      className="w-full flex items-center justify-between px-2 lg:px-2.5 py-0.5 lg:py-1 text-[10.5px] lg:text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors"
-                    >
-                      <span>{group.title}</span>
-                      {isCollapsed ? (
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    {!isCollapsed && <div className="space-y-0.5">{items.map((item) => renderNavRow(item))}</div>}
-                  </div>
-                );
-              })}
-            </>
-          );
-        })()}
-
-        {isAdmin && (
-          <div className="pt-1.5 lg:pt-2 mt-1.5 lg:mt-2 border-t border-slate-200 dark:border-slate-800">
+    // Compact Mini Icon Rail Mode (Desktop Collapsed — matches NEXO collapsed rail)
+    if (isIconRail) {
+      return (
+        <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200/90 dark:border-slate-800 items-center select-none">
+          {/* Top Brand Logo */}
+          <div className="h-14 w-full flex items-center justify-center border-b border-slate-200/90 dark:border-slate-800 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setSection('admin');
-                setMobileMenuOpen(false);
-                setSidebarHoverOpen(false);
-              }}
-              className={`w-full flex items-center gap-2 lg:gap-2.5 px-2 lg:px-3 py-1.5 lg:py-2 rounded-lg text-[11.5px] lg:text-xs font-semibold transition-colors whitespace-nowrap ${
-                section === 'admin'
-                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300'
-                  : 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
-              }`}
+              onClick={() => setSection('hub')}
+              title={`${t(lang, 'brand')} — ${lang === 'vi' ? 'Trang chủ' : 'Dashboard'}`}
+              className="p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
-              <Crown className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
-              <span>{lang === 'vi' ? 'Quản trị Admin CMS' : 'Admin CMS'}</span>
-            </button>
-          </div>
-        )}
-      </nav>
-
-      {/* Bottom Controls: PWA Install, Language, Dark Mode, Cloud Auth */}
-      <div className="p-2 lg:p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 lg:space-y-2.5 shrink-0">
-        <div className="flex lg:flex-col items-center lg:items-stretch gap-1 lg:gap-2.5">
-          <div className="flex-1 lg:w-full min-w-0">
-            <PWAInstallButton lang={lang} />
-          </div>
-
-          <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
-              className="lg:flex-1 flex items-center justify-center gap-1 lg:gap-1.5 py-1.5 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] lg:text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-              title={lang === 'vi' ? 'Đổi ngôn ngữ' : 'Switch language'}
-            >
-              <Globe className="w-3.5 h-3.5 shrink-0" />
-              <span className="lg:hidden font-semibold">{lang === 'vi' ? 'VI' : 'EN'}</span>
-              <span className="hidden lg:inline">{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              className="p-1.5 lg:p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-              title={darkMode ? 'Light mode' : 'Dark mode'}
-            >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
-          </div>
-        </div>
-
-        {user ? (
-          <>
-            {/* Mobile Compact 1-Row Account Bar (< lg) */}
-            <div className="flex lg:hidden items-center gap-2 p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 min-w-0">
               <img
-                src={user.photoURL || DEFAULT_AVATAR_URL}
-                alt={user.displayName || 'User'}
+                src={BRAND_LOGO_URL}
+                alt="VinaOffice AI"
                 referrerPolicy="no-referrer"
-                className="w-7 h-7 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
+                className="w-8 h-8 min-w-8 min-h-8 aspect-square rounded-xl object-contain shadow-xs select-none"
               />
-              <div className="min-w-0 flex-1 leading-tight">
-                <div className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
-                  {user.displayName || 'Người dùng'}
-                </div>
-                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                  {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'} · {getPlanDisplayLabel(userProfile?.plan, lang)}
-                </div>
-              </div>
+            </button>
+          </div>
+
+          {/* Icon-Only Grouped Navigation */}
+          <nav className="flex-1 w-full py-2.5 px-2 overflow-y-auto no-scrollbar flex flex-col items-center gap-1">
+            {navGroups.map((group, gIdx) => {
+              const items = group.items.filter(
+                (item) => !(item.modKey && (cmsConfig.disabledModules || []).includes(item.modKey))
+              );
+              if (items.length === 0) return null;
+              return (
+                <React.Fragment key={group.key}>
+                  {gIdx > 0 && (
+                    <div className="w-7 border-t border-slate-200/80 dark:border-slate-800 my-1.5 shrink-0" />
+                  )}
+                  <div className="flex flex-col items-center gap-1 w-full">
+                    {items.map((item) => {
+                      const active = section === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            userManuallyOpenedLandingRef.current = item.id === 'landing';
+                            setSection(item.id);
+                          }}
+                          title={item.label}
+                          aria-label={item.label}
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 ${
+                            active
+                              ? 'bg-blue-50 dark:bg-emerald-950/60 ring-1 ring-blue-200/80 dark:ring-emerald-800/70 shadow-2xs'
+                              : 'hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                          }`}
+                        >
+                          <item.icon
+                            className={`w-[18px] h-[18px] transition-transform ${
+                              active
+                                ? 'text-blue-600 dark:text-emerald-400 scale-105'
+                                : item.iconColor || 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </React.Fragment>
+              );
+            })}
+
+            {isAdmin && (
+              <>
+                <div className="w-7 border-t border-slate-200/80 dark:border-slate-800 my-1.5 shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => setSection('admin')}
+                  title={lang === 'vi' ? 'Quản trị Admin CMS' : 'Admin CMS'}
+                  aria-label="Admin CMS"
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 ${
+                    section === 'admin'
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 ring-1 ring-amber-300/70'
+                      : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                  }`}
+                >
+                  <Crown className="w-[18px] h-[18px]" />
+                </button>
+              </>
+            )}
+          </nav>
+
+          {/* Bottom Compact Utility Icons (Expand, Guide/Theme, Sign Out/In) */}
+          <div className="w-full py-2.5 px-2 border-t border-slate-200/90 dark:border-slate-800 flex flex-col items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={lang === 'vi' ? 'Mở rộng thanh điều hướng' : 'Expand sidebar'}
+              aria-label={lang === 'vi' ? 'Mở rộng thanh điều hướng' : 'Expand sidebar'}
+              className="w-10 h-10 rounded-xl border border-indigo-200/90 dark:border-slate-700 bg-indigo-50/60 dark:bg-slate-800/80 hover:bg-indigo-100/80 dark:hover:bg-slate-700 text-indigo-600 dark:text-indigo-300 flex items-center justify-center transition-colors"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFeatureGuideModal(true)}
+              title={lang === 'vi' ? 'Cẩm nang hướng dẫn sử dụng' : 'User Guide'}
+              aria-label={lang === 'vi' ? 'Cẩm nang hướng dẫn sử dụng' : 'User Guide'}
+              className="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center transition-colors"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
+            {user ? (
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 hover:bg-white dark:hover:bg-slate-700 shrink-0"
-                title={t(lang, 'signOut')}
+                title={`${user.displayName || user.email || 'Tài khoản'} — ${t(lang, 'signOut')}`}
                 aria-label={t(lang, 'signOut')}
+                className="w-10 h-10 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 flex items-center justify-center transition-colors"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                title={t(lang, 'signInGoogle')}
+                aria-label={t(lang, 'signInGoogle')}
+                className="w-10 h-10 rounded-xl bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center transition-colors"
+              >
+                <LogIn className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const renderNavRow = (item: NavItemDef, isPinnedRow = false) => {
+      const active = section === item.id;
+      const isPinned = pinnedNavIds.includes(item.id);
+      return (
+        <div key={`${isPinnedRow ? 'pin_' : ''}${item.id}`} className="group/nav flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              userManuallyOpenedLandingRef.current = item.id === 'landing';
+              setSection(item.id);
+              setMobileMenuOpen(false);
+              setSidebarHoverOpen(false);
+            }}
+            className={`flex-1 min-w-0 flex items-center gap-2 lg:gap-2.5 px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg text-[11.5px] lg:text-xs font-medium transition-colors whitespace-nowrap ${
+              active
+                ? 'bg-blue-50/90 dark:bg-emerald-950/50 text-blue-700 dark:text-emerald-200 font-semibold'
+                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            <item.icon
+              className={`w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 ${
+                active ? 'text-blue-600 dark:text-emerald-400' : item.iconColor || ''
+              }`}
+            />
+            <span className="truncate">{item.label}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => togglePinNav(item.id)}
+            title={
+              isPinned
+                ? lang === 'vi'
+                  ? 'Bỏ ghim khỏi Truy cập nhanh'
+                  : 'Unpin from Quick Access'
+                : lang === 'vi'
+                ? 'Ghim lên Truy cập nhanh'
+                : 'Pin to Quick Access'
+            }
+            className={`p-1 rounded-md transition-opacity shrink-0 ${
+              isPinned
+                ? 'text-amber-500 opacity-90 hover:bg-slate-100 dark:hover:bg-slate-800'
+                : 'text-slate-300 dark:text-slate-600 opacity-0 group-hover/nav:opacity-100 hover:text-amber-500'
+            }`}
+          >
+            <Star className={`w-3 h-3 ${isPinned ? 'fill-current' : ''}`} />
+          </button>
+        </div>
+      );
+    };
+
+    return (
+      <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
+        <div className="h-11 lg:h-14 px-3 lg:px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setSection('hub');
+              setMobileMenuOpen(false);
+            }}
+            className="flex items-center gap-2 lg:gap-2.5 text-left whitespace-nowrap shrink-0 group min-w-0"
+          >
+            <img
+              src={BRAND_LOGO_URL}
+              alt="VinaOffice AI"
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 min-w-7 min-h-7 lg:w-8 lg:h-8 lg:min-w-8 lg:min-h-8 aspect-square rounded-lg lg:rounded-xl object-contain shadow-xs shrink-0 flex-none select-none"
+            />
+            <div className="leading-tight min-w-0">
+              <div className="text-xs lg:text-sm font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate">
+                {t(lang, 'brand')}
+              </div>
+              <div className="hidden lg:block text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate">
+                {lang === 'vi' ? 'Văn phòng Đám mây' : 'Cloud Office Suite'}
+              </div>
+            </div>
+          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200/80 dark:border-slate-700/80 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              title={lang === 'vi' ? 'Thu gọn menu thành thanh icon' : 'Collapse sidebar to icons'}
+              aria-label={lang === 'vi' ? 'Thu gọn menu thành thanh icon' : 'Collapse sidebar'}
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Quick Create Suite Actions */}
+        <div className="p-2 lg:p-3.5 space-y-1 lg:space-y-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
+          <div className="hidden lg:block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
+            {t(lang, 'newDoc')}
+          </div>
+          <div className="grid grid-cols-4 lg:grid-cols-2 gap-1 lg:gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleCreateDoc('word')}
+              className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                <span className="lg:hidden">Doc</span>
+                <span className="hidden lg:inline">VinaDoc</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCreateDoc('excel')}
+              className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                <span className="lg:hidden">Sheet</span>
+                <span className="hidden lg:inline">VinaSheet</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCreateDoc('ppt')}
+              className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30 transition-colors"
+            >
+              <Presentation className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+              <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                <span className="lg:hidden">Slide</span>
+                <span className="hidden lg:inline">VinaSlide</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSection('vinapdf');
+                setMobileMenuOpen(false);
+              }}
+              className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+            >
+              <FileCheck2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+              <span className="text-[10px] lg:text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                <span className="lg:hidden">PDF</span>
+                <span className="hidden lg:inline">VinaPDF</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Navigation Links: Quick Pinned Access + 3 Clean Collapsible Groups */}
+        <nav className="flex-1 p-2 lg:p-3 space-y-1.5 lg:space-y-3 overflow-y-auto">
+          {pinnedItems.length > 0 && (
+            <div className="space-y-0.5 pb-1.5 lg:pb-2 border-b border-slate-100 dark:border-slate-800/80">
+              <div className="px-2 lg:px-2.5 pb-0.5 lg:pb-1 text-[10px] lg:text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
+                {lang === 'vi' ? 'Truy cập nhanh (Đã ghim)' : 'Pinned Quick Access'}
+              </div>
+              {pinnedItems.map((item) => renderNavRow(item, true))}
+            </div>
+          )}
+
+          {navGroups.map((group) => {
+            const items = group.items.filter(
+              (item) => !(item.modKey && (cmsConfig.disabledModules || []).includes(item.modKey))
+            );
+            if (items.length === 0) return null;
+            const isCollapsed = Boolean(collapsedNavGroups[group.key]);
+            return (
+              <div key={group.key} className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => toggleNavGroup(group.key)}
+                  className="w-full flex items-center justify-between px-2 lg:px-2.5 py-0.5 lg:py-1 text-[10.5px] lg:text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors"
+                >
+                  <span>{group.title}</span>
+                  {isCollapsed ? (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                {!isCollapsed && <div className="space-y-0.5">{items.map((item) => renderNavRow(item))}</div>}
+              </div>
+            );
+          })}
+
+          {isAdmin && (
+            <div className="pt-1.5 lg:pt-2 mt-1.5 lg:mt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setSection('admin');
+                  setMobileMenuOpen(false);
+                  setSidebarHoverOpen(false);
+                }}
+                className={`w-full flex items-center gap-2 lg:gap-2.5 px-2 lg:px-3 py-1.5 lg:py-2 rounded-lg text-[11.5px] lg:text-xs font-semibold transition-colors whitespace-nowrap ${
+                  section === 'admin'
+                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300'
+                    : 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                }`}
+              >
+                <Crown className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
+                <span>{lang === 'vi' ? 'Quản trị Admin CMS' : 'Admin CMS'}</span>
               </button>
             </div>
+          )}
+        </nav>
 
-            {/* Desktop Full Account Card (lg+) */}
-            <div className="hidden lg:block p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
-              <div className="flex items-center gap-2.5 min-w-0">
+        {/* Bottom Controls: PWA Install, Language, Dark Mode, Cloud Auth */}
+        <div className="p-2 lg:p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 lg:space-y-2.5 shrink-0">
+          <div className="flex lg:flex-col items-center lg:items-stretch gap-1 lg:gap-2.5">
+            <div className="flex-1 lg:w-full min-w-0">
+              <PWAInstallButton lang={lang} />
+            </div>
+
+            <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
+                className="lg:flex-1 flex items-center justify-center gap-1 lg:gap-1.5 py-1.5 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] lg:text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                title={lang === 'vi' ? 'Đổi ngôn ngữ' : 'Switch language'}
+              >
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+                <span className="lg:hidden font-semibold">{lang === 'vi' ? 'VI' : 'EN'}</span>
+                <span className="hidden lg:inline">{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                className="p-1.5 lg:p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                title={darkMode ? 'Light mode' : 'Dark mode'}
+              >
+                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+          </div>
+
+          {user ? (
+            <>
+              {/* Mobile Compact 1-Row Account Bar (< lg) */}
+              <div className="flex lg:hidden items-center gap-2 p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 min-w-0">
                 <img
                   src={user.photoURL || DEFAULT_AVATAR_URL}
                   alt={user.displayName || 'User'}
                   referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
+                  className="w-7 h-7 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
                 />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                <div className="min-w-0 flex-1 leading-tight">
+                  <div className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
                     {user.displayName || 'Người dùng'}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+                  <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                    {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'} · {getPlanDisplayLabel(userProfile?.plan, lang)}
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center justify-between gap-1.5 text-[10px] font-semibold">
-                <span
-                  className={`px-2 py-0.5 rounded ${
-                    isAdmin
-                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                      : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                  }`}
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 hover:bg-white dark:hover:bg-slate-700 shrink-0"
+                  title={t(lang, 'signOut')}
+                  aria-label={t(lang, 'signOut')}
                 >
-                  {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate">
-                  {getPlanDisplayLabel(userProfile?.plan, lang)}
-                </span>
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
               </div>
+
+              {/* Desktop Full Account Card (lg+) */}
+              <div className="hidden lg:block p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src={user.photoURL || DEFAULT_AVATAR_URL}
+                    alt={user.displayName || 'User'}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                      {user.displayName || 'Người dùng'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-1.5 text-[10px] font-semibold">
+                  <span
+                    className={`px-2 py-0.5 rounded ${
+                      isAdmin
+                        ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                        : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                    }`}
+                  >
+                    {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate">
+                    {getPlanDisplayLabel(userProfile?.plan, lang)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'signOut')}</span>
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-1.5">
               <button
                 type="button"
-                onClick={handleSignOut}
-                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
+                onClick={handleGoogleSignIn}
+                className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{t(lang, 'signOut')}</span>
+                <LogIn className="w-3.5 h-3.5" />
+                <span>{t(lang, 'signInGoogle')}</span>
               </button>
-            </div>
-          </>
-        ) : (
-          <div className="space-y-1.5">
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>{t(lang, 'signInGoogle')}</span>
-            </button>
-            {authError && (
-              <div className="p-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 space-y-1.5">
-                <p className="text-[11px] text-red-700 dark:text-red-300 leading-snug">{authError}</p>
-                {authDomainBlocked && typeof window !== 'undefined' && (
-                  <div className="space-y-1.5 pt-1 border-t border-red-200/70 dark:border-red-900">
-                    <div className="text-[10px] text-slate-600 dark:text-slate-300">
-                      {lang === 'vi'
-                        ? 'Thêm tên miền này vào Firebase Auth → Settings → Authorized domains:'
-                        : 'Add this domain to Firebase Auth → Settings → Authorized domains:'}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <code className="flex-1 px-1.5 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-800 dark:text-slate-200 truncate">
-                        {window.location.hostname}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(window.location.hostname).catch(() => {});
-                          setCopiedDomain(true);
-                          setTimeout(() => setCopiedDomain(false), 2000);
-                        }}
-                        className="px-1.5 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold inline-flex items-center gap-1 shrink-0"
+              {authError && (
+                <div className="p-2 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 space-y-1.5">
+                  <p className="text-[11px] text-red-700 dark:text-red-300 leading-snug">{authError}</p>
+                  {authDomainBlocked && typeof window !== 'undefined' && (
+                    <div className="space-y-1.5 pt-1 border-t border-red-200/70 dark:border-red-900">
+                      <div className="text-[10px] text-slate-600 dark:text-slate-300">
+                        {lang === 'vi'
+                          ? 'Thêm tên miền này vào Firebase Auth → Settings → Authorized domains:'
+                          : 'Add this domain to Firebase Auth → Settings → Authorized domains:'}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <code className="flex-1 px-1.5 py-1 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[10px] font-mono text-slate-800 dark:text-slate-200 truncate">
+                          {window.location.hostname}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(window.location.hostname).catch(() => {});
+                            setCopiedDomain(true);
+                            setTimeout(() => setCopiedDomain(false), 2000);
+                          }}
+                          className="px-1.5 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold inline-flex items-center gap-1 shrink-0"
+                        >
+                          <Copy className="w-2.5 h-2.5" />
+                          <span>{copiedDomain ? 'Đã chép' : 'Chép'}</span>
+                        </button>
+                      </div>
+                      <a
+                        href={FIREBASE_AUTH_SETTINGS_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 dark:text-blue-400 hover:underline"
                       >
-                        <Copy className="w-2.5 h-2.5" />
-                        <span>{copiedDomain ? 'Đã chép' : 'Chép'}</span>
-                      </button>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                        <span>
+                          {lang === 'vi' ? 'Mở Firebase Auth Authorized Domains' : 'Open Firebase Auth Settings'}
+                        </span>
+                      </a>
                     </div>
-                    <a
-                      href={FIREBASE_AUTH_SETTINGS_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 dark:text-blue-400 hover:underline"
-                    >
-                      <ExternalLink className="w-2.5 h-2.5" />
-                      <span>
-                        {lang === 'vi' ? 'Mở Firebase Auth Authorized Domains' : 'Open Firebase Auth Settings'}
-                      </span>
-                    </a>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // Main Workspace Dashboard View
   return (
     <>
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Desktop Sidebar: Auto-Hide Overlay on Hover (default) or Pinned Docked Column */}
-      {sidebarPinned ? (
-        <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
-          {sidebarContent}
-        </aside>
-      ) : (
-        <>
-          {/* Left-Edge Hover Sensor Strip + Subtle Pull Handle */}
-          <div
-            onMouseEnter={openHoverSidebar}
-            onClick={openHoverSidebar}
-            aria-label={lang === 'vi' ? 'Rê chuột mở thanh điều hướng' : 'Hover to open navigation'}
-            className="hidden lg:flex fixed inset-y-0 left-0 z-40 w-3.5 items-center group cursor-pointer"
-          >
-            <span
-              className={`flex items-center justify-center w-4.5 h-14 rounded-r-xl bg-white/95 dark:bg-slate-900/95 border border-l-0 border-slate-200/90 dark:border-slate-700/90 shadow-md text-slate-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 group-hover:w-5.5 transition-all duration-200 ${
-                sidebarHoverOpen ? 'opacity-0 pointer-events-none' : 'opacity-90'
-              }`}
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
+      {/* Desktop Sidebar: Expanded by default (w-64) or Compact Icon Rail (w-[68px]) */}
+      <aside
+        className={`hidden lg:block shrink-0 sticky top-0 h-screen transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+          sidebarCollapsed ? 'w-[68px]' : 'w-64'
+        }`}
+      >
+        {renderSidebar(sidebarCollapsed)}
+      </aside>
 
-          {/* Floating Auto-Hide Sidebar Drawer (Compositor-only translateX, zero layout shift) */}
-          <aside
-            onMouseEnter={openHoverSidebar}
-            onMouseLeave={scheduleCloseHoverSidebar}
-            className={`hidden lg:block fixed inset-y-0 left-0 z-50 w-64 h-screen transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform ${
-              sidebarHoverOpen
-                ? 'translate-x-0 shadow-[12px_0_36px_rgba(15,23,42,0.16)] dark:shadow-[12px_0_40px_rgba(0,0,0,0.55)]'
-                : '-translate-x-full pointer-events-none'
-            }`}
-          >
-            {sidebarContent}
-          </aside>
-        </>
-      )}
-
-      {/* Mobile Drawer Sidebar */}
+      {/* Mobile Drawer Sidebar (always expanded inside drawer) */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="w-64 h-full">{sidebarContent}</div>
+          <div className="w-64 h-full">{renderSidebar(false)}</div>
           <div className="flex-1 bg-slate-950/50" onClick={() => setMobileMenuOpen(false)} />
         </div>
       )}
@@ -4807,23 +4881,15 @@ function VinaOfficeApp() {
         {/* Clean Workspace Top Bar — Zero Overflow & Balanced 3-Zone Responsive Layout */}
         <header className="h-14 px-3 sm:px-5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 flex items-center justify-between gap-2 sm:gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            {!sidebarPinned && (
+            {sidebarCollapsed && (
               <button
                 type="button"
-                onMouseEnter={openHoverSidebar}
-                onMouseLeave={scheduleCloseHoverSidebar}
-                onClick={() => setSidebarHoverOpen((v) => !v)}
-                className="hidden lg:inline-flex items-center gap-2 px-1.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
-                title={lang === 'vi' ? 'Rê chuột hoặc bấm để mở thanh điều hướng' : 'Hover or click to open sidebar'}
-                aria-label={lang === 'vi' ? 'Mở thanh điều hướng' : 'Open navigation sidebar'}
+                onClick={toggleSidebarCollapsed}
+                className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors shrink-0 shadow-2xs"
+                title={lang === 'vi' ? 'Mở rộng thanh menu bên trái' : 'Expand left navigation sidebar'}
+                aria-label={lang === 'vi' ? 'Mở rộng thanh menu bên trái' : 'Expand navigation sidebar'}
               >
-                <img
-                  src={BRAND_LOGO_URL}
-                  alt="VinaOffice AI"
-                  referrerPolicy="no-referrer"
-                  className="w-6 h-6 min-w-6 min-h-6 aspect-square rounded-lg object-contain shrink-0 flex-none select-none"
-                />
-                <PanelLeft className="w-4 h-4 shrink-0" />
+                <PanelLeftOpen className="w-4 h-4 shrink-0" />
               </button>
             )}
             <button

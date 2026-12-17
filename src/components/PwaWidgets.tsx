@@ -562,11 +562,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </p>
                     <p>
                       <strong className="text-slate-900 dark:text-white">
-                        {isVi ? '2. Xuất file .EXE / .DMG Native tự động qua GitHub Actions:' : '2. Optional Native .EXE / .DMG via GitHub Actions:'}
+                        {isVi ? '2. Tự động build & nâng cấp file .EXE / .DMG qua GitHub Actions:' : '2. Automatic Native .EXE / .DMG Auto-Updates via GitHub Actions:'}
                       </strong>{' '}
                       {isVi
-                        ? 'Dự án đã tích hợp sẵn thư mục desktop-wrapper (Electron + electron-updater) và quy trình .github/workflows/build-desktop-installers.yml. Khi tạo tag phát hành (ví dụ v1.0.0) trên GitHub, GitHub Actions sẽ tự build file .EXE và .DMG kèm cơ chế tự cập nhật ngầm.'
-                        : 'The repository includes desktop-wrapper (Electron + electron-updater) and .github/workflows/build-desktop-installers.yml. Pushing a release tag (e.g. v1.0.0) automatically builds signed-ready .EXE and .DMG installers with silent updates.'}
+                        ? 'Mỗi khi bạn đẩy code mới lên nhánh main trên GitHub, quy trình .github/workflows/build-desktop-installers.yml sẽ tự tăng phiên bản (v1.2.x), build bộ cài Windows (.exe + latest.yml) và macOS (.dmg/.zip + latest-mac.yml) rồi phát hành lên GitHub Releases để mọi phần mềm đã cài tự tải và nâng cấp ngầm.'
+                        : 'Every push to main automatically increments the version, builds Windows (.exe + latest.yml) and macOS (.dmg/.zip + latest-mac.yml) installers via GitHub Actions, and publishes to GitHub Releases so installed apps auto-update silently.'}
                     </p>
                   </div>
                 </div>

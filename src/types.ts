@@ -427,6 +427,46 @@ export interface ExcelSheet {
   repeatRow1OnPrint?: boolean;
 }
 
+export interface ExcelDashboardWidget {
+  id: string;
+  kind: 'kpi' | 'bar' | 'line' | 'pie' | 'waterfall';
+  title: string;
+  sheetId: string;
+  labelCol: string;
+  valueCol: string;
+  startRow: number;
+  endRow: number;
+  kpiCell?: string;
+  kpiAgg?: 'sum' | 'avg' | 'max' | 'min' | 'count' | 'cell';
+  accent?: string;
+  span?: 1 | 2;
+}
+
+export interface ExcelAutomationRule {
+  id: string;
+  name: string;
+  sheetId: string;
+  col: string;
+  op: 'lt' | 'lte' | 'gt' | 'gte' | 'eq' | 'contains' | 'overdue_date';
+  threshold: string;
+  highlightBg: string;
+  highlightColor: string;
+  badgeText: string;
+  pushToReminders?: boolean;
+  enabled: boolean;
+}
+
+export interface ExcelGanttConfig {
+  sheetId: string;
+  taskCol: string;
+  startCol: string;
+  endCol: string;
+  progressCol: string;
+  ownerCol?: string;
+  startRow: number;
+  endRow: number;
+}
+
 export interface ExcelPayload {
   sheets: ExcelSheet[];
   activeSheetId: string;
@@ -440,6 +480,9 @@ export interface ExcelPayload {
     endRow: number;
     title: string;
   };
+  dashboardWidgets?: ExcelDashboardWidget[];
+  automationRules?: ExcelAutomationRule[];
+  ganttConfig?: ExcelGanttConfig;
 }
 
 export type SlideElementType =
@@ -452,7 +495,8 @@ export type SlideElementType =
   | 'table'
   | 'chart'
   | 'embed'
-  | 'progress';
+  | 'progress'
+  | 'media';
 
 export type SlideAnimationEffect =
   | 'none'
@@ -537,6 +581,11 @@ export interface SlideElement {
   tableData?: string[][];
   linkedChart?: SlideLinkedChartData;
   embedUrl?: string;
+  morphId?: string;
+  mediaKind?: 'video' | 'audio';
+  mediaUrl?: string;
+  mediaAutoPlay?: boolean;
+  mediaLoop?: boolean;
   locked?: boolean;
   animation?: {
     effect: SlideAnimationEffect;
@@ -596,6 +645,18 @@ export interface SlideQaQuestion {
   createdAt: number;
 }
 
+export interface SlideBrandKit {
+  brandName: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  bgColor: string;
+  textColor: string;
+  fontFamily: string;
+  logoUrl?: string;
+  locked?: boolean;
+}
+
 export interface SlideItem {
   id: string;
   title: string;
@@ -608,6 +669,9 @@ export interface SlideItem {
   elements: SlideElement[];
   skipped?: boolean;
   qaQuestions?: SlideQaQuestion[];
+  narrationAudioUrl?: string;
+  narrationDurationSec?: number;
+  narrationAutoPlay?: boolean;
 }
 
 export interface PptPayload {
@@ -618,6 +682,7 @@ export interface PptPayload {
   slides: SlideItem[];
   activeSlideIndex: number;
   master?: SlideMasterConfig;
+  brandKit?: SlideBrandKit;
   qaQuestions?: SlideQaQuestion[];
 }
 

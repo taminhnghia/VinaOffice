@@ -161,15 +161,20 @@ function sanitizeId(id: string): string {
 }
 
 /**
- * Recursively strips `undefined`, `NaN`, and `Infinity` values from nested payloads
- * so Firestore SDK NEVER throws "Unsupported field value: undefined" on setDoc/updateDoc.
+ * Recursively strips `undefined`, `NaN`, `Infinity`, functions, AND wraps nested arrays
+ * (arrays directly inside arrays, such as VinaSlide `tableData: string[][]`) into
+ * Firestore-safe `{ __fsNestedArray: true, items: [...] }` maps so `setDoc`/`updateDoc`
+ * NEVER throws "Nested arrays are not supported" or "Unsupported field value: undefined".
  */
-function sanitizeForFirestore<T>(input: T): T {
+function sanitizeForFirestore<T>(input: T, insideArray = false): T {
   if (input === null || input === undefined) {
     return null as unknown as T;
   }
   if (typeof input === 'number') {
     return (Number.isFinite(input) ? input : 0) as unknown as T;
+  }
+  if (typeof input === 'function' || typeof input === 'symbol') {
+    return null as unknown as T;
   }
   if (typeof input !== 'object') {
     return input;
@@ -178,14 +183,43 @@ function sanitizeForFirestore<T>(input: T): T {
     return input;
   }
   if (Array.isArray(input)) {
-    return input
-      .filter((item) => item !== undefined)
-      .map((item) => sanitizeForFirestore(item)) as unknown as T;
+    const cleanItems = input
+      .filter((item) => item !== undefined && typeof item !== 'function')
+      .map((item) => sanitizeForFirestore(item, true));
+    if (insideArray) {
+      return { __fsNestedArray: true, items: cleanItems } as unknown as T;
+    }
+    return cleanItems as unknown as T;
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
-    if (v === undefined || typeof v === 'function') continue;
-    out[k] = sanitizeForFirestore(v);
+    if (v === undefined || typeof v === 'function' || typeof v === 'symbol') continue;
+    out[k] = sanitizeForFirestore(v, false);
+  }
+  return out as T;
+}
+
+/**
+ * Transparently unwraps `{ __fsNestedArray: true, items: [...] }` maps back into
+ * standard JS arrays when reading payloads from Firestore.
+ */
+function restoreFromFirestore<T>(input: T): T {
+  if (input === null || input === undefined || typeof input !== 'object') {
+    return input;
+  }
+  if (input instanceof Timestamp || input instanceof Date) {
+    return input;
+  }
+  if (Array.isArray(input)) {
+    return input.map((item) => restoreFromFirestore(item)) as unknown as T;
+  }
+  const obj = input as Record<string, unknown>;
+  if (obj.__fsNestedArray === true && Array.isArray(obj.items)) {
+    return obj.items.map((item) => restoreFromFirestore(item)) as unknown as T;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    out[k] = restoreFromFirestore(v);
   }
   return out as T;
 }
@@ -695,7 +729,7 @@ export function subscribeUserDocuments(
     collaboratorEmails: Array.isArray(data.collaboratorEmails)
       ? (data.collaboratorEmails as string[]).slice(0, 20)
       : [],
-    payload: data.payload as OfficeDocument['payload'],
+    payload: restoreFromFirestore(data.payload) as OfficeDocument['payload'],
     lastEditedBy: String(data.lastEditedBy || ''),
     createdAt: toMillis(data.createdAt),
     updatedAt: toMillis(data.updatedAt),
@@ -768,7 +802,7 @@ export async function fetchSharedDocumentById(docId: string): Promise<OfficeDocu
       collaboratorEmails: Array.isArray(data.collaboratorEmails)
         ? (data.collaboratorEmails as string[]).slice(0, 20)
         : [],
-      payload: data.payload as OfficeDocument['payload'],
+      payload: restoreFromFirestore(data.payload) as OfficeDocument['payload'],
       lastEditedBy: String(data.lastEditedBy || ''),
       createdAt: toMillis(data.createdAt),
       updatedAt: toMillis(data.updatedAt),
@@ -948,7 +982,7 @@ export async function loadCloudVersions(docId: string): Promise<DocumentVersion[
         authorId: String(data.authorId || ''),
         authorName: String(data.authorName || ''),
         label: String(data.label || ''),
-        payload: data.payload as DocumentVersion['payload'],
+        payload: restoreFromFirestore(data.payload) as DocumentVersion['payload'],
         createdAt: toMillis(data.createdAt),
       });
     });

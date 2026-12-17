@@ -1,14 +1,14 @@
 {
   "name": "vinaoffice-ai-desktop",
   "productName": "VinaOffice AI",
-  "version": "1.0.1",
-  "description": "VinaOffice AI — Ứng dụng văn phòng đám mây & AI chuẩn Việt Nam (tự cập nhật từ GitHub)",
+  "version": "1.2.0",
+  "description": "VinaOffice AI — Ứng dụng văn phòng đám mây & AI chuẩn Việt Nam (tự động nâng cấp từ GitHub)",
   "author": "VinaOffice AI <support@vinaoffice.asia>",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "dist:win": "electron-builder --win nsis --publish never",
-    "dist:mac": "electron-builder --mac dmg --publish never"
+    "dist:mac": "electron-builder --mac dmg zip --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.3.9"
@@ -28,10 +28,11 @@
     "files": [
       "main.cjs",
       "package.json",
-      "build/icon.png"
+      "build/icon.png",
+      "build/icon.ico"
     ],
     "win": {
-      "icon": "build/icon.png",
+      "icon": "build/icon.ico",
       "signAndEditExecutable": false,
       "artifactName": "VinaOffice-AI-Setup-${version}.exe",
       "target": [
@@ -43,9 +44,11 @@
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
       "shortcutName": "VinaOffice AI"
     },
     "mac": {
@@ -54,10 +57,14 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "category": "public.app-category.productivity",
-      "artifactName": "VinaOffice-AI-${version}-${arch}.dmg",
+      "artifactName": "VinaOffice-AI-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "dmg",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "zip",
           "arch": ["arm64", "x64"]
         }
       ]

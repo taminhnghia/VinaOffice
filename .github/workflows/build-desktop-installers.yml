@@ -1,16 +1,81 @@
-name: Build Desktop Installers (Windows .exe & macOS .dmg)
+name: Build & Auto-Release Desktop Installers (Win / macOS / iOS)
 
 on:
   push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - '.gitignore'
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Phiên bản tùy chọn (ví dụ 1.3.0 — để trống để tự tăng theo số lần chạy)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
+concurrency:
+  group: desktop-installers-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.calc.outputs.version }}
+      tag: ${{ steps.calc.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Calculate auto-increment semver version & prepare draft GitHub Release
+        id: calc
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VER: ${{ github.event.inputs.release_version }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
+          RUN_NUM: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          BASE_MM=$(node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("desktop-wrapper/package.json", "utf8"));
+            const parts = String(pkg.version || "1.2.0").split(".");
+            console.log(`${parts[0] || 1}.${parts[1] || 2}`);
+          ')
+
+          if [ -n "$INPUT_VER" ]; then
+            VER="${INPUT_VER#v}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="${BASE_MM}.${RUN_NUM}"
+          fi
+
+          TAG="v${VER}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: ${VER} (tag: ${TAG})"
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --draft \
+              --target "$COMMIT_SHA" \
+              --title "VinaOffice AI ${TAG}" \
+              --notes "Đang tự động đóng gói bộ cài đặt Windows & macOS cho VinaOffice AI ${TAG}..."
+          fi
+
   build-installers:
+    needs: prepare-release
     strategy:
       fail-fast: false
       matrix:
@@ -31,61 +96,99 @@ jobs:
         with:
           node-version: 20
 
-      - name: Sync app icon and GitHub repository metadata
+      - name: Sync app icons, version & GitHub auto-updater config
         shell: bash
         env:
           REPO_OWNER: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.event.repository.name }}
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
         run: |
           mkdir -p desktop-wrapper/build
           cp public/pwa-512x512.png desktop-wrapper/build/icon.png
+          if [ -f public/installers/VinaOffice.ico ]; then
+            cp public/installers/VinaOffice.ico desktop-wrapper/build/icon.ico
+          fi
           node -e '
             const fs = require("fs");
             const p = "desktop-wrapper/package.json";
             const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
             const owner = process.env.REPO_OWNER;
             const repo = process.env.REPO_NAME;
+            const ver = process.env.RELEASE_VERSION;
+            if (ver) pkg.version = ver;
             if (owner && repo) {
               pkg.repository = { type: "git", url: `https://github.com/${owner}/${repo}.git` };
-              pkg.build.publish = [{ provider: "github", owner, repo, releaseType: "release" }];
+              pkg.build.publish = [
+                {
+                  provider: "github",
+                  owner,
+                  repo,
+                  releaseType: "draft"
+                }
+              ];
+            }
+            if (!fs.existsSync("desktop-wrapper/build/icon.ico")) {
+              pkg.build.win.icon = "build/icon.png";
             }
             fs.writeFileSync(p, JSON.stringify(pkg, null, 2));
-            console.log("Configured publish target:", owner + "/" + repo);
+            console.log("Configured desktop-wrapper v" + pkg.version + " -> GitHub Auto-Update:", owner + "/" + repo);
           '
 
       - name: Install desktop wrapper dependencies
         working-directory: desktop-wrapper
         run: npm install --no-audit --no-fund
 
-      - name: Build native installer (Windows .exe / macOS .dmg)
+      - name: Build & upload native installer + auto-update metadata (latest.yml / latest-mac.yml)
         working-directory: desktop-wrapper
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            PUBLISH_MODE="always"
-          else
-            PUBLISH_MODE="never"
-          fi
-
           if [ "${{ matrix.platform }}" = "win" ]; then
-            npx electron-builder --win nsis --publish "$PUBLISH_MODE"
+            npx electron-builder --win nsis --publish always
           else
-            npx electron-builder --mac dmg --publish "$PUBLISH_MODE"
+            npx electron-builder --mac dmg zip --publish always
           fi
           ls -la dist-installers
 
-      - name: Upload built installers as downloadable Artifacts
+      - name: Upload built installers as downloadable Workflow Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VinaOffice-AI-${{ matrix.platform }}-installer
+          name: VinaOffice-AI-${{ matrix.platform }}-v${{ needs.prepare-release.outputs.version }}
           path: |
             desktop-wrapper/dist-installers/*.exe
             desktop-wrapper/dist-installers/*.dmg
+            desktop-wrapper/dist-installers/*.zip
             desktop-wrapper/dist-installers/*.yml
-            public/installers/VinaOffice-AI-Windows-Setup.zip
-            public/installers/VinaOffice-AI-macOS-Setup.zip
-            public/installers/VinaOffice-AI-iOS.mobileconfig
+            desktop-wrapper/dist-installers/*.blockmap
           if-no-files-found: warn
+
+  publish-release:
+    needs: [prepare-release, build-installers]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Attach iOS profile & publish GitHub Release live for Auto-Update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          VERSION: ${{ needs.prepare-release.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          if [ -f public/installers/VinaOffice-AI-iOS.mobileconfig ]; then
+            gh release upload "$TAG" public/installers/VinaOffice-AI-iOS.mobileconfig --clobber
+          fi
+
+          NOTES=$(printf "Bản phát hành tự động **VinaOffice AI v%s** từ GitHub Actions.\n\n- **Windows**: Chạy file \`.exe\` (tự tạo Icon + Shortcut Desktop & Start Menu, tự tải và nâng cấp ngầm từ GitHub).\n- **macOS (Apple Silicon & Intel)**: Mở file \`.dmg\` kéo vào Applications (tự động nâng cấp ngầm qua \`.zip\` + \`latest-mac.yml\`).\n- **iOS / iPadOS**: Cài file \`VinaOffice-AI-iOS.mobileconfig\`.\n- **Commit**: \`%s\`" "$VERSION" "$COMMIT_SHA")
+
+          gh release edit "$TAG" \
+            --title "VinaOffice AI v${VERSION}" \
+            --notes "$NOTES" \
+            --draft=false \
+            --latest
+
+          echo "Published GitHub Release ${TAG} live — all installed VinaOffice AI apps will auto-update!"

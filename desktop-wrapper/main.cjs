@@ -1,10 +1,13 @@
 const { app, BrowserWindow, session, shell, dialog } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const fs = require('fs');
 const path = require('path');
 
 const APP_URL = process.env.VINAOFFICE_URL || 'https://www.vinaoffice.asia';
 
 let mainWindow = null;
+let lastUpdateCheckAt = 0;
+let updateDownloadedInfo = null;
 
 function getCleanChromeUserAgent(rawUa) {
   return String(rawUa || '')
@@ -75,19 +78,46 @@ function attachAuthFriendlyWindowHandlers(targetWebContents, cleanUA, parentWin)
   });
 }
 
+async function clearStaleCacheOnVersionUpgrade() {
+  try {
+    const markerPath = path.join(app.getPath('userData'), 'last-version.txt');
+    const currentVersion = app.getVersion();
+    const prevVersion = fs.existsSync(markerPath) ? fs.readFileSync(markerPath, 'utf8').trim() : '';
+    if (prevVersion && prevVersion !== currentVersion) {
+      await session.defaultSession.clearCache();
+    }
+    fs.writeFileSync(markerPath, currentVersion, 'utf8');
+  } catch {
+    // ignore cache marker error
+  }
+}
+
+function triggerUpdateCheck(force = false) {
+  if (!app.isPackaged || updateDownloadedInfo) return;
+  const now = Date.now();
+  if (!force && now - lastUpdateCheckAt < 15 * 60 * 1000) return;
+  lastUpdateCheckAt = now;
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+
 function createMainWindow() {
   const cleanUA = getCleanChromeUserAgent(app.userAgentFallback);
   app.userAgentFallback = cleanUA;
   session.defaultSession.setUserAgent(cleanUA);
+
+  const iconFile =
+    process.platform === 'win32' && fs.existsSync(path.resolve(__dirname, 'build/icon.ico'))
+      ? path.resolve(__dirname, 'build/icon.ico')
+      : path.resolve(__dirname, 'build/icon.png');
 
   mainWindow = new BrowserWindow({
     width: 1400,
     height: 900,
     minWidth: 1024,
     minHeight: 680,
-    title: 'VinaOffice AI',
+    title: `VinaOffice AI v${app.getVersion()}`,
     autoHideMenuBar: true,
-    icon: path.resolve(__dirname, 'build/icon.png'),
+    icon: iconFile,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -97,8 +127,25 @@ function createMainWindow() {
 
   attachAuthFriendlyWindowHandlers(mainWindow.webContents, cleanUA, mainWindow);
 
+  // Support quick reload (F5 / Ctrl+R / Cmd+R) to pull latest web deployment instantly
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r')) {
+      event.preventDefault();
+      if (input.shift) {
+        mainWindow?.webContents.reloadIgnoringCache();
+      } else {
+        mainWindow?.webContents.reload();
+      }
+    }
+  });
+
   // Always load live production web app so GitHub web deployments appear instantly without reinstalling
   mainWindow.loadURL(APP_URL, { userAgent: cleanUA });
+
+  mainWindow.on('focus', () => {
+    triggerUpdateCheck(false);
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -107,35 +154,57 @@ function createMainWindow() {
 
 function setupAutoUpdater() {
   if (!app.isPackaged) return;
+
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+
+  autoUpdater.on('download-progress', (progress) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const pct = Math.max(0, Math.min(100, Math.round(progress.percent || 0)));
+    mainWindow.setProgressBar(pct / 100);
+    mainWindow.setTitle(`VinaOffice AI — Đang tải bản cập nhật (${pct}%)`);
+  });
 
   autoUpdater.on('update-downloaded', (info) => {
-    if (!mainWindow) return;
+    updateDownloadedInfo = info;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.setProgressBar(-1);
+    mainWindow.setTitle(`VinaOffice AI — Sẵn sàng nâng cấp v${info.version}`);
+
     dialog
       .showMessageBox(mainWindow, {
         type: 'info',
-        title: 'Đã có bản cập nhật VinaOffice AI',
-        message: `Phiên bản mới (${info.version}) đã tải xong từ GitHub.`,
-        detail: 'Khởi động lại ngay để áp dụng bản cập nhật hoặc cập nhật tự động khi đóng ứng dụng.',
-        buttons: ['Cập nhật ngay', 'Để sau'],
+        title: 'Đã có bản cập nhật VinaOffice AI mới',
+        message: `Phiên bản VinaOffice AI v${info.version} đã tải xong tự động từ GitHub.`,
+        detail:
+          'Bấm "Cập nhật ngay" để nâng cấp và khởi động lại ngay, hoặc chọn "Khi đóng ứng dụng" để tự nâng cấp ngầm sau.',
+        buttons: ['Cập nhật ngay', 'Khi đóng ứng dụng'],
         defaultId: 0,
+        cancelId: 1,
       })
       .then((res) => {
         if (res.response === 0) {
-          autoUpdater.quitAndInstall();
+          autoUpdater.quitAndInstall(false, true);
         }
-      });
+      })
+      .catch(() => {});
   });
 
-  autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-  // Re-check every 4 hours
-  setInterval(() => {
-    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
-  }, 4 * 60 * 60 * 1000);
+  autoUpdater.on('error', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setProgressBar(-1);
+      mainWindow.setTitle(`VinaOffice AI v${app.getVersion()}`);
+    }
+  });
+
+  // Initial check 3 seconds after launch + background check every 30 minutes
+  setTimeout(() => triggerUpdateCheck(true), 3000);
+  setInterval(() => triggerUpdateCheck(true), 30 * 60 * 1000);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await clearStaleCacheOnVersionUpgrade();
   createMainWindow();
   setupAutoUpdater();
 

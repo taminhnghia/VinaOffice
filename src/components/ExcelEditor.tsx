@@ -31,6 +31,7 @@ import {
   History,
   Image as ImageIcon,
   Italic,
+  LayoutDashboard,
   ListChecks,
   Loader2,
   Lock,
@@ -205,6 +206,7 @@ import {
   type MultiSortRule,
 } from './VinaSheetOfficeModals';
 import { ExecutiveKpiDashboardModal } from './VinaProAutomationModals';
+import { VinaSheetUltimateStudioModal, type VinaSheetUltimateTab } from './VinaSheetUltimateStudioModal';
 
 interface ExcelEditorProps {
   title: string;
@@ -405,6 +407,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [printPaperSize, setPrintPaperSize] = useState<'a4' | 'a3'>('a4');
   const [showPivotModal, setShowPivotModal] = useState(false);
   const [pivotAnomalyTab, setPivotAnomalyTab] = useState<'pivot' | 'anomaly' | null>(null);
+  const [ultimateSheetTab, setUltimateSheetTab] = useState<VinaSheetUltimateTab | null>(null);
   const [showForecastModal, setShowForecastModal] = useState(false);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
@@ -2870,6 +2873,15 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         >
           <BarChart3 className="w-3.5 h-3.5 shrink-0" />
           <span>{lang === 'vi' ? 'Biểu đồ' : 'Charts'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setUltimateSheetTab('dashboard')}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+          title={lang === 'vi' ? 'Dashboard Kéo-Thả, Waterfall, Biểu đồ Gantt, Đối soát 2 bảng & Quy tắc Cảnh báo' : 'Dashboard, Gantt, 2-Way Reconcile & Alert Rules'}
+        >
+          <LayoutDashboard className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          <span>{lang === 'vi' ? 'Dashboard · Gantt · Đối soát' : 'Dashboard · Gantt · Reconcile'}</span>
         </button>
         <button
           type="button"
@@ -6891,6 +6903,47 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             notify(summaryLabel);
           }}
           onClose={() => setShowForecastModal(false)}
+        />
+      )}
+      {ultimateSheetTab && (
+        <VinaSheetUltimateStudioModal
+          lang={lang}
+          docTitle={title}
+          payload={payload}
+          activeSheet={activeSheet}
+          evaluatedMap={evaluatedMap}
+          initialTab={ultimateSheetTab}
+          onUpdatePayload={(next) => commitChange(next)}
+          onHighlightCells={(sheetId, updates) => {
+            if (!updates.length) return;
+            commitChange({
+              ...payload,
+              sheets: payload.sheets.map((s) => {
+                if (s.id !== sheetId) return s;
+                const nextStyles = { ...s.styles };
+                const nextNotes = { ...(s.notes || {}) };
+                updates.forEach((u) => {
+                  nextStyles[u.cellRef] = {
+                    ...(nextStyles[u.cellRef] || {}),
+                    bg: u.bg,
+                    color: u.color,
+                    bold: true,
+                  };
+                  if (u.note) nextNotes[u.cellRef] = u.note;
+                });
+                return { ...s, styles: nextStyles, notes: nextNotes };
+              }),
+            });
+          }}
+          onAddSheet={(sheet, makeActive = true) => {
+            commitChange({
+              ...payload,
+              activeSheetId: makeActive ? sheet.id : payload.activeSheetId,
+              sheets: [...payload.sheets, sheet],
+            });
+          }}
+          onNotify={notify}
+          onClose={() => setUltimateSheetTab(null)}
         />
       )}
     </div>

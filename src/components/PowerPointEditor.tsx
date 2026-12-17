@@ -100,6 +100,7 @@ import {
 import { VinaSlideSmartArtModal } from './VinaSlideSmartArtModal';
 import { VinaSlideStudioExtraModal } from './VinaSlideStudioExtraModal';
 import { VinaSlideApexModal } from './VinaSlideApexModal';
+import { VinaSlideUltimateStudioModal, type VinaSlideUltimateTab } from './VinaSlideUltimateStudioModal';
 import {
   ELEMENT_GRADIENTS,
   getBgPatternOverlayStyle,
@@ -307,6 +308,16 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showPresenterStudio, setShowPresenterStudio] = useState(false);
   const [showStudioExtraModal, setShowStudioExtraModal] = useState(false);
   const [showSlideApexModal, setShowSlideApexModal] = useState(false);
+  const [ultimateStudioTab, setUltimateStudioTab] = useState<VinaSlideUltimateTab | null>(null);
+  const [recordingLiveDeck, setRecordingLiveDeck] = useState(false);
+  const [liveRecSeconds, setLiveRecSeconds] = useState(0);
+  const liveRecRef = useRef<MediaRecorder | null>(null);
+  const liveRecStreamRef = useRef<MediaStream | null>(null);
+  const liveRecTimerRef = useRef<number | null>(null);
+  const prevPresentSlideElsRef = useRef<Map<string, SlideElement>>(new Map());
+  const lastPresentSlideIdRef = useRef<string>('');
+  const [morphFromMap, setMorphFromMap] = useState<Map<string, SlideElement>>(new Map());
+  const [morphSettled, setMorphSettled] = useState(true);
   const [effectsStudioTab, setEffectsStudioTab] = useState<'shapes' | 'blueprints' | 'timeline' | null>(null);
   const [screenCurtain, setScreenCurtain] = useState<'none' | 'black' | 'white'>('none');
   const [spotlightMode, setSpotlightMode] = useState(false);
@@ -469,12 +480,140 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     if (!presenting) {
       setPresenterSeconds(0);
       setLaserPos(null);
+      prevPresentSlideElsRef.current = new Map();
+      lastPresentSlideIdRef.current = '';
+      setMorphFromMap(new Map());
+      setMorphSettled(true);
+      if (liveRecRef.current && liveRecRef.current.state !== 'inactive') {
+        try {
+          liveRecRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
       return;
     }
     if (!timerRunning) return;
     const id = window.setInterval(() => setPresenterSeconds((s) => s + 1), 1000);
     return () => window.clearInterval(id);
   }, [presenting, timerRunning]);
+
+  // Real FLIP Morph transition between adjacent slides when transition === 'morph'
+  const presentCurSlide = payload.slides[Math.min(payload.activeSlideIndex, Math.max(0, payload.slides.length - 1))];
+  useEffect(() => {
+    if (!presenting || !presentCurSlide) return;
+    if (lastPresentSlideIdRef.current === presentCurSlide.id) return;
+    const prevMap = prevPresentSlideElsRef.current;
+    lastPresentSlideIdRef.current = presentCurSlide.id;
+
+    const nextStored = new Map<string, SlideElement>();
+    presentCurSlide.elements.forEach((el) => {
+      if (el.morphId) nextStored.set(el.morphId, { ...el });
+    });
+    prevPresentSlideElsRef.current = nextStored;
+
+    if (payload.transition !== 'morph' || prevMap.size === 0) {
+      setMorphFromMap(new Map());
+      setMorphSettled(true);
+      return;
+    }
+
+    const matchedMap = new Map<string, SlideElement>();
+    presentCurSlide.elements.forEach((el) => {
+      if (el.morphId && prevMap.has(el.morphId)) {
+        const prevEl = prevMap.get(el.morphId);
+        if (prevEl) matchedMap.set(el.morphId, prevEl);
+      }
+    });
+
+    if (matchedMap.size === 0) {
+      setMorphFromMap(new Map());
+      setMorphSettled(true);
+      return;
+    }
+
+    setMorphFromMap(matchedMap);
+    setMorphSettled(false);
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setMorphSettled(true);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [presenting, presentCurSlide?.id, payload.transition]);
+
+  const handleToggleLiveDeckRecord = async () => {
+    if (recordingLiveDeck) {
+      if (liveRecRef.current && liveRecRef.current.state !== 'inactive') {
+        liveRecRef.current.stop();
+      }
+      return;
+    }
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: 30 },
+        audio: true,
+      });
+      let combinedStream = displayStream;
+      try {
+        const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        combinedStream = new MediaStream([
+          ...displayStream.getVideoTracks(),
+          ...displayStream.getAudioTracks(),
+          ...micStream.getAudioTracks(),
+        ]);
+      } catch {
+        // mic optional — proceed with display stream
+      }
+      liveRecStreamRef.current = combinedStream;
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+        ? 'video/webm;codecs=vp9,opus'
+        : MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+        ? 'video/webm;codecs=vp8'
+        : 'video/webm';
+      const chunks: BlobPart[] = [];
+      const recorder = new MediaRecorder(combinedStream, { mimeType });
+      liveRecRef.current = recorder;
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onstop = () => {
+        if (liveRecTimerRef.current) {
+          window.clearInterval(liveRecTimerRef.current);
+          liveRecTimerRef.current = null;
+        }
+        liveRecStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+        liveRecStreamRef.current = null;
+        setRecordingLiveDeck(false);
+        if (chunks.length > 0) {
+          const blob = new Blob(chunks, { type: 'video/webm' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `${(title || 'VinaSlide').replace(/[^\p{L}\p{N}_-]+/gu, '_')}_presentation.webm`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        }
+      };
+      displayStream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (recorder.state !== 'inactive') recorder.stop();
+      });
+      recorder.start(250);
+      setRecordingLiveDeck(true);
+      setLiveRecSeconds(0);
+      liveRecTimerRef.current = window.setInterval(() => {
+        setLiveRecSeconds((s) => s + 1);
+      }, 1000);
+    } catch {
+      // User cancelled or screen capture not permitted
+    }
+  };
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const undoStackRef = useRef<PptPayload[]>([]);
   const redoStackRef = useRef<PptPayload[]>([]);
@@ -1033,6 +1172,18 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         color: theme.headingColor,
         borderRadius: 999,
         animation: { effect: 'wipe_reveal', order: 1, durationMs: 560 },
+      },
+      media: {
+        id,
+        type: 'media',
+        x: 16,
+        y: 22,
+        w: 68,
+        h: 54,
+        content: lang === 'vi' ? 'Video / Âm thanh trình chiếu' : 'Presentation Video / Audio',
+        mediaKind: 'video',
+        mediaUrl: '',
+        borderRadius: 12,
       },
     };
     updateSlide(activeIdx, (s) => ({
@@ -1774,13 +1925,24 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     const isPrimarySelected = interactive && selectedElId === el.id;
     const isSelected = interactive && (selectedElId === el.id || selectedElIds.includes(el.id));
     const elDurMs = el.animation?.durationMs || 520;
+    const morphPrev = !interactive && el.morphId ? morphFromMap.get(el.morphId) : undefined;
+    const useMorphStart = Boolean(morphPrev && !morphSettled);
+    const effX = useMorphStart && morphPrev ? morphPrev.x : el.x;
+    const effY = useMorphStart && morphPrev ? morphPrev.y : el.y;
+    const effW = useMorphStart && morphPrev ? morphPrev.w : el.w;
+    const effH = useMorphStart && morphPrev ? morphPrev.h : el.h;
     const style: React.CSSProperties & Record<string, string | number | undefined> = {
-      left: `${el.x}%`,
-      top: `${el.y}%`,
-      width: `${el.w}%`,
-      height: `${el.h}%`,
+      left: `${effX}%`,
+      top: `${effY}%`,
+      width: `${effW}%`,
+      height: `${effH}%`,
       opacity: typeof el.opacity === 'number' ? Math.max(0.15, Math.min(1, el.opacity)) : 1,
       '--vs-el-dur': `${elDurMs}ms`,
+      ...(morphPrev && morphSettled
+        ? {
+            transition: `left ${transitionDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1), top ${transitionDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1), width ${transitionDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1), height ${transitionDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1), transform ${transitionDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+          }
+        : {}),
     };
 
     const commonProps = interactive
@@ -2026,6 +2188,44 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   }
                 }}
               />
+            ) : el.type === 'media' ? (
+              <div
+                className="w-full h-full flex flex-col justify-center rounded-xl overflow-hidden border border-slate-300/80 dark:border-slate-700 bg-slate-950 text-white shadow-sm"
+                style={{ borderRadius: el.borderRadius ?? 12 }}
+              >
+                {el.mediaKind === 'audio' ? (
+                  <div className="p-3 flex flex-col gap-1.5 w-full">
+                    <div className="text-[11px] font-bold text-orange-300 truncate">
+                      {el.content || 'Âm thanh thuyết trình'}
+                    </div>
+                    {el.mediaUrl ? (
+                      <audio
+                        controls
+                        src={el.mediaUrl}
+                        autoPlay={!interactive && Boolean(el.mediaAutoPlay)}
+                        loop={Boolean(el.mediaLoop)}
+                        className="w-full h-8"
+                      />
+                    ) : (
+                      <div className="text-[10px] text-slate-400">Chưa có tệp âm thanh</div>
+                    )}
+                  </div>
+                ) : el.mediaUrl ? (
+                  <video
+                    controls
+                    src={el.mediaUrl}
+                    autoPlay={!interactive && Boolean(el.mediaAutoPlay)}
+                    loop={Boolean(el.mediaLoop)}
+                    playsInline
+                    className="w-full h-full object-contain bg-black"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-full text-xs text-slate-400 p-3">
+                    <Video className="w-6 h-6 mb-1 text-orange-400" />
+                    <span>{el.content || 'Chưa có nguồn Video'}</span>
+                  </div>
+                )}
+              </div>
             ) : el.type === 'embed' ? (
               <div className="w-full h-full flex flex-col rounded-lg overflow-hidden border border-slate-300 bg-slate-950 text-white shadow-xs">
                 {interactive && isSelected && (
@@ -2382,6 +2582,19 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             >
               <Zap className="w-3.5 h-3.5" />
               <span>{lang === 'vi' ? 'Xem thử' : 'Preview'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUltimateStudioTab('media_voice')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-orange-600 to-rose-600 hover:from-orange-700 hover:to-rose-700 text-white text-[11px] font-bold whitespace-nowrap shadow-2xs shrink-0"
+              title={
+                lang === 'vi'
+                  ? 'Media & Thuyết minh từng Slide, Morph Keynote, 8 Smart Layout + Brand Kit Khóa màu & Xuất Video HD (.webm)'
+                  : 'Media & Voiceover, Morph Transition, Smart Layout & Brand Kit, HD Video Export'
+              }
+            >
+              <Video className="w-3.5 h-3.5 shrink-0" />
+              <span>{lang === 'vi' ? 'Media · Morph · Video' : 'Media · Morph'}</span>
             </button>
             <button
               type="button"
@@ -4204,6 +4417,14 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   {payload.master.footerText}
                 </div>
               )}
+              {activeSlide.narrationAudioUrl && (
+                <audio
+                  key={`narr_${activeSlide.id}`}
+                  src={activeSlide.narrationAudioUrl}
+                  autoPlay={activeSlide.narrationAutoPlay ?? true}
+                  className="hidden"
+                />
+              )}
               {(payload.master?.showSlideNumbers ?? true) && (
                 <div className="absolute bottom-2.5 right-4 text-xs font-mono tabular-nums opacity-60" style={{ color: theme.textColor }}>
                   {activeIdx + 1} / {slides.length}
@@ -4671,6 +4892,41 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             />
             <button
               type="button"
+              onClick={() => {
+                setDrawMode(true);
+                setLaserEnabled(false);
+                setDrawColor('rgba(250, 204, 21, 0.45)');
+              }}
+              className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap ${
+                drawMode && drawColor.startsWith('rgba(')
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-slate-800 hover:bg-slate-700 text-amber-300'
+              }`}
+              title={lang === 'vi' ? 'Bút Highlight bán trong suốt' : 'Highlighter Pen'}
+            >
+              Highlight
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleToggleLiveDeckRecord()}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap ${
+                recordingLiveDeck
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : 'bg-slate-800 hover:bg-rose-700 text-rose-300 hover:text-white'
+              }`}
+              title={lang === 'vi' ? 'Quay Video thuyết trình (.webm) kèm bút vẽ & giọng nói' : 'Record Presentation (.webm)'}
+            >
+              <Video className="w-3.5 h-3.5" />
+              <span>
+                {recordingLiveDeck
+                  ? `REC ${String(Math.floor(liveRecSeconds / 60)).padStart(2, '0')}:${String(liveRecSeconds % 60).padStart(2, '0')}`
+                  : lang === 'vi'
+                  ? 'Quay .webm'
+                  : 'Rec .webm'}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowQaModal(true)}
               className="px-2 py-1 rounded bg-slate-800 hover:bg-orange-600 font-semibold whitespace-nowrap"
             >
@@ -5057,6 +5313,24 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           onClose={() => setShowSlideApexModal(false)}
           onChange={(next) => onChange(next)}
           onCreateWordDoc={onCreateWordDoc}
+        />
+      )}
+
+      {ultimateStudioTab && (
+        <VinaSlideUltimateStudioModal
+          lang={lang}
+          deckTitle={title}
+          payload={payload}
+          activeSlideIndex={activeIdx}
+          initialTab={ultimateStudioTab}
+          onUpdatePayload={(next) => onChange(next)}
+          onStartPresentation={(fromIndex) => {
+            if (typeof fromIndex === 'number' && fromIndex >= 0 && fromIndex < slides.length) {
+              onChange({ ...payload, activeSlideIndex: fromIndex });
+            }
+            setPresenting(true);
+          }}
+          onClose={() => setUltimateStudioTab(null)}
         />
       )}
 
