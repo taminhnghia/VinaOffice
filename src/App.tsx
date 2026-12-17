@@ -1,5 +1,12 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   AlarmClock,
   AlertTriangle,
@@ -898,6 +905,26 @@ function VinaOfficeApp() {
 
   // Auth Readiness Gate + Granular RBAC Role Check (Isolated via allSettled so one auxiliary error never blocks session)
   useEffect(() => {
+    // Capture completed redirect sign-in (used automatically when desktop/PWA shell blocks popups)
+    getRedirectResult(auth)
+      .then((res) => {
+        if (res?.user) {
+          try {
+            localStorage.setItem('vinaoffice_member_activated', '1');
+          } catch {
+            // ignore
+          }
+          setAuthError('');
+        }
+      })
+      .catch((err) => {
+        const raw = err instanceof Error ? err.message : String(err);
+        if (raw.toLowerCase().includes('unauthorized-domain')) {
+          setAuthDomainBlocked(true);
+        }
+        setAuthError(formatFriendlyCloudError(err, lang));
+      });
+
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       setAuthReady(true);
@@ -1640,6 +1667,22 @@ function VinaOfficeApp() {
     }
   };
 
+  const shouldFallbackToRedirectSignIn = (err: unknown): boolean => {
+    const raw = err instanceof Error ? err.message : String(err);
+    const code = typeof err === 'object' && err && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+    const combined = `${code} ${raw}`.toLowerCase();
+    const isPopupBlocked =
+      combined.includes('popup-blocked') ||
+      combined.includes('operation-not-supported-in-this-environment');
+    if (!isPopupBlocked || typeof window === 'undefined') return false;
+    try {
+      // Only redirect in top-level windows (Desktop app / PWA / standalone tab); never inside iframes
+      return window.self === window.top;
+    } catch {
+      return false;
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthError('');
     setAuthDomainBlocked(false);
@@ -1653,6 +1696,15 @@ function VinaOfficeApp() {
         }
       }
     } catch (err) {
+      if (shouldFallbackToRedirectSignIn(err)) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          setAuthError(formatFriendlyCloudError(redirectErr, lang));
+          return;
+        }
+      }
       const raw = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().includes('unauthorized-domain')) {
         setAuthDomainBlocked(true);
@@ -1688,6 +1740,16 @@ function VinaOfficeApp() {
       }
       return { ok: false };
     } catch (err) {
+      if (shouldFallbackToRedirectSignIn(err)) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return { ok: true };
+        } catch (redirectErr) {
+          const friendlyRedirect = formatFriendlyCloudError(redirectErr, lang);
+          setAuthError(friendlyRedirect);
+          return { ok: false, error: friendlyRedirect };
+        }
+      }
       const raw = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().includes('unauthorized-domain')) {
         setAuthDomainBlocked(true);
@@ -4257,26 +4319,26 @@ function VinaOfficeApp() {
   // Workspace Sidebar Content (reused for desktop fixed sidebar & mobile slide-over)
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
-      <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
+      <div className="h-11 lg:h-14 px-3 lg:px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 shrink-0">
         <button
           type="button"
           onClick={() => {
             setSection('hub');
             setMobileMenuOpen(false);
           }}
-          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 group"
+          className="flex items-center gap-2 lg:gap-2.5 text-left whitespace-nowrap shrink-0 group"
         >
           <img
             src={BRAND_LOGO_URL}
             alt="VinaOffice AI"
             referrerPolicy="no-referrer"
-            className="w-8 h-8 min-w-8 min-h-8 aspect-square rounded-xl object-contain shadow-xs shrink-0 flex-none select-none"
+            className="w-7 h-7 min-w-7 min-h-7 lg:w-8 lg:h-8 lg:min-w-8 lg:min-h-8 aspect-square rounded-lg lg:rounded-xl object-contain shadow-xs shrink-0 flex-none select-none"
           />
           <div className="leading-tight">
-            <div className="text-sm font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
+            <div className="text-xs lg:text-sm font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
               {t(lang, 'brand')}
             </div>
-            <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+            <div className="hidden lg:block text-[10px] font-medium text-slate-400 dark:text-slate-500">
               {lang === 'vi' ? 'Văn phòng Đám mây' : 'Cloud Office Suite'}
             </div>
           </div>
@@ -4306,7 +4368,7 @@ function VinaOfficeApp() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="lg:hidden p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X className="w-4 h-4" />
           </button>
@@ -4314,34 +4376,43 @@ function VinaOfficeApp() {
       </div>
 
       {/* Quick Create Suite Actions */}
-      <div className="p-4 space-y-2 border-b border-slate-200 dark:border-slate-800">
-        <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
+      <div className="p-2 lg:p-4 space-y-1 lg:space-y-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <div className="hidden lg:block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
           {t(lang, 'newDoc')}
         </div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-4 lg:grid-cols-2 gap-1 lg:gap-1.5">
           <button
             type="button"
             onClick={() => handleCreateDoc('word')}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-colors"
+            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-colors"
           >
             <FileText className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaDoc</span>
+            <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span className="lg:hidden">Doc</span>
+              <span className="hidden lg:inline">VinaDoc</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={() => handleCreateDoc('excel')}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors"
+            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaSheet</span>
+            <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span className="lg:hidden">Sheet</span>
+              <span className="hidden lg:inline">VinaSheet</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={() => handleCreateDoc('ppt')}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30 transition-colors"
+            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-orange-400 hover:bg-orange-50/50 dark:hover:bg-orange-950/30 transition-colors"
           >
             <Presentation className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
-            <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">VinaSlide</span>
+            <span className="text-[10px] lg:text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+              <span className="lg:hidden">Slide</span>
+              <span className="hidden lg:inline">VinaSlide</span>
+            </span>
           </button>
           <button
             type="button"
@@ -4349,16 +4420,19 @@ function VinaOfficeApp() {
               setSection('vinapdf');
               setMobileMenuOpen(false);
             }}
-            className="flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+            className="flex flex-col lg:flex-row items-center justify-center gap-0.5 lg:gap-1.5 py-1.5 lg:py-2 px-1 lg:px-2 rounded-lg border border-rose-200/80 dark:border-rose-900/70 bg-rose-50/40 dark:bg-rose-950/20 hover:border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
           >
             <FileCheck2 className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
-            <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">VinaPDF</span>
+            <span className="text-[10px] lg:text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+              <span className="lg:hidden">PDF</span>
+              <span className="hidden lg:inline">VinaPDF</span>
+            </span>
           </button>
         </div>
       </div>
 
       {/* Navigation Links: Quick Pinned Access + 3 Clean Collapsible Groups */}
-      <nav className="flex-1 p-3 space-y-3 overflow-y-auto">
+      <nav className="flex-1 p-2 lg:p-3 space-y-1.5 lg:space-y-3 overflow-y-auto">
         {(() => {
           type NavItemDef = {
             id: MainSection;
@@ -4428,13 +4502,13 @@ function VinaOfficeApp() {
                     setMobileMenuOpen(false);
                     setSidebarHoverOpen(false);
                   }}
-                  className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`flex-1 min-w-0 flex items-center gap-2 lg:gap-2.5 px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg text-[11.5px] lg:text-xs font-medium transition-colors whitespace-nowrap ${
                     active
                       ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 font-semibold'
                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
-                  <item.icon className={`w-4 h-4 shrink-0 ${active ? 'text-emerald-700 dark:text-emerald-400' : ''}`} />
+                  <item.icon className={`w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 ${active ? 'text-emerald-700 dark:text-emerald-400' : ''}`} />
                   <span className="truncate">{item.label}</span>
                 </button>
                 <button
@@ -4464,8 +4538,8 @@ function VinaOfficeApp() {
           return (
             <>
               {pinnedItems.length > 0 && (
-                <div className="space-y-0.5 pb-2 border-b border-slate-100 dark:border-slate-800/80">
-                  <div className="px-2.5 pb-1 text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
+                <div className="space-y-0.5 pb-1.5 lg:pb-2 border-b border-slate-100 dark:border-slate-800/80">
+                  <div className="px-2 lg:px-2.5 pb-0.5 lg:pb-1 text-[10px] lg:text-[10.5px] font-semibold text-amber-700 dark:text-amber-400">
                     {lang === 'vi' ? 'Truy cập nhanh (Đã ghim)' : 'Pinned Quick Access'}
                   </div>
                   {pinnedItems.map((item) => renderNavRow(item, true))}
@@ -4483,7 +4557,7 @@ function VinaOfficeApp() {
                     <button
                       type="button"
                       onClick={() => toggleNavGroup(group.key)}
-                      className="w-full flex items-center justify-between px-2.5 py-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors"
+                      className="w-full flex items-center justify-between px-2 lg:px-2.5 py-0.5 lg:py-1 text-[10.5px] lg:text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition-colors"
                     >
                       <span>{group.title}</span>
                       {isCollapsed ? (
@@ -4501,7 +4575,7 @@ function VinaOfficeApp() {
         })()}
 
         {isAdmin && (
-          <div className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-800">
+          <div className="pt-1.5 lg:pt-2 mt-1.5 lg:mt-2 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
               onClick={() => {
@@ -4509,13 +4583,13 @@ function VinaOfficeApp() {
                 setMobileMenuOpen(false);
                 setSidebarHoverOpen(false);
               }}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`w-full flex items-center gap-2 lg:gap-2.5 px-2 lg:px-3 py-1.5 lg:py-2 rounded-lg text-[11.5px] lg:text-xs font-semibold transition-colors whitespace-nowrap ${
                 section === 'admin'
                   ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300'
                   : 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30'
               }`}
             >
-              <Crown className="w-4 h-4 shrink-0" />
+              <Crown className="w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0" />
               <span>{lang === 'vi' ? 'Quản trị Admin CMS' : 'Admin CMS'}</span>
             </button>
           </div>
@@ -4523,67 +4597,103 @@ function VinaOfficeApp() {
       </nav>
 
       {/* Bottom Controls: PWA Install, Language, Dark Mode, Cloud Auth */}
-      <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5 shrink-0">
-        <PWAInstallButton lang={lang} />
+      <div className="p-2 lg:p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 lg:space-y-2.5 shrink-0">
+        <div className="flex lg:flex-col items-center lg:items-stretch gap-1 lg:gap-2.5">
+          <div className="flex-1 lg:w-full min-w-0">
+            <PWAInstallButton lang={lang} />
+          </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
-            className="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setDarkMode((d) => !d)}
-            className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            title={darkMode ? 'Light mode' : 'Dark mode'}
-          >
-            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </button>
+          <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
+              className="lg:flex-1 flex items-center justify-center gap-1 lg:gap-1.5 py-1.5 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] lg:text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              title={lang === 'vi' ? 'Đổi ngôn ngữ' : 'Switch language'}
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" />
+              <span className="lg:hidden font-semibold">{lang === 'vi' ? 'VI' : 'EN'}</span>
+              <span className="hidden lg:inline">{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="p-1.5 lg:p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              title={darkMode ? 'Light mode' : 'Dark mode'}
+            >
+              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
 
         {user ? (
-          <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
-            <div className="flex items-center gap-2.5 min-w-0">
+          <>
+            {/* Mobile Compact 1-Row Account Bar (< lg) */}
+            <div className="flex lg:hidden items-center gap-2 p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 min-w-0">
               <img
                 src={user.photoURL || DEFAULT_AVATAR_URL}
                 alt={user.displayName || 'User'}
                 referrerPolicy="no-referrer"
-                className="w-8 h-8 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
+                className="w-7 h-7 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
               />
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
                   {user.displayName || 'Người dùng'}
                 </div>
-                <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                  {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'} · {getPlanDisplayLabel(userProfile?.plan, lang)}
+                </div>
               </div>
-            </div>
-            <div className="flex items-center justify-between gap-1.5 text-[10px] font-semibold">
-              <span
-                className={`px-2 py-0.5 rounded ${
-                  isAdmin
-                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                    : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                }`}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 hover:bg-white dark:hover:bg-slate-700 shrink-0"
+                title={t(lang, 'signOut')}
+                aria-label={t(lang, 'signOut')}
               >
-                {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'}
-              </span>
-              <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate">
-                {getPlanDisplayLabel(userProfile?.plan, lang)}
-              </span>
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>{t(lang, 'signOut')}</span>
-            </button>
-          </div>
+
+            {/* Desktop Full Account Card (lg+) */}
+            <div className="hidden lg:block p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={user.photoURL || DEFAULT_AVATAR_URL}
+                  alt={user.displayName || 'User'}
+                  referrerPolicy="no-referrer"
+                  className="w-8 h-8 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    {user.displayName || 'Người dùng'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-1.5 text-[10px] font-semibold">
+                <span
+                  className={`px-2 py-0.5 rounded ${
+                    isAdmin
+                      ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                      : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                  }`}
+                >
+                  {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate">
+                  {getPlanDisplayLabel(userProfile?.plan, lang)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{t(lang, 'signOut')}</span>
+              </button>
+            </div>
+          </>
         ) : (
           <div className="space-y-1.5">
             <button
@@ -5527,25 +5637,25 @@ function VinaOfficeApp() {
               onSubmitTicket={handleSubmitTicket}
             />
           ) : (
-            <div className="max-w-6xl mx-auto px-3.5 sm:px-5 py-3 sm:py-4 space-y-3">
+            <div className="max-w-6xl mx-auto px-2.5 sm:px-5 py-2 sm:py-4 space-y-2 sm:space-y-3">
               {/* Compact Single-Row Command & Quick-Create Bar (Replaces Tall Stacked Hero on Hub) */}
               {section === 'hub' ? (
                 <>
-                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 sm:px-4 py-2 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
                       <img
                         src={BRAND_LOGO_URL}
                         alt="VinaOffice AI"
                         referrerPolicy="no-referrer"
-                        className="w-8 h-8 min-w-8 min-h-8 aspect-square rounded-lg object-contain shrink-0 flex-none select-none"
+                        className="w-6 h-6 sm:w-8 sm:h-8 min-w-6 sm:min-w-8 min-h-6 sm:min-h-8 aspect-square rounded-lg object-contain shrink-0 flex-none select-none"
                       />
                       <div className="min-w-0">
-                        <h1 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                        <h1 className="text-[13px] sm:text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
                           {lang === 'vi'
                             ? 'VinaOffice Cloud'
                             : 'VinaOffice Cloud'}
                         </h1>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        <p className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           {lang === 'vi'
                             ? 'Chọn thẻ Showcase bên dưới để mở đúng khu vực cần dùng'
                             : 'Pick a showcase card below to open the workspace view you need'}
@@ -5553,11 +5663,11 @@ function VinaOfficeApp() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <div className="flex flex-nowrap md:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar -mx-0.5 px-0.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleCreateDoc('word')}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>VinaDoc</span>
@@ -5565,7 +5675,7 @@ function VinaOfficeApp() {
                       <button
                         type="button"
                         onClick={() => handleCreateDoc('excel')}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5" />
                         <span>VinaSheet</span>
@@ -5573,7 +5683,7 @@ function VinaOfficeApp() {
                       <button
                         type="button"
                         onClick={() => handleCreateDoc('ppt')}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 hover:bg-orange-100 dark:hover:bg-orange-900/50 text-orange-800 dark:text-orange-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/70 dark:bg-orange-950/40 hover:bg-orange-100 dark:hover:bg-orange-900/50 text-orange-800 dark:text-orange-300 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         <Presentation className="w-3.5 h-3.5" />
                         <span>VinaSlide</span>
@@ -5581,7 +5691,7 @@ function VinaOfficeApp() {
                       <button
                         type="button"
                         onClick={() => setSection('vinapdf')}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-800 dark:text-rose-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-800 dark:text-rose-300 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         <FileCheck2 className="w-3.5 h-3.5" />
                         <span>VinaPDF</span>
@@ -5592,7 +5702,7 @@ function VinaOfficeApp() {
                           setVinaBookTab('feed');
                           setSection('vinabook');
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-800 dark:text-blue-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100 text-blue-800 dark:text-blue-300 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         <Users className="w-3.5 h-3.5" />
                         <span>VinaBook & Chat</span>
@@ -5600,7 +5710,7 @@ function VinaOfficeApp() {
                       <button
                         type="button"
                         onClick={() => setShowFeatureGuideModal(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                         title={lang === 'vi' ? 'Xem & Tải Cẩm nang Tính năng + Hướng dẫn Sử dụng đầy đủ' : 'Features & User Guide'}
                       >
                         <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
@@ -5612,7 +5722,7 @@ function VinaOfficeApp() {
                           userManuallyOpenedLandingRef.current = true;
                           setSection('landing');
                         }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                        className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
                       >
                         <Megaphone className="w-3.5 h-3.5 text-emerald-600" />
                         <span>{lang === 'vi' ? 'Giới thiệu' : 'Overview'}</span>
@@ -5621,9 +5731,9 @@ function VinaOfficeApp() {
                   </section>
 
                   {/* Role-Based Quick Start Bar + Pinned Top-5 Favorite Tools (Compact Collapsible on Mobile) */}
-                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-3.5 py-2 sm:py-2.5 space-y-2">
+                  <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 sm:px-3.5 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
                     {/* Mobile Compact Accordion Trigger Row (< md) */}
-                    <div className="flex md:hidden items-center gap-2">
+                    <div className="flex md:hidden items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -5631,7 +5741,7 @@ function VinaOfficeApp() {
                           setMobilePinnedOpen(false);
                         }}
                         aria-expanded={mobileQuickModeOpen}
-                        className={`flex-1 min-w-0 inline-flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                        className={`flex-1 min-w-0 inline-flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
                           mobileQuickModeOpen
                             ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300'
                             : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
@@ -5669,7 +5779,7 @@ function VinaOfficeApp() {
                             setMobileQuickModeOpen(false);
                           }}
                           aria-expanded={mobilePinnedOpen}
-                          className={`flex-1 min-w-0 inline-flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors ${
+                          className={`flex-1 min-w-0 inline-flex items-center justify-between gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
                             mobilePinnedOpen
                               ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300'
                               : 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/60 text-amber-700 dark:text-amber-300'
@@ -5808,10 +5918,10 @@ function VinaOfficeApp() {
                     )}
                   </section>
 
-                  {/* Interactive Showcase Display Deck — Symmetric 5-Column Single Row on Tablet/Desktop (Zero Orphan Gap) */}
+                  {/* Interactive Showcase Display Deck — Single-Row 5-Column Strip on Mobile & Desktop */}
                   <section
                     aria-label={lang === 'vi' ? 'Khay hiển thị Showcase' : 'Workspace Showcase Display'}
-                    className="grid grid-cols-2 md:grid-cols-5 gap-2.5"
+                    className="grid grid-cols-5 gap-1 sm:gap-2 md:gap-2.5"
                   >
                     {(
                       [
@@ -5819,7 +5929,9 @@ function VinaOfficeApp() {
                           id: 'docs',
                           icon: FolderOpen,
                           title: lang === 'vi' ? 'Tài liệu gần đây' : 'Recent Files',
+                          shortTitle: lang === 'vi' ? 'Tài liệu' : 'Files',
                           metric: `${allDocs.length} ${lang === 'vi' ? 'tệp' : 'files'}`,
+                          shortMetric: `${allDocs.length}`,
                           desc: lang === 'vi' ? 'Mở nhanh Doc · Sheet · Slide' : 'Quick open workspace files',
                           accent: 'text-blue-600 dark:text-blue-400',
                           iconBg: 'bg-blue-50 dark:bg-blue-950/60',
@@ -5829,7 +5941,9 @@ function VinaOfficeApp() {
                           id: 'cloud',
                           icon: Cloud,
                           title: 'VinaDrive Cloud',
+                          shortTitle: 'Drive',
                           metric: lang === 'vi' ? 'Từ 9k₫ / 50GB' : 'From 9k / 50GB',
+                          shortMetric: '9k₫',
                           desc: lang === 'vi' ? 'Lưu trữ đám mây giá hạt dẻ' : 'Vietnam cloud storage drive',
                           accent: 'text-emerald-600 dark:text-emerald-400',
                           iconBg: 'bg-emerald-50 dark:bg-emerald-950/60',
@@ -5839,7 +5953,9 @@ function VinaOfficeApp() {
                           id: 'utilities',
                           icon: Layers,
                           title: lang === 'vi' ? 'Trung tâm Tiện ích' : 'Office Utilities',
-                          metric: lang === 'vi' ? '51 công cụ 0đ' : '51 local tools',
+                          shortTitle: lang === 'vi' ? 'Tiện ích' : 'Tools',
+                          metric: lang === 'vi' ? '57 công cụ 0đ' : '57 local tools',
+                          shortMetric: '57',
                           desc: lang === 'vi' ? 'Hóa đơn QR, dấu đỏ, ký eSign' : 'Invoice QR, stamp, eSign',
                           accent: 'text-indigo-600 dark:text-indigo-400',
                           iconBg: 'bg-indigo-50 dark:bg-indigo-950/60',
@@ -5849,7 +5965,9 @@ function VinaOfficeApp() {
                           id: 'templates',
                           icon: Sparkles,
                           title: lang === 'vi' ? 'Kho mẫu nổi bật' : 'Visual Templates',
+                          shortTitle: lang === 'vi' ? 'Kho mẫu' : 'Templates',
                           metric: `${WORKSPACE_TEMPLATES.length}+ ${lang === 'vi' ? 'mẫu' : 'templates'}`,
+                          shortMetric: `${WORKSPACE_TEMPLATES.length}+`,
                           desc: lang === 'vi' ? 'Báo cáo, P&L, Pitch Deck' : 'Reports, P&L & Pitch Decks',
                           accent: 'text-amber-600 dark:text-amber-400',
                           iconBg: 'bg-amber-50 dark:bg-amber-950/60',
@@ -5859,14 +5977,16 @@ function VinaOfficeApp() {
                           id: 'deadlines',
                           icon: AlarmClock,
                           title: lang === 'vi' ? 'Nhắc hạn & Việc' : 'Deadlines & Tasks',
+                          shortTitle: lang === 'vi' ? 'Nhắc hạn' : 'Tasks',
                           metric: lang === 'vi' ? 'Tự quét' : 'Auto-scan',
+                          shortMetric: lang === 'vi' ? 'Quét' : 'Scan',
                           desc: lang === 'vi' ? 'Theo dõi hạn nộp & duyệt ký' : 'Track due dates & tasks',
                           accent: 'text-rose-600 dark:text-rose-400',
                           iconBg: 'bg-rose-50 dark:bg-rose-950/60',
                           activeRing: 'border-rose-500 ring-1 ring-rose-500/25 bg-rose-50/35 dark:bg-rose-950/20',
                         },
                       ] as const
-                    ).map((tile, idx) => {
+                    ).map((tile) => {
                       const active = hubShowcaseTab === tile.id;
                       const TIcon = tile.icon;
                       return (
@@ -5875,27 +5995,29 @@ function VinaOfficeApp() {
                           type="button"
                           onClick={() => setHubShowcaseTab(tile.id)}
                           aria-pressed={active}
-                          className={`text-left p-3 rounded-xl border transition-all flex flex-col justify-between gap-2 min-w-0 ${
-                            idx === 4 ? 'col-span-2 md:col-span-1' : ''
-                          } ${
+                          className={`text-center md:text-left p-1.5 sm:p-2 md:p-3 rounded-xl border transition-all flex flex-col items-center md:items-stretch justify-between gap-1 md:gap-2 min-w-0 ${
                             active
                               ? tile.activeRing
                               : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <div className={`w-7 h-7 rounded-lg ${tile.iconBg} flex items-center justify-center shrink-0`}>
+                          <div className="flex items-center justify-center md:justify-between gap-1.5 w-full">
+                            <div className={`w-6 h-6 md:w-7 md:h-7 rounded-lg ${tile.iconBg} flex items-center justify-center shrink-0`}>
                               <TIcon className={`w-3.5 h-3.5 ${tile.accent}`} />
                             </div>
-                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                            <span className="hidden md:inline text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums truncate">
                               {tile.metric}
                             </span>
                           </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                              {tile.title}
+                          <div className="min-w-0 w-full">
+                            <div className="text-[10.5px] md:text-xs font-bold text-slate-900 dark:text-white truncate leading-tight">
+                              <span className="md:hidden">{tile.shortTitle}</span>
+                              <span className="hidden md:inline">{tile.title}</span>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            <div className="md:hidden text-[9.5px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                              {tile.shortMetric}
+                            </div>
+                            <div className="hidden md:block text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                               {tile.desc}
                             </div>
                           </div>

@@ -257,7 +257,7 @@ export const NetVietTaskbarDock: React.FC = () => {
       data-no-autotranslate="true"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
-      className="fixed bottom-2.5 right-2.5 z-[75] flex flex-col items-end gap-2 font-sans select-none pointer-events-none"
+      className="fixed bottom-[68px] lg:bottom-2.5 right-2 lg:right-2.5 z-[75] flex flex-col items-end gap-2 font-sans select-none pointer-events-none"
       style={{ fontFamily: "'Be Vietnam Pro', 'Plus Jakarta Sans', system-ui, sans-serif" }}
     >
       {/* 1. Compact Floating Suggestion Bar (up to 4 suggestions, Tab to complete) */}
