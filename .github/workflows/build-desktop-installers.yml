@@ -91,10 +91,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+
+      - name: Enable Windows Developer Mode (prevents 7za symlink privilege errors)
+        if: matrix.platform == 'win'
+        shell: powershell
+        run: |
+          reg add "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
 
       - name: Sync app icons, version & GitHub auto-updater config
         shell: bash
@@ -127,8 +133,26 @@ jobs:
                 }
               ];
             }
-            if (!fs.existsSync("desktop-wrapper/build/icon.ico")) {
+            // Verify build/icon.ico contains at least a 256x256 layer required by Windows NSIS
+            let icoHas256 = false;
+            if (fs.existsSync("desktop-wrapper/build/icon.ico")) {
+              const buf = fs.readFileSync("desktop-wrapper/build/icon.ico");
+              if (buf.length > 22 && buf.readUInt16LE(0) === 0 && buf.readUInt16LE(2) === 1) {
+                const count = buf.readUInt16LE(4);
+                for (let i = 0; i < count; i++) {
+                  const w = buf[6 + i * 16] || 256;
+                  const h = buf[7 + i * 16] || 256;
+                  if (w >= 256 && h >= 256) icoHas256 = true;
+                }
+              }
+            }
+            if (!icoHas256) {
               pkg.build.win.icon = "build/icon.png";
+              delete pkg.build.nsis.installerIcon;
+              delete pkg.build.nsis.uninstallerIcon;
+              console.log("Fallback to build/icon.png (512x512)");
+            } else {
+              console.log("Verified build/icon.ico has 256x256 layer OK");
             }
             fs.writeFileSync(p, JSON.stringify(pkg, null, 2));
             console.log("Configured desktop-wrapper v" + pkg.version + " -> GitHub Auto-Update:", owner + "/" + repo);

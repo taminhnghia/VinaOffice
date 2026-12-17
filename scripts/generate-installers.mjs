@@ -253,13 +253,17 @@ async function main() {
 
   const png32 = new Uint8Array(fs.readFileSync(path.join(PUBLIC_DIR, 'favicon-32x32.png')));
   const png192 = new Uint8Array(fs.readFileSync(path.join(PUBLIC_DIR, 'pwa-192x192.png')));
+  const png256Path = path.join(PUBLIC_DIR, 'pwa-256x256.png');
+  const png256 = fs.existsSync(png256Path) ? new Uint8Array(fs.readFileSync(png256Path)) : null;
   const png512 = new Uint8Array(fs.readFileSync(path.join(PUBLIC_DIR, 'pwa-512x512.png')));
   const appleIcon = fs.readFileSync(path.join(PUBLIC_DIR, 'apple-touch-icon.png'));
 
-  const icoBytes = buildIcoFromPngBuffers([
+  const icoEntries = [
     { width: 32, height: 32, png: png32 },
     { width: 192, height: 192, png: png192 },
-  ]);
+    ...(png256 ? [{ width: 256, height: 256, png: png256 }] : []),
+  ];
+  const icoBytes = buildIcoFromPngBuffers(icoEntries);
   fs.writeFileSync(path.join(OUT_DIR, 'VinaOffice.ico'), icoBytes);
 
   // 1. Windows ZIP
