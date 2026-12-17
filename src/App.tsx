@@ -1,7 +1,9 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   getRedirectResult,
+  GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -307,6 +309,7 @@ const VinaBookChatView = lazy(() => import('./components/VinaBookChatView').then
 import { VinaSlideAudiencePollPage } from './components/VinaSlideStudioExtraModal';
 import { RealtimeNotificationBell } from './components/RealtimeNotificationBell';
 import { VinaSlideRemoteController } from './components/VinaSlideRemoteController';
+import { DesktopAuthHandoffScreen, readDesktopAuthParams } from './components/DesktopAuthHandoffScreen';
 import type { CommunityTemplateItem } from './types';
 import {
   LicenseExpiryReminderBanner,
@@ -886,25 +889,27 @@ function VinaOfficeApp() {
 
   // Auth Readiness Gate + Granular RBAC Role Check (Isolated via allSettled so one auxiliary error never blocks session)
   useEffect(() => {
-    // Capture completed redirect sign-in (used automatically when desktop/PWA shell blocks popups)
-    getRedirectResult(auth)
-      .then((res) => {
-        if (res?.user) {
-          try {
-            localStorage.setItem('vinaoffice_member_activated', '1');
-          } catch {
-            // ignore
+    // Capture completed redirect sign-in (skip when system-browser desktop handoff screen owns the redirect result)
+    if (!readDesktopAuthParams()) {
+      getRedirectResult(auth)
+        .then((res) => {
+          if (res?.user) {
+            try {
+              localStorage.setItem('vinaoffice_member_activated', '1');
+            } catch {
+              // ignore
+            }
+            setAuthError('');
           }
-          setAuthError('');
-        }
-      })
-      .catch((err) => {
-        const raw = err instanceof Error ? err.message : String(err);
-        if (raw.toLowerCase().includes('unauthorized-domain')) {
-          setAuthDomainBlocked(true);
-        }
-        setAuthError(formatFriendlyCloudError(err, lang));
-      });
+        })
+        .catch((err) => {
+          const raw = err instanceof Error ? err.message : String(err);
+          if (raw.toLowerCase().includes('unauthorized-domain')) {
+            setAuthDomainBlocked(true);
+          }
+          setAuthError(formatFriendlyCloudError(err, lang));
+        });
+    }
 
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
@@ -1664,11 +1669,31 @@ function VinaOfficeApp() {
     }
   };
 
+  const desktopAuthParams = useMemo(() => readDesktopAuthParams(), []);
+
+  const performSmartGoogleSignIn = async () => {
+    const desktopBridge = (
+      window as unknown as {
+        vinaOfficeDesktop?: {
+          isDesktop?: boolean;
+          signInWithGoogleExternal?: () => Promise<{ idToken?: string; accessToken?: string }>;
+        };
+      }
+    ).vinaOfficeDesktop;
+
+    if (desktopBridge?.signInWithGoogleExternal) {
+      const tokens = await desktopBridge.signInWithGoogleExternal();
+      const credential = GoogleAuthProvider.credential(tokens.idToken || null, tokens.accessToken || null);
+      return signInWithCredential(auth, credential);
+    }
+    return signInWithPopup(auth, googleProvider);
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthError('');
     setAuthDomainBlocked(false);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const cred = await performSmartGoogleSignIn();
       if (cred.user) {
         try {
           localStorage.setItem('vinaoffice_member_activated', '1');
@@ -1677,6 +1702,8 @@ function VinaOfficeApp() {
         }
       }
     } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      if (raw.includes('desktop-auth-replaced')) return;
       if (shouldFallbackToRedirectSignIn(err)) {
         try {
           await signInWithRedirect(auth, googleProvider);
@@ -1686,7 +1713,6 @@ function VinaOfficeApp() {
           return;
         }
       }
-      const raw = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().includes('unauthorized-domain')) {
         setAuthDomainBlocked(true);
       }
@@ -1698,7 +1724,7 @@ function VinaOfficeApp() {
     setAuthError('');
     setAuthDomainBlocked(false);
     try {
-      const cred = await signInWithPopup(auth, googleProvider);
+      const cred = await performSmartGoogleSignIn();
       if (cred.user) {
         try {
           localStorage.setItem('vinaoffice_member_activated', '1');
@@ -1721,6 +1747,8 @@ function VinaOfficeApp() {
       }
       return { ok: false };
     } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      if (raw.includes('desktop-auth-replaced')) return { ok: false };
       if (shouldFallbackToRedirectSignIn(err)) {
         try {
           await signInWithRedirect(auth, googleProvider);
@@ -1731,7 +1759,6 @@ function VinaOfficeApp() {
           return { ok: false, error: friendlyRedirect };
         }
       }
-      const raw = err instanceof Error ? err.message : String(err);
       if (raw.toLowerCase().includes('unauthorized-domain')) {
         setAuthDomainBlocked(true);
       }
@@ -3682,6 +3709,17 @@ function VinaOfficeApp() {
       mode,
     });
   };
+
+  // System-Browser Google OAuth Handoff for Windows/macOS Desktop App (?desktop_auth_port=...&desktop_auth_state=...)
+  if (desktopAuthParams) {
+    return (
+      <DesktopAuthHandoffScreen
+        params={desktopAuthParams}
+        lang={lang}
+        brandLogoUrl={BRAND_LOGO_URL}
+      />
+    );
+  }
 
   // Standalone Mobile Audience View for VinaSlide Live Poll & Q&A (?section=slide_poll&room=ROOM)
   if (slidePollRoom) {

@@ -1,7 +1,7 @@
 {
   "name": "vinaoffice-ai-desktop",
   "productName": "VinaOffice AI",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "VinaOffice AI — Ứng dụng văn phòng đám mây & AI chuẩn Việt Nam (tự động nâng cấp từ GitHub)",
   "author": "VinaOffice AI <support@vinaoffice.asia>",
   "main": "main.cjs",
@@ -27,6 +27,7 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
       "package.json",
       "build/icon.png",
       "build/icon.ico"

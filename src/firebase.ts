@@ -144,6 +144,16 @@ export function formatFriendlyCloudError(error: unknown, lang: 'vi' | 'en' = 'vi
       ? 'Trình duyệt đã chặn cửa sổ đăng nhập Google. Vui lòng cho phép popup rồi thử lại.'
       : 'Browser blocked the Google sign-in popup. Please allow popups and retry.';
   }
+  if (lower.includes('popup-closed-by-user') || lower.includes('cancelled-popup-request') || lower.includes('desktop-auth-cancelled')) {
+    return lang === 'vi'
+      ? 'Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất. Hãy bấm Đăng nhập Google để thử lại.'
+      : 'Google sign-in window was closed before finishing. Click Sign in with Google to retry.';
+  }
+  if (lower.includes('desktop-auth-timeout')) {
+    return lang === 'vi'
+      ? 'Hết thời gian chờ xác thực Google trên trình duyệt. Hãy bấm Đăng nhập Google lại.'
+      : 'Timed out waiting for browser sign-in. Please click Sign in with Google again.';
+  }
   return lang === 'vi' ? `Lỗi đồng bộ đám mây: ${raw.slice(0, 160)}` : `Cloud sync error: ${raw.slice(0, 160)}`;
 }
 
