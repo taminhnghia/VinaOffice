@@ -102,6 +102,10 @@ import { VinaSlideStudioExtraModal } from './VinaSlideStudioExtraModal';
 import { VinaSlideApexModal } from './VinaSlideApexModal';
 import { VinaSlideUltimateStudioModal, type VinaSlideUltimateTab } from './VinaSlideUltimateStudioModal';
 import {
+  VinaSlideDiagramsAndDualViewModal,
+  type VinaSlideDiagramsDualTab,
+} from './VinaSlideDiagramsAndDualViewModal';
+import {
   ELEMENT_GRADIENTS,
   getBgPatternOverlayStyle,
   getImageFilterStyle,
@@ -309,6 +313,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showStudioExtraModal, setShowStudioExtraModal] = useState(false);
   const [showSlideApexModal, setShowSlideApexModal] = useState(false);
   const [ultimateStudioTab, setUltimateStudioTab] = useState<VinaSlideUltimateTab | null>(null);
+  const [diagramsDualTab, setDiagramsDualTab] = useState<VinaSlideDiagramsDualTab | null>(null);
   const [recordingLiveDeck, setRecordingLiveDeck] = useState(false);
   const [liveRecSeconds, setLiveRecSeconds] = useState(0);
   const liveRecRef = useRef<MediaRecorder | null>(null);
@@ -2595,6 +2600,19 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             >
               <Video className="w-3.5 h-3.5 shrink-0" />
               <span>{lang === 'vi' ? 'Media · Morph · Video' : 'Media · Morph'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDiagramsDualTab('diagrams')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-bold whitespace-nowrap shadow-2xs shrink-0"
+              title={
+                lang === 'vi'
+                  ? 'Sơ đồ Doanh nghiệp SVG (Phễu, OrgChart, SWOT, Roadmap, Lưu đồ) & Màn hình Diễn giả 2 Màn hình'
+                  : 'Business Diagrams Studio & Dual-Screen Presenter Console'
+              }
+            >
+              <GitBranch className="w-3.5 h-3.5 shrink-0" />
+              <span>{lang === 'vi' ? 'Sơ đồ · Diễn giả' : 'Diagrams · Presenter'}</span>
             </button>
             <button
               type="button"
@@ -5364,6 +5382,36 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           onUpdatePayload={(next) => commitChange(next)}
           onPreviewStage={triggerStagePreview}
           onClose={() => setEffectsStudioTab(null)}
+        />
+      )}
+
+      {diagramsDualTab && (
+        <VinaSlideDiagramsAndDualViewModal
+          open={Boolean(diagramsDualTab)}
+          initialTab={diagramsDualTab}
+          lang={lang}
+          deckTitle={title}
+          payload={payload}
+          activeSlideIndex={activeIdx}
+          themeAccent={payload.master?.accentColor || theme.accent}
+          isDarkTheme={isDarkSlide}
+          onInsertElement={(el) => {
+            updateSlide(activeIdx, (s) => ({
+              ...s,
+              elements: [...s.elements, el],
+            }));
+            setSelectedElId(el.id);
+            triggerStagePreview();
+          }}
+          onInsertSlide={(newSlide) => {
+            const nextSlides = [...slides];
+            nextSlides.splice(activeIdx + 1, 0, newSlide);
+            commitChange({ ...payload, slides: nextSlides, activeSlideIndex: activeIdx + 1 });
+            setSelectedElId(null);
+            triggerStagePreview();
+          }}
+          onUpdatePayload={(next) => commitChange(next)}
+          onClose={() => setDiagramsDualTab(null)}
         />
       )}
     </div>

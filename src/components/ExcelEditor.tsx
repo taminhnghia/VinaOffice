@@ -207,6 +207,7 @@ import {
 } from './VinaSheetOfficeModals';
 import { ExecutiveKpiDashboardModal } from './VinaProAutomationModals';
 import { VinaSheetUltimateStudioModal, type VinaSheetUltimateTab } from './VinaSheetUltimateStudioModal';
+import { VinaSheetKanbanFormModal, type VinaSheetKanbanFormTab } from './VinaSheetKanbanFormModal';
 
 interface ExcelEditorProps {
   title: string;
@@ -408,6 +409,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [showPivotModal, setShowPivotModal] = useState(false);
   const [pivotAnomalyTab, setPivotAnomalyTab] = useState<'pivot' | 'anomaly' | null>(null);
   const [ultimateSheetTab, setUltimateSheetTab] = useState<VinaSheetUltimateTab | null>(null);
+  const [kanbanFormTab, setKanbanFormTab] = useState<VinaSheetKanbanFormTab | null>(null);
   const [showForecastModal, setShowForecastModal] = useState(false);
   const [showValidationModal, setShowValidationModal] = useState(false);
   const [showOcrModal, setShowOcrModal] = useState(false);
@@ -2882,6 +2884,15 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
         >
           <LayoutDashboard className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
           <span>{lang === 'vi' ? 'Dashboard · Gantt · Đối soát' : 'Dashboard · Gantt · Reconcile'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setKanbanFormTab('kanban')}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-teal-50 dark:bg-teal-950/50 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 border border-teal-200 dark:border-teal-800 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+          title={lang === 'vi' ? 'Xem dạng bảng Kanban kéo-thả & Biểu mẫu nhập liệu (Sheet-to-Form)' : 'Drag-and-drop Kanban Board & Sheet-to-Form Data Entry'}
+        >
+          <Columns className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+          <span>{lang === 'vi' ? 'Kanban · Form' : 'Kanban · Form'}</span>
         </button>
         <button
           type="button"
@@ -6944,6 +6955,31 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           }}
           onNotify={notify}
           onClose={() => setUltimateSheetTab(null)}
+        />
+      )}
+      {kanbanFormTab && (
+        <VinaSheetKanbanFormModal
+          open={Boolean(kanbanFormTab)}
+          initialTab={kanbanFormTab}
+          lang={lang}
+          sheet={activeSheet}
+          evaluatedMap={evaluatedMap}
+          onUpdateCells={(updates, toast) => {
+            updateActiveSheet((s) => ({
+              ...s,
+              cells: { ...s.cells, ...updates },
+            }));
+            notify(toast);
+          }}
+          onAddSheet={(newSheet, makeActive = true) => {
+            commitChange({
+              ...payload,
+              activeSheetId: makeActive ? newSheet.id : payload.activeSheetId,
+              sheets: [...payload.sheets, newSheet],
+            });
+            notify(lang === 'vi' ? `Đã tạo sheet "${newSheet.name}".` : `Created sheet "${newSheet.name}".`);
+          }}
+          onClose={() => setKanbanFormTab(null)}
         />
       )}
     </div>

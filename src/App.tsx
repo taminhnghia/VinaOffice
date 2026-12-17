@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { APP_RELEASE_HISTORY, APP_VERSION_TAG } from './version';
 import {
   getRedirectResult,
   GoogleAuthProvider,
@@ -666,6 +667,7 @@ function VinaOfficeApp() {
     }
   });
   const [sidebarHoverOpen, setSidebarHoverOpen] = useState(false);
+  const [showReleaseNotesModal, setShowReleaseNotesModal] = useState(false);
   const sidebarHoverTimerRef = useRef<number | null>(null);
 
   const toggleSidebarCollapsed = useCallback(() => {
@@ -4397,12 +4399,12 @@ function VinaOfficeApp() {
     if (isIconRail) {
       return (
         <div className="flex flex-col h-full bg-white dark:bg-slate-900 border-r border-slate-200/90 dark:border-slate-800 items-center select-none">
-          {/* Top Brand Logo */}
-          <div className="h-14 w-full flex items-center justify-center border-b border-slate-200/90 dark:border-slate-800 shrink-0">
+          {/* Top Brand Logo + Version */}
+          <div className="py-2 w-full flex flex-col items-center justify-center border-b border-slate-200/90 dark:border-slate-800 shrink-0 gap-0.5">
             <button
               type="button"
               onClick={() => setSection('hub')}
-              title={`${t(lang, 'brand')} — ${lang === 'vi' ? 'Trang chủ' : 'Dashboard'}`}
+              title={`${t(lang, 'brand')} ${APP_VERSION_TAG} — ${lang === 'vi' ? 'Trang chủ' : 'Dashboard'}`}
               className="p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
             >
               <img
@@ -4411,6 +4413,14 @@ function VinaOfficeApp() {
                 referrerPolicy="no-referrer"
                 className="w-8 h-8 min-w-8 min-h-8 aspect-square rounded-xl object-contain shadow-xs select-none"
               />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowReleaseNotesModal(true)}
+              title={lang === 'vi' ? `Phiên bản ${APP_VERSION_TAG} — Xem lịch sử nâng cấp` : `Version ${APP_VERSION_TAG} — Release notes`}
+              className="text-[9.5px] font-mono font-bold text-slate-400 dark:text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 leading-none transition-colors"
+            >
+              {APP_VERSION_TAG}
             </button>
           </div>
 
@@ -4597,8 +4607,14 @@ function VinaOfficeApp() {
               <div className="text-xs lg:text-sm font-bold tracking-tight text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate">
                 {t(lang, 'brand')}
               </div>
-              <div className="hidden lg:block text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate">
-                {lang === 'vi' ? 'Văn phòng Đám mây' : 'Cloud Office Suite'}
+              <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-400 dark:text-slate-500 truncate">
+                <span className="hidden lg:inline truncate">
+                  {lang === 'vi' ? 'Văn phòng Đám mây' : 'Cloud Office'}
+                </span>
+                <span className="hidden lg:inline">·</span>
+                <span className="font-mono font-semibold text-blue-600/80 dark:text-blue-400/90">
+                  {APP_VERSION_TAG}
+                </span>
               </div>
             </div>
           </button>
@@ -4888,6 +4904,27 @@ function VinaOfficeApp() {
               )}
             </div>
           )}
+
+          {/* Synchronized Version Footer below Account / Login */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowReleaseNotesModal(true);
+              setMobileMenuOpen(false);
+            }}
+            className="w-full flex items-center justify-between px-2 py-1 rounded-md text-[10.5px] text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+            title={lang === 'vi' ? 'Xem nhật ký các tính năng mới của phiên bản' : 'View release notes'}
+          >
+            <span className="font-medium">
+              {lang === 'vi' ? 'Phiên bản' : 'Version'}{' '}
+              <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                {APP_VERSION_TAG}
+              </span>
+            </span>
+            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+              {lang === 'vi' ? 'Có gì mới?' : "What's new"}
+            </span>
+          </button>
         </div>
       </div>
     );
@@ -6962,6 +6999,82 @@ function VinaOfficeApp() {
         onSignIn={() => void handleGoogleSignIn()}
         onClose={() => setShowRenewalModal(false)}
       />
+
+      {showReleaseNotesModal && (
+        <div
+          className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+          onClick={() => setShowReleaseNotesModal(false)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[85vh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-blue-700 to-indigo-700 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={BRAND_LOGO_URL}
+                  alt="VinaOffice AI"
+                  className="w-9 h-9 rounded-xl bg-white/10 p-1 object-contain shrink-0"
+                />
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold truncate">
+                    VinaOffice AI · {APP_VERSION_TAG}
+                  </h3>
+                  <p className="text-[11.5px] text-blue-100 truncate">
+                    {lang === 'vi'
+                      ? 'Lịch sử phiên bản & các tính năng mới vừa nâng cấp'
+                      : 'Version history & latest upgrades'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowReleaseNotesModal(false)}
+                className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 transition-colors shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {APP_RELEASE_HISTORY.map((rel, idx) => (
+                <div
+                  key={rel.version}
+                  className={`rounded-xl border p-4 space-y-2 ${
+                    idx === 0
+                      ? 'border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-mono text-[11px] font-bold">
+                        v{rel.version}
+                      </span>
+                      {idx === 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                          {lang === 'vi' ? 'Mới nhất' : 'Latest'}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                      {rel.date}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">
+                    {lang === 'vi' ? rel.titleVi : rel.titleEn}
+                  </div>
+                  <ul className="space-y-1 text-[11.5px] text-slate-600 dark:text-slate-300 list-disc pl-4">
+                    {(lang === 'vi' ? rel.highlightsVi : rel.highlightsEn).map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {shareToast && (
         <div className="fixed bottom-20 lg:bottom-6 right-5 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl border border-slate-700 flex items-center gap-2">

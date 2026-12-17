@@ -32,10 +32,11 @@ import { PDFDocument, StandardFonts, degrees, rgb } from 'pdf-lib';
 import type { AppLanguage, OfficeDocument, WordPayload } from '../types';
 import { loadCompanyProfile, WORD_PAGE_BREAK_HTML } from '../utils/automationEngine';
 import { VinaPdfFormAndOptimizePanel } from './VinaPdfFormAndOptimizePanel';
+import { VinaPdfGiapLaiAndBatchPanel } from './VinaPdfGiapLaiAndBatchPanel';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-type VinaPdfTab = 'studio' | 'organize' | 'compare' | 'convert' | 'form_opt';
+type VinaPdfTab = 'studio' | 'organize' | 'compare' | 'convert' | 'form_opt' | 'giaplai_batch';
 type StudioTool = 'select' | 'redact' | 'text' | 'signature' | 'stamp';
 
 interface PdfOverlayItem {
@@ -892,6 +893,7 @@ export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
               { id: 'studio', icon: PenTool, label: isVi ? 'Ký, Dấu đỏ & Che mật' : 'Sign & Redact' },
               { id: 'organize', icon: Layers, label: isVi ? 'Gộp, Tách & Xoay trang' : 'Organize Pages' },
               { id: 'compare', icon: GitCompare, label: isVi ? 'So sánh 2 bản PDF' : 'Visual Diff' },
+              { id: 'giaplai_batch', icon: Stamp, label: isVi ? 'Giáp lai · Watermark lô · Diff' : 'Seal · Batch · Diff' },
               { id: 'convert', icon: FileCode2, label: isVi ? 'PDF ↔ VinaDoc / PNG' : 'Convert PDF' },
               { id: 'form_opt', icon: Shield, label: isVi ? 'Điền mẫu & Nén <2MB' : 'Form & Optimize' },
             ] as const
@@ -1690,6 +1692,7 @@ export const VinaPdfModuleView: React.FC<VinaPdfModuleViewProps> = ({
         </div>
       )}
       {activeTab === 'form_opt' && <VinaPdfFormAndOptimizePanel lang={lang} />}
+      {activeTab === 'giaplai_batch' && <VinaPdfGiapLaiAndBatchPanel lang={lang} />}
     </div>
   );
 };

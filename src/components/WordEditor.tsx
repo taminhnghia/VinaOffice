@@ -212,6 +212,7 @@ import {
 import { LegalContractAuditorModal } from './VinaEnterpriseSuiteModals';
 import { VinaDocProMaxModal } from './VinaDocProMaxModal';
 import { VinaDocApexModal } from './VinaDocApexModal';
+import { VinaDocNd30CheckerModal } from './VinaDocNd30CheckerModal';
 import { DocToVinaSlideModal } from './VinaSlideAndIndustryModals';
 import { ApprovalAndProtectedShareModal } from './ApprovalAndProtectedShareModal';
 import { BilingualContractModal } from './BilingualAndPdfBinderModals';
@@ -831,6 +832,7 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   const [showStrictClauseDrawer, setShowStrictClauseDrawer] = useState(false);
   const [showVinaDocProMaxModal, setShowVinaDocProMaxModal] = useState(false);
   const [showVinaDocApexModal, setShowVinaDocApexModal] = useState(false);
+  const [showNd30CheckerModal, setShowNd30CheckerModal] = useState(false);
   const [strictCollabMode, setStrictCollabMode] = useState(false);
   const [showNavigatorDrawer, setShowNavigatorDrawer] = useState(false);
   const [showGoogleProMenu, setShowGoogleProMenu] = useState(false);
@@ -2788,6 +2790,63 @@ export const WordEditor: React.FC<WordEditorProps> = ({
         label: 'Mở Trợ lý Biên bản Họp AI',
         desc: 'Ghi âm / dán nội dung → Word + Bảng việc Excel',
         run: () => setShowMeetingModal(true),
+      },
+      {
+        id: 'callout',
+        cmd: '/callout',
+        label: 'Chèn Khung Callout nổi bật (Lưu ý / Điểm nhấn)',
+        desc: 'Hộp nhấn màu xanh dương với viền trái sang trọng',
+        run: () =>
+          insertHtmlAtCursor(
+            `<div style="margin:12px 0;padding:12px 16px;border-left:4px solid #2563eb;background:#eff6ff;border-radius:8px;color:#1e3a8a;"><div style="font-weight:700;margin-bottom:4px;">💡 Điểm nhấn / Lưu ý quan trọng</div><div>Nhập thông tin trọng tâm, kết luận hoặc hướng dẫn thực hiện tại đây...</div></div><p></p>`
+          ),
+      },
+      {
+        id: 'checklist',
+        cmd: '/checklist',
+        label: 'Chèn Danh sách Checklist công việc',
+        desc: 'Danh sách đầu mục kiểm tra với ô tích rõ ràng',
+        run: () =>
+          insertHtmlAtCursor(
+            `<div style="margin:12px 0;padding:12px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;"><div style="font-weight:700;color:#0f172a;margin-bottom:8px;">☑️ Danh mục Công việc Cần hoàn thành</div><p style="margin:4px 0;">☐ Hạng mục 1: Rà soát tài liệu &amp; phê duyệt đề cương</p><p style="margin:4px 0;">☐ Hạng mục 2: Phân công nhân sự &amp; ấn định mốc thời gian</p><p style="margin:4px 0;">☐ Hạng mục 3: Tổng hợp báo cáo &amp; nghiệm thu kết quả</p></div><p></p>`
+          ),
+      },
+      {
+        id: 'ky2ben',
+        cmd: '/ky2ben',
+        label: 'Chèn Khối Chữ ký 2 bên (Bên A – Bên B)',
+        desc: 'Bảng 2 cột ký tên đóng dấu chuẩn hợp đồng / biên bản',
+        run: () =>
+          insertHtmlAtCursor(
+            `<table style="width:100%;border-collapse:collapse;border:none;margin:18px 0;"><tr><td style="width:50%;border:none;text-align:center;vertical-align:top;padding:8px;"><div style="font-weight:700;">ĐẠI DIỆN BÊN A</div><div style="font-style:italic;font-size:11pt;color:#64748b;">(Ký, ghi rõ họ tên và đóng dấu)</div><div style="height:68px;"></div><div style="font-weight:700;">.......................................</div></td><td style="width:50%;border:none;text-align:center;vertical-align:top;padding:8px;"><div style="font-weight:700;">ĐẠI DIỆN BÊN B</div><div style="font-style:italic;font-size:11pt;color:#64748b;">(Ký, ghi rõ họ tên và đóng dấu)</div><div style="height:68px;"></div><div style="font-weight:700;">.......................................</div></td></tr></table><p></p>`
+          ),
+      },
+      {
+        id: 'baogia',
+        cmd: '/baogia',
+        label: 'Chèn Bảng Báo giá & Dự toán chuẩn VAT',
+        desc: 'Bảng hạng mục, ĐVT, SL, Đơn giá & Thành tiền',
+        run: () =>
+          insertHtmlAtCursor(
+            `<table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:11pt;"><thead><tr style="background:#1e3a8a;color:#ffffff;"><th style="border:1px solid #cbd5e1;padding:8px;text-align:center;width:8%;">STT</th><th style="border:1px solid #cbd5e1;padding:8px;text-align:left;">Hạng mục / Dịch vụ</th><th style="border:1px solid #cbd5e1;padding:8px;text-align:center;width:12%;">ĐVT</th><th style="border:1px solid #cbd5e1;padding:8px;text-align:right;width:10%;">SL</th><th style="border:1px solid #cbd5e1;padding:8px;text-align:right;width:18%;">Đơn giá (VNĐ)</th><th style="border:1px solid #cbd5e1;padding:8px;text-align:right;width:18%;">Thành tiền (VNĐ)</th></tr></thead><tbody><tr><td style="border:1px solid #cbd5e1;padding:7px;text-align:center;">1</td><td style="border:1px solid #cbd5e1;padding:7px;">Gói tư vấn &amp; triển khai giải pháp</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:center;">Gói</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">1</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">25.000.000</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:right;font-weight:700;">25.000.000</td></tr><tr><td style="border:1px solid #cbd5e1;padding:7px;text-align:center;">2</td><td style="border:1px solid #cbd5e1;padding:7px;">Đào tạo vận hành &amp; chuyển giao</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:center;">Buổi</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">2</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:right;">3.500.000</td><td style="border:1px solid #cbd5e1;padding:7px;text-align:right;font-weight:700;">7.000.000</td></tr><tr style="background:#f1f5f9;"><td colspan="5" style="border:1px solid #cbd5e1;padding:8px;text-align:right;font-weight:700;">TỔNG CỘNG (Chưa VAT 8%)</td><td style="border:1px solid #cbd5e1;padding:8px;text-align:right;font-weight:800;color:#1d4ed8;">32.000.000 đ</td></tr></tbody></table><p></p>`
+          ),
+      },
+      {
+        id: 'swot',
+        cmd: '/swot',
+        label: 'Chèn Ma trận Phân tích SWOT 4 màu',
+        desc: 'Điểm mạnh · Điểm yếu · Cơ hội · Thách thức trực quan',
+        run: () =>
+          insertHtmlAtCursor(
+            `<table style="width:100%;border-collapse:separate;border-spacing:8px;margin:12px 0;"><tr><td style="width:50%;background:#ecfdf5;border:1.5px solid #10b981;border-radius:10px;padding:12px;vertical-align:top;"><div style="font-weight:800;color:#047857;margin-bottom:6px;">S · ĐIỂM MẠNH (Strengths)</div><div>• Đội ngũ chuyên môn giàu kinh nghiệm.<br/>• Hệ thống vận hành chuẩn hóa, linh hoạt.</div></td><td style="width:50%;background:#fff1f2;border:1.5px solid #f43f5e;border-radius:10px;padding:12px;vertical-align:top;"><div style="font-weight:800;color:#be123c;margin-bottom:6px;">W · ĐIỂM YẾU (Weaknesses)</div><div>• Nguồn lực ngân sách giai đoạn đầu còn giới hạn.<br/>• Cần đồng bộ thêm dữ liệu liên phòng ban.</div></td></tr><tr><td style="width:50%;background:#eff6ff;border:1.5px solid #3b82f6;border-radius:10px;padding:12px;vertical-align:top;"><div style="font-weight:800;color:#1d4ed8;margin-bottom:6px;">O · CƠ HỘI (Opportunities)</div><div>• Xu hướng chuyển đổi số mạnh mẽ toàn ngành.<br/>• Chính sách hỗ trợ và nhu cầu thị trường tăng cao.</div></td><td style="width:50%;background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:12px;vertical-align:top;"><div style="font-weight:800;color:#b45309;margin-bottom:6px;">T · THÁCH THỨC (Threats)</div><div>• Cạnh tranh gay gắt về tốc độ đổi mới.<br/>• Yêu cầu ngày càng cao về bảo mật &amp; tuân thủ.</div></td></tr></table><p></p>`
+          ),
+      },
+      {
+        id: 'nd30',
+        cmd: '/nd30',
+        label: 'Mở Kiểm định & Chuẩn hóa NĐ30/2020/NĐ-CP',
+        desc: 'Chấm điểm 0–100 thể thức hành chính & chuẩn hóa 1 chạm',
+        run: () => setShowNd30CheckerModal(true),
       },
       {
         id: 'ngay',
@@ -5791,6 +5850,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
 
         {/* Clean, Non-Overlapping Right Action Cluster */}
         <div className="flex items-center gap-1 pb-1 pl-1.5 border-l border-white/15 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowNd30CheckerModal(true)}
+            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-bold whitespace-nowrap bg-rose-500/90 hover:bg-rose-500 text-white transition-colors shadow-2xs shrink-0"
+            title={
+              lang === 'vi'
+                ? 'Kiểm định điểm thể thức Nghị định 30/2020/NĐ-CP & Chuẩn hóa 1 chạm'
+                : 'Decree 30/2020/ND-CP Compliance Grader & 1-Click Formatter'
+            }
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>NĐ30</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowVinaDocApexModal(true)}
@@ -13416,6 +13488,27 @@ export const WordEditor: React.FC<WordEditorProps> = ({
           onCreatePptDoc={onCreatePptDoc}
           onCreateExcelDoc={onCreateExcelDoc}
           onCreateWordDoc={onCreateWordDoc}
+        />
+      )}
+      {showNd30CheckerModal && (
+        <VinaDocNd30CheckerModal
+          open={showNd30CheckerModal}
+          lang={lang}
+          title={title}
+          payload={{ ...payload, html: editorRef.current?.innerHTML ?? payload.html }}
+          onApplyPayload={(nextPayload, toast) => {
+            const clean = sanitizeDocumentHtml(nextPayload.html);
+            if (editorRef.current) {
+              editorRef.current.innerHTML = clean;
+            }
+            onChange({ ...nextPayload, html: clean });
+            notify(toast);
+          }}
+          onInsertBlock={(blockHtml, toast) => {
+            insertHtmlAtCursor(blockHtml);
+            notify(toast);
+          }}
+          onClose={() => setShowNd30CheckerModal(false)}
         />
       )}
       {floatingSelBar && !isDocLocked && (
