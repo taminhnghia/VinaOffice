@@ -787,6 +787,7 @@ export interface UserAccountProfile {
   preferredLang: AppLanguage;
   plan: SubscriptionPlanId;
   driveTier?: CloudStorageTierId;
+  driveBonusGb?: number; // Extra promotional / admin-granted bonus GB
   planExpiresAt?: number; // epoch ms (0 or undefined = lifetime / free)
   expiryReminderDays?: number; // e.g., 7 days before expiry
   referralCode?: string;
@@ -812,6 +813,42 @@ export interface AdminMemberRecord {
   createdAt: number;
 }
 
+export interface VinaDriveTierConfig {
+  id: CloudStorageTierId;
+  nameVi: string;
+  nameEn: string;
+  quotaGb: number;
+  monthlyVnd: number;
+  annualMonthlyVnd: number;
+  popular?: boolean;
+  enabled?: boolean;
+  promoTag?: string;
+}
+
+export type PromoCampaignScope = 'all' | 'vinadrive' | 'vinaoffice';
+
+export interface PromoCampaignItem {
+  id: string;
+  name: string;
+  code: string;
+  scope: PromoCampaignScope;
+  discountPct: number;
+  bonusGb: number;
+  bonusMonths: number;
+  badgeText: string;
+  description: string;
+  startAt: number; // epoch ms (0 = immediate)
+  endAt: number; // epoch ms (0 = no expiry)
+  active: boolean;
+}
+
+export interface PlanDriveQuotaMap {
+  student_free: CloudStorageTierId;
+  basic: CloudStorageTierId;
+  pro: CloudStorageTierId;
+  enterprise: CloudStorageTierId;
+}
+
 export interface CmsConfigData {
   announcementEnabled: boolean;
   announcementText: string;
@@ -826,6 +863,9 @@ export interface CmsConfigData {
   disabledModules?: string[];
   commissionRatePct?: number;
   pointsPerReferral?: number;
+  driveTiers?: VinaDriveTierConfig[];
+  promoCampaigns?: PromoCampaignItem[];
+  planDriveQuotaMap?: PlanDriveQuotaMap;
   updatedBy: string;
   updatedAt: number;
 }

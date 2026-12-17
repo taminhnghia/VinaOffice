@@ -45,6 +45,9 @@ import type {
   OfficeDocument,
   PartnerVoucherItem,
   PersonalBackupItem,
+  PlanDriveQuotaMap,
+  PromoCampaignItem,
+  PromoCampaignScope,
   ReferralRecordItem,
   SocialCommentItem,
   SocialPostCategory,
@@ -60,6 +63,7 @@ import type {
   UserAccountProfile,
   UserRole,
   VinaChatMessage,
+  VinaDriveTierConfig,
   VoucherRedemptionItem,
 } from '../types';
 
@@ -110,6 +114,88 @@ export function isSuperAdminEmail(email?: string | null): boolean {
 }
 const MAX_FIRESTORE_PAYLOAD_BYTES = 940_000;
 
+export const DEFAULT_VINADRIVE_TIERS: VinaDriveTierConfig[] = [
+  {
+    id: 'free_5gb',
+    nameVi: 'Miễn phí 5 GB',
+    nameEn: 'Free 5 GB',
+    quotaGb: 5,
+    monthlyVnd: 0,
+    annualMonthlyVnd: 0,
+    popular: false,
+    enabled: true,
+    promoTag: '',
+  },
+  {
+    id: 'vn_50gb',
+    nameVi: 'VinaDrive 50 GB',
+    nameEn: 'VinaDrive 50 GB',
+    quotaGb: 50,
+    monthlyVnd: 9000,
+    annualMonthlyVnd: 7500,
+    popular: false,
+    enabled: true,
+    promoTag: 'Tiết kiệm',
+  },
+  {
+    id: 'vn_200gb',
+    nameVi: 'VinaDrive 200 GB',
+    nameEn: 'VinaDrive 200 GB',
+    quotaGb: 200,
+    monthlyVnd: 19000,
+    annualMonthlyVnd: 15000,
+    popular: true,
+    enabled: true,
+    promoTag: 'Phổ biến nhất',
+  },
+  {
+    id: 'vn_1tb',
+    nameVi: 'VinaDrive 1 TB',
+    nameEn: 'VinaDrive 1 TB',
+    quotaGb: 1024,
+    monthlyVnd: 49000,
+    annualMonthlyVnd: 39000,
+    popular: false,
+    enabled: true,
+    promoTag: 'Rẻ hơn 70% Cloud ngoại',
+  },
+  {
+    id: 'vn_5tb',
+    nameVi: 'VinaDrive 5 TB',
+    nameEn: 'VinaDrive 5 TB',
+    quotaGb: 5120,
+    monthlyVnd: 149000,
+    annualMonthlyVnd: 119000,
+    popular: false,
+    enabled: true,
+    promoTag: 'Doanh nghiệp',
+  },
+];
+
+export const DEFAULT_PLAN_DRIVE_MAP: PlanDriveQuotaMap = {
+  student_free: 'free_5gb',
+  basic: 'vn_50gb',
+  pro: 'vn_200gb',
+  enterprise: 'vn_5tb',
+};
+
+export const DEFAULT_PROMO_CAMPAIGNS: PromoCampaignItem[] = [
+  {
+    id: 'promo_welcome_drive',
+    name: 'Ưu đãi Ra mắt VinaDrive Cloud Việt Nam',
+    code: 'VINADRIVE20',
+    scope: 'vinadrive',
+    discountPct: 20,
+    bonusGb: 20,
+    bonusMonths: 1,
+    badgeText: 'Giảm 20% + Tặng 20GB & +1 Tháng',
+    description: 'Áp dụng khi nâng cấp gói VinaDrive 50GB – 5TB hoặc gia hạn đồng bộ cùng VinaOffice.',
+    startAt: 0,
+    endAt: 0,
+    active: true,
+  },
+];
+
 export const DEFAULT_CMS_CONFIG: CmsConfigData = {
   announcementEnabled: false,
   announcementText: '',
@@ -124,9 +210,136 @@ export const DEFAULT_CMS_CONFIG: CmsConfigData = {
   disabledModules: [],
   commissionRatePct: 15,
   pointsPerReferral: 200,
+  driveTiers: DEFAULT_VINADRIVE_TIERS,
+  promoCampaigns: DEFAULT_PROMO_CAMPAIGNS,
+  planDriveQuotaMap: DEFAULT_PLAN_DRIVE_MAP,
   updatedBy: 'System',
   updatedAt: Date.now(),
 };
+
+const VALID_DRIVE_TIER_IDS: CloudStorageTierId[] = ['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'];
+
+export function getEffectiveDriveTiers(cmsConfig?: CmsConfigData | null): VinaDriveTierConfig[] {
+  const customList = Array.isArray(cmsConfig?.driveTiers) ? cmsConfig!.driveTiers! : [];
+  return DEFAULT_VINADRIVE_TIERS.map((def) => {
+    const override = customList.find((c) => c && c.id === def.id);
+    if (!override) return { ...def };
+    return {
+      id: def.id,
+      nameVi: (override.nameVi || def.nameVi).slice(0, 80),
+      nameEn: (override.nameEn || def.nameEn).slice(0, 80),
+      quotaGb: Math.max(1, Math.min(102400, Number(override.quotaGb) || def.quotaGb)),
+      monthlyVnd: Math.max(0, Math.min(50000000, Math.round(Number(override.monthlyVnd ?? def.monthlyVnd)))),
+      annualMonthlyVnd: Math.max(
+        0,
+        Math.min(50000000, Math.round(Number(override.annualMonthlyVnd ?? def.annualMonthlyVnd)))
+      ),
+      popular: override.popular !== undefined ? Boolean(override.popular) : def.popular,
+      enabled: override.enabled !== undefined ? Boolean(override.enabled) : true,
+      promoTag: typeof override.promoTag === 'string' ? override.promoTag.slice(0, 60) : def.promoTag || '',
+    };
+  });
+}
+
+export function getEffectivePlanDriveMap(cmsConfig?: CmsConfigData | null): PlanDriveQuotaMap {
+  const raw = cmsConfig?.planDriveQuotaMap;
+  const pick = (v: unknown, fallback: CloudStorageTierId): CloudStorageTierId =>
+    typeof v === 'string' && VALID_DRIVE_TIER_IDS.includes(v as CloudStorageTierId)
+      ? (v as CloudStorageTierId)
+      : fallback;
+  return {
+    student_free: pick(raw?.student_free, DEFAULT_PLAN_DRIVE_MAP.student_free),
+    basic: pick(raw?.basic, DEFAULT_PLAN_DRIVE_MAP.basic),
+    pro: pick(raw?.pro, DEFAULT_PLAN_DRIVE_MAP.pro),
+    enterprise: pick(raw?.enterprise, DEFAULT_PLAN_DRIVE_MAP.enterprise),
+  };
+}
+
+export function getActivePromotions(
+  cmsConfig: CmsConfigData | undefined | null,
+  scope?: PromoCampaignScope
+): PromoCampaignItem[] {
+  const now = Date.now();
+  const list = Array.isArray(cmsConfig?.promoCampaigns)
+    ? cmsConfig!.promoCampaigns!
+    : DEFAULT_PROMO_CAMPAIGNS;
+  return list.filter((p) => {
+    if (!p || !p.active) return false;
+    if (p.startAt > 0 && now < p.startAt) return false;
+    if (p.endAt > 0 && now > p.endAt) return false;
+    if (scope && p.scope !== 'all' && p.scope !== scope) return false;
+    return true;
+  });
+}
+
+export interface EffectiveDriveQuotaInfo {
+  effectiveTierId: CloudStorageTierId;
+  configuredTierId: CloudStorageTierId;
+  tierConfig: VinaDriveTierConfig;
+  configuredTierConfig: VinaDriveTierConfig;
+  baseQuotaGb: number;
+  bonusGb: number;
+  totalQuotaGb: number;
+  totalQuotaBytes: number;
+  isExpired: boolean;
+  expiresAt: number;
+  daysLeft: number | null;
+  syncedFromPlan: boolean;
+}
+
+export function resolveEffectiveDriveQuota(
+  account: {
+    plan?: SubscriptionPlanId;
+    driveTier?: CloudStorageTierId;
+    driveBonusGb?: number;
+    planExpiresAt?: number;
+  } | null | undefined,
+  cmsConfig?: CmsConfigData | null
+): EffectiveDriveQuotaInfo {
+  const tiers = getEffectiveDriveTiers(cmsConfig);
+  const planMap = getEffectivePlanDriveMap(cmsConfig);
+  const normPlan = normalizePlanId(account?.plan);
+  const mappedTierId = planMap[normPlan] || 'free_5gb';
+  const explicitTierId: CloudStorageTierId =
+    account?.driveTier && VALID_DRIVE_TIER_IDS.includes(account.driveTier)
+      ? account.driveTier
+      : 'free_5gb';
+
+  const mappedTier = tiers.find((t) => t.id === mappedTierId) || tiers[0];
+  const explicitTier = tiers.find((t) => t.id === explicitTierId) || tiers[0];
+  const freeTier = tiers.find((t) => t.id === 'free_5gb') || tiers[0];
+
+  const syncedFromPlan = mappedTier.quotaGb >= explicitTier.quotaGb && mappedTier.id !== 'free_5gb';
+  const configuredTierConfig = mappedTier.quotaGb >= explicitTier.quotaGb ? mappedTier : explicitTier;
+  const configuredTierId = configuredTierConfig.id;
+
+  const expiresAt = typeof account?.planExpiresAt === 'number' ? account.planExpiresAt : 0;
+  const now = Date.now();
+  const isPaidQuota = configuredTierId !== 'free_5gb' || normPlan !== 'student_free';
+  const isExpired = isPaidQuota && expiresAt > 0 && expiresAt < now;
+  const daysLeft = expiresAt > 0 ? Math.ceil((expiresAt - now) / 86_400_000) : null;
+
+  const bonusGb = isExpired ? 0 : Math.max(0, Math.round(Number(account?.driveBonusGb) || 0));
+  const tierConfig = isExpired ? freeTier : configuredTierConfig;
+  const baseQuotaGb = tierConfig.quotaGb;
+  const totalQuotaGb = baseQuotaGb + bonusGb;
+  const totalQuotaBytes = totalQuotaGb * 1024 * 1024 * 1024;
+
+  return {
+    effectiveTierId: tierConfig.id,
+    configuredTierId,
+    tierConfig,
+    configuredTierConfig,
+    baseQuotaGb,
+    bonusGb,
+    totalQuotaGb,
+    totalQuotaBytes,
+    isExpired,
+    expiresAt,
+    daysLeft,
+    syncedFromPlan,
+  };
+}
 
 export function normalizePlanId(plan?: string): 'student_free' | 'basic' | 'pro' | 'enterprise' {
   if (plan === 'basic') return 'basic';
@@ -255,6 +468,7 @@ function mapUserProfile(id: string, data: Record<string, unknown>): UserAccountP
     driveTier: (['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'].includes(String(data.driveTier || ''))
       ? (data.driveTier as CloudStorageTierId)
       : 'free_5gb'),
+    driveBonusGb: typeof data.driveBonusGb === 'number' && Number.isFinite(data.driveBonusGb) ? Math.max(0, Math.round(data.driveBonusGb)) : 0,
     planExpiresAt: typeof data.planExpiresAt === 'number' ? data.planExpiresAt : 0,
     expiryReminderDays: typeof data.expiryReminderDays === 'number' ? data.expiryReminderDays : 7,
     referralCode: data.referralCode ? String(data.referralCode) : undefined,
@@ -438,7 +652,31 @@ export async function loadCmsConfig(): Promise<CmsConfigData> {
     const snap = await getDoc(doc(db, 'cmsConfig', 'global'));
     if (!snap.exists()) return DEFAULT_CMS_CONFIG;
     const d = snap.data() as Record<string, unknown>;
-    return {
+    const rawTiers = Array.isArray(d.driveTiers) ? (d.driveTiers as VinaDriveTierConfig[]) : undefined;
+    const rawPromos = Array.isArray(d.promoCampaigns)
+      ? (d.promoCampaigns as Record<string, unknown>[]).slice(0, 20).map((p, idx) => ({
+          id: String(p.id || `promo_${idx}`),
+          name: String(p.name || 'Chương trình khuyến mãi'),
+          code: String(p.code || '').toUpperCase(),
+          scope: (['all', 'vinadrive', 'vinaoffice'].includes(String(p.scope))
+            ? String(p.scope)
+            : 'all') as PromoCampaignScope,
+          discountPct: Math.max(0, Math.min(90, Math.round(Number(p.discountPct) || 0))),
+          bonusGb: Math.max(0, Math.min(10240, Math.round(Number(p.bonusGb) || 0))),
+          bonusMonths: Math.max(0, Math.min(24, Math.round(Number(p.bonusMonths) || 0))),
+          badgeText: String(p.badgeText || ''),
+          description: String(p.description || ''),
+          startAt: typeof p.startAt === 'number' ? p.startAt : 0,
+          endAt: typeof p.endAt === 'number' ? p.endAt : 0,
+          active: Boolean(p.active),
+        }))
+      : DEFAULT_PROMO_CAMPAIGNS;
+    const rawMap =
+      d.planDriveQuotaMap && typeof d.planDriveQuotaMap === 'object'
+        ? (d.planDriveQuotaMap as PlanDriveQuotaMap)
+        : undefined;
+
+    const merged: CmsConfigData = {
       announcementEnabled: Boolean(d.announcementEnabled),
       announcementText: String(d.announcementText || ''),
       announcementType:
@@ -453,9 +691,13 @@ export async function loadCmsConfig(): Promise<CmsConfigData> {
       disabledModules: Array.isArray(d.disabledModules) ? (d.disabledModules as string[]).slice(0, 30) : [],
       commissionRatePct: typeof d.commissionRatePct === 'number' ? d.commissionRatePct : 15,
       pointsPerReferral: typeof d.pointsPerReferral === 'number' ? d.pointsPerReferral : 200,
+      driveTiers: getEffectiveDriveTiers({ ...DEFAULT_CMS_CONFIG, driveTiers: rawTiers }),
+      promoCampaigns: rawPromos,
+      planDriveQuotaMap: getEffectivePlanDriveMap({ ...DEFAULT_CMS_CONFIG, planDriveQuotaMap: rawMap }),
       updatedBy: String(d.updatedBy || 'Admin'),
       updatedAt: toMillis(d.updatedAt),
     };
+    return merged;
   } catch {
     return DEFAULT_CMS_CONFIG;
   }
@@ -470,6 +712,34 @@ export async function saveCmsConfig(user: User, config: CmsConfigData): Promise<
     const cleanDisabledModules = Array.from(
       new Set((config.disabledModules || []).map((m) => m.trim().slice(0, 40)).filter(Boolean))
     ).slice(0, 30);
+    const cleanDriveTiers = getEffectiveDriveTiers(config).slice(0, 8).map((t) => ({
+      id: t.id,
+      nameVi: (t.nameVi || '').trim().slice(0, 80) || t.id,
+      nameEn: (t.nameEn || '').trim().slice(0, 80) || t.id,
+      quotaGb: Math.max(1, Math.min(102400, Math.round(Number(t.quotaGb) || 5))),
+      monthlyVnd: Math.max(0, Math.min(50000000, Math.round(Number(t.monthlyVnd) || 0))),
+      annualMonthlyVnd: Math.max(0, Math.min(50000000, Math.round(Number(t.annualMonthlyVnd) || 0))),
+      popular: Boolean(t.popular),
+      enabled: t.enabled !== false,
+      promoTag: (t.promoTag || '').trim().slice(0, 60),
+    }));
+    const cleanPromos = (Array.isArray(config.promoCampaigns) ? config.promoCampaigns : DEFAULT_PROMO_CAMPAIGNS)
+      .slice(0, 20)
+      .map((p, idx) => ({
+        id: sanitizeId(p.id || `promo_${Date.now()}_${idx}`),
+        name: (p.name || 'Khuyến mãi VinaOffice').trim().slice(0, 120),
+        code: (p.code || 'VINA20').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 24),
+        scope: (['all', 'vinadrive', 'vinaoffice'].includes(p.scope) ? p.scope : 'all') as PromoCampaignScope,
+        discountPct: Math.max(0, Math.min(90, Math.round(Number(p.discountPct) || 0))),
+        bonusGb: Math.max(0, Math.min(10240, Math.round(Number(p.bonusGb) || 0))),
+        bonusMonths: Math.max(0, Math.min(24, Math.round(Number(p.bonusMonths) || 0))),
+        badgeText: (p.badgeText || '').trim().slice(0, 80),
+        description: (p.description || '').trim().slice(0, 300),
+        startAt: Math.max(0, Math.round(Number(p.startAt) || 0)),
+        endAt: Math.max(0, Math.round(Number(p.endAt) || 0)),
+        active: Boolean(p.active),
+      }));
+    const cleanPlanMap = getEffectivePlanDriveMap(config);
 
     await setDoc(doc(db, 'cmsConfig', 'global'), {
       announcementEnabled: Boolean(config.announcementEnabled),
@@ -485,6 +755,9 @@ export async function saveCmsConfig(user: User, config: CmsConfigData): Promise<
       disabledModules: cleanDisabledModules,
       commissionRatePct: Math.max(0, Math.min(50, Math.round(Number(config.commissionRatePct ?? 15)))),
       pointsPerReferral: Math.max(0, Math.min(100000, Math.round(Number(config.pointsPerReferral ?? 200)))),
+      driveTiers: cleanDriveTiers,
+      promoCampaigns: cleanPromos,
+      planDriveQuotaMap: cleanPlanMap,
       updatedBy: clampString(user.displayName || user.email || 'Admin', 100),
       updatedAt: serverTimestamp(),
     });
@@ -593,6 +866,7 @@ export async function adminUpdateUserAccount(
   patch: {
     plan?: SubscriptionPlanId;
     driveTier?: CloudStorageTierId;
+    driveBonusGb?: number;
     planExpiresAt?: number;
     loyaltyPoints?: number;
     commissionBalance?: number;
@@ -613,6 +887,9 @@ export async function adminUpdateUserAccount(
     };
     if (patch.plan !== undefined) updatePayload.plan = patch.plan;
     if (patch.driveTier !== undefined) updatePayload.driveTier = patch.driveTier;
+    if (patch.driveBonusGb !== undefined) {
+      updatePayload.driveBonusGb = Math.max(0, Math.min(102400, Math.round(patch.driveBonusGb)));
+    }
     if (patch.planExpiresAt !== undefined) {
       updatePayload.planExpiresAt = Math.max(0, Math.round(patch.planExpiresAt));
     }
@@ -1832,7 +2109,7 @@ export async function adminUpdateFeedback(
     adminReply?: string;
   }
 ): Promise<void> {
-  const safeId = sanitizeId(feedbackId);
+  const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(feedbackId) ? feedbackId : sanitizeId(feedbackId);
   const path = `memberFeedback/${safeId}`;
   const updatePayload: Record<string, unknown> = {
     updatedAt: serverTimestamp(),
@@ -2190,6 +2467,13 @@ export async function adminReviewPaymentOrder(
 
     if (decision === 'approved') {
       const targetUid = sanitizeId(order.userId);
+      const cmsCfg = await loadCmsConfig().catch(() => DEFAULT_CMS_CONFIG);
+      const scope: PromoCampaignScope = order.orderType === 'vinadrive_tier' ? 'vinadrive' : 'vinaoffice';
+      const activePromos = getActivePromotions(cmsCfg, scope);
+      const matchedPromo =
+        activePromos.find((p) => p.code && (order.note || '').toUpperCase().includes(p.code.toUpperCase())) ||
+        activePromos[0];
+
       const cycleMonths =
         order.billingCycle === 'annual'
           ? 12
@@ -2198,22 +2482,30 @@ export async function adminReviewPaymentOrder(
           : order.billingCycle === '3m'
           ? 3
           : 1;
-      const addMs = cycleMonths * 30 * 86_400_000;
+      const bonusMonths = matchedPromo ? Math.max(0, Math.min(24, matchedPromo.bonusMonths || 0)) : 0;
+      const bonusGb = matchedPromo ? Math.max(0, Math.min(10240, matchedPromo.bonusGb || 0)) : 0;
+      const addMs = (cycleMonths + bonusMonths) * 30 * 86_400_000;
+
       const userRef = doc(db, 'users', targetUid);
       const userSnap = await getDoc(userRef);
-      const existingExp =
-        userSnap.exists() && typeof userSnap.data().planExpiresAt === 'number'
-          ? (userSnap.data().planExpiresAt as number)
-          : 0;
+      const existingData = userSnap.exists() ? (userSnap.data() as Record<string, unknown>) : {};
+      const existingExp = typeof existingData.planExpiresAt === 'number' ? existingData.planExpiresAt : 0;
+      const existingBonusGb = typeof existingData.driveBonusGb === 'number' ? existingData.driveBonusGb : 0;
+      const existingTier = VALID_DRIVE_TIER_IDS.includes(String(existingData.driveTier || '') as CloudStorageTierId)
+        ? (existingData.driveTier as CloudStorageTierId)
+        : 'free_5gb';
       const baseTime = existingExp > now ? existingExp : now;
+      const tiers = getEffectiveDriveTiers(cmsCfg);
+      const planMap = getEffectivePlanDriveMap(cmsCfg);
 
       if (order.orderType === 'vinadrive_tier') {
-        const validTiers: CloudStorageTierId[] = ['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'];
-        const nextTier: CloudStorageTierId = validTiers.includes(order.targetTierId as CloudStorageTierId)
+        const nextTier: CloudStorageTierId = VALID_DRIVE_TIER_IDS.includes(order.targetTierId as CloudStorageTierId)
           ? (order.targetTierId as CloudStorageTierId)
           : 'vn_50gb';
         await updateDoc(userRef, {
           driveTier: nextTier,
+          driveBonusGb: Math.min(102400, existingBonusGb + bonusGb),
+          planExpiresAt: baseTime + addMs,
           updatedAt: serverTimestamp(),
         }).catch(() => {});
       } else {
@@ -2221,8 +2513,14 @@ export async function adminReviewPaymentOrder(
         const nextPlan: SubscriptionPlanId = validPlans.includes(order.targetTierId as SubscriptionPlanId)
           ? (order.targetTierId as SubscriptionPlanId)
           : 'basic';
+        const mappedTierId = planMap[normalizePlanId(nextPlan)] || 'free_5gb';
+        const existingQuota = tiers.find((t) => t.id === existingTier)?.quotaGb || 5;
+        const mappedQuota = tiers.find((t) => t.id === mappedTierId)?.quotaGb || 5;
+        const syncedTier: CloudStorageTierId = mappedQuota >= existingQuota ? mappedTierId : existingTier;
         await updateDoc(userRef, {
           plan: nextPlan,
+          driveTier: syncedTier,
+          driveBonusGb: Math.min(102400, existingBonusGb + bonusGb),
           planExpiresAt: baseTime + addMs,
           updatedAt: serverTimestamp(),
         }).catch(() => {});

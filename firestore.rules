@@ -60,7 +60,7 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredLang', 'plan', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'displayName', 'email', 'photoURL', 'preferredLang',
-          'plan', 'driveTier', 'planExpiresAt', 'expiryReminderDays',
+          'plan', 'driveTier', 'driveBonusGb', 'planExpiresAt', 'expiryReminderDays',
           'referralCode', 'referredByCode', 'referredCount',
           'commissionBalance', 'commissionTotalEarned', 'loyaltyPoints',
           'role', 'accountStatus', 'orgName', 'createdAt', 'updatedAt'
@@ -73,6 +73,7 @@ service cloud.firestore {
         && data.preferredLang in ['vi', 'en']
         && data.plan in ['student_free', 'basic', 'pro', 'enterprise', 'free', 'sme']
         && (!('driveTier' in data) || data.driveTier in ['free_5gb', 'vn_50gb', 'vn_200gb', 'vn_1tb', 'vn_5tb'])
+        && (!('driveBonusGb' in data) || (data.driveBonusGb is number && data.driveBonusGb >= 0 && data.driveBonusGb <= 102400))
         && (!('planExpiresAt' in data) || (data.planExpiresAt is number && data.planExpiresAt >= 0 && data.planExpiresAt <= 4102444800000))
         && (!('expiryReminderDays' in data) || (data.expiryReminderDays is number && data.expiryReminderDays >= 1 && data.expiryReminderDays <= 90))
         && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 3 && data.referralCode.size() <= 32))
@@ -113,6 +114,7 @@ service cloud.firestore {
           'studentPriceMonthly', 'basicPriceMonthly', 'proPriceMonthly',
           'enterprisePriceMonthly', 'annualDiscountPct', 'supportHotline',
           'disabledTools', 'disabledModules', 'commissionRatePct', 'pointsPerReferral',
+          'driveTiers', 'promoCampaigns', 'planDriveQuotaMap',
           'updatedBy', 'updatedAt'
         ])
         && data.announcementEnabled is bool
@@ -128,6 +130,9 @@ service cloud.firestore {
         && (!('disabledModules' in data) || isValidStringList(data.disabledModules, 30, 40))
         && (!('commissionRatePct' in data) || (data.commissionRatePct is number && data.commissionRatePct >= 0 && data.commissionRatePct <= 50))
         && (!('pointsPerReferral' in data) || (data.pointsPerReferral is number && data.pointsPerReferral >= 0 && data.pointsPerReferral <= 100000))
+        && (!('driveTiers' in data) || (data.driveTiers is list && data.driveTiers.size() <= 8 && (data.driveTiers.size() == 0 || data.driveTiers[0] is map)))
+        && (!('promoCampaigns' in data) || (data.promoCampaigns is list && data.promoCampaigns.size() <= 20 && (data.promoCampaigns.size() == 0 || data.promoCampaigns[0] is map)))
+        && (!('planDriveQuotaMap' in data) || (data.planDriveQuotaMap is map && data.planDriveQuotaMap.keys().hasOnly(['student_free', 'basic', 'pro', 'enterprise'])))
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 100
         && data.updatedAt is timestamp;
     }
@@ -953,50 +958,60 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isVerified()
         && isValidId(feedbackId)
-        && isValidMemberFeedback(incoming())
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           (
-            // Action 1: Admin Triage, Status Roadmap & Official Response
-            (hasAdminPerm('feedback') || hasAdminPerm('tickets'))
+            // Action 1: Admin Triage, Status Roadmap & Official Response (validates admin-editable fields strictly)
+            (hasAdminPerm('feedback') || hasAdminPerm('tickets') || isSuperAdmin())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'priority', 'isPublic', 'adminReply', 'adminRepliedBy', 'adminRepliedAt', 'updatedAt'
             ])
+            && incoming().status in ['new', 'reviewing', 'planned', 'in_progress', 'shipped', 'closed']
+            && incoming().priority in ['low', 'normal', 'high', 'critical']
+            && incoming().isPublic is bool
+            && incoming().adminReply is string && incoming().adminReply.size() <= 2000
+            && incoming().adminRepliedBy is string && incoming().adminRepliedBy.size() <= 100
+            && incoming().adminRepliedAt is number && incoming().adminRepliedAt >= 0 && incoming().adminRepliedAt <= 4102444800000
           )
           || (
-            // Action 2: Owner Edit while still 'new' (Terminal/Triaged State Lock)
-            existing().userId == request.auth.uid
-            && existing().status == 'new'
-            && incoming().status == 'new'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'category', 'moduleArea', 'priority', 'title', 'description', 'envNote', 'isPublic', 'subscribeUpdates', 'updatedAt'
-            ])
-          )
-          || (
-            // Action 3: Owner Toggle Update Notifications while not closed
-            existing().userId == request.auth.uid
-            && existing().status != 'closed'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['subscribeUpdates', 'updatedAt'])
-          )
-          || (
-            // Action 4: Verified Community Member Atomic Upvote / Un-upvote on Public Roadmap
-            existing().isPublic == true
-            && existing().status != 'closed'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvoterUids', 'updatedAt'])
+            isValidMemberFeedback(incoming())
             && (
               (
-                !(request.auth.uid in existing().upvoterUids)
-                && request.auth.uid in incoming().upvoterUids
-                && incoming().upvotes == existing().upvotes + 1
-                && incoming().upvoterUids.size() == existing().upvoterUids.size() + 1
+                // Action 2: Owner Edit while still 'new' (Terminal/Triaged State Lock)
+                existing().userId == request.auth.uid
+                && existing().status == 'new'
+                && incoming().status == 'new'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'category', 'moduleArea', 'priority', 'title', 'description', 'envNote', 'isPublic', 'subscribeUpdates', 'updatedAt'
+                ])
               )
               || (
-                request.auth.uid in existing().upvoterUids
-                && !(request.auth.uid in incoming().upvoterUids)
-                && incoming().upvotes == existing().upvotes - 1
-                && incoming().upvoterUids.size() == existing().upvoterUids.size() - 1
+                // Action 3: Owner Toggle Update Notifications while not closed
+                existing().userId == request.auth.uid
+                && existing().status != 'closed'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['subscribeUpdates', 'updatedAt'])
+              )
+              || (
+                // Action 4: Verified Community Member Atomic Upvote / Un-upvote on Public Roadmap
+                existing().isPublic == true
+                && existing().status != 'closed'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes', 'upvoterUids', 'updatedAt'])
+                && (
+                  (
+                    !(request.auth.uid in existing().upvoterUids)
+                    && request.auth.uid in incoming().upvoterUids
+                    && incoming().upvotes == existing().upvotes + 1
+                    && incoming().upvoterUids.size() == existing().upvoterUids.size() + 1
+                  )
+                  || (
+                    request.auth.uid in existing().upvoterUids
+                    && !(request.auth.uid in incoming().upvoterUids)
+                    && incoming().upvotes == existing().upvotes - 1
+                    && incoming().upvoterUids.size() == existing().upvoterUids.size() - 1
+                  )
+                )
               )
             )
           )

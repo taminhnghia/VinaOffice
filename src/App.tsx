@@ -5672,6 +5672,9 @@ function VinaOfficeApp() {
               user={user}
               currentPlan={userProfile?.plan || 'student_free'}
               activeDriveTier={userProfile?.driveTier}
+              planExpiresAt={userProfile?.planExpiresAt || 0}
+              driveBonusGb={userProfile?.driveBonusGb || 0}
+              cmsConfig={cmsConfig}
               officeDocs={allDocs}
               onOpenOfficeDoc={(id) => setActiveDocId(id)}
               onSignIn={() => void handleGoogleSignIn()}
@@ -6227,6 +6230,9 @@ function VinaOfficeApp() {
                   user={user}
                   currentPlan={userProfile?.plan || 'student_free'}
                   activeDriveTier={userProfile?.driveTier}
+                  planExpiresAt={userProfile?.planExpiresAt || 0}
+                  driveBonusGb={userProfile?.driveBonusGb || 0}
+                  cmsConfig={cmsConfig}
                   officeDocs={allDocs}
                   compact
                   onOpenFullDrive={() => setSection('vinadrive')}

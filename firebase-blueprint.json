@@ -12,6 +12,7 @@
         "preferredLang": { "type": "string", "enum": ["vi", "en"] },
         "plan": { "type": "string", "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"] },
         "driveTier": { "type": "string", "enum": ["free_5gb", "vn_50gb", "vn_200gb", "vn_1tb", "vn_5tb"] },
+        "driveBonusGb": { "type": "number", "description": "Extra promotional or admin-granted VinaDrive storage quota in GB (0-102400)." },
         "planExpiresAt": { "type": "number", "description": "Subscription expiration epoch milliseconds (0 for lifetime/free)." },
         "expiryReminderDays": { "type": "number", "description": "Days prior to expiry to display renewal reminder banner (1-60)." },
         "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
@@ -61,6 +62,9 @@
         "disabledModules": { "type": "array", "description": "Bounded list (<=12) of globally disabled core module IDs." },
         "commissionRatePct": { "type": "number" },
         "pointsPerReferral": { "type": "number" },
+        "driveTiers": { "type": "array", "description": "Bounded list (<=8) of customizable VinaDrive storage tier pricing and GB quotas." },
+        "promoCampaigns": { "type": "array", "description": "Bounded list (<=20) of active/scheduled promotional discount, bonus GB, and bonus months campaigns." },
+        "planDriveQuotaMap": { "type": "object", "description": "Mapping from VinaOffice plan IDs (student_free, basic, pro, enterprise) to synchronized VinaDrive storage tier IDs." },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

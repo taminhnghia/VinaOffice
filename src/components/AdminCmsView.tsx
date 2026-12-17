@@ -9,6 +9,7 @@ import {
   Download,
   FileStack,
   Gift,
+  HardDrive,
   KeyRound,
   LayoutGrid,
   Loader2,
@@ -36,6 +37,7 @@ import type {
   AdminPermission,
   AppLanguage,
   CloudPaymentOrder,
+  CloudStorageTierId,
   CmsConfigData,
   MemberFeedbackItem,
   PartnerVoucherItem,
@@ -64,8 +66,11 @@ import {
   adminUpdateTicketStatus,
   adminUpdateTrialLead,
   adminUpdateUserAccount,
+  getEffectiveDriveTiers,
+  getEffectivePlanDriveMap,
   isSuperAdminEmail,
   normalizePlanId,
+  resolveEffectiveDriveQuota,
   saveCmsConfig,
 } from '../services/officeStore';
 import {
@@ -75,6 +80,7 @@ import {
   AdminRbacManagerTab,
   AdminRewardsAffiliateTab,
 } from './AdminCmsExtraTabs';
+import { AdminVinaDrivePromoPanel } from './AdminVinaDrivePromoPanel';
 
 interface AdminCmsViewProps {
   user: User;
@@ -89,6 +95,7 @@ type AdminTab =
   | 'overview'
   | 'users'
   | 'payments'
+  | 'drive_promo'
   | 'features'
   | 'rewards'
   | 'leads'
@@ -363,6 +370,8 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
     target: UserAccountProfile,
     patch: {
       plan?: SubscriptionPlanId;
+      driveTier?: CloudStorageTierId;
+      driveBonusGb?: number;
       planExpiresAt?: number;
       loyaltyPoints?: number;
       commissionBalance?: number;
@@ -374,20 +383,27 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       showToast(lang === 'vi' ? 'Không thể hạ quyền Super Admin hệ thống.' : 'Cannot demote system Super Admin.');
       return;
     }
+    const finalPatch = { ...patch };
+    if (finalPatch.plan !== undefined && finalPatch.driveTier === undefined) {
+      const planMap = getEffectivePlanDriveMap(cmsConfig);
+      finalPatch.driveTier = planMap[normalizePlanId(finalPatch.plan)] || 'free_5gb';
+    }
     setBusyUid(target.uid);
     try {
-      await adminUpdateUserAccount(user, target, patch);
+      await adminUpdateUserAccount(user, target, finalPatch);
       setUsers((prev) =>
         prev.map((u) =>
           u.uid === target.uid
             ? {
                 ...u,
-                ...(patch.plan !== undefined ? { plan: patch.plan } : {}),
-                ...(patch.planExpiresAt !== undefined ? { planExpiresAt: patch.planExpiresAt } : {}),
-                ...(patch.loyaltyPoints !== undefined ? { loyaltyPoints: patch.loyaltyPoints } : {}),
-                ...(patch.commissionBalance !== undefined ? { commissionBalance: patch.commissionBalance } : {}),
-                ...(patch.role !== undefined ? { role: patch.role } : {}),
-                ...(patch.accountStatus !== undefined ? { accountStatus: patch.accountStatus } : {}),
+                ...(finalPatch.plan !== undefined ? { plan: finalPatch.plan } : {}),
+                ...(finalPatch.driveTier !== undefined ? { driveTier: finalPatch.driveTier } : {}),
+                ...(finalPatch.driveBonusGb !== undefined ? { driveBonusGb: finalPatch.driveBonusGb } : {}),
+                ...(finalPatch.planExpiresAt !== undefined ? { planExpiresAt: finalPatch.planExpiresAt } : {}),
+                ...(finalPatch.loyaltyPoints !== undefined ? { loyaltyPoints: finalPatch.loyaltyPoints } : {}),
+                ...(finalPatch.commissionBalance !== undefined ? { commissionBalance: finalPatch.commissionBalance } : {}),
+                ...(finalPatch.role !== undefined ? { role: finalPatch.role } : {}),
+                ...(finalPatch.accountStatus !== undefined ? { accountStatus: finalPatch.accountStatus } : {}),
                 updatedAt: Date.now(),
               }
             : u
@@ -395,8 +411,8 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       );
       showToast(
         lang === 'vi'
-          ? `Đã cập nhật tài khoản ${target.displayName}`
-          : `Updated account ${target.displayName}`
+          ? `Đã cập nhật tài khoản & đồng bộ dung lượng cho ${target.displayName}`
+          : `Updated account & synced storage for ${target.displayName}`
       );
     } catch (err) {
       console.error(err);
@@ -491,7 +507,13 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
       </div>
 
       {toast && (
-        <div className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11.5px] sm:text-xs font-medium text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+        <div
+          className={`fixed bottom-5 right-5 z-50 max-w-md px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold flex items-center gap-2.5 ${
+            toast.toLowerCase().includes('không thể') || toast.toLowerCase().includes('lỗi') || toast.toLowerCase().includes('failed')
+              ? 'bg-red-50 dark:bg-red-950 border-red-300 dark:border-red-800 text-red-800 dark:text-red-200'
+              : 'bg-emerald-50 dark:bg-emerald-950 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+          }`}
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{toast}</span>
         </div>
@@ -522,6 +544,13 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                 icon: QrCode,
                 label: `${lang === 'vi' ? 'Duyệt QR Drive & Gia hạn' : 'QR Approvals'} (${paymentOrders.filter((o) => o.status === 'pending').length})`,
                 shortLabel: `Duyệt QR (${paymentOrders.filter((o) => o.status === 'pending').length})`,
+              },
+              {
+                id: 'drive_promo' as const,
+                perm: 'pricing' as const,
+                icon: HardDrive,
+                label: `${lang === 'vi' ? 'Gói VinaDrive & Khuyến mãi' : 'VinaDrive & Promos'} (${(cmsConfig.promoCampaigns || []).filter((p) => p.active).length})`,
+                shortLabel: lang === 'vi' ? 'VinaDrive & KM' : 'Drive & Promo',
               },
               {
                 id: 'features' as const,
@@ -1018,7 +1047,8 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                     <tr>
                       <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Thành viên' : 'Member'}</th>
                       <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Vai trò' : 'Role'}</th>
-                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Gói & Thời hạn sử dụng' : 'Plan & Expiry'}</th>
+                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Gói VinaOffice & Hạn dùng' : 'Plan & Expiry'}</th>
+                      <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Dung lượng VinaDrive (GB)' : 'VinaDrive Quota'}</th>
                       <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Điểm & Hoa hồng' : 'Points & Comm.'}</th>
                       <th className="px-4 py-3 font-medium">{lang === 'vi' ? 'Trạng thái' : 'Status'}</th>
                       <th className="px-4 py-3 font-medium text-right">{lang === 'vi' ? 'Thao tác' : 'Actions'}</th>
@@ -1029,6 +1059,8 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                       const isSuper = isSuperAdminEmail(u.email);
                       const isBusy = busyUid === u.uid;
                       const baseExp = u.planExpiresAt && u.planExpiresAt > Date.now() ? u.planExpiresAt : Date.now();
+                      const quotaInfo = resolveEffectiveDriveQuota(u, cmsConfig);
+                      const driveTierList = getEffectiveDriveTiers(cmsConfig);
                       return (
                         <tr key={u.uid} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                           <td className="px-4 py-3">
@@ -1089,9 +1121,15 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                               ))}
                             </select>
                             <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                              <span className="font-mono text-slate-500">
+                              <span
+                                className={`font-mono ${
+                                  quotaInfo.isExpired
+                                    ? 'text-red-600 dark:text-red-400 font-bold'
+                                    : 'text-slate-500'
+                                }`}
+                              >
                                 {u.planExpiresAt && u.planExpiresAt > 0
-                                  ? `HSD: ${new Date(u.planExpiresAt).toLocaleDateString('vi-VN')}`
+                                  ? `${quotaInfo.isExpired ? 'Hết hạn:' : 'HSD:'} ${new Date(u.planExpiresAt).toLocaleDateString('vi-VN')}`
                                   : 'Không giới hạn'}
                               </span>
                               <button
@@ -1113,6 +1151,64 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                                 className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold hover:bg-emerald-100"
                               >
                                 +1 năm
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 space-y-1.5">
+                            <select
+                              disabled={isBusy}
+                              value={u.driveTier || quotaInfo.configuredTierId}
+                              onChange={(e) =>
+                                handleUpdateUser(u, { driveTier: e.target.value as CloudStorageTierId })
+                              }
+                              className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100"
+                            >
+                              {driveTierList.map((dt) => (
+                                <option key={dt.id} value={dt.id}>
+                                  {dt.nameVi} ({dt.quotaGb} GB)
+                                </option>
+                              ))}
+                            </select>
+                            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                              <span
+                                className={`font-mono font-bold ${
+                                  quotaInfo.isExpired
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-indigo-700 dark:text-indigo-300'
+                                }`}
+                                title={
+                                  quotaInfo.isExpired
+                                    ? 'Gói VinaOffice đã hết hạn, tạm hạ về 5GB'
+                                    : `Gốc ${quotaInfo.baseQuotaGb}GB + Thưởng ${quotaInfo.bonusGb}GB`
+                                }
+                              >
+                                {quotaInfo.totalQuotaGb >= 1024
+                                  ? `${(quotaInfo.totalQuotaGb / 1024).toFixed(1)} TB`
+                                  : `${quotaInfo.totalQuotaGb} GB`}
+                                {quotaInfo.bonusGb > 0 ? ` (+${quotaInfo.bonusGb}GB)` : ''}
+                                {quotaInfo.isExpired ? ' · Hết hạn' : ''}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleUpdateUser(u, { driveBonusGb: (u.driveBonusGb || 0) + 20 })
+                                }
+                                className="px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold hover:bg-indigo-100"
+                                title="Tặng thêm +20GB Cloud"
+                              >
+                                +20GB
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleUpdateUser(u, { driveBonusGb: (u.driveBonusGb || 0) + 50 })
+                                }
+                                className="px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 font-semibold hover:bg-rose-100"
+                                title="Tặng thêm +50GB Cloud"
+                              >
+                                +50GB
                               </button>
                             </div>
                           </td>
@@ -1503,6 +1599,17 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
               orders={paymentOrders}
               onOrdersChanged={setPaymentOrders}
               onUserUpgraded={() => void refreshAll()}
+              showToast={showToast}
+            />
+          )}
+
+          {/* TAB: VINADRIVE STORAGE PLANS & PROMOTION CAMPAIGNS */}
+          {tab === 'drive_promo' && can('pricing') && (
+            <AdminVinaDrivePromoPanel
+              user={user}
+              lang={lang}
+              cmsConfig={cmsConfig}
+              onCmsConfigSaved={onCmsConfigSaved}
               showToast={showToast}
             />
           )}
