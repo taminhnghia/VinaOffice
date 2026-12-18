@@ -193,6 +193,8 @@ import {
   LicenseRenewalModal,
   QuickStartTourModal,
 } from './components/LicenseExpiryAndTourModals';
+import { TodayCommandCockpit } from './components/TodayCommandCockpit';
+import { GlobalQuickDockWidgets } from './components/GlobalQuickDockWidgets';
 import {
   copyToolShareUrl,
   getEffectiveLicenseStatus,
@@ -283,6 +285,10 @@ const loadVinaMeetNotes = () => import('./components/VinaMeetNotesModal');
 const loadVinaExpiryAlerts = () => import('./components/VinaExpiryAlertsModal');
 const loadVinaFinSlide = () => import('./components/VinaFinSlideModal');
 const loadVinaPhotoLab = () => import('./components/VinaOfficePhotoLabModal');
+const loadVinaBoard = () => import('./components/VinaBoardModal');
+const loadVinaCrmMini = () => import('./components/VinaCrmMiniModal');
+const loadVinaPayrollStudio = () => import('./components/VinaPayrollStudioModal');
+const loadVinaCashflow = () => import('./components/VinaCashflowModal');
 
 const BatchInvoiceOcrModal = lazy(() => loadAutomationSuite().then((m) => ({ default: m.BatchInvoiceOcrModal })));
 const CompanyProfileAndWorkflowModal = lazy(() => loadAutomationSuite().then((m) => ({ default: m.CompanyProfileAndWorkflowModal })));
@@ -352,6 +358,10 @@ const VinaMeetNotesModal = lazy(() => loadVinaMeetNotes().then((m) => ({ default
 const VinaExpiryAlertsModal = lazy(() => loadVinaExpiryAlerts().then((m) => ({ default: m.VinaExpiryAlertsModal })));
 const VinaFinSlideModal = lazy(() => loadVinaFinSlide().then((m) => ({ default: m.VinaFinSlideModal })));
 const VinaOfficePhotoLabModal = lazy(() => loadVinaPhotoLab().then((m) => ({ default: m.VinaOfficePhotoLabModal })));
+const VinaBoardModal = lazy(() => loadVinaBoard().then((m) => ({ default: m.VinaBoardModal })));
+const VinaCrmMiniModal = lazy(() => loadVinaCrmMini().then((m) => ({ default: m.VinaCrmMiniModal })));
+const VinaPayrollStudioModal = lazy(() => loadVinaPayrollStudio().then((m) => ({ default: m.VinaPayrollStudioModal })));
+const VinaCashflowModal = lazy(() => loadVinaCashflow().then((m) => ({ default: m.VinaCashflowModal })));
 
 const prefetchedToolsSet = new Set<string>();
 function prefetchToolChunk(toolId: UnifiedOfficeToolId) {
@@ -425,6 +435,10 @@ function prefetchToolChunk(toolId: UnifiedOfficeToolId) {
     vina_expiry_alerts: loadVinaExpiryAlerts,
     vina_fin_slide: loadVinaFinSlide,
     vina_photo_lab: loadVinaPhotoLab,
+    vina_board: loadVinaBoard,
+    vina_crm_mini: loadVinaCrmMini,
+    vina_payroll_studio: loadVinaPayrollStudio,
+    vina_cashflow_sme: loadVinaCashflow,
   };
   const fn = loaders[toolId];
   if (fn) {
@@ -922,6 +936,10 @@ function VinaOfficeApp() {
   const [showVinaExpiryAlertsModal, setShowVinaExpiryAlertsModal] = useState(false);
   const [showVinaFinSlideModal, setShowVinaFinSlideModal] = useState(false);
   const [showVinaPhotoLabModal, setShowVinaPhotoLabModal] = useState(false);
+  const [showVinaBoardModal, setShowVinaBoardModal] = useState(false);
+  const [showVinaCrmMiniModal, setShowVinaCrmMiniModal] = useState(false);
+  const [showVinaPayrollStudioModal, setShowVinaPayrollStudioModal] = useState(false);
+  const [showVinaCashflowModal, setShowVinaCashflowModal] = useState(false);
   const lastSyncedFingerprintRef = useRef<Map<string, string>>(new Map());
   const [openTabIds, setOpenTabIds] = useState<string[]>(() =>
     loadJson<string[]>('vinaoffice_open_tabs_v1', [])
@@ -3412,6 +3430,55 @@ function VinaOfficeApp() {
         />
       )}
 
+      {showVinaBoardModal && (
+        <VinaBoardModal
+          lang={lang}
+          onCreatePptDoc={(docTitle, pptPayload, folder) =>
+            handleCreateCustomDoc('ppt', docTitle, pptPayload, folder || 'VinaBoard')
+          }
+          onOpenVinaTask={() => {
+            setShowVinaBoardModal(false);
+            setShowVinaTaskHubModal(true);
+          }}
+          onClose={() => setShowVinaBoardModal(false)}
+        />
+      )}
+
+      {showVinaCrmMiniModal && (
+        <VinaCrmMiniModal
+          lang={lang}
+          officeDocs={allDocs}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'VinaCRM')
+          }
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'VinaCRM')
+          }
+          onOpenDoc={(docId) => setActiveDocId(docId)}
+          onClose={() => setShowVinaCrmMiniModal(false)}
+        />
+      )}
+
+      {showVinaPayrollStudioModal && (
+        <VinaPayrollStudioModal
+          lang={lang}
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'Lương & BHXH')
+          }
+          onClose={() => setShowVinaPayrollStudioModal(false)}
+        />
+      )}
+
+      {showVinaCashflowModal && (
+        <VinaCashflowModal
+          lang={lang}
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'Sổ Quỹ SME')
+          }
+          onClose={() => setShowVinaCashflowModal(false)}
+        />
+      )}
+
       {/* Live Template Preview Modal */}
       {previewTemplate && (
         <div
@@ -4094,6 +4161,22 @@ function VinaOfficeApp() {
     }
     if (toolId === 'vina_photo_lab') {
       setShowVinaPhotoLabModal(true);
+      return;
+    }
+    if (toolId === 'vina_board') {
+      setShowVinaBoardModal(true);
+      return;
+    }
+    if (toolId === 'vina_crm_mini') {
+      setShowVinaCrmMiniModal(true);
+      return;
+    }
+    if (toolId === 'vina_payroll_studio') {
+      setShowVinaPayrollStudioModal(true);
+      return;
+    }
+    if (toolId === 'vina_cashflow_sme') {
+      setShowVinaCashflowModal(true);
       return;
     }
     setProOfficeModal(toolId);
@@ -5543,6 +5626,12 @@ function VinaOfficeApp() {
               <AlarmClock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="hidden xl:inline">{lang === 'vi' ? 'Nhắc lịch' : 'Reminders'}</span>
             </button>
+            <GlobalQuickDockWidgets
+              lang={lang}
+              onCreateWordDoc={(docTitle, wordPayload, folder) =>
+                handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Ghi chú')
+              }
+            />
             <button
               type="button"
               onClick={triggerOpenLocalFile}
@@ -6306,6 +6395,16 @@ function VinaOfficeApp() {
                     </div>
                   </section>
 
+                  {/* Today Morning Command Cockpit */}
+                  <TodayCommandCockpit
+                    lang={lang}
+                    onLaunchTool={(toolId) => handleLaunchUnifiedTool(toolId)}
+                    onOpenVcbFx={() => {
+                      setConverterTab('vcb_fx');
+                      setSection('converters');
+                    }}
+                  />
+
                   {/* Role-Based Quick Start Bar + Pinned Top-5 Favorite Tools (Compact Collapsible on Mobile) */}
                   <section className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-2 sm:px-3.5 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
                     {/* Mobile Compact Accordion Trigger Row (< md) */}
@@ -6335,6 +6434,14 @@ function VinaOfficeApp() {
                               ? lang === 'vi'
                                 ? 'Kế toán'
                                 : 'Finance'
+                              : rolePreset === 'sales'
+                              ? lang === 'vi'
+                                ? 'Kinh doanh'
+                                : 'Sales'
+                              : rolePreset === 'manager'
+                              ? lang === 'vi'
+                                ? 'Quản lý'
+                                : 'Manager'
                               : lang === 'vi'
                               ? 'Văn phòng'
                               : 'Office'}
@@ -6388,9 +6495,11 @@ function VinaOfficeApp() {
                         </span>
                         {(
                           [
-                            { id: 'student', label: lang === 'vi' ? 'Học sinh – Sinh viên (0đ)' : 'Students (Free)' },
-                            { id: 'office', label: lang === 'vi' ? 'Nhân viên Văn phòng' : 'Office Staff' },
-                            { id: 'accounting', label: lang === 'vi' ? 'Kế toán – Doanh nghiệp' : 'Accounting & Finance' },
+                            { id: 'student', label: lang === 'vi' ? 'Học sinh – SV' : 'Student' },
+                            { id: 'office', label: lang === 'vi' ? 'Văn phòng – HR' : 'Office & HR' },
+                            { id: 'accounting', label: lang === 'vi' ? 'Kế toán – Tài chính' : 'Accounting' },
+                            { id: 'sales', label: lang === 'vi' ? 'Kinh doanh – Sales' : 'Sales & CRM' },
+                            { id: 'manager', label: lang === 'vi' ? 'Quản lý – Điều hành' : 'Management' },
                           ] as const
                         ).map((r) => (
                           <button
@@ -6410,23 +6519,37 @@ function VinaOfficeApp() {
                       <div className="flex items-center gap-1.5 flex-wrap">
                         {(rolePreset === 'student'
                           ? [
+                              { label: lang === 'vi' ? 'VinaBoard Mindmap' : 'VinaBoard Mindmap', action: () => handleLaunchUnifiedTool('vina_board') },
                               { label: lang === 'vi' ? 'Tính GPA 4.0' : 'GPA 4.0 Calc', action: () => { setConverterTab('gpa'); setSection('converters'); } },
                               { label: lang === 'vi' ? 'Tạo Slide thuyết trình' : 'Create Slide Deck', action: () => handleCreateDoc('ppt') },
                               { label: lang === 'vi' ? 'Luận văn & Pomodoro' : 'Thesis & Pomodoro', action: () => handleLaunchUnifiedTool('student_study') },
-                              { label: lang === 'vi' ? 'Hỏi đáp VinaChat' : 'VinaChat Q&A', action: () => { setVinaBookTab('chat'); setSection('vinabook'); } },
                             ]
                           : rolePreset === 'accounting'
                           ? [
-                              { label: lang === 'vi' ? 'Tỷ giá VCB Realtime' : 'Live VCB FX Rates', action: () => { setConverterTab('vcb_fx'); setSection('converters'); } },
+                              { label: lang === 'vi' ? 'Lương Net/Gross ZIP' : 'Payroll Net/Gross', action: () => handleLaunchUnifiedTool('vina_payroll_studio') },
+                              { label: lang === 'vi' ? 'Sổ Quỹ Thu – Chi' : 'SME Cashflow', action: () => handleLaunchUnifiedTool('vina_cashflow_sme') },
                               { label: lang === 'vi' ? 'Hóa đơn & VietQR' : 'Invoice & VietQR', action: () => handleLaunchUnifiedTool('vina_invoice') },
-                              { label: lang === 'vi' ? 'Bảng kê VAT' : 'VAT Ledger', action: () => handleLaunchUnifiedTool('vat_ledger') },
-                              { label: lang === 'vi' ? 'Tra cứu MST VN' : 'Tax ID Lookup', action: () => { setVinaProTab('tax_lookup'); setSection('vinapro'); } },
+                              { label: lang === 'vi' ? 'Báo cáo KPI → Slide' : 'KPI to Slide', action: () => handleLaunchUnifiedTool('vina_fin_slide') },
+                            ]
+                          : rolePreset === 'sales'
+                          ? [
+                              { label: lang === 'vi' ? 'VinaCRM Pipeline' : 'VinaCRM Pipeline', action: () => handleLaunchUnifiedTool('vina_crm_mini') },
+                              { label: lang === 'vi' ? 'Cảnh báo Công nợ' : 'Debt Alerts', action: () => handleLaunchUnifiedTool('vina_expiry_alerts') },
+                              { label: lang === 'vi' ? 'Ký hàng loạt ZIP' : 'Batch Sign ZIP', action: () => handleLaunchUnifiedTool('vina_batch_sign_zip') },
+                              { label: lang === 'vi' ? 'Báo giá Bán hàng' : 'Sales Quote', action: () => handleLaunchUnifiedTool('sales_quote') },
+                            ]
+                          : rolePreset === 'manager'
+                          ? [
+                              { label: lang === 'vi' ? 'VinaBoard Kế hoạch' : 'VinaBoard Strategy', action: () => handleLaunchUnifiedTool('vina_board') },
+                              { label: lang === 'vi' ? 'Ghi âm Họp → VinaTask' : 'Meet → VinaTask', action: () => handleLaunchUnifiedTool('vina_meet_notes') },
+                              { label: lang === 'vi' ? 'Báo cáo KPI → Slide' : 'KPI to Slide', action: () => handleLaunchUnifiedTool('vina_fin_slide') },
+                              { label: lang === 'vi' ? 'Tra cứu VinaVault' : 'VinaVault Search', action: () => handleLaunchUnifiedTool('vina_vault_search') },
                             ]
                           : [
                               { label: lang === 'vi' ? 'Soạn Công văn NĐ 30' : 'Decree 30 Letter', action: () => handleCreateDoc('word') },
-                              { label: lang === 'vi' ? 'Ký số & Dấu đỏ PDF' : 'PDF E-Sign & Stamp', action: () => setSection('vinapdf') },
-                              { label: lang === 'vi' ? 'Thời tiết & Giờ TG' : 'Weather & World Clock', action: () => { setConverterTab('weather_clock'); setSection('converters'); } },
-                              { label: lang === 'vi' ? 'Sao lưu Google Riêng' : 'Private Google Backup', action: () => { setVinaBookTab('backup'); setSection('vinabook'); } },
+                              { label: lang === 'vi' ? 'Ký hàng loạt ZIP' : 'Batch Sign ZIP', action: () => handleLaunchUnifiedTool('vina_batch_sign_zip') },
+                              { label: lang === 'vi' ? 'Xưởng Ảnh 0đ' : 'Office Photo Lab', action: () => handleLaunchUnifiedTool('vina_photo_lab') },
+                              { label: lang === 'vi' ? 'VinaTask Sprint' : 'VinaTask Sprint', action: () => handleLaunchUnifiedTool('vina_task_hub') },
                             ]
                         ).map((qa) => (
                           <button
@@ -6530,8 +6653,8 @@ function VinaOfficeApp() {
                           icon: Layers,
                           title: lang === 'vi' ? 'Trung tâm Tiện ích' : 'Office Utilities',
                           shortTitle: lang === 'vi' ? 'Tiện ích' : 'Tools',
-                          metric: lang === 'vi' ? '69 công cụ 0đ' : '69 local tools',
-                          shortMetric: '69',
+                          metric: lang === 'vi' ? '73 công cụ 0đ' : '73 local tools',
+                          shortMetric: '73',
                           desc: lang === 'vi' ? 'Hóa đơn QR, dấu đỏ, ký eSign' : 'Invoice QR, stamp, eSign',
                           accent: 'text-indigo-600 dark:text-indigo-400',
                           iconBg: 'bg-indigo-50 dark:bg-indigo-950/60',

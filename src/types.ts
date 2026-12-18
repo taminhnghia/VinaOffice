@@ -1015,7 +1015,7 @@ export interface CloudFileItem {
   updatedAt: number;
 }
 
-export type UserRolePreset = 'student' | 'office' | 'accounting';
+export type UserRolePreset = 'student' | 'office' | 'accounting' | 'sales' | 'manager';
 
 export type CloudPaymentOrderType = 'vinadrive_tier' | 'plan_renewal';
 export type CloudPaymentBillingCycle = 'monthly' | '3m' | '6m' | 'annual';
