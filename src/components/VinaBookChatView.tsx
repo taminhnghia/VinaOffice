@@ -6,6 +6,7 @@ import {
   AlignLeft,
   Archive,
   Bold,
+  Camera,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -72,12 +73,14 @@ import type {
   ArchivedSocialPostItem,
   CommunityTemplateItem,
   FriendRequestItem,
+  LocketMomentItem,
   OfficeDocument,
   PersonalBackupItem,
   SocialCommentItem,
   SocialPostItem,
   SocialReactionItem,
   SocialReactionType,
+  StatusLogItem,
   UserAccountProfile,
   VinaChatMessage,
 } from '../types';
@@ -102,9 +105,11 @@ import {
   subscribeCommunityTemplates,
   subscribeDirectChatMessages,
   subscribeFriendRequests,
+  subscribeLocketMoments,
   subscribePostReactions,
   subscribeSocialComments,
   subscribeSocialPosts,
+  subscribeStatusLogs,
   toggleChatMessagePin,
   toggleChatMessageReaction,
   toggleLikeSocialPost,
@@ -153,6 +158,8 @@ import { VinaBookProfilePage, type ProfileTargetMember } from './VinaBookProfile
 import { appendSharedPostStory, VinaBookStoriesBar } from './VinaBookStoriesBar';
 import { VinaBookShareModal, type ShareToStoryOptions } from './VinaBookShareModal';
 import { VinaBookAddToPostModal, type VinaBookPostExtrasDraft } from './VinaBookAddToPostModal';
+import { VinaLocketPanel } from './VinaLocketPanel';
+import { isStatusLogActive, VinaSetlogPanel } from './VinaSetlogPanel';
 
 const EMPTY_POST_EXTRAS: VinaBookPostExtrasDraft = {
   feeling: '',
@@ -179,7 +186,7 @@ interface VinaBookChatViewProps {
   userProfile: UserAccountProfile | null;
   lang: AppLanguage;
   officeDocs: OfficeDocument[];
-  initialTab?: 'feed' | 'chat' | 'templates' | 'backup';
+  initialTab?: 'feed' | 'chat' | 'locket' | 'setlog' | 'templates' | 'backup';
   initialPostId?: string;
   onRestoreDocs: (docs: OfficeDocument[]) => void;
   onCloneCommunityTemplate?: (tpl: CommunityTemplateItem) => void;
@@ -1996,10 +2003,18 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   onOpenOfficeDoc,
 }) => {
   const isVi = lang === 'vi';
-  const [activeTab, setActiveTab] = useState<'feed' | 'profile' | 'chat' | 'templates' | 'backup'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'feed' | 'profile' | 'chat' | 'locket' | 'setlog' | 'templates' | 'backup'>(initialTab);
   const [profileTarget, setProfileTarget] = useState<ProfileTargetMember | null>(null);
   const [composerExpanded, setComposerExpanded] = useState(false);
   const [communityTemplatesForProfile, setCommunityTemplatesForProfile] = useState<CommunityTemplateItem[]>([]);
+  const [locketMoments, setLocketMoments] = useState<LocketMomentItem[]>([]);
+  const [statusLogs, setStatusLogs] = useState<StatusLogItem[]>([]);
+  const [locketFocusId, setLocketFocusId] = useState<string | null>(null);
+  const [locketAutoCapture, setLocketAutoCapture] = useState(false);
+  const [feedSearch, setFeedSearch] = useState('');
+  const [feedSort, setFeedSort] = useState<'latest' | 'popular'>('latest');
+  const [visibleFeedLimit, setVisibleFeedLimit] = useState(10);
+  const feedSentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
@@ -2038,6 +2053,26 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   }, [focusedPostId, activeTab, posts.length]);
   const [categoryFilter, setCategoryFilter] = useState<'all' | SocialPostItem['category']>('all');
   const [audienceFilter, setAudienceFilter] = useState<'all' | VinaBookAudience | 'archived'>('all');
+
+  useEffect(() => {
+    setVisibleFeedLimit(10);
+  }, [categoryFilter, audienceFilter, feedSearch, feedSort]);
+
+  useEffect(() => {
+    if (activeTab !== 'feed') return;
+    const node = feedSentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleFeedLimit((cur) => cur + 10);
+        }
+      },
+      { rootMargin: '260px' }
+    );
+    io.observe(node);
+    return () => io.disconnect();
+  }, [activeTab, visibleFeedLimit]);
 
   const [postContent, setPostContent] = useState('');
   const [postCategory, setPostCategory] = useState<SocialPostItem['category']>('general');
@@ -2158,6 +2193,29 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     );
     return () => unsub();
   }, [user, lang]);
+
+  // Subscribe to VinaLocket Live Photo Moments & VinaSetlog Live Statuses
+  useEffect(() => {
+    if (!user) {
+      setLocketMoments([]);
+      setStatusLogs([]);
+      return;
+    }
+    const unsubLocket = subscribeLocketMoments(
+      user.uid,
+      (items) => setLocketMoments(items),
+      () => {}
+    );
+    const unsubSetlog = subscribeStatusLogs(
+      user.uid,
+      (items) => setStatusLogs(items),
+      () => {}
+    );
+    return () => {
+      unsubLocket();
+      unsubSetlog();
+    };
+  }, [user]);
 
   // Real-time WebSocket online presence for VinaChat (/ws/collab room: vinachat:global)
   useEffect(() => {
@@ -2422,7 +2480,20 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     );
   }, [posts, privatePosts, user, acceptedFriendUidSet]);
 
-  // Combined visible posts with audience & category filters
+  // Latest active Setlog status per user (synced into VinaChat sidebar & DM header)
+  const latestActiveStatusByUid = useMemo(() => {
+    const now = Date.now();
+    const map = new Map<string, StatusLogItem>();
+    for (const log of statusLogs) {
+      if (!isStatusLogActive(log, now)) continue;
+      if (!map.has(log.authorId)) {
+        map.set(log.authorId, log);
+      }
+    }
+    return map;
+  }, [statusLogs]);
+
+  // Combined visible posts with audience, category, search & sort filters
   const visibleFeedEntries = useMemo(() => {
     let merged = [...allAccessibleEntries];
 
@@ -2432,6 +2503,24 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     if (categoryFilter !== 'all') {
       merged = merged.filter((e) => e.post.category === categoryFilter);
     }
+    const q = feedSearch.trim().toLowerCase();
+    if (q) {
+      merged = merged.filter((e) => {
+        const plainBody = stripInlineImageTokens(parseVinaBookContent(e.post.content).body).toLowerCase();
+        return (
+          e.post.authorName.toLowerCase().includes(q) ||
+          plainBody.includes(q) ||
+          (e.post.mediaCaption || '').toLowerCase().includes(q)
+        );
+      });
+    }
+    if (feedSort === 'popular') {
+      merged.sort(
+        (a, b) =>
+          b.post.likesCount + b.post.commentsCount * 2 - (a.post.likesCount + a.post.commentsCount * 2) ||
+          b.post.createdAt - a.post.createdAt
+      );
+    }
     if (initialPostId) {
       const idx = merged.findIndex((e) => e.post.id === initialPostId);
       if (idx > 0) {
@@ -2440,7 +2529,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       }
     }
     return merged;
-  }, [allAccessibleEntries, audienceFilter, categoryFilter, initialPostId]);
+  }, [allAccessibleEntries, audienceFilter, categoryFilter, feedSearch, feedSort, initialPostId]);
 
   // ---- COMPOSER FORMATTING HELPERS ----
   const applyTextFormat = (prefix: string, suffix = '', linePrefix = false) => {
@@ -3242,8 +3331,8 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
     });
     notify(
       originalPost.mediaType === 'video_link'
-        ? 'Đã chia sẻ Video lên Tin 24h như Facebook! (Hiển thị 24 giờ)'
-        : 'Đã chia sẻ bài viết lên Tin 24h như Facebook! (Hiển thị 24 giờ)'
+        ? 'Đã chia sẻ Video lên Tin 24h VinaBook! (Hiển thị 24 giờ)'
+        : 'Đã chia sẻ bài viết lên Tin 24h VinaBook! (Hiển thị 24 giờ)'
     );
   };
 
@@ -3337,6 +3426,50 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
       notify(formatFriendlyCloudError(err, lang));
     } finally {
       setChatSending(false);
+    }
+  };
+
+  const handleReplyLocketToVinaChat = async (moment: LocketMomentItem, replyText: string) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    const cleanReply = replyText.trim();
+    if (!cleanReply) return;
+    const isSelf = moment.authorId === user.uid;
+    const quote = `📸 VinaSnap${moment.caption ? `: "${moment.caption.slice(0, 70)}"` : ''}`;
+    try {
+      if (!isSelf) {
+        const roomId = buildDmRoomId(user.uid, moment.authorId);
+        await sendVinaChatMessage(user, {
+          roomId,
+          roomType: 'dm',
+          recipientId: moment.authorId,
+          recipientName: moment.authorName,
+          text: cleanReply,
+          mediaDataUrl: moment.imageDataUrl.slice(0, 340_000),
+          replyToSender: moment.authorName,
+          replyToText: quote,
+        });
+        setChatRoomMode('dm');
+        setDmTarget({ uid: moment.authorId, name: moment.authorName, avatar: moment.authorPhoto });
+        setActiveTab('chat');
+        notify(`Đã gửi phản hồi VinaSnap tới VinaChat của ${moment.authorName}!`);
+      } else {
+        await sendVinaChatMessage(user, {
+          roomId: communityRoomId,
+          roomType: 'community',
+          text: cleanReply,
+          mediaDataUrl: moment.imageDataUrl.slice(0, 340_000),
+          replyToSender: moment.authorName,
+          replyToText: quote,
+        });
+        setChatRoomMode('community');
+        setActiveTab('chat');
+        notify('Đã chia sẻ khoảnh khắc VinaSnap vào phòng VinaChat cộng đồng!');
+      }
+    } catch (err) {
+      notify(formatFriendlyCloudError(err, lang));
     }
   };
 
@@ -3573,37 +3706,37 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
-      {/* Clean Single-Row Compact Header (Zero Text Squish) */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pb-3 border-b border-slate-200/80 dark:border-slate-800">
-        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
-            <Users className="w-4 h-4" />
+      {/* Clean Single-Row Compact Header (Zero Clipping, Icon-Only Share & Close) */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80 dark:border-slate-800">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <Users className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-base font-bold text-slate-900 dark:text-white whitespace-nowrap leading-tight">
-              {isVi ? 'VinaBook & VinaChat' : 'VinaBook & VinaChat'}
+            <h1 className="text-sm font-bold text-slate-900 dark:text-white whitespace-nowrap leading-tight">
+              {isVi ? 'VinaBook' : 'VinaBook'}
             </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
-              {isVi ? 'Bảng tin · Gọi Video · Chat đội nhóm' : 'Social Feed · Video Call · Team Chat'}
+            <p className="hidden xl:block text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-nowrap leading-tight">
+              {isVi ? 'Mạng nội bộ · Chat · Gọi Video' : 'Social Feed · Chat · Video Call'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-0.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveTab('feed')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                 activeTab === 'feed'
                   ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Globe className="w-3.5 h-3.5" />
+              <Globe className="w-3.5 h-3.5 shrink-0" />
               <span>Bảng tin</span>
               {incomingFriendRequests.length > 0 && (
-                <span className="px-1.5 py-0 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums">
+                <span className="px-1 py-0 rounded-full bg-rose-500 text-white text-[9.5px] font-bold tabular-nums">
                   {incomingFriendRequests.length}
                 </span>
               )}
@@ -3611,52 +3744,94 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
             <button
               type="button"
               onClick={openMyProfile}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                 activeTab === 'profile'
                   ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
-              title="Mở trang cá nhân VinaBook của bạn"
+              title="Trang cá nhân VinaBook"
             >
-              <UserIcon className="w-3.5 h-3.5" />
+              <UserIcon className="w-3.5 h-3.5 shrink-0" />
               <span>Cá nhân</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('chat')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                 activeTab === 'chat'
                   ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span className="tabular-nums">
-                VinaChat ({acceptedFriends.length > 0 ? acceptedFriends.length : onlineUsers.length})
-              </span>
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <span>VinaChat</span>
+              {(acceptedFriends.length > 0 || onlineUsers.length > 0) && (
+                <span className="px-1 py-0 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-200 text-[9.5px] font-bold tabular-nums">
+                  {acceptedFriends.length > 0 ? acceptedFriends.length : onlineUsers.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLocketAutoCapture(false);
+                setActiveTab('locket');
+              }}
+              title="VinaSnap · Khoảnh khắc 1:1 trực tiếp"
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === 'locket'
+                  ? 'bg-white dark:bg-slate-700 text-amber-600 dark:text-amber-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Camera className="w-3.5 h-3.5 shrink-0" />
+              <span>VinaSnap</span>
+              {locketMoments.length > 0 && (
+                <span className="px-1 py-0 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-200 text-[9.5px] font-bold tabular-nums">
+                  {locketMoments.length}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('setlog')}
+              title="VinaMood · Trạng thái & Check-in trực tiếp"
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === 'setlog'
+                  ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5 shrink-0" />
+              <span>VinaMood</span>
+              {latestActiveStatusByUid.size > 0 && (
+                <span className="px-1 py-0 rounded-full bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-200 text-[9.5px] font-bold tabular-nums">
+                  {latestActiveStatusByUid.size}
+                </span>
+              )}
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('templates')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                 activeTab === 'templates'
                   ? 'bg-white dark:bg-slate-700 text-violet-700 dark:text-violet-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-3.5 h-3.5 shrink-0" />
               <span>Kho Mẫu</span>
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('backup')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+              className={`px-2 py-1 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors ${
                 activeTab === 'backup'
                   ? 'bg-white dark:bg-slate-700 text-indigo-700 dark:text-indigo-300 shadow-2xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <Cloud className="w-3.5 h-3.5" />
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
               <span>Sao lưu</span>
             </button>
           </div>
@@ -3665,20 +3840,22 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
             <button
               type="button"
               onClick={onShareLink}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 whitespace-nowrap shrink-0"
+              title="Chia sẻ liên kết"
+              aria-label="Chia sẻ liên kết"
+              className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center justify-center shrink-0 transition-colors"
             >
-              <Link2 className="w-3.5 h-3.5 text-blue-600" />
-              <span className="hidden sm:inline">Chia sẻ</span>
+              <Link2 className="w-3.5 h-3.5" />
             </button>
           )}
           {onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 whitespace-nowrap shrink-0"
+              title="Đóng"
+              aria-label="Đóng"
+              className="w-8 h-8 rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/70 inline-flex items-center justify-center shrink-0 transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Đóng</span>
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -3703,6 +3880,106 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               onNotify={notify}
               onJumpToPost={handleJumpToPost}
             />
+
+            {/* Compact Single-Row VinaSnap & VinaMood Quick Bar */}
+            {(() => {
+              const activeMoods = Array.from(latestActiveStatusByUid.values()).slice(0, 3);
+              const snapThumbs = locketMoments.slice(0, 3);
+              return (
+                <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                  {/* Left: VinaSnap Mini Launcher */}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocketFocusId(snapThumbs[0]?.id || null);
+                        setLocketAutoCapture(false);
+                        setActiveTab('locket');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50/90 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/60 transition-colors"
+                      title="Mở VinaSnap · Khoảnh khắc 1:1"
+                    >
+                      <Camera className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span className="text-[11.5px] font-bold text-amber-800 dark:text-amber-200">VinaSnap</span>
+                      {snapThumbs.length > 0 && (
+                        <span className="flex items-center -space-x-1.5 ml-0.5">
+                          {snapThumbs.map((m) => (
+                            <img
+                              key={m.id}
+                              src={m.imageDataUrl}
+                              alt=""
+                              className="w-5 h-5 rounded-md object-cover ring-1 ring-white dark:ring-slate-900"
+                            />
+                          ))}
+                        </span>
+                      )}
+                      {locketMoments.length > 0 && (
+                        <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                          {locketMoments.length}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocketFocusId(null);
+                        setLocketAutoCapture(true);
+                        setActiveTab('locket');
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold transition-colors shrink-0"
+                      title="Chụp khoảnh khắc VinaSnap 1:1 ngay"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Chụp</span>
+                    </button>
+                  </div>
+
+                  <div className="hidden sm:block h-5 w-px bg-slate-200 dark:bg-slate-800 shrink-0" />
+
+                  {/* Right: VinaMood Live Ticker + Check-in */}
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end overflow-x-auto no-scrollbar">
+                    {activeMoods.length > 0 ? (
+                      activeMoods.map((st) => (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => {
+                            if (st.authorId !== user?.uid) {
+                              handleStartDm({ uid: st.authorId, name: st.authorName, avatar: st.authorPhoto });
+                            } else {
+                              setActiveTab('setlog');
+                            }
+                          }}
+                          title={`${st.authorName}: ${st.moodLabel}${st.text ? ` · ${st.text}` : ''}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 border border-slate-200/80 dark:border-slate-700 text-[11px] text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <span className="text-xs leading-none">{st.emoji}</span>
+                          <span className="font-semibold max-w-[78px] truncate">
+                            {st.authorName.split(' ').slice(-1)[0]}
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[72px] truncate hidden md:inline">
+                            {st.moodLabel}
+                          </span>
+                        </button>
+                      ))
+                    ) : (
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500 whitespace-nowrap hidden sm:inline">
+                        VinaMood · Trạng thái trực tiếp
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('setlog')}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-950/80 border border-indigo-200/80 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors"
+                      title="Mở VinaMood · Cập nhật tâm trạng & check-in"
+                    >
+                      <Radio className="w-3 h-3 shrink-0" />
+                      <span>VinaMood</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Hidden Image & Direct Video Inputs shared between Compact Trigger Bar & Expanded Composer */}
             <input
@@ -4538,32 +4815,80 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
               </div>
 
               {audienceFilter !== 'archived' && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCategoryFilter('all')}
-                    className={`px-3 py-1 rounded-lg text-xs font-semibold ${
-                      categoryFilter === 'all'
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                        : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    Tất cả ({visibleFeedEntries.length})
-                  </button>
-                  {POST_CATEGORIES.map((cat) => (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative flex-1 min-w-[180px]">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={feedSearch}
+                        onChange={(e) => setFeedSearch(e.target.value)}
+                        placeholder="Tìm kiếm bài viết, tác giả trên VinaBook..."
+                        className="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      />
+                      {feedSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setFeedSearch('')}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="inline-flex bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-0.5 text-[11px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setFeedSort('latest')}
+                        className={`px-2.5 py-1 rounded-lg transition-colors ${
+                          feedSort === 'latest'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        Mới nhất
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFeedSort('popular')}
+                        className={`px-2.5 py-1 rounded-lg transition-colors ${
+                          feedSort === 'popular'
+                            ? 'bg-blue-600 text-white'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        Nổi bật
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
-                      key={cat.id}
                       type="button"
-                      onClick={() => setCategoryFilter(cat.id)}
+                      onClick={() => setCategoryFilter('all')}
                       className={`px-3 py-1 rounded-lg text-xs font-semibold ${
-                        categoryFilter === cat.id
+                        categoryFilter === 'all'
                           ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                           : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                       }`}
                     >
-                      {cat.labelVi}
+                      Tất cả ({visibleFeedEntries.length})
                     </button>
-                  ))}
+                    {POST_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setCategoryFilter(cat.id)}
+                        className={`px-3 py-1 rounded-lg text-xs font-semibold ${
+                          categoryFilter === cat.id
+                            ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                            : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {cat.labelVi}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -4708,41 +5033,54 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 </p>
               </div>
             ) : (
-              visibleFeedEntries.map(({ post, isPrivateLocal }) => {
-                const rel = getFriendRelation(post.authorId);
-                return (
-                  <VinaBookPostCard
-                    key={post.id}
-                    post={post}
-                    isPrivateLocal={isPrivateLocal}
-                    user={user}
-                    highlighted={focusedPostId === post.id}
-                    commentsOpen={Boolean(expandedComments[post.id])}
-                    friendStatus={rel.status}
-                    friendReqId={rel.reqId}
-                    onToggleComments={() =>
-                      setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
-                    }
-                    onOpenLightbox={setLightboxPhoto}
-                    onOpenProfile={openMemberProfile}
-                    onStartDm={handleStartDm}
-                    onStartCall={onStartCall}
-                    onSendFriendReq={(t) => void handleSendFriendRequest(t)}
-                    onRespondFriendReq={(id, st) => void handleRespondFriendRequest(id, st)}
-                    onCancelFriendReq={(id) => void handleCancelFriendRequest(id)}
-                    onChangeAudience={(p, priv, next) => void handleChangePostAudience(p, priv, next)}
-                    onEditPost={(p, priv, nextBody, nextMeta, nextMedia) =>
-                      handleEditPostContent(p, priv, nextBody, nextMeta, nextMedia)
-                    }
-                    onArchivePost={(p, priv) => void handleArchivePost(p, priv)}
-                    onDeletePost={(p, priv) => requestDeletePost(p, priv)}
-                    onSharePost={(p) => handleSharePost(p)}
-                    onJumpToPost={handleJumpToPost}
-                    onSignIn={onSignIn}
-                    onNotify={notify}
-                  />
-                );
-              })
+              <>
+                {visibleFeedEntries.slice(0, visibleFeedLimit).map(({ post, isPrivateLocal }) => {
+                  const rel = getFriendRelation(post.authorId);
+                  return (
+                    <VinaBookPostCard
+                      key={post.id}
+                      post={post}
+                      isPrivateLocal={isPrivateLocal}
+                      user={user}
+                      highlighted={focusedPostId === post.id}
+                      commentsOpen={Boolean(expandedComments[post.id])}
+                      friendStatus={rel.status}
+                      friendReqId={rel.reqId}
+                      onToggleComments={() =>
+                        setExpandedComments((prev) => ({ ...prev, [post.id]: !prev[post.id] }))
+                      }
+                      onOpenLightbox={setLightboxPhoto}
+                      onOpenProfile={openMemberProfile}
+                      onStartDm={handleStartDm}
+                      onStartCall={onStartCall}
+                      onSendFriendReq={(t) => void handleSendFriendRequest(t)}
+                      onRespondFriendReq={(id, st) => void handleRespondFriendRequest(id, st)}
+                      onCancelFriendReq={(id) => void handleCancelFriendRequest(id)}
+                      onChangeAudience={(p, priv, next) => void handleChangePostAudience(p, priv, next)}
+                      onEditPost={(p, priv, nextBody, nextMeta, nextMedia) =>
+                        handleEditPostContent(p, priv, nextBody, nextMeta, nextMedia)
+                      }
+                      onArchivePost={(p, priv) => void handleArchivePost(p, priv)}
+                      onDeletePost={(p, priv) => requestDeletePost(p, priv)}
+                      onSharePost={(p) => handleSharePost(p)}
+                      onJumpToPost={handleJumpToPost}
+                      onSignIn={onSignIn}
+                      onNotify={notify}
+                    />
+                  );
+                })}
+                {visibleFeedEntries.length > visibleFeedLimit && (
+                  <div ref={feedSentinelRef} className="pt-1 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setVisibleFeedLimit((c) => c + 12)}
+                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                    >
+                      Tải thêm bài viết ({visibleFeedEntries.length - visibleFeedLimit} bài còn lại)
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -5115,6 +5453,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 <div className="space-y-1">
                   {acceptedFriends.map((f) => {
                     const active = chatRoomMode === 'dm' && dmTarget?.uid === f.uid;
+                    const liveSetlog = latestActiveStatusByUid.get(f.uid);
                     return (
                       <button
                         key={f.uid}
@@ -5141,11 +5480,20 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
-                            {f.name}
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate flex items-center gap-1">
+                            <span className="truncate">{f.name}</span>
+                            {liveSetlog && (
+                              <span className="text-xs leading-none shrink-0" title={liveSetlog.moodLabel}>
+                                {liveSetlog.emoji}
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[10px] text-slate-400">
-                            {f.online ? 'Đang hoạt động' : 'Đang offline · Nhắn tin lưu trữ'}
+                          <div className="text-[10px] text-slate-400 truncate">
+                            {liveSetlog
+                              ? `${liveSetlog.moodLabel}${liveSetlog.text ? ` · ${liveSetlog.text}` : ''}`
+                              : f.online
+                              ? 'Đang hoạt động'
+                              : 'Đang offline · Nhắn tin lưu trữ'}
                           </div>
                         </div>
                       </button>
@@ -5251,12 +5599,27 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-slate-500">
-                  {chatRoomMode === 'dm' && dmTarget
-                    ? activeDmIsFriend
+                <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                  {chatRoomMode === 'dm' && dmTarget && latestActiveStatusByUid.get(dmTarget.uid) ? (
+                    (() => {
+                      const st = latestActiveStatusByUid.get(dmTarget.uid)!;
+                      return (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-200/70 dark:border-indigo-800">
+                          <span>{st.emoji}</span>
+                          <span>
+                            {st.moodLabel}
+                            {st.text ? ` — ${st.text}` : ''}
+                          </span>
+                        </span>
+                      );
+                    })()
+                  ) : chatRoomMode === 'dm' && dmTarget ? (
+                    activeDmIsFriend
                       ? 'Bạn bè VinaBook · Tin nhắn được lưu an toàn kể cả khi đối phương ngoại tuyến'
                       : 'Hội thoại riêng tư 2 chiều (kết bạn để giữ danh bạ chat offline lâu dài)'
-                    : 'Tin nhắn đồng bộ thời gian thực cho toàn bộ thành viên VinaOffice'}
+                  ) : (
+                    'Tin nhắn đồng bộ thời gian thực cho toàn bộ thành viên VinaOffice'
+                  )}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -5733,7 +6096,46 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5">
+                <div className="space-y-2">
+                  {/* Quick-Reply Chips + Instant VinaSnap / VinaMood Shortcuts */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {['👍 Ok luôn!', '☕ Đang bận chút, lát nhắn lại nhé', '🚀 Đang xử lý ngay', '📎 Đã xem tài liệu'].map(
+                      (quickText) => (
+                        <button
+                          key={quickText}
+                          type="button"
+                          disabled={chatSending}
+                          onClick={() => void sendChatTextDirect(quickText)}
+                          className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-[11px] font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          {quickText}
+                        </button>
+                      )
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocketAutoCapture(true);
+                        setActiveTab('locket');
+                      }}
+                      title="Chụp nhanh khoảnh khắc VinaSnap 1:1"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 text-[11px] font-bold text-amber-700 dark:text-amber-300 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <Camera className="w-3 h-3" />
+                      <span>VinaSnap</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('setlog')}
+                      title="Cập nhật trạng thái trực tiếp VinaMood"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <Radio className="w-3 h-3" />
+                      <span>VinaMood</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
                   <input
                     ref={chatImgInputRef}
                     type="file"
@@ -5802,10 +6204,41 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                     <span>Gửi</span>
                   </button>
                 </div>
+                </div>
               )}
             </form>
           </div>
         </div>
+      )}
+
+      {/* ===================== TAB: VINALOCKET LIVE PHOTO MOMENTS ===================== */}
+      {activeTab === 'locket' && (
+        <VinaLocketPanel
+          user={user}
+          isAdmin={userProfile?.role === 'admin'}
+          moments={locketMoments}
+          friendUids={acceptedFriendUidSet}
+          initialFocusId={locketFocusId}
+          initialCaptureOpen={locketAutoCapture}
+          onReplyToVinaChat={handleReplyLocketToVinaChat}
+          onSignIn={onSignIn}
+          onNotify={notify}
+        />
+      )}
+
+      {/* ===================== TAB: VINASETLOG LIVE STATUS & ACTIVITY TIMELINE ===================== */}
+      {activeTab === 'setlog' && (
+        <VinaSetlogPanel
+          user={user}
+          isAdmin={userProfile?.role === 'admin'}
+          logs={statusLogs}
+          friendUids={acceptedFriendUidSet}
+          onMessageAuthor={(author) => {
+            handleStartDm({ uid: author.uid, name: author.name, avatar: author.photo });
+          }}
+          onSignIn={onSignIn}
+          onNotify={notify}
+        />
       )}
 
       {/* ===================== TAB 3: PERSONAL GOOGLE ACCOUNT BACKUP ===================== */}

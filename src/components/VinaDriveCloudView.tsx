@@ -628,6 +628,11 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     });
   }, [cloudFiles, activeNav, search, activeTagFilter, fileTagsMap]);
 
+  const [visibleFileLimit, setVisibleFileLimit] = useState(30);
+  useEffect(() => {
+    setVisibleFileLimit(30);
+  }, [activeNav, search, activeTagFilter]);
+
   const handleUploadFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setBusy(true);
@@ -1944,7 +1949,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200/80 dark:divide-slate-800">
-                      {visibleFiles.map((f) => {
+                      {visibleFiles.slice(0, visibleFileLimit).map((f) => {
                         const { Icon, cls, bg } = categoryIcon(f.category);
                         const activeTag = DRIVE_COLOR_TAGS.find((t) => t.id === fileTagsMap[f.id]);
                         return (
@@ -2072,6 +2077,22 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
                       })}
                     </tbody>
                   </table>
+                  {visibleFiles.length > visibleFileLimit && (
+                    <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/60 dark:bg-slate-900/40">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {isVi
+                          ? `Đang hiển thị ${visibleFileLimit} / ${visibleFiles.length} tệp`
+                          : `Showing ${visibleFileLimit} of ${visibleFiles.length} files`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleFileLimit((c) => c + 40)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                      >
+                        {isVi ? 'Hiển thị thêm tệp' : 'Load more files'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

@@ -570,6 +570,92 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "kind", "title", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "LocketMoment": {
+      "title": "LocketMoment",
+      "description": "VinaLocket live photo moment snap shared across VinaBook & VinaChat with floating captions, mood tags, and quick emoji reactions.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "imageDataUrl": { "type": "string", "minLength": 10, "maxLength": 360000 },
+        "caption": { "type": "string", "maxLength": 160 },
+        "captionTheme": { "type": "string", "enum": ["glass", "sunset", "neon", "minimal"] },
+        "moodTag": { "type": "string", "maxLength": 48 },
+        "locationTag": { "type": "string", "maxLength": 80 },
+        "audience": { "type": "string", "enum": ["public", "friends", "private"] },
+        "reactionCounts": {
+          "type": "object",
+          "properties": {
+            "heart": { "type": "number" },
+            "fire": { "type": "number" },
+            "haha": { "type": "number" },
+            "wow": { "type": "number" },
+            "clap": { "type": "number" }
+          },
+          "required": ["heart", "fire", "haha", "wow", "clap"]
+        },
+        "reactedByUids": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 128 } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "authorPhoto",
+        "imageDataUrl",
+        "caption",
+        "captionTheme",
+        "moodTag",
+        "locationTag",
+        "audience",
+        "reactionCounts",
+        "reactedByUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StatusLog": {
+      "title": "StatusLog",
+      "description": "VinaSetlog real-time mood, status check-in, activity tag, and daily timeline log synced across VinaBook & VinaChat.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorPhoto": { "type": "string", "maxLength": 500 },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "moodLabel": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "text": { "type": "string", "maxLength": 200 },
+        "activityTag": { "type": "string", "maxLength": 64 },
+        "locationTag": { "type": "string", "maxLength": 80 },
+        "musicTag": { "type": "string", "maxLength": 100 },
+        "themeColor": { "type": "string", "enum": ["indigo", "emerald", "amber", "rose", "sky", "violet"] },
+        "audience": { "type": "string", "enum": ["public", "friends", "private"] },
+        "expiresAt": { "type": "number" },
+        "cheersCount": { "type": "number" },
+        "cheeredByUids": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 128 } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "authorPhoto",
+        "emoji",
+        "moodLabel",
+        "text",
+        "activityTag",
+        "locationTag",
+        "musicTag",
+        "themeColor",
+        "audience",
+        "expiresAt",
+        "cheersCount",
+        "cheeredByUids",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -672,6 +758,14 @@
     "/dataIntakeRecords/{recordId}": {
       "schema": { "$ref": "#/entities/DataIntakeRecord" },
       "description": "VinaData invoice OCR ledger rows and meeting intake items synced per owner."
+    },
+    "/locketMoments/{momentId}": {
+      "schema": { "$ref": "#/entities/LocketMoment" },
+      "description": "VinaLocket live photo moments shared with friends/community or saved privately."
+    },
+    "/statusLogs/{logId}": {
+      "schema": { "$ref": "#/entities/StatusLog" },
+      "description": "VinaSetlog live status, mood, and daily activity check-in logs synced across VinaBook & VinaChat."
     }
   }
 }

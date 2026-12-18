@@ -22,6 +22,7 @@ import {
   BookOpenCheck,
   Building2,
   Calculator,
+  Camera,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -72,6 +73,7 @@ import {
   Plus,
   Presentation,
   QrCode,
+  Radio,
   Receipt,
   RefreshCw,
   Save,
@@ -205,6 +207,8 @@ import {
   syncBrowserUrl,
   togglePinnedUtilityId,
 } from './utils/licenseTrialEngine';
+import { computeSyncFingerprintSync } from './utils/officeWorker';
+import { cacheDocumentsToOfflineVault } from './utils/offlineVaultEngine';
 
 // Core Suite Views (lazy-loaded + idle-prefetched after startup)
 const loadWordEditor = () => import('./components/WordEditor');
@@ -269,6 +273,16 @@ const loadContractPortal = () => import('./components/ContractPortalAndCrossChec
 const loadBatchFileWiki = () => import('./components/BatchFileLabAndMiniWikiModals');
 const loadAdvancedOps = () => import('./components/VinaAdvancedOpsModals');
 const loadProductivityStudio = () => import('./components/VinaProductivityStudioModals');
+const loadVinaAutomate = () => import('./components/VinaAutomateModal');
+const loadVinaOcrTable = () => import('./components/VinaOcrTableModal');
+const loadVinaTaskHub = () => import('./components/VinaTaskHubModal');
+const loadVinaBrandKit = () => import('./components/VinaBrandKitModal');
+const loadVinaBatchSignZip = () => import('./components/VinaBatchSignZipModal');
+const loadVinaVaultSearch = () => import('./components/VinaVaultSearchModal');
+const loadVinaMeetNotes = () => import('./components/VinaMeetNotesModal');
+const loadVinaExpiryAlerts = () => import('./components/VinaExpiryAlertsModal');
+const loadVinaFinSlide = () => import('./components/VinaFinSlideModal');
+const loadVinaPhotoLab = () => import('./components/VinaOfficePhotoLabModal');
 
 const BatchInvoiceOcrModal = lazy(() => loadAutomationSuite().then((m) => ({ default: m.BatchInvoiceOcrModal })));
 const CompanyProfileAndWorkflowModal = lazy(() => loadAutomationSuite().then((m) => ({ default: m.CompanyProfileAndWorkflowModal })));
@@ -328,6 +342,16 @@ const VinaExcelSplitterModal = lazy(() => loadAdvancedOps().then((m) => ({ defau
 const VinaBrandCardModal = lazy(() => loadProductivityStudio().then((m) => ({ default: m.VinaBrandCardModal })));
 const VinaCaptureStudioModal = lazy(() => loadProductivityStudio().then((m) => ({ default: m.VinaCaptureStudioModal })));
 const VinaShiftOtModal = lazy(() => loadProductivityStudio().then((m) => ({ default: m.VinaShiftOtModal })));
+const VinaAutomateModal = lazy(() => loadVinaAutomate().then((m) => ({ default: m.VinaAutomateModal })));
+const VinaOcrTableModal = lazy(() => loadVinaOcrTable().then((m) => ({ default: m.VinaOcrTableModal })));
+const VinaTaskHubModal = lazy(() => loadVinaTaskHub().then((m) => ({ default: m.VinaTaskHubModal })));
+const VinaBrandKitModal = lazy(() => loadVinaBrandKit().then((m) => ({ default: m.VinaBrandKitModal })));
+const VinaBatchSignZipModal = lazy(() => loadVinaBatchSignZip().then((m) => ({ default: m.VinaBatchSignZipModal })));
+const VinaVaultSearchModal = lazy(() => loadVinaVaultSearch().then((m) => ({ default: m.VinaVaultSearchModal })));
+const VinaMeetNotesModal = lazy(() => loadVinaMeetNotes().then((m) => ({ default: m.VinaMeetNotesModal })));
+const VinaExpiryAlertsModal = lazy(() => loadVinaExpiryAlerts().then((m) => ({ default: m.VinaExpiryAlertsModal })));
+const VinaFinSlideModal = lazy(() => loadVinaFinSlide().then((m) => ({ default: m.VinaFinSlideModal })));
+const VinaOfficePhotoLabModal = lazy(() => loadVinaPhotoLab().then((m) => ({ default: m.VinaOfficePhotoLabModal })));
 
 const prefetchedToolsSet = new Set<string>();
 function prefetchToolChunk(toolId: UnifiedOfficeToolId) {
@@ -391,6 +415,16 @@ function prefetchToolChunk(toolId: UnifiedOfficeToolId) {
     brand_card: loadProductivityStudio,
     capture_studio: loadProductivityStudio,
     shift_ot: loadProductivityStudio,
+    vina_automate: loadVinaAutomate,
+    vina_ocr_table: loadVinaOcrTable,
+    vina_task_hub: loadVinaTaskHub,
+    vina_brand_kit: loadVinaBrandKit,
+    vina_batch_sign_zip: loadVinaBatchSignZip,
+    vina_vault_search: loadVinaVaultSearch,
+    vina_meet_notes: loadVinaMeetNotes,
+    vina_expiry_alerts: loadVinaExpiryAlerts,
+    vina_fin_slide: loadVinaFinSlide,
+    vina_photo_lab: loadVinaPhotoLab,
   };
   const fn = loaders[toolId];
   if (fn) {
@@ -575,7 +609,7 @@ function VinaOfficeApp() {
   const [vinaProTab, setVinaProTab] = useState<VinaBreakthroughTabId>('live_collab');
   const [converterTab, setConverterTab] = useState<ConverterHubTab>('vcb_fx');
   const [vinaPdfTab, setVinaPdfTab] = useState<VinaPdfTabId>('studio');
-  const [vinaBookTab, setVinaBookTab] = useState<'feed' | 'chat' | 'templates' | 'backup'>('feed');
+  const [vinaBookTab, setVinaBookTab] = useState<'feed' | 'chat' | 'locket' | 'setlog' | 'templates' | 'backup'>('feed');
   const [vinaBookPostId, setVinaBookPostId] = useState<string>('');
   const [outgoingCall, setOutgoingCall] = useState<OutgoingCallRequest | null>(null);
   const [slidePollRoom, setSlidePollRoom] = useState<string>(() => {
@@ -679,7 +713,16 @@ function VinaOfficeApp() {
       if (target === 'vinaultra' && dl.tab) setVinaUltraTab(dl.tab as VinaUltraTabId);
       if (target === 'vinapro' && dl.tab) setVinaProTab(dl.tab as VinaBreakthroughTabId);
       if (target === 'vinabook') {
-        if (dl.tab === 'chat' || dl.tab === 'backup' || dl.tab === 'feed') setVinaBookTab(dl.tab);
+        if (
+          dl.tab === 'chat' ||
+          dl.tab === 'backup' ||
+          dl.tab === 'feed' ||
+          dl.tab === 'locket' ||
+          dl.tab === 'setlog' ||
+          dl.tab === 'templates'
+        ) {
+          setVinaBookTab(dl.tab);
+        }
         if (dl.post) setVinaBookPostId(dl.post);
       }
     }
@@ -869,6 +912,17 @@ function VinaOfficeApp() {
   const [showBrandCardModal, setShowBrandCardModal] = useState(false);
   const [showCaptureStudioModal, setShowCaptureStudioModal] = useState(false);
   const [showShiftOtModal, setShowShiftOtModal] = useState(false);
+  const [showVinaAutomateModal, setShowVinaAutomateModal] = useState(false);
+  const [showVinaOcrTableModal, setShowVinaOcrTableModal] = useState(false);
+  const [showVinaTaskHubModal, setShowVinaTaskHubModal] = useState(false);
+  const [showVinaBrandKitModal, setShowVinaBrandKitModal] = useState(false);
+  const [showVinaBatchSignZipModal, setShowVinaBatchSignZipModal] = useState(false);
+  const [showVinaVaultSearchModal, setShowVinaVaultSearchModal] = useState(false);
+  const [showVinaMeetNotesModal, setShowVinaMeetNotesModal] = useState(false);
+  const [showVinaExpiryAlertsModal, setShowVinaExpiryAlertsModal] = useState(false);
+  const [showVinaFinSlideModal, setShowVinaFinSlideModal] = useState(false);
+  const [showVinaPhotoLabModal, setShowVinaPhotoLabModal] = useState(false);
+  const lastSyncedFingerprintRef = useRef<Map<string, string>>(new Map());
   const [openTabIds, setOpenTabIds] = useState<string[]>(() =>
     loadJson<string[]>('vinaoffice_open_tabs_v1', [])
   );
@@ -1323,7 +1377,13 @@ function VinaOfficeApp() {
       }
 
       if (user) {
+        const nextFp = computeSyncFingerprintSync({ t: updated.title, f: updated.folder, p: updated.payload });
+        if (!immediateCloud && lastSyncedFingerprintRef.current.get(updated.id) === nextFp) {
+          setSaveState('saved');
+          return;
+        }
         if (!isOnline) {
+          void cacheDocumentsToOfflineVault([updated]).catch(() => undefined);
           setOfflineQueue((prev) => {
             const next = [
               { docId: updated.id, docTitle: updated.title, queuedAt: Date.now() },
@@ -1349,10 +1409,12 @@ function VinaOfficeApp() {
             const createWait = pendingCreatePromisesRef.current.get(updated.id);
             if (createWait) await createWait;
             await updateCloudDocument(updated, user, updated.ownerId === user.uid);
+            lastSyncedFingerprintRef.current.set(updated.id, nextFp);
             setSyncError('');
             setSaveState('saved');
           } catch (e) {
             console.error('Cloud update failed:', e);
+            void cacheDocumentsToOfflineVault([updated]).catch(() => undefined);
             setSyncError(formatFriendlyCloudError(e, lang));
             setSaveState('error');
             setOfflineQueue((prev) => {
@@ -2100,6 +2162,10 @@ function VinaOfficeApp() {
         if (section === 'landing' && !activeDoc) return;
         e.preventDefault();
         setShowCommandPalette((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        if (section === 'landing' && !activeDoc) return;
+        e.preventDefault();
+        setShowVinaVaultSearchModal((v) => !v);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         if (section === 'landing' && !activeDoc) return;
         e.preventDefault();
@@ -3223,6 +3289,129 @@ function VinaOfficeApp() {
         />
       )}
 
+      {showVinaAutomateModal && (
+        <VinaAutomateModal
+          lang={lang}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'VinaAutomate')
+          }
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'VinaAutomate')
+          }
+          onClose={() => setShowVinaAutomateModal(false)}
+        />
+      )}
+
+      {showVinaOcrTableModal && (
+        <VinaOcrTableModal
+          lang={lang}
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'VinaOCR · Trích xuất')
+          }
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'VinaOCR · Trích xuất')
+          }
+          onClose={() => setShowVinaOcrTableModal(false)}
+        />
+      )}
+
+      {showVinaTaskHubModal && (
+        <VinaTaskHubModal
+          lang={lang}
+          officeDocs={allDocs}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'VinaTask · Báo cáo')
+          }
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'VinaTask · Sprint')
+          }
+          onClose={() => setShowVinaTaskHubModal(false)}
+        />
+      )}
+
+      {showVinaBrandKitModal && (
+        <VinaBrandKitModal
+          lang={lang}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Brand Kit · Tài liệu')
+          }
+          onCreatePptDoc={(docTitle, pptPayload, folder) =>
+            handleCreateCustomDoc('ppt', docTitle, pptPayload, folder || 'Brand Kit · Trình chiếu')
+          }
+          onClose={() => setShowVinaBrandKitModal(false)}
+        />
+      )}
+
+      {showVinaBatchSignZipModal && (
+        <VinaBatchSignZipModal
+          lang={lang}
+          officeDocs={allDocs}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'VinaSign')
+          }
+          onClose={() => setShowVinaBatchSignZipModal(false)}
+        />
+      )}
+
+      {showVinaVaultSearchModal && (
+        <VinaVaultSearchModal
+          lang={lang}
+          officeDocs={allDocs}
+          onOpenDoc={(docId) => setActiveDocId(docId)}
+          onLaunchTool={(toolId) => handleLaunchUnifiedTool(toolId)}
+          onClose={() => setShowVinaVaultSearchModal(false)}
+        />
+      )}
+
+      {showVinaMeetNotesModal && (
+        <VinaMeetNotesModal
+          lang={lang}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Biên bản họp')
+          }
+          onOpenVinaTask={() => {
+            setShowVinaMeetNotesModal(false);
+            setShowVinaTaskHubModal(true);
+          }}
+          onClose={() => setShowVinaMeetNotesModal(false)}
+        />
+      )}
+
+      {showVinaExpiryAlertsModal && (
+        <VinaExpiryAlertsModal
+          lang={lang}
+          officeDocs={allDocs}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Quản trị Hạn')
+          }
+          onCreateExcelDoc={(docTitle, excelPayload, folder) =>
+            handleCreateCustomDoc('excel', docTitle, excelPayload, folder || 'Quản trị Hạn')
+          }
+          onClose={() => setShowVinaExpiryAlertsModal(false)}
+        />
+      )}
+
+      {showVinaFinSlideModal && (
+        <VinaFinSlideModal
+          lang={lang}
+          officeDocs={allDocs}
+          onCreatePptDoc={(docTitle, pptPayload, folder) =>
+            handleCreateCustomDoc('ppt', docTitle, pptPayload, folder || 'Báo cáo Ban Giám đốc')
+          }
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Báo cáo Ban Giám đốc')
+          }
+          onClose={() => setShowVinaFinSlideModal(false)}
+        />
+      )}
+
+      {showVinaPhotoLabModal && (
+        <VinaOfficePhotoLabModal
+          lang={lang}
+          onClose={() => setShowVinaPhotoLabModal(false)}
+        />
+      )}
+
       {/* Live Template Preview Modal */}
       {previewTemplate && (
         <div
@@ -3855,6 +4044,56 @@ function VinaOfficeApp() {
     }
     if (toolId === 'shift_ot') {
       setShowShiftOtModal(true);
+      return;
+    }
+    if (toolId === 'vina_snap') {
+      setVinaBookTab('locket');
+      setSection('vinabook');
+      return;
+    }
+    if (toolId === 'vina_mood') {
+      setVinaBookTab('setlog');
+      setSection('vinabook');
+      return;
+    }
+    if (toolId === 'vina_automate') {
+      setShowVinaAutomateModal(true);
+      return;
+    }
+    if (toolId === 'vina_ocr_table') {
+      setShowVinaOcrTableModal(true);
+      return;
+    }
+    if (toolId === 'vina_task_hub') {
+      setShowVinaTaskHubModal(true);
+      return;
+    }
+    if (toolId === 'vina_brand_kit') {
+      setShowVinaBrandKitModal(true);
+      return;
+    }
+    if (toolId === 'vina_batch_sign_zip') {
+      setShowVinaBatchSignZipModal(true);
+      return;
+    }
+    if (toolId === 'vina_vault_search') {
+      setShowVinaVaultSearchModal(true);
+      return;
+    }
+    if (toolId === 'vina_meet_notes') {
+      setShowVinaMeetNotesModal(true);
+      return;
+    }
+    if (toolId === 'vina_expiry_alerts') {
+      setShowVinaExpiryAlertsModal(true);
+      return;
+    }
+    if (toolId === 'vina_fin_slide') {
+      setShowVinaFinSlideModal(true);
+      return;
+    }
+    if (toolId === 'vina_photo_lab') {
+      setShowVinaPhotoLabModal(true);
       return;
     }
     setProOfficeModal(toolId);
@@ -4713,48 +4952,91 @@ function VinaOfficeApp() {
       const active = section === item.id;
       const isPinned = pinnedNavIds.includes(item.id);
       return (
-        <div key={`${isPinnedRow ? 'pin_' : ''}${item.id}`} className="group/nav flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              userManuallyOpenedLandingRef.current = item.id === 'landing';
-              setSection(item.id);
-              setMobileMenuOpen(false);
-              setSidebarHoverOpen(false);
-            }}
-            className={`flex-1 min-w-0 flex items-center gap-2 lg:gap-2.5 px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg text-[11.5px] lg:text-xs font-medium transition-colors whitespace-nowrap ${
-              active
-                ? 'bg-blue-50/90 dark:bg-emerald-950/50 text-blue-700 dark:text-emerald-200 font-semibold'
-                : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <item.icon
-              className={`w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 ${
-                active ? 'text-blue-600 dark:text-emerald-400' : item.iconColor || ''
+        <div key={`${isPinnedRow ? 'pin_' : ''}${item.id}`} className="space-y-0.5">
+          <div className="group/nav flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                userManuallyOpenedLandingRef.current = item.id === 'landing';
+                if (item.id === 'vinabook') setVinaBookTab('feed');
+                setSection(item.id);
+                setMobileMenuOpen(false);
+                setSidebarHoverOpen(false);
+              }}
+              className={`flex-1 min-w-0 flex items-center gap-2 lg:gap-2.5 px-2 lg:px-2.5 py-1 lg:py-1.5 rounded-lg text-[11.5px] lg:text-xs font-medium transition-colors whitespace-nowrap ${
+                active
+                  ? 'bg-blue-50/90 dark:bg-emerald-950/50 text-blue-700 dark:text-emerald-200 font-semibold'
+                  : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
-            />
-            <span className="truncate">{item.label}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => togglePinNav(item.id)}
-            title={
-              isPinned
-                ? lang === 'vi'
-                  ? 'Bỏ ghim khỏi Truy cập nhanh'
-                  : 'Unpin from Quick Access'
-                : lang === 'vi'
-                ? 'Ghim lên Truy cập nhanh'
-                : 'Pin to Quick Access'
-            }
-            className={`p-1 rounded-md transition-opacity shrink-0 ${
-              isPinned
-                ? 'text-amber-500 opacity-90 hover:bg-slate-100 dark:hover:bg-slate-800'
-                : 'text-slate-300 dark:text-slate-600 opacity-0 group-hover/nav:opacity-100 hover:text-amber-500'
-            }`}
-          >
-            <Star className={`w-3 h-3 ${isPinned ? 'fill-current' : ''}`} />
-          </button>
+            >
+              <item.icon
+                className={`w-3.5 h-3.5 lg:w-4 lg:h-4 shrink-0 ${
+                  active ? 'text-blue-600 dark:text-emerald-400' : item.iconColor || ''
+                }`}
+              />
+              <span className="truncate">{item.label}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => togglePinNav(item.id)}
+              title={
+                isPinned
+                  ? lang === 'vi'
+                    ? 'Bỏ ghim khỏi Truy cập nhanh'
+                    : 'Unpin from Quick Access'
+                  : lang === 'vi'
+                  ? 'Ghim lên Truy cập nhanh'
+                  : 'Pin to Quick Access'
+              }
+              className={`p-1 rounded-md transition-opacity shrink-0 ${
+                isPinned
+                  ? 'text-amber-500 opacity-90 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'text-slate-300 dark:text-slate-600 opacity-0 group-hover/nav:opacity-100 hover:text-amber-500'
+              }`}
+            >
+              <Star className={`w-3 h-3 ${isPinned ? 'fill-current' : ''}`} />
+            </button>
+          </div>
+          {!isPinnedRow && item.id === 'vinabook' && (
+            <div className="pl-6 pr-2 pb-0.5 grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setVinaBookTab('locket');
+                  setSection('vinabook');
+                  setMobileMenuOpen(false);
+                  setSidebarHoverOpen(false);
+                }}
+                className={`inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-md text-[10.5px] font-semibold transition-colors ${
+                  section === 'vinabook' && vinaBookTab === 'locket'
+                    ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200'
+                    : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 hover:text-amber-700'
+                }`}
+                title="VinaSnap · Khoảnh khắc 1:1"
+              >
+                <Camera className="w-3 h-3 text-amber-500 shrink-0" />
+                <span className="truncate">VinaSnap</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVinaBookTab('setlog');
+                  setSection('vinabook');
+                  setMobileMenuOpen(false);
+                  setSidebarHoverOpen(false);
+                }}
+                className={`inline-flex items-center justify-center gap-1 px-1.5 py-1 rounded-md text-[10.5px] font-semibold transition-colors ${
+                  section === 'vinabook' && vinaBookTab === 'setlog'
+                    ? 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-800 dark:text-indigo-200'
+                    : 'bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 hover:text-indigo-700'
+                }`}
+                title="VinaMood · Trạng thái trực tiếp"
+              >
+                <Radio className="w-3 h-3 text-indigo-500 shrink-0" />
+                <span className="truncate">VinaMood</span>
+              </button>
+            </div>
+          )}
         </div>
       );
     };
@@ -4925,39 +5207,55 @@ function VinaOfficeApp() {
           )}
         </nav>
 
-        {/* Bottom Controls: PWA Install, Language, Dark Mode, Cloud Auth */}
-        <div className="p-2 lg:p-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5 lg:space-y-2.5 shrink-0">
-          <div className="flex lg:flex-col items-center lg:items-stretch gap-1 lg:gap-2.5">
-            <div className="flex-1 lg:w-full min-w-0">
-              <PWAInstallButton lang={lang} />
-            </div>
+        {/* Compact Bottom Controls: PWA Install, Language/Theme/Version Bar & Sleek Account Row */}
+        <div className="p-2 border-t border-slate-200 dark:border-slate-800 space-y-1.5 shrink-0">
+          <PWAInstallButton lang={lang} />
 
-            <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
-                className="lg:flex-1 flex items-center justify-center gap-1 lg:gap-1.5 py-1.5 px-2 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] lg:text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                title={lang === 'vi' ? 'Đổi ngôn ngữ' : 'Switch language'}
-              >
-                <Globe className="w-3.5 h-3.5 shrink-0" />
-                <span className="lg:hidden font-semibold">{lang === 'vi' ? 'VI' : 'EN'}</span>
-                <span className="hidden lg:inline">{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                className="p-1.5 lg:p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-                title={darkMode ? 'Light mode' : 'Dark mode'}
-              >
-                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              </button>
-            </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
+              className="flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              title={lang === 'vi' ? 'Đổi ngôn ngữ' : 'Switch language'}
+            >
+              <Globe className="w-3 h-3 shrink-0" />
+              <span>{lang === 'vi' ? 'Tiếng Việt' : 'English'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0"
+              title={darkMode ? 'Light mode' : 'Dark mode'}
+              aria-label={darkMode ? 'Light mode' : 'Dark mode'}
+            >
+              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowReleaseNotesModal(true);
+                setMobileMenuOpen(false);
+              }}
+              className="px-1.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 text-[10.5px] font-mono font-bold text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300 dark:hover:border-blue-700 transition-colors shrink-0"
+              title={lang === 'vi' ? `Phiên bản ${APP_VERSION_TAG} — Xem có gì mới` : `Version ${APP_VERSION_TAG} — What's new`}
+            >
+              {APP_VERSION_TAG}
+            </button>
           </div>
 
           {user ? (
-            <>
-              {/* Mobile Compact 1-Row Account Bar (< lg) */}
-              <div className="flex lg:hidden items-center gap-2 p-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 min-w-0">
+            <div
+              className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 min-w-0"
+              title={`${user.displayName || 'Người dùng'} (${user.email || ''})`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setSection('account');
+                  setMobileMenuOpen(false);
+                }}
+                className="flex items-center gap-2 min-w-0 flex-1 text-left group"
+              >
                 <img
                   src={user.photoURL || DEFAULT_AVATAR_URL}
                   alt={user.displayName || 'User'}
@@ -4965,70 +5263,42 @@ function VinaOfficeApp() {
                   className="w-7 h-7 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
                 />
                 <div className="min-w-0 flex-1 leading-tight">
-                  <div className="text-[11.5px] font-semibold text-slate-900 dark:text-white truncate">
+                  <div className="text-[11.5px] font-semibold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 truncate transition-colors">
                     {user.displayName || 'Người dùng'}
                   </div>
-                  <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                    {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'} · {getPlanDisplayLabel(userProfile?.plan, lang)}
+                  <div className="flex items-center gap-1 text-[10px] font-semibold truncate mt-0.5">
+                    <span
+                      className={
+                        isAdmin
+                          ? 'text-amber-700 dark:text-amber-400 shrink-0'
+                          : 'text-blue-600 dark:text-blue-400 shrink-0'
+                      }
+                    >
+                      {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'}
+                    </span>
+                    <span className="text-slate-300 dark:text-slate-600">·</span>
+                    <span className="text-slate-500 dark:text-slate-400 truncate">
+                      {getPlanDisplayLabel(userProfile?.plan, lang)}
+                    </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 hover:bg-white dark:hover:bg-slate-700 shrink-0"
-                  title={t(lang, 'signOut')}
-                  aria-label={t(lang, 'signOut')}
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Desktop Full Account Card (lg+) */}
-              <div className="hidden lg:block p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <img
-                    src={user.photoURL || DEFAULT_AVATAR_URL}
-                    alt={user.displayName || 'User'}
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {user.displayName || 'Người dùng'}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between gap-1.5 text-[10px] font-semibold">
-                  <span
-                    className={`px-2 py-0.5 rounded ${
-                      isAdmin
-                        ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                        : 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
-                    }`}
-                  >
-                    {isAdmin ? 'Admin CMS' : lang === 'vi' ? 'Thành viên' : 'Member'}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate">
-                    {getPlanDisplayLabel(userProfile?.plan, lang)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>{t(lang, 'signOut')}</span>
-                </button>
-              </div>
-            </>
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-white dark:hover:bg-slate-700 transition-colors shrink-0"
+                title={t(lang, 'signOut')}
+                aria-label={t(lang, 'signOut')}
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
           ) : (
             <div className="space-y-1.5">
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>{t(lang, 'signInGoogle')}</span>
@@ -5077,27 +5347,6 @@ function VinaOfficeApp() {
               )}
             </div>
           )}
-
-          {/* Synchronized Version Footer below Account / Login */}
-          <button
-            type="button"
-            onClick={() => {
-              setShowReleaseNotesModal(true);
-              setMobileMenuOpen(false);
-            }}
-            className="w-full flex items-center justify-between px-2 py-1 rounded-md text-[10.5px] text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-            title={lang === 'vi' ? 'Xem nhật ký các tính năng mới của phiên bản' : 'View release notes'}
-          >
-            <span className="font-medium">
-              {lang === 'vi' ? 'Phiên bản' : 'Version'}{' '}
-              <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
-                {APP_VERSION_TAG}
-              </span>
-            </span>
-            <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
-              {lang === 'vi' ? 'Có gì mới?' : "What's new"}
-            </span>
-          </button>
         </div>
       </div>
     );
@@ -6281,8 +6530,8 @@ function VinaOfficeApp() {
                           icon: Layers,
                           title: lang === 'vi' ? 'Trung tâm Tiện ích' : 'Office Utilities',
                           shortTitle: lang === 'vi' ? 'Tiện ích' : 'Tools',
-                          metric: lang === 'vi' ? '57 công cụ 0đ' : '57 local tools',
-                          shortMetric: '57',
+                          metric: lang === 'vi' ? '69 công cụ 0đ' : '69 local tools',
+                          shortMetric: '69',
                           desc: lang === 'vi' ? 'Hóa đơn QR, dấu đỏ, ký eSign' : 'Invoice QR, stamp, eSign',
                           accent: 'text-indigo-600 dark:text-indigo-400',
                           iconBg: 'bg-indigo-50 dark:bg-indigo-950/60',

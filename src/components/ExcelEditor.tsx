@@ -2419,6 +2419,45 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
     return list;
   }, [rowCount, filterQuery, evaluatedMap, activeSheet.rowGroups, activeSheet.columnFilters, activeSheet.cells, hiddenRowsSet, activeColsCount]);
 
+  // Viewport Row Virtualization for large spreadsheets (>80 rows)
+  const [gridScrollTop, setGridScrollTop] = useState(0);
+  const [gridViewportH, setGridViewportH] = useState(640);
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const virtualRowWindow = useMemo(() => {
+    const VIRTUAL_THRESHOLD = 80;
+    const OVERSCAN = 14;
+    if (visibleRows.length <= VIRTUAL_THRESHOLD) {
+      return { rows: visibleRows, topSpacerPx: 0, bottomSpacerPx: 0, isVirtualized: false };
+    }
+    const frozenRows: number[] = [];
+    const scrollableRows: number[] = [];
+    for (const r of visibleRows) {
+      if (r <= freezeRowsCount) frozenRows.push(r);
+      else scrollableRows.push(r);
+    }
+    const avgH = DEFAULT_ROW_HEIGHT;
+    const approxStart = Math.max(0, Math.floor(gridScrollTop / avgH) - OVERSCAN);
+    const visibleCount = Math.ceil(gridViewportH / avgH) + OVERSCAN * 2;
+    const approxEnd = Math.min(scrollableRows.length, approxStart + visibleCount);
+
+    let topSpacerPx = 0;
+    for (let i = 0; i < approxStart; i++) {
+      topSpacerPx += getRowHeight(scrollableRows[i]);
+    }
+    let bottomSpacerPx = 0;
+    for (let i = approxEnd; i < scrollableRows.length; i++) {
+      bottomSpacerPx += getRowHeight(scrollableRows[i]);
+    }
+    const sliced = scrollableRows.slice(approxStart, approxEnd);
+    return {
+      rows: [...frozenRows, ...sliced],
+      topSpacerPx,
+      bottomSpacerPx,
+      isVirtualized: true,
+    };
+  }, [visibleRows, freezeRowsCount, gridScrollTop, gridViewportH, activeSheet.rowHeights]);
+
   const toggleSlicerOption = (colLetter: string, val: string) => {
     const allVals = Array.from(getUniqueColValues(colLetter).keys());
     updateActiveSheet((s) => {
@@ -5073,11 +5112,21 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
             </div>
           )}
 
-          {/* Spreadsheet Grid */}
+          {/* Spreadsheet Grid (Virtualized for 5,000+ rows) */}
           <div
+            ref={gridContainerRef}
             tabIndex={0}
             onKeyDown={handleGridKeyDown}
             onPaste={handleGridPaste}
+            onScroll={(e) => {
+              if (visibleRows.length > 80) {
+                const el = e.currentTarget;
+                setGridScrollTop(el.scrollTop);
+                if (el.clientHeight > 0 && Math.abs(el.clientHeight - gridViewportH) > 40) {
+                  setGridViewportH(el.clientHeight);
+                }
+              }
+            }}
             className="flex-1 overflow-auto focus:outline-none select-none relative"
           >
             <table
@@ -5172,7 +5221,12 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
               </thead>
               )}
               <tbody>
-                {visibleRows.map((rowNum) => {
+                {virtualRowWindow.topSpacerPx > 0 && (
+                  <tr aria-hidden="true" style={{ height: `${virtualRowWindow.topSpacerPx}px` }}>
+                    <td colSpan={visibleColIndices.length + (activeSheet.showHeadings !== false ? 1 : 0)} />
+                  </tr>
+                )}
+                {virtualRowWindow.rows.map((rowNum) => {
                   const isFrozenRow = rowNum <= freezeRowsCount;
                   const stickyTopPx = (activeSheet.showHeadings !== false ? rowTopOffsets[rowNum] : (rowTopOffsets[rowNum] ?? 32) - 32) ?? (rowNum - 1) * DEFAULT_ROW_HEIGHT;
                   const rowH = getRowHeight(rowNum);
@@ -5624,16 +5678,28 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
                     </tr>
                   );
                 })}
+                {virtualRowWindow.bottomSpacerPx > 0 && (
+                  <tr aria-hidden="true" style={{ height: `${virtualRowWindow.bottomSpacerPx}px` }}>
+                    <td colSpan={visibleColIndices.length + (activeSheet.showHeadings !== false ? 1 : 0)} />
+                  </tr>
+                )}
               </tbody>
             </table>
 
             <div className="p-2 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setRowCount((r) => Math.min(120, r + 20))}
+                onClick={() => setRowCount((r) => Math.min(5000, r + 50))}
                 className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 px-3 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
               >
-                + {lang === 'vi' ? 'Thêm 20 hàng' : 'Add 20 rows'}
+                + {lang === 'vi' ? 'Thêm 50 hàng' : 'Add 50 rows'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRowCount((r) => Math.min(5000, r + 500))}
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-emerald-700 px-2.5 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                + 500
               </button>
               {activeColsCount < 26 && (
                 <button

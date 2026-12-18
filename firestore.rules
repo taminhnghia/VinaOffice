@@ -597,6 +597,72 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidLocketReactionCounts(counts) {
+      return counts is map
+        && counts.keys().hasAll(['heart', 'fire', 'haha', 'wow', 'clap'])
+        && counts.keys().hasOnly(['heart', 'fire', 'haha', 'wow', 'clap'])
+        && counts.heart is number && counts.heart >= 0 && counts.heart <= 1000000
+        && counts.fire is number && counts.fire >= 0 && counts.fire <= 1000000
+        && counts.haha is number && counts.haha >= 0 && counts.haha <= 1000000
+        && counts.wow is number && counts.wow >= 0 && counts.wow <= 1000000
+        && counts.clap is number && counts.clap >= 0 && counts.clap <= 1000000;
+    }
+
+    function isValidLocketMoment(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'authorPhoto', 'imageDataUrl', 'caption',
+          'captionTheme', 'moodTag', 'locationTag', 'audience',
+          'reactionCounts', 'reactedByUids', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorPhoto', 'imageDataUrl', 'caption',
+          'captionTheme', 'moodTag', 'locationTag', 'audience',
+          'reactionCounts', 'reactedByUids', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.imageDataUrl is string && data.imageDataUrl.size() >= 10 && data.imageDataUrl.size() <= 360000
+        && data.caption is string && data.caption.size() <= 160
+        && data.captionTheme in ['glass', 'sunset', 'neon', 'minimal']
+        && data.moodTag is string && data.moodTag.size() <= 48
+        && data.locationTag is string && data.locationTag.size() <= 80
+        && data.audience in ['public', 'friends', 'private']
+        && isValidLocketReactionCounts(data.reactionCounts)
+        && data.reactedByUids is list && data.reactedByUids.size() <= 200 && (data.reactedByUids.size() == 0 || data.reactedByUids[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStatusLog(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'authorPhoto', 'emoji', 'moodLabel', 'text',
+          'activityTag', 'locationTag', 'musicTag', 'themeColor', 'audience',
+          'expiresAt', 'cheersCount', 'cheeredByUids', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'authorPhoto', 'emoji', 'moodLabel', 'text',
+          'activityTag', 'locationTag', 'musicTag', 'themeColor', 'audience',
+          'expiresAt', 'cheersCount', 'cheeredByUids', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorPhoto is string && data.authorPhoto.size() <= 500
+        && data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16
+        && data.moodLabel is string && data.moodLabel.size() >= 1 && data.moodLabel.size() <= 48
+        && data.text is string && data.text.size() <= 200
+        && data.activityTag is string && data.activityTag.size() <= 64
+        && data.locationTag is string && data.locationTag.size() <= 80
+        && data.musicTag is string && data.musicTag.size() <= 100
+        && data.themeColor in ['indigo', 'emerald', 'amber', 'rose', 'sky', 'violet']
+        && data.audience in ['public', 'friends', 'private']
+        && data.expiresAt is number && data.expiresAt >= 0 && data.expiresAt <= 9999999999999
+        && data.cheersCount is number && data.cheersCount >= 0 && data.cheersCount <= 1000000
+        && data.cheeredByUids is list && data.cheeredByUids.size() <= 200 && (data.cheeredByUids.size() == 0 || data.cheeredByUids[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
@@ -1403,6 +1469,102 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'payloadJson', 'updatedAt']);
       allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /locketMoments/{momentId} (VinaLocket Live Photo Moments) ---
+    match /locketMoments/{momentId} {
+      allow get: if isSignedIn() && isValidId(momentId) && (
+        existing().audience in ['public', 'friends']
+        || existing().authorId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().audience in ['public', 'friends']
+        || existing().authorId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(momentId)
+        && isValidLocketMoment(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().reactionCounts.heart == 0
+        && incoming().reactionCounts.fire == 0
+        && incoming().reactionCounts.haha == 0
+        && incoming().reactionCounts.wow == 0
+        && incoming().reactionCounts.clap == 0
+        && incoming().reactedByUids.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(momentId)
+        && isValidLocketMoment(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (existing().authorId == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'captionTheme', 'moodTag', 'locationTag', 'audience', 'updatedAt'])
+          )
+          || (
+            (existing().audience in ['public', 'friends'] || existing().authorId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['reactionCounts', 'reactedByUids', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(momentId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /statusLogs/{logId} (VinaSetlog Live Status & Activity Timeline) ---
+    match /statusLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        existing().audience in ['public', 'friends']
+        || existing().authorId == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().audience in ['public', 'friends']
+        || existing().authorId == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidStatusLog(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().cheersCount == 0
+        && incoming().cheeredByUids.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(logId)
+        && isValidStatusLog(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (existing().authorId == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['emoji', 'moodLabel', 'text', 'activityTag', 'locationTag', 'musicTag', 'themeColor', 'audience', 'expiresAt', 'updatedAt'])
+          )
+          || (
+            (existing().audience in ['public', 'friends'] || existing().authorId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['cheersCount', 'cheeredByUids', 'updatedAt'])
+            && (
+              (
+                incoming().cheersCount == existing().cheersCount + 1
+                && !(request.auth.uid in existing().cheeredByUids)
+                && request.auth.uid in incoming().cheeredByUids
+                && incoming().cheeredByUids.size() == existing().cheeredByUids.size() + 1
+              )
+              || (
+                incoming().cheersCount == existing().cheersCount - 1
+                && request.auth.uid in existing().cheeredByUids
+                && !(request.auth.uid in incoming().cheeredByUids)
+                && incoming().cheeredByUids.size() == existing().cheeredByUids.size() - 1
+              )
+            )
+          )
+        );
+      allow delete: if isVerified() && isValidId(logId) && (existing().authorId == request.auth.uid || isAdmin());
     }
 
     // --- Connection validation sentinel (read-only) ---

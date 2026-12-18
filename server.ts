@@ -3927,6 +3927,7 @@ Hãy đọc chính xác toàn bộ nội dung trong ảnh và trả về JSON th
         if (host && !host.includes('localhost') && !host.includes('127.0.0.1') && !host.includes('vinaoffice.asia')) {
           const origin = `${proto}://${host}`;
           html = html
+            .replaceAll('https://www.vinaoffice.asia/og-thumbnail-v3.jpg', `${origin}/og-thumbnail-v3.jpg`)
             .replaceAll('https://www.vinaoffice.asia/og-thumbnail-v2.jpg', `${origin}/og-thumbnail-v2.jpg`)
             .replaceAll('https://www.vinaoffice.asia/', `${origin}/`);
         }

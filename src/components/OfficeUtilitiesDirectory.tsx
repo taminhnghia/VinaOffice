@@ -10,6 +10,7 @@ import {
   Building2,
   Calculator,
   CalendarRange,
+  Camera,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
@@ -36,6 +37,7 @@ import {
   Plane,
   Presentation,
   QrCode,
+  Radio,
   Receipt,
   ReceiptText,
   Scale,
@@ -54,6 +56,15 @@ import {
   CreditCard,
   Video,
   CalendarClock,
+  Workflow,
+  ScanLine,
+  KanbanSquare,
+  Palette,
+  FileArchive,
+  FolderSearch,
+  BellRing,
+  BarChart3,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 
@@ -115,7 +126,19 @@ export type UnifiedOfficeToolId =
   | 'excel_splitter'
   | 'brand_card'
   | 'capture_studio'
-  | 'shift_ot';
+  | 'shift_ot'
+  | 'vina_snap'
+  | 'vina_mood'
+  | 'vina_automate'
+  | 'vina_ocr_table'
+  | 'vina_task_hub'
+  | 'vina_brand_kit'
+  | 'vina_batch_sign_zip'
+  | 'vina_vault_search'
+  | 'vina_meet_notes'
+  | 'vina_expiry_alerts'
+  | 'vina_fin_slide'
+  | 'vina_photo_lab';
 
 export type UtilityCategoryKey =
   | 'featured'
@@ -141,6 +164,136 @@ interface UtilityCardDef {
 }
 
 export const ALL_UTILITIES: UtilityCardDef[] = [
+  {
+    id: 'vina_batch_sign_zip',
+    category: 'legal',
+    featured: true,
+    pricing: '0đ',
+    icon: FileArchive,
+    iconStyle: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
+    titleVi: 'VinaSign Hàng loạt & Đóng gói Hồ sơ ZIP',
+    titleEn: 'VinaSign Batch Stamp & ZIP Packager',
+    descVi: 'Trộn danh sách từ VinaSheet/CSV kèm con dấu đỏ, mã QR xác thực & Brand Kit → xuất trọn bộ ZIP sẵn sàng in PDF.',
+    descEn: 'Mail-merge from VinaSheet/CSV with red company seal, verification QR & Brand Kit into a print-ready ZIP.',
+    keywords: 'vinasign hang loat dong dau moc do qr code zip ho so mail merge quyet dinh xac nhan',
+  },
+  {
+    id: 'vina_vault_search',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: FolderSearch,
+    iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+    titleVi: 'VinaVault · Két Lưu trữ & Tra cứu Toàn văn',
+    titleEn: 'VinaVault · Full-Text Archive Search',
+    descVi: 'Tìm xuyên toàn bộ nội dung VinaDoc, ô bảng tính VinaSheet & slide bằng tiếng Việt không dấu, gắn nhãn lưu trữ (Ctrl+Shift+F).',
+    descEn: 'Instant diacritic-insensitive search inside VinaDoc, VinaSheet cells & slides with custom archive tags.',
+    keywords: 'vinavault ket luu tru tim kiem toan van khong dau nhan tag tra cuu tai lieu',
+  },
+  {
+    id: 'vina_meet_notes',
+    category: 'team',
+    featured: true,
+    pricing: '0đ+AI',
+    icon: Mic,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'VinaMeet Notes · Ghi âm Họp → Đẩy sang VinaTask',
+    titleEn: 'VinaMeet Notes · Record & Push to VinaTask',
+    descVi: 'Ghi âm trực tiếp hoặc tải tệp audio, tự tách người nói & đầu việc rồi đẩy thẳng sang bảng Kanban VinaTask 1 chạm.',
+    descEn: 'Record or upload meeting audio, extract decisions & action items, and push directly into VinaTask Kanban.',
+    keywords: 'vinameet ghi am hop boc bang bien ban tach nguoi noi action item vinatask kanban',
+  },
+  {
+    id: 'vina_expiry_alerts',
+    category: 'legal',
+    featured: true,
+    pricing: '0đ',
+    icon: BellRing,
+    iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400',
+    titleVi: 'Cảnh báo Hạn Hợp đồng · Bảo hành · Công nợ',
+    titleEn: 'Contract, Warranty & Receivable Alerts',
+    descVi: 'Tự quét mốc hạn từ VinaDoc & VinaSheet, đếm ngược quá hạn / ≤7 ngày / ≤30 ngày, gia hạn +1 năm & soạn thư nhắc 1 chạm.',
+    descEn: 'Auto-scan deadlines from workspace docs, track overdue/upcoming buckets, renew +1y & draft reminder notices.',
+    keywords: 'canh bao han hop dong bao hanh cong no giay phep nhac viec gia han thu nhac no',
+  },
+  {
+    id: 'vina_fin_slide',
+    category: 'finance',
+    featured: true,
+    pricing: '0đ',
+    icon: BarChart3,
+    iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+    titleVi: 'Báo cáo Tài chính & Biểu đồ KPI → VinaSlide 1 chạm',
+    titleEn: 'Financial KPI Dashboard → 1-Click VinaSlide',
+    descVi: 'Nạp số liệu P&L từ VinaSheet, xem trước biểu đồ Doanh thu/Chi phí/Lợi nhuận & dựng ngay bộ Slide Ban Giám đốc theo Brand Kit.',
+    descEn: 'Import P&L from VinaSheet, preview live KPI charts & generate a 4-slide branded executive deck in one click.',
+    keywords: 'bao cao tai chinh kpi bieu do doanh thu chi phi loi nhuan vinaslide ban giam doc p&l',
+  },
+  {
+    id: 'vina_photo_lab',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ',
+    icon: ImageIcon,
+    iconStyle: 'bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400',
+    titleVi: 'Xưởng Ảnh Văn phòng 0đ · Tách nền & Nén ZIP',
+    titleEn: 'Zero-Cost Office Photo Lab & Batch Compress',
+    descVi: 'Tách nền chữ ký/con dấu thành PNG trong suốt, căn thẳng & tăng nét ảnh scan tài liệu, nén hàng loạt ảnh tải về ZIP ngay trên trình duyệt.',
+    descEn: 'Remove paper background from signatures/seals, deskew & enhance document photos, and batch compress to ZIP locally.',
+    keywords: 'xuong anh van phong tach nen chu ky con dau png trong suot can thang deskew scan nen anh zip',
+  },
+  {
+    id: 'vina_automate',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: Workflow,
+    iconStyle: 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400',
+    titleVi: 'VinaAutomate · Quy trình Tự động không cần code',
+    titleEn: 'VinaAutomate · No-Code Workflow Builder',
+    descVi: 'Nhập thông tin 1 lần → Tự sinh đồng bộ Hợp đồng/Báo giá VinaDoc + Bảng tính VinaSheet có =SUM() theo Brand Kit.',
+    descEn: 'Enter data once to generate synchronized VinaDoc + VinaSheet documents with formulas.',
+    keywords: 'vinaautomate tu dong hoa quy trinh no code workflow hop dong bao gia bien ban',
+  },
+  {
+    id: 'vina_ocr_table',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ+AI',
+    icon: ScanLine,
+    iconStyle: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+    titleVi: 'VinaOCR · Trích xuất Bảng biểu & Tài liệu thông minh',
+    titleEn: 'VinaOCR · Smart Table & Document Extractor',
+    descVi: 'Quét ảnh bảng giá, hóa đơn giấy bằng AI hoặc tách bảng CSV/Text 0đ qua Web Worker → xuất thẳng VinaSheet & VinaDoc.',
+    descEn: 'Extract printed tables from images via AI or parse text tables in Web Worker to VinaSheet & VinaDoc.',
+    keywords: 'vinaocr ocr quet anh bang bieu hoa don trich xuat vinasheet vinadoc web worker',
+  },
+  {
+    id: 'vina_task_hub',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: KanbanSquare,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'VinaTask · Quản lý Công việc, Sprint & Lịch biểu',
+    titleEn: 'VinaTask · Sprint Board & Calendar Hub',
+    descVi: 'Kanban · Danh sách · Lịch biểu tháng, tự quét đầu việc từ tài liệu VinaDoc & xuất Báo cáo hiệu suất tuần 1 chạm.',
+    descEn: 'Kanban, List & Month Calendar with automatic VinaDoc task scanning and weekly report export.',
+    keywords: 'vinatask cong viec sprint kanban lich bieu han chot bao cao tuan giao viec',
+  },
+  {
+    id: 'vina_brand_kit',
+    category: 'drafting',
+    featured: true,
+    pricing: '0đ',
+    icon: Palette,
+    iconStyle: 'bg-violet-50 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400',
+    titleVi: 'Brand Kit · Thư viện Tài sản Thương hiệu dùng chung',
+    titleEn: 'Brand Kit · Shared Brand Asset Library',
+    descVi: 'Lưu logo, bảng màu, phông chữ, tiêu đề công văn & thông tin pháp lý để áp dụng đồng bộ 1 chạm cho VinaDoc và VinaSlide.',
+    descEn: 'Save company logo, palette, typography & letterhead for 1-click branded VinaDoc and VinaSlide.',
+    keywords: 'brand kit thuong hieu logo bang mau phong chu cong van letterhead vinaslide vinadoc',
+  },
   {
     id: 'vina_redact',
     category: 'pdf_data',
@@ -727,6 +880,32 @@ export const ALL_UTILITIES: UtilityCardDef[] = [
     descVi: 'Ghi nhanh 3 mục mỗi tuần & gộp 4 tuần thành Báo cáo Tổng kết Tháng chuẩn sếp duyệt.',
     descEn: 'Log weekly wins & 1-1 notes and roll up into an executive monthly report.',
     keywords: 'bao cao tuan bao cao thang 1-1 okr check in tong hop',
+  },
+  {
+    id: 'vina_snap',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: Camera,
+    iconStyle: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400',
+    titleVi: 'VinaSnap · Khoảnh khắc 1:1 Trực tiếp',
+    titleEn: 'VinaSnap · Live 1:1 Moments',
+    descVi: 'Chụp nhanh ảnh 1:1 bằng Camera hoặc tải ảnh, gắn thẻ chú thích 4 phong cách & phản hồi thẳng vào VinaChat.',
+    descEn: 'Capture 1:1 live camera moments with 4 floating caption styles & 1-click reply to VinaChat.',
+    keywords: 'vinasnap chup anh khoanh khac camera 1:1 vinabook vinachat doi nhom',
+  },
+  {
+    id: 'vina_mood',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: Radio,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'VinaMood · Trạng thái & Check-in Trực tiếp',
+    titleEn: 'VinaMood · Live Status & Check-in Hub',
+    descVi: 'Cập nhật tâm trạng, việc đang làm, địa điểm, hẹn giờ tự ẩn & đồng bộ tức thì lên danh bạ VinaChat.',
+    descEn: 'Share live mood, activity, location & timed status synced directly into VinaChat contacts.',
+    keywords: 'vinamood trang thai tam trang check in nhat ky hoat dong vinabook vinachat',
   },
   {
     id: 'org_raci',

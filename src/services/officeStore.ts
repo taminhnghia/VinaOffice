@@ -41,6 +41,10 @@ import type {
   FeedbackStatus,
   FriendRequestItem,
   FriendRequestStatus,
+  LocketAudience,
+  LocketCaptionTheme,
+  LocketMomentItem,
+  LocketReactionKey,
   MemberFeedbackItem,
   OfficeDocument,
   PartnerVoucherItem,
@@ -55,6 +59,8 @@ import type {
   SocialPostMediaType,
   SocialReactionItem,
   SocialReactionType,
+  StatusLogItem,
+  StatusLogTheme,
   SubscriptionPlanId,
   SupportTicketItem,
   TrialLeadItem,
@@ -3810,6 +3816,384 @@ export async function deleteDataIntakeRecordCloud(recordId: string): Promise<voi
     handleFirestoreError(error, OperationType.DELETE, `dataIntakeRecords/${safeId}`);
   }
 }
+
+/* ============================================================================
+ * VinaLocket Live Photo Moments (/locketMoments/{momentId})
+ * ========================================================================== */
+
+const VALID_LOCKET_THEMES: LocketCaptionTheme[] = ['glass', 'sunset', 'neon', 'minimal'];
+const VALID_LOCKET_AUDIENCES: LocketAudience[] = ['public', 'friends', 'private'];
+
+function mapLocketMoment(id: string, raw: Record<string, unknown>): LocketMomentItem {
+  const rc = (raw.reactionCounts && typeof raw.reactionCounts === 'object'
+    ? (raw.reactionCounts as Record<string, unknown>)
+    : {}) as Record<string, unknown>;
+  const safeCount = (k: LocketReactionKey) => {
+    const n = Number(rc[k]);
+    return Number.isFinite(n) && n >= 0 ? Math.min(1_000_000, Math.round(n)) : 0;
+  };
+  return {
+    id,
+    authorId: String(raw.authorId || ''),
+    authorName: String(raw.authorName || 'Thành viên'),
+    authorPhoto: String(raw.authorPhoto || ''),
+    imageDataUrl: String(raw.imageDataUrl || ''),
+    caption: String(raw.caption || ''),
+    captionTheme: VALID_LOCKET_THEMES.includes(raw.captionTheme as LocketCaptionTheme)
+      ? (raw.captionTheme as LocketCaptionTheme)
+      : 'glass',
+    moodTag: String(raw.moodTag || ''),
+    locationTag: String(raw.locationTag || ''),
+    audience: VALID_LOCKET_AUDIENCES.includes(raw.audience as LocketAudience)
+      ? (raw.audience as LocketAudience)
+      : 'public',
+    reactionCounts: {
+      heart: safeCount('heart'),
+      fire: safeCount('fire'),
+      haha: safeCount('haha'),
+      wow: safeCount('wow'),
+      clap: safeCount('clap'),
+    },
+    reactedByUids: Array.isArray(raw.reactedByUids)
+      ? (raw.reactedByUids as unknown[]).map((u) => String(u)).filter(Boolean).slice(0, 200)
+      : [],
+    createdAt: toMillis(raw.createdAt),
+    updatedAt: toMillis(raw.updatedAt),
+  };
+}
+
+export function subscribeLocketMoments(
+  currentUid: string,
+  onMoments: (items: LocketMomentItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(currentUid);
+  const sharedMap = new Map<string, LocketMomentItem>();
+  const ownMap = new Map<string, LocketMomentItem>();
+
+  const emit = () => {
+    const merged = new Map<string, LocketMomentItem>();
+    for (const [k, v] of sharedMap) merged.set(k, v);
+    for (const [k, v] of ownMap) merged.set(k, v);
+    const list = Array.from(merged.values()).sort((a, b) => b.createdAt - a.createdAt);
+    onMoments(list);
+  };
+
+  const qShared = query(
+    collection(db, 'locketMoments'),
+    where('audience', 'in', ['public', 'friends']),
+    limit(60)
+  );
+  const qOwn = query(
+    collection(db, 'locketMoments'),
+    where('authorId', '==', safeUid),
+    limit(40)
+  );
+
+  const unsubShared = onSnapshot(
+    qShared,
+    (snap) => {
+      sharedMap.clear();
+      snap.forEach((d) => sharedMap.set(d.id, mapLocketMoment(d.id, d.data() as Record<string, unknown>)));
+      emit();
+    },
+    (err) => (onError ? onError(err) : console.warn('subscribeLocketMoments shared error:', err))
+  );
+
+  const unsubOwn = onSnapshot(
+    qOwn,
+    (snap) => {
+      ownMap.clear();
+      snap.forEach((d) => ownMap.set(d.id, mapLocketMoment(d.id, d.data() as Record<string, unknown>)));
+      emit();
+    },
+    (err) => (onError ? onError(err) : console.warn('subscribeLocketMoments own error:', err))
+  );
+
+  return () => {
+    unsubShared();
+    unsubOwn();
+  };
+}
+
+export async function createLocketMoment(
+  user: User,
+  input: {
+    imageDataUrl: string;
+    caption?: string;
+    captionTheme?: LocketCaptionTheme;
+    moodTag?: string;
+    locationTag?: string;
+    audience?: LocketAudience;
+  }
+): Promise<LocketMomentItem> {
+  const mid = sanitizeId(`lkt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `locketMoments/${mid}`;
+  const cleanImg = (input.imageDataUrl || '').slice(0, 355_000);
+  if (cleanImg.length < 10) {
+    throw new Error('Ảnh VinaSnap chưa hợp lệ hoặc bị trống.');
+  }
+  const captionTheme: LocketCaptionTheme = VALID_LOCKET_THEMES.includes(input.captionTheme as LocketCaptionTheme)
+    ? (input.captionTheme as LocketCaptionTheme)
+    : 'glass';
+  const audience: LocketAudience = VALID_LOCKET_AUDIENCES.includes(input.audience as LocketAudience)
+    ? (input.audience as LocketAudience)
+    : 'public';
+
+  const payload = {
+    authorId: sanitizeId(user.uid),
+    authorName: clampString(user.displayName || user.email || 'Thành viên VinaOffice', 100),
+    authorPhoto: (user.photoURL || '').slice(0, 500),
+    imageDataUrl: cleanImg,
+    caption: (input.caption || '').trim().slice(0, 160),
+    captionTheme,
+    moodTag: (input.moodTag || '').trim().slice(0, 48),
+    locationTag: (input.locationTag || '').trim().slice(0, 80),
+    audience,
+    reactionCounts: {
+      heart: 0,
+      fire: 0,
+      haha: 0,
+      wow: 0,
+      clap: 0,
+    },
+    reactedByUids: [] as string[],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'locketMoments', mid), payload);
+    return {
+      id: mid,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function reactLocketMoment(
+  moment: LocketMomentItem,
+  uid: string,
+  reactionKey: LocketReactionKey
+): Promise<void> {
+  const safeId = sanitizeId(moment.id);
+  const safeUid = sanitizeId(uid);
+  const path = `locketMoments/${safeId}`;
+  const nextCounts: Record<LocketReactionKey, number> = {
+    heart: Math.max(0, Math.min(1_000_000, moment.reactionCounts.heart || 0)),
+    fire: Math.max(0, Math.min(1_000_000, moment.reactionCounts.fire || 0)),
+    haha: Math.max(0, Math.min(1_000_000, moment.reactionCounts.haha || 0)),
+    wow: Math.max(0, Math.min(1_000_000, moment.reactionCounts.wow || 0)),
+    clap: Math.max(0, Math.min(1_000_000, moment.reactionCounts.clap || 0)),
+  };
+  nextCounts[reactionKey] = Math.min(1_000_000, nextCounts[reactionKey] + 1);
+
+  const nextUids = moment.reactedByUids.includes(safeUid)
+    ? moment.reactedByUids.slice(0, 200)
+    : [...moment.reactedByUids, safeUid].slice(0, 200);
+
+  try {
+    await updateDoc(doc(db, 'locketMoments', safeId), {
+      reactionCounts: nextCounts,
+      reactedByUids: nextUids,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteLocketMoment(momentId: string): Promise<void> {
+  const safeId = sanitizeId(momentId);
+  try {
+    await deleteDoc(doc(db, 'locketMoments', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `locketMoments/${safeId}`);
+  }
+}
+
+/* ============================================================================
+ * VinaSetlog Live Status, Mood & Activity Timeline (/statusLogs/{logId})
+ * ========================================================================== */
+
+const VALID_SETLOG_THEMES: StatusLogTheme[] = ['indigo', 'emerald', 'amber', 'rose', 'sky', 'violet'];
+
+function mapStatusLog(id: string, raw: Record<string, unknown>): StatusLogItem {
+  return {
+    id,
+    authorId: String(raw.authorId || ''),
+    authorName: String(raw.authorName || 'Thành viên'),
+    authorPhoto: String(raw.authorPhoto || ''),
+    emoji: String(raw.emoji || '✨'),
+    moodLabel: String(raw.moodLabel || 'Đang trực tuyến'),
+    text: String(raw.text || ''),
+    activityTag: String(raw.activityTag || ''),
+    locationTag: String(raw.locationTag || ''),
+    musicTag: String(raw.musicTag || ''),
+    themeColor: VALID_SETLOG_THEMES.includes(raw.themeColor as StatusLogTheme)
+      ? (raw.themeColor as StatusLogTheme)
+      : 'indigo',
+    audience: VALID_LOCKET_AUDIENCES.includes(raw.audience as LocketAudience)
+      ? (raw.audience as LocketAudience)
+      : 'public',
+    expiresAt: typeof raw.expiresAt === 'number' ? raw.expiresAt : 0,
+    cheersCount: typeof raw.cheersCount === 'number' ? Math.max(0, raw.cheersCount) : 0,
+    cheeredByUids: Array.isArray(raw.cheeredByUids)
+      ? (raw.cheeredByUids as unknown[]).map((u) => String(u)).filter(Boolean).slice(0, 200)
+      : [],
+    createdAt: toMillis(raw.createdAt),
+    updatedAt: toMillis(raw.updatedAt),
+  };
+}
+
+export function subscribeStatusLogs(
+  currentUid: string,
+  onLogs: (items: StatusLogItem[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const safeUid = sanitizeId(currentUid);
+  const sharedMap = new Map<string, StatusLogItem>();
+  const ownMap = new Map<string, StatusLogItem>();
+
+  const emit = () => {
+    const merged = new Map<string, StatusLogItem>();
+    for (const [k, v] of sharedMap) merged.set(k, v);
+    for (const [k, v] of ownMap) merged.set(k, v);
+    const list = Array.from(merged.values()).sort((a, b) => b.createdAt - a.createdAt);
+    onLogs(list);
+  };
+
+  const qShared = query(
+    collection(db, 'statusLogs'),
+    where('audience', 'in', ['public', 'friends']),
+    limit(60)
+  );
+  const qOwn = query(
+    collection(db, 'statusLogs'),
+    where('authorId', '==', safeUid),
+    limit(40)
+  );
+
+  const unsubShared = onSnapshot(
+    qShared,
+    (snap) => {
+      sharedMap.clear();
+      snap.forEach((d) => sharedMap.set(d.id, mapStatusLog(d.id, d.data() as Record<string, unknown>)));
+      emit();
+    },
+    (err) => (onError ? onError(err) : console.warn('subscribeStatusLogs shared error:', err))
+  );
+
+  const unsubOwn = onSnapshot(
+    qOwn,
+    (snap) => {
+      ownMap.clear();
+      snap.forEach((d) => ownMap.set(d.id, mapStatusLog(d.id, d.data() as Record<string, unknown>)));
+      emit();
+    },
+    (err) => (onError ? onError(err) : console.warn('subscribeStatusLogs own error:', err))
+  );
+
+  return () => {
+    unsubShared();
+    unsubOwn();
+  };
+}
+
+export async function createStatusLog(
+  user: User,
+  input: {
+    emoji: string;
+    moodLabel: string;
+    text?: string;
+    activityTag?: string;
+    locationTag?: string;
+    musicTag?: string;
+    themeColor?: StatusLogTheme;
+    audience?: LocketAudience;
+    durationHours?: number; // 0 = pinned / no expiry
+  }
+): Promise<StatusLogItem> {
+  const lid = sanitizeId(`slog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const path = `statusLogs/${lid}`;
+  const themeColor: StatusLogTheme = VALID_SETLOG_THEMES.includes(input.themeColor as StatusLogTheme)
+    ? (input.themeColor as StatusLogTheme)
+    : 'indigo';
+  const audience: LocketAudience = VALID_LOCKET_AUDIENCES.includes(input.audience as LocketAudience)
+    ? (input.audience as LocketAudience)
+    : 'public';
+  const hrs = typeof input.durationHours === 'number' && input.durationHours > 0 ? input.durationHours : 0;
+  const expiresAt = hrs > 0 ? Date.now() + hrs * 3_600_000 : 0;
+
+  const payload = {
+    authorId: sanitizeId(user.uid),
+    authorName: clampString(user.displayName || user.email || 'Thành viên VinaOffice', 100),
+    authorPhoto: (user.photoURL || '').slice(0, 500),
+    emoji: clampString(input.emoji, 16, '✨'),
+    moodLabel: clampString(input.moodLabel, 48, 'Đang hoạt động'),
+    text: (input.text || '').trim().slice(0, 200),
+    activityTag: (input.activityTag || '').trim().slice(0, 64),
+    locationTag: (input.locationTag || '').trim().slice(0, 80),
+    musicTag: (input.musicTag || '').trim().slice(0, 100),
+    themeColor,
+    audience,
+    expiresAt,
+    cheersCount: 0,
+    cheeredByUids: [] as string[],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'statusLogs', lid), payload);
+    return {
+      id: lid,
+      ...payload,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function toggleCheerStatusLog(
+  log: StatusLogItem,
+  uid: string
+): Promise<void> {
+  const safeId = sanitizeId(log.id);
+  const safeUid = sanitizeId(uid);
+  const path = `statusLogs/${safeId}`;
+  const already = log.cheeredByUids.includes(safeUid);
+  if (!already && log.cheeredByUids.length >= 200) return;
+  const nextUids = already
+    ? log.cheeredByUids.filter((u) => u !== safeUid)
+    : [...log.cheeredByUids, safeUid];
+  const nextCount = already ? Math.max(0, log.cheersCount - 1) : log.cheersCount + 1;
+  try {
+    await updateDoc(doc(db, 'statusLogs', safeId), {
+      cheersCount: nextCount,
+      cheeredByUids: nextUids,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteStatusLog(logId: string): Promise<void> {
+  const safeId = sanitizeId(logId);
+  try {
+    await deleteDoc(doc(db, 'statusLogs', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `statusLogs/${safeId}`);
+  }
+}
+
 
 
 

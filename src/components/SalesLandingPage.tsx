@@ -560,10 +560,10 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       eyebrow: isEn ? '04 · INTERNAL SOCIAL, CHAT & WEBRTC CALL' : '04 · MẠNG XÃ HỘI NỘI BỘ, CHAT & GỌI VIDEO',
       title: isEn
         ? 'Company feed, rich posts & videos, private Archive Vault, 1-1 VinaChat & WebRTC VinaCall'
-        : 'Bảng tin nội bộ chuẩn Facebook, Video & Kho lưu trữ, VinaChat 1-1 và Gọi Video trực tiếp',
+        : 'Bảng tin nội bộ hiện đại, Video & Kho lưu trữ, VinaChat 1-1 và Gọi Video trực tiếp',
       summary: isEn
-        ? 'Keep internal communication inside your workspace. Publish formatted posts with bold/highlight/font styles, attach feelings, check-ins, tags, GIFs, live video, or direct Message/WhatsApp/Call buttons, edit posts & videos within 24 hours, archive safely instead of losing data, chat offline 1-1 with voice notes, and launch instant voice/video calls.'
-        : 'Kết nối toàn bộ đội ngũ ngay trong phần mềm văn phòng: đăng bài viết có định dạng in đậm/tô sáng/đổi kiểu chữ, đăng video trực tiếp, gắn cảm xúc/check-in/gắn thẻ/GIF/nút Nhắn tin-WhatsApp-Gọi, chỉnh sửa bài viết & video trong 24 giờ, xác nhận trước khi xóa kèm Kho lưu trữ riêng tư, nhắn tin 1-1 & gọi Video WebRTC.',
+        ? 'Keep internal communication inside your workspace. Publish formatted posts with bold/highlight/font styles, attach feelings, check-ins, tags, GIFs, live video, or direct Message/Call buttons, edit posts & videos within 24 hours, archive safely instead of losing data, chat offline 1-1 with voice notes, and launch instant voice/video calls.'
+        : 'Kết nối toàn bộ đội ngũ ngay trong phần mềm văn phòng: đăng bài viết có định dạng in đậm/tô sáng/đổi kiểu chữ, đăng video trực tiếp, gắn cảm xúc/check-in/gắn thẻ/GIF/nút Nhắn tin-Gọi nhanh, chỉnh sửa bài viết & video trong 24 giờ, xác nhận trước khi xóa kèm Kho lưu trữ riêng tư, nhắn tin 1-1 & gọi Video WebRTC.',
       icon: MessageSquare,
       image: salesTeamImg,
       imageCaption: isEn
@@ -576,9 +576,9 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       ],
       features: [
         {
-          title: isEn ? 'Rich Post Composer, Videos & Facebook-style Attachments' : 'Đăng bài, Video & Gắn tiện ích chuẩn Facebook',
+          title: isEn ? 'Rich Post Composer, Videos & Smart Attachments' : 'Đăng bài, Video & Gắn tiện ích đa năng',
           detail: isEn
-            ? 'Live formatted preview (bold, highlight, serif/mono fonts), direct video upload, Stories 24h, feelings, check-in, tags, GIFs, and CTA buttons (Message, WhatsApp, Call).'
+            ? 'Live formatted preview (bold, highlight, serif/mono fonts), direct video upload, Stories 24h, feelings, check-in, tags, GIFs, and CTA buttons (Message & Call).'
             : 'Hỗ trợ xem trước trực tiếp chữ in đậm/tô sáng/font báo chí, đăng video, Stories 24h, gắn cảm xúc, check-in, gắn thẻ, GIF và nút nhận tin nhắn/cuộc gọi.',
         },
         {

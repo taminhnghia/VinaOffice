@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['brand-logo.jpg', 'favicon-32x32.png', 'apple-touch-icon.png', 'og-thumbnail.jpg', 'og-thumbnail-v2.jpg'],
+        includeAssets: ['brand-logo.jpg', 'favicon-32x32.png', 'apple-touch-icon.png', 'og-thumbnail.jpg', 'og-thumbnail-v2.jpg', 'og-thumbnail-v3.jpg'],
         manifest: {
           id: '/',
           name: 'VinaOffice AI — Bộ Ứng Dụng Văn Phòng Đám Mây',

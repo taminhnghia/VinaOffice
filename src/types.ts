@@ -1181,6 +1181,49 @@ export interface CommunityTemplateItem {
   updatedAt: number;
 }
 
+export type LocketCaptionTheme = 'glass' | 'sunset' | 'neon' | 'minimal';
+export type LocketAudience = 'public' | 'friends' | 'private';
+export type LocketReactionKey = 'heart' | 'fire' | 'haha' | 'wow' | 'clap';
+
+export interface LocketMomentItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  imageDataUrl: string;
+  caption: string;
+  captionTheme: LocketCaptionTheme;
+  moodTag: string;
+  locationTag: string;
+  audience: LocketAudience;
+  reactionCounts: Record<LocketReactionKey, number>;
+  reactedByUids: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type StatusLogTheme = 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
+
+export interface StatusLogItem {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  emoji: string;
+  moodLabel: string;
+  text: string;
+  activityTag: string;
+  locationTag: string;
+  musicTag: string;
+  themeColor: StatusLogTheme;
+  audience: LocketAudience;
+  expiresAt: number;
+  cheersCount: number;
+  cheeredByUids: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 
 
 

@@ -375,7 +375,7 @@ export const VinaBookShareModal: React.FC<VinaBookShareModalProps> = ({
                     ? 'bg-violet-700 text-white ring-2 ring-violet-300 dark:ring-violet-700'
                     : 'bg-violet-600 hover:bg-violet-700 text-white'
                 }`}
-                title="Chia sẻ bài viết hoặc video lên thanh Tin 24h như Facebook"
+                title="Chia sẻ bài viết hoặc video lên thanh Tin 24h VinaBook"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{showStoryStudio ? 'Ẩn khung Tin 24h' : 'Chia sẻ lên Tin 24h'}</span>
