@@ -1,8 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlarmClock,
   AlertTriangle,
   Banknote,
+  Clock,
+  Sparkles,
   BookMarked,
   BookOpenCheck,
   Building2,
@@ -874,12 +876,37 @@ const CATEGORIES: { key: UtilityCategoryKey; labelVi: string; labelEn: string }[
   { key: 'all', labelVi: 'Tất cả', labelEn: 'All Tools' },
 ];
 
+const RECENT_UTILS_KEY = 'vinaoffice_recent_utils_v1';
+
+function normalizeViSearch(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function loadRecentUtilIds(): UnifiedOfficeToolId[] {
+  try {
+    const raw = localStorage.getItem(RECENT_UTILS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed.filter((x) => typeof x === 'string') as UnifiedOfficeToolId[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export const OfficeUtilitiesDirectory: React.FC<{
   lang: AppLanguage;
   disabledToolIds?: string[];
   pinnedToolIds?: string[];
   onTogglePinTool?: (toolId: UnifiedOfficeToolId) => void;
   onShareTool?: (toolId: UnifiedOfficeToolId, title: string) => void;
+  onPrefetchTool?: (toolId: UnifiedOfficeToolId) => void;
   onLaunchTool: (toolId: UnifiedOfficeToolId) => void;
 }> = ({
   lang,
@@ -887,18 +914,75 @@ export const OfficeUtilitiesDirectory: React.FC<{
   pinnedToolIds = [],
   onTogglePinTool,
   onShareTool,
+  onPrefetchTool,
   onLaunchTool,
 }) => {
   const isVi = lang === 'vi';
   const [activeCat, setActiveCat] = useState<UtilityCategoryKey>('featured');
+  const [pricingFilter, setPricingFilter] = useState<'all' | 'free' | 'ai'>('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [recentIds, setRecentIds] = useState<UnifiedOfficeToolId[]>(() => loadRecentUtilIds());
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Instant "/" keyboard shortcut to focus Utilities search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (searchInputRef.current) {
+        e.preventDefault();
+        searchInputRef.current.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const handleLaunchWithRecent = (toolId: UnifiedOfficeToolId) => {
+    if (toolId !== 'command_palette') {
+      setRecentIds((prev) => {
+        const next = [toolId, ...prev.filter((id) => id !== toolId)].slice(0, 6);
+        try {
+          localStorage.setItem(RECENT_UTILS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    }
+    onLaunchTool(toolId);
+  };
 
   const availableUtilities = useMemo(() => {
     if (!disabledToolIds || disabledToolIds.length === 0) return ALL_UTILITIES;
     const blocked = new Set(disabledToolIds);
     return ALL_UTILITIES.filter((u) => !blocked.has(u.id));
   }, [disabledToolIds]);
+
+  const indexedUtilities = useMemo(
+    () =>
+      availableUtilities.map((u) => ({
+        tool: u,
+        searchBlob: normalizeViSearch(`${u.titleVi} ${u.titleEn} ${u.descVi} ${u.descEn} ${u.keywords}`),
+      })),
+    [availableUtilities]
+  );
+
+  const recentTools = useMemo(() => {
+    if (recentIds.length === 0) return [];
+    const byId = new Map(availableUtilities.map((u) => [u.id, u]));
+    return recentIds.map((id) => byId.get(id)).filter((u): u is UtilityCardDef => Boolean(u));
+  }, [recentIds, availableUtilities]);
 
   const counts = useMemo(() => {
     const map: Record<UtilityCategoryKey, number> = {
@@ -914,23 +998,29 @@ export const OfficeUtilitiesDirectory: React.FC<{
   }, [availableUtilities]);
 
   const filteredTools = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (q) {
-      return availableUtilities.filter(
-        (u) =>
-          u.titleVi.toLowerCase().includes(q) ||
-          u.titleEn.toLowerCase().includes(q) ||
-          u.descVi.toLowerCase().includes(q) ||
-          u.keywords.toLowerCase().includes(q)
-      );
+    const normalizedQ = normalizeViSearch(query);
+    const tokens = normalizedQ ? normalizedQ.split(' ').filter(Boolean) : [];
+    let list = availableUtilities;
+    if (tokens.length > 0) {
+      list = indexedUtilities
+        .filter((item) => tokens.every((tok) => item.searchBlob.includes(tok)))
+        .map((item) => item.tool);
+    } else if (activeCat === 'featured') {
+      list = availableUtilities.filter((u) => u.featured);
+    } else if (activeCat !== 'all') {
+      list = availableUtilities.filter((u) => u.category === activeCat);
     }
-    if (activeCat === 'featured') return availableUtilities.filter((u) => u.featured);
-    if (activeCat === 'all') return availableUtilities;
-    return availableUtilities.filter((u) => u.category === activeCat);
-  }, [activeCat, query, availableUtilities]);
+    if (pricingFilter === 'free') {
+      return list.filter((u) => u.pricing === '0đ');
+    }
+    if (pricingFilter === 'ai') {
+      return list.filter((u) => u.pricing === 'AI' || u.pricing === '0đ+AI');
+    }
+    return list;
+  }, [activeCat, pricingFilter, query, availableUtilities, indexedUtilities]);
 
   const hasSearch = query.trim().length > 0;
-  const shouldClamp = !hasSearch && !expanded && filteredTools.length > 9;
+  const shouldClamp = !hasSearch && !expanded && pricingFilter === 'all' && filteredTools.length > 9;
   const visibleTools = shouldClamp ? filteredTools.slice(0, 9) : filteredTools;
   const hiddenCount = filteredTools.length - visibleTools.length;
 
@@ -945,17 +1035,18 @@ export const OfficeUtilitiesDirectory: React.FC<{
               : `Office Utilities Hub (${availableUtilities.length})`}
           </h2>
           <span className="text-xs text-slate-500 dark:text-slate-400">
-            {isVi ? 'Chú thích đầy đủ · Đa số chạy 0đ trực tiếp tại máy' : 'Full descriptions · Mostly 0đ on-device'}
+            {isVi ? 'Tìm không dấu siêu tốc · Di chuột nạp sẵn · Đa số chạy 0đ tại máy' : 'Instant search · Hover prefetch · Mostly 0đ on-device'}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="relative flex-1 sm:w-64">
+          <div className="relative flex-1 sm:w-68">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              ref={searchInputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={isVi ? 'Tìm: VietQR, giáp lai, ký số, wiki...' : 'Search: VietQR, seal, eSign, wiki...'}
+              placeholder={isVi ? 'Tìm nhanh (/): luong, giap lai, vietqr, wiki...' : 'Quick search (/): VietQR, seal, eSign...'}
               className="w-full pl-8 pr-6 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
             />
             {query && (
@@ -970,7 +1061,8 @@ export const OfficeUtilitiesDirectory: React.FC<{
           </div>
           <button
             type="button"
-            onClick={() => onLaunchTool('command_palette')}
+            onMouseEnter={() => onPrefetchTool?.('command_palette')}
+            onClick={() => handleLaunchWithRecent('command_palette')}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:border-blue-500 text-xs font-semibold text-slate-700 dark:text-slate-200 shrink-0"
             title={isVi ? 'Mở Thanh lệnh nhanh toàn cục (Ctrl + K)' : 'Open Global Command Palette (Ctrl + K)'}
           >
@@ -980,9 +1072,50 @@ export const OfficeUtilitiesDirectory: React.FC<{
         </div>
       </div>
 
-      {/* Category Filter Tabs + Expand Toggle */}
+      {/* Recently Used Quick-Launch Strip (0ms 1-click re-open) */}
+      {!hasSearch && recentTools.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0 pr-1">
+            <Clock className="w-3 h-3 text-blue-500" />
+            <span>{isVi ? 'Dùng gần đây:' : 'Recent:'}</span>
+          </span>
+          {recentTools.map((tool) => {
+            const IconComp = tool.icon;
+            return (
+              <button
+                key={`recent_${tool.id}`}
+                type="button"
+                onMouseEnter={() => onPrefetchTool?.(tool.id)}
+                onFocus={() => onPrefetchTool?.(tool.id)}
+                onClick={() => handleLaunchWithRecent(tool.id)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/70 hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 text-[11.5px] font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap transition-colors shrink-0"
+              >
+                <IconComp className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" />
+                <span className="max-w-[175px] truncate">{isVi ? tool.titleVi : tool.titleEn}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => {
+              setRecentIds([]);
+              try {
+                localStorage.removeItem(RECENT_UTILS_KEY);
+              } catch {
+                // ignore
+              }
+            }}
+            className="text-[10.5px] text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 px-1.5 py-1 shrink-0"
+            title={isVi ? 'Xóa lịch sử dùng gần đây' : 'Clear recent tools'}
+          >
+            {isVi ? 'Xóa' : 'Clear'}
+          </button>
+        </div>
+      )}
+
+      {/* Category Filter Tabs + Pricing Filter + Expand Toggle */}
       {!hasSearch && (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 -mx-0.5 px-0.5">
             {CATEGORIES.map((cat) => {
               const active = activeCat === cat.key;
@@ -1013,25 +1146,52 @@ export const OfficeUtilitiesDirectory: React.FC<{
             })}
           </div>
 
-          {filteredTools.length > 9 && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
-            >
-              {expanded ? (
-                <>
-                  <span>{isVi ? 'Thu gọn' : 'Show less'}</span>
-                  <ChevronUp className="w-3.5 h-3.5" />
-                </>
-              ) : (
-                <>
-                  <span>{isVi ? `Xem tất cả (+${hiddenCount})` : `View all (+${hiddenCount})`}</span>
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </>
-              )}
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Compact 0đ vs AI mode switcher */}
+            <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 p-0.5 text-[11px] font-semibold">
+              {(
+                [
+                  { id: 'all' as const, label: isVi ? 'Tất cả' : 'All' },
+                  { id: 'free' as const, label: isVi ? '0đ Tại máy' : '0đ Local' },
+                  { id: 'ai' as const, label: isVi ? 'Có AI' : 'AI' },
+                ]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPricingFilter(opt.id)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
+                    pricingFilter === opt.id
+                      ? 'bg-white dark:bg-slate-800 text-blue-600 dark:text-blue-400 shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {opt.id === 'ai' && <Sparkles className="w-2.5 h-2.5" />}
+                  <span>{opt.label}</span>
+                </button>
+              ))}
+            </div>
+
+            {filteredTools.length > 9 && pricingFilter === 'all' && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+              >
+                {expanded ? (
+                  <>
+                    <span>{isVi ? 'Thu gọn' : 'Show less'}</span>
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    <span>{isVi ? `Xem tất cả (+${hiddenCount})` : `View all (+${hiddenCount})`}</span>
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -1057,11 +1217,13 @@ export const OfficeUtilitiesDirectory: React.FC<{
                   key={tool.id}
                   role="button"
                   tabIndex={0}
-                  onClick={() => onLaunchTool(tool.id)}
+                  onMouseEnter={() => onPrefetchTool?.(tool.id)}
+                  onFocus={() => onPrefetchTool?.(tool.id)}
+                  onClick={() => handleLaunchWithRecent(tool.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onLaunchTool(tool.id);
+                      handleLaunchWithRecent(tool.id);
                     }
                   }}
                   className="group text-left p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/90 dark:border-slate-800 hover:border-blue-500 hover:bg-white dark:hover:bg-slate-900 transition-colors flex items-start gap-2.5 min-w-0 cursor-pointer"

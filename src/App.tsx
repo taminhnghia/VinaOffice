@@ -147,98 +147,17 @@ import { startAutoEnUiTranslator } from './utils/autoEnTranslator';
 import { NetVietProvider } from './components/NetVietProvider';
 import { NetVietTaskbarDock } from './components/NetVietTaskbarDock';
 import { sanitizeDocumentHtml } from './utils/sanitizeHtml';
-import { CollabDrawer, ShareModal } from './components/CollabDrawers';
-import { PlansAndSupportView, SecurityCenterView } from './components/EnterpriseViews';
-import { MemberAccountView, getSubscriptionExpiryStatus } from './components/MemberAccountView';
-import { MemberFeedbackView } from './components/MemberFeedbackView';
 import type { ConverterHubTab } from './components/AdvancedConverterHubView';
 import type { VinaPdfTabId } from './components/VinaPdfModuleView';
 import { OfflineIndicator, PWAInstallButton } from './components/PwaWidgets';
 import { ErrorBoundary } from './components/ErrorBoundary';
-
-const WordEditor = lazy(() => import('./components/WordEditor').then((m) => ({ default: m.WordEditor })));
-const ExcelEditor = lazy(() => import('./components/ExcelEditor').then((m) => ({ default: m.ExcelEditor })));
-const PowerPointEditor = lazy(() => import('./components/PowerPointEditor').then((m) => ({ default: m.PowerPointEditor })));
-const AdminCmsView = lazy(() => import('./components/AdminCmsView').then((m) => ({ default: m.AdminCmsView })));
-const AdvancedConverterHubView = lazy(() => import('./components/AdvancedConverterHubView').then((m) => ({ default: m.AdvancedConverterHubView })));
-const VinaPdfModuleView = lazy(() => import('./components/VinaPdfModuleView').then((m) => ({ default: m.VinaPdfModuleView })));
-import {
-  BatchInvoiceOcrModal,
-  CompanyProfileAndWorkflowModal,
-  DeadlinesHubPanel,
-  MeetingMinutesModal,
-  type ExtractedInvoiceRow,
-} from './components/AutomationSuiteModals';
-import { SalesLandingPage } from './components/SalesLandingPage';
-import {
-  ContractDiffModal,
-  DigitalApprovalStampModal,
-  ExecutiveEmailComposerModal,
-  IdCardGpkdOcrModal,
-  OfficeCommandHubModal,
-  SmartMailMergeModal,
-} from './components/OfficeProSuiteModals';
-import {
-  LegalContractAuditorModal,
-  VatInvoiceLedgerModal,
-} from './components/VinaEnterpriseSuiteModals';
-import {
-  DocToVinaSlideModal,
-  SmartIndustryBundlesModal,
-} from './components/VinaSlideAndIndustryModals';
-import { ApprovalAndProtectedShareModal } from './components/ApprovalAndProtectedShareModal';
-import { StudentStudyAndThesisModal } from './components/StudentStudyAndThesisModal';
-import {
-  GlobalCommandPaletteModal,
-  VoiceToFormModal,
-  type CommandActionItem,
-} from './components/CommandPaletteAndVoiceFormModals';
-import {
-  BilingualContractModal,
-  PdfBinderModal,
-} from './components/BilingualAndPdfBinderModals';
-import { VnOfficeCalculatorsHubModal } from './components/VnCalculatorsAndPreFlightModals';
-import {
-  DispatchNumberLedgerModal,
-  SmartPasteTextCleanerModal,
-} from './components/DispatchLedgerAndTextCleanerModals';
-import {
-  PdfToolkitModal,
-  VendorQuoteCompareModal,
-} from './components/VendorQuoteAndPdfToolkitModals';
-import {
-  OfficeLabelsAndAssetQrModal,
-  PaymentVoucherVietQrModal,
-} from './components/PaymentVoucherAndLabelsModals';
-import {
-  ChatToActionBriefModal,
-  OfficeMiniFormBuilderModal,
-} from './components/OfficeSurveyAndChatActionModals';
-import {
-  BusinessTripOrderModal,
-  SalesQuotationBuilderModal,
-} from './components/SalesQuoteAndTripModals';
-import {
-  HandoverProtocolModal,
-  OrgChartAndRaciModal,
-} from './components/HandoverAndOrgRaciModals';
-import {
-  FctDiscountUnitCalcModal,
-  SheetDataCleanerModal,
-} from './components/DataCleanerAndFctCalcModals';
-import { WeeklyToMonthlyReportModal } from './components/WeeklyToMonthlyReportModal';
+import type { ExtractedInvoiceRow } from './components/AutomationSuiteModals';
+import type { CommandActionItem } from './components/CommandPaletteAndVoiceFormModals';
 import {
   ALL_UTILITIES,
   OfficeUtilitiesDirectory,
   type UnifiedOfficeToolId,
 } from './components/OfficeUtilitiesDirectory';
-import {
-  ClauseSnippetLibraryModal,
-  DebtReminderVietQrModal,
-  GanttTimelineProModal,
-  MoneyWordsAndLoanProModal,
-  VnEncodingConverterModal,
-} from './components/MsOfficeProSuiteModals';
 import { VinaSplashScreen } from './components/VinaSplashScreen';
 import {
   WorkspaceRightSidePanel,
@@ -249,7 +168,6 @@ import {
   ScheduleReminderNotesModal,
   useDueRemindersWatcher,
 } from './components/ScheduleReminderNotesModal';
-import { importLocalFileToDocument } from './utils/officeIO';
 import { extractLinkedChartFromDoc } from './components/GoogleSlidesWorkspaceWidgets';
 import { WpsMultiTabBar, WpsSplitDocumentPane } from './components/WpsMultiTabBar';
 import {
@@ -258,60 +176,16 @@ import {
   useEyeCareMode,
   WpsEyeCareControl,
 } from './components/WpsEyeCareBar';
-import { WpsPdfStudioModal } from './components/WpsPdfStudioModal';
-import {
-  saveBackupSnapshotToVault,
-  WpsAutoBackupVaultModal,
-  type LocalBackupSnapshot,
-} from './components/WpsBackupAndLongImageModal';
-import { OnlyOfficeFillableFormModal } from './components/OnlyOfficeFillableFormModal';
-import { MasterDocumentBuilderModal } from './components/MasterDocAndNavigatorModal';
-import {
-  LiveVariablesSsoTModal,
-  type LiveWorkspaceVariable,
-} from './components/LiveVariablesSsoTModal';
-import {
-  BatchStampAndSealModal,
-  VinaInvoiceStudioModal,
-} from './components/VinaInvoiceAndStampModals';
-import {
-  ClientESignPortalModal,
-  ContractCrossCheckModal,
-} from './components/ContractPortalAndCrossCheckModals';
-import {
-  BatchFileLabModal,
-  MiniWikiPublishModal,
-} from './components/BatchFileLabAndMiniWikiModals';
-import {
-  VinaRedactProModal,
-  VinaBankReconcileModal,
-  VinaExcelSplitterModal,
-} from './components/VinaAdvancedOpsModals';
-import {
-  VinaBrandCardModal,
-  VinaCaptureStudioModal,
-  VinaShiftOtModal,
-} from './components/VinaProductivityStudioModals';
+import type { LocalBackupSnapshot } from './components/WpsBackupAndLongImageModal';
+import type { LiveWorkspaceVariable } from './components/LiveVariablesSsoTModal';
 import { VinaBottomNavBar } from './components/VinaBottomNavBar';
 import type { VinaNextTabId } from './components/VinaNextSuiteView';
 import type { VinaUltraTabId } from './components/VinaUltraSuiteView';
-import { FeatureGuideModal } from './components/FeatureGuideModal';
 import type { VinaBreakthroughTabId } from './components/VinaBreakthroughSuiteView';
-import { VinaCallOverlay, type OutgoingCallRequest } from './components/VinaCallOverlay';
-
-const VinaFlowApprovalView = lazy(() => import('./components/VinaFlowApprovalView').then((m) => ({ default: m.VinaFlowApprovalView })));
-const VinaHubProjectSyncView = lazy(() => import('./components/VinaHubProjectSyncView').then((m) => ({ default: m.VinaHubProjectSyncView })));
-const VinaDataIntakeView = lazy(() => import('./components/VinaDataIntakeView').then((m) => ({ default: m.VinaDataIntakeView })));
-const VinaNextSuiteView = lazy(() => import('./components/VinaNextSuiteView').then((m) => ({ default: m.VinaNextSuiteView })));
-const VinaUltraSuiteView = lazy(() => import('./components/VinaUltraSuiteView').then((m) => ({ default: m.VinaUltraSuiteView })));
-const VinaDriveCloudView = lazy(() => import('./components/VinaDriveCloudView').then((m) => ({ default: m.VinaDriveCloudView })));
-const VinaBreakthroughSuiteView = lazy(() => import('./components/VinaBreakthroughSuiteView').then((m) => ({ default: m.VinaBreakthroughSuiteView })));
-const VinaBookChatView = lazy(() => import('./components/VinaBookChatView').then((m) => ({ default: m.VinaBookChatView })));
-import { VinaSlideAudiencePollPage } from './components/VinaSlideStudioExtraModal';
+import type { OutgoingCallRequest } from './components/VinaCallOverlay';
 import { RealtimeNotificationBell } from './components/RealtimeNotificationBell';
-import { VinaSlideRemoteController } from './components/VinaSlideRemoteController';
 import { DesktopAuthHandoffScreen, readDesktopAuthParams } from './components/DesktopAuthHandoffScreen';
-import type { CommunityTemplateItem } from './types';
+import type { CommunityTemplateItem, UserRolePreset } from './types';
 import {
   LicenseExpiryReminderBanner,
   LicenseRenewalModal,
@@ -323,6 +197,7 @@ import {
   getOrInitLocalTrial,
   getPinnedUtilityIds,
   getSavedRolePreset,
+  getSubscriptionExpiryStatus,
   isQuickTourDone,
   markQuickTourDone,
   parseDeepLinkFromLocation,
@@ -330,7 +205,224 @@ import {
   syncBrowserUrl,
   togglePinnedUtilityId,
 } from './utils/licenseTrialEngine';
-import type { UserRolePreset } from './types';
+
+// Core Suite Views (lazy-loaded + idle-prefetched after startup)
+const loadWordEditor = () => import('./components/WordEditor');
+const loadExcelEditor = () => import('./components/ExcelEditor');
+const loadPowerPointEditor = () => import('./components/PowerPointEditor');
+const loadVinaDriveCloudView = () => import('./components/VinaDriveCloudView');
+
+const WordEditor = lazy(() => loadWordEditor().then((m) => ({ default: m.WordEditor })));
+const ExcelEditor = lazy(() => loadExcelEditor().then((m) => ({ default: m.ExcelEditor })));
+const PowerPointEditor = lazy(() => loadPowerPointEditor().then((m) => ({ default: m.PowerPointEditor })));
+const AdminCmsView = lazy(() => import('./components/AdminCmsView').then((m) => ({ default: m.AdminCmsView })));
+const AdvancedConverterHubView = lazy(() => import('./components/AdvancedConverterHubView').then((m) => ({ default: m.AdvancedConverterHubView })));
+const VinaPdfModuleView = lazy(() => import('./components/VinaPdfModuleView').then((m) => ({ default: m.VinaPdfModuleView })));
+const VinaFlowApprovalView = lazy(() => import('./components/VinaFlowApprovalView').then((m) => ({ default: m.VinaFlowApprovalView })));
+const VinaHubProjectSyncView = lazy(() => import('./components/VinaHubProjectSyncView').then((m) => ({ default: m.VinaHubProjectSyncView })));
+const VinaDataIntakeView = lazy(() => import('./components/VinaDataIntakeView').then((m) => ({ default: m.VinaDataIntakeView })));
+const VinaNextSuiteView = lazy(() => import('./components/VinaNextSuiteView').then((m) => ({ default: m.VinaNextSuiteView })));
+const VinaUltraSuiteView = lazy(() => import('./components/VinaUltraSuiteView').then((m) => ({ default: m.VinaUltraSuiteView })));
+const VinaDriveCloudView = lazy(() => loadVinaDriveCloudView().then((m) => ({ default: m.VinaDriveCloudView })));
+const VinaBreakthroughSuiteView = lazy(() => import('./components/VinaBreakthroughSuiteView').then((m) => ({ default: m.VinaBreakthroughSuiteView })));
+const VinaBookChatView = lazy(() => import('./components/VinaBookChatView').then((m) => ({ default: m.VinaBookChatView })));
+
+// Secondary Full Views & Heavy Overlays (lazy-loaded on demand)
+const SalesLandingPage = lazy(() => import('./components/SalesLandingPage').then((m) => ({ default: m.SalesLandingPage })));
+const CollabDrawer = lazy(() => import('./components/CollabDrawers').then((m) => ({ default: m.CollabDrawer })));
+const ShareModal = lazy(() => import('./components/CollabDrawers').then((m) => ({ default: m.ShareModal })));
+const PlansAndSupportView = lazy(() => import('./components/EnterpriseViews').then((m) => ({ default: m.PlansAndSupportView })));
+const SecurityCenterView = lazy(() => import('./components/EnterpriseViews').then((m) => ({ default: m.SecurityCenterView })));
+const MemberAccountView = lazy(() => import('./components/MemberAccountView').then((m) => ({ default: m.MemberAccountView })));
+const MemberFeedbackView = lazy(() => import('./components/MemberFeedbackView').then((m) => ({ default: m.MemberFeedbackView })));
+const FeatureGuideModal = lazy(() => import('./components/FeatureGuideModal').then((m) => ({ default: m.FeatureGuideModal })));
+const VinaCallOverlay = lazy(() => import('./components/VinaCallOverlay').then((m) => ({ default: m.VinaCallOverlay })));
+const VinaSlideAudiencePollPage = lazy(() => import('./components/VinaSlideStudioExtraModal').then((m) => ({ default: m.VinaSlideAudiencePollPage })));
+const VinaSlideRemoteController = lazy(() => import('./components/VinaSlideRemoteController').then((m) => ({ default: m.VinaSlideRemoteController })));
+
+// Heavy Utility & Pro Modal Bundles (lazy-loaded on click + hover-prefetched)
+const loadAutomationSuite = () => import('./components/AutomationSuiteModals');
+const loadOfficeProSuite = () => import('./components/OfficeProSuiteModals');
+const loadEnterpriseSuite = () => import('./components/VinaEnterpriseSuiteModals');
+const loadSlideIndustrySuite = () => import('./components/VinaSlideAndIndustryModals');
+const loadApprovalShare = () => import('./components/ApprovalAndProtectedShareModal');
+const loadStudentStudy = () => import('./components/StudentStudyAndThesisModal');
+const loadCommandVoice = () => import('./components/CommandPaletteAndVoiceFormModals');
+const loadBilingualBinder = () => import('./components/BilingualAndPdfBinderModals');
+const loadVnCalculators = () => import('./components/VnCalculatorsAndPreFlightModals');
+const loadDispatchCleaner = () => import('./components/DispatchLedgerAndTextCleanerModals');
+const loadVendorPdfToolkit = () => import('./components/VendorQuoteAndPdfToolkitModals');
+const loadVoucherLabels = () => import('./components/PaymentVoucherAndLabelsModals');
+const loadSurveyChatAction = () => import('./components/OfficeSurveyAndChatActionModals');
+const loadSalesQuoteTrip = () => import('./components/SalesQuoteAndTripModals');
+const loadHandoverOrgRaci = () => import('./components/HandoverAndOrgRaciModals');
+const loadDataCleanerFct = () => import('./components/DataCleanerAndFctCalcModals');
+const loadWeeklyReport = () => import('./components/WeeklyToMonthlyReportModal');
+const loadMsOfficeProSuite = () => import('./components/MsOfficeProSuiteModals');
+const loadWpsPdfStudio = () => import('./components/WpsPdfStudioModal');
+const loadBackupVault = () => import('./components/WpsBackupAndLongImageModal');
+const loadFillableForm = () => import('./components/OnlyOfficeFillableFormModal');
+const loadMasterDoc = () => import('./components/MasterDocAndNavigatorModal');
+const loadLiveVars = () => import('./components/LiveVariablesSsoTModal');
+const loadInvoiceStamp = () => import('./components/VinaInvoiceAndStampModals');
+const loadContractPortal = () => import('./components/ContractPortalAndCrossCheckModals');
+const loadBatchFileWiki = () => import('./components/BatchFileLabAndMiniWikiModals');
+const loadAdvancedOps = () => import('./components/VinaAdvancedOpsModals');
+const loadProductivityStudio = () => import('./components/VinaProductivityStudioModals');
+
+const BatchInvoiceOcrModal = lazy(() => loadAutomationSuite().then((m) => ({ default: m.BatchInvoiceOcrModal })));
+const CompanyProfileAndWorkflowModal = lazy(() => loadAutomationSuite().then((m) => ({ default: m.CompanyProfileAndWorkflowModal })));
+const DeadlinesHubPanel = lazy(() => loadAutomationSuite().then((m) => ({ default: m.DeadlinesHubPanel })));
+const MeetingMinutesModal = lazy(() => loadAutomationSuite().then((m) => ({ default: m.MeetingMinutesModal })));
+const ContractDiffModal = lazy(() => loadOfficeProSuite().then((m) => ({ default: m.ContractDiffModal })));
+const DigitalApprovalStampModal = lazy(() => loadOfficeProSuite().then((m) => ({ default: m.DigitalApprovalStampModal })));
+const ExecutiveEmailComposerModal = lazy(() => loadOfficeProSuite().then((m) => ({ default: m.ExecutiveEmailComposerModal })));
+const IdCardGpkdOcrModal = lazy(() => loadOfficeProSuite().then((m) => ({ default: m.IdCardGpkdOcrModal })));
+const OfficeCommandHubModal = lazy(() => loadOfficeProSuite().then((m) => ({ default: m.OfficeCommandHubModal })));
+const SmartMailMergeModal = lazy(() => loadOfficeProSuite().then((m) => ({ default: m.SmartMailMergeModal })));
+const LegalContractAuditorModal = lazy(() => loadEnterpriseSuite().then((m) => ({ default: m.LegalContractAuditorModal })));
+const VatInvoiceLedgerModal = lazy(() => loadEnterpriseSuite().then((m) => ({ default: m.VatInvoiceLedgerModal })));
+const DocToVinaSlideModal = lazy(() => loadSlideIndustrySuite().then((m) => ({ default: m.DocToVinaSlideModal })));
+const SmartIndustryBundlesModal = lazy(() => loadSlideIndustrySuite().then((m) => ({ default: m.SmartIndustryBundlesModal })));
+const ApprovalAndProtectedShareModal = lazy(() => loadApprovalShare().then((m) => ({ default: m.ApprovalAndProtectedShareModal })));
+const StudentStudyAndThesisModal = lazy(() => loadStudentStudy().then((m) => ({ default: m.StudentStudyAndThesisModal })));
+const GlobalCommandPaletteModal = lazy(() => loadCommandVoice().then((m) => ({ default: m.GlobalCommandPaletteModal })));
+const VoiceToFormModal = lazy(() => loadCommandVoice().then((m) => ({ default: m.VoiceToFormModal })));
+const BilingualContractModal = lazy(() => loadBilingualBinder().then((m) => ({ default: m.BilingualContractModal })));
+const PdfBinderModal = lazy(() => loadBilingualBinder().then((m) => ({ default: m.PdfBinderModal })));
+const VnOfficeCalculatorsHubModal = lazy(() => loadVnCalculators().then((m) => ({ default: m.VnOfficeCalculatorsHubModal })));
+const DispatchNumberLedgerModal = lazy(() => loadDispatchCleaner().then((m) => ({ default: m.DispatchNumberLedgerModal })));
+const SmartPasteTextCleanerModal = lazy(() => loadDispatchCleaner().then((m) => ({ default: m.SmartPasteTextCleanerModal })));
+const PdfToolkitModal = lazy(() => loadVendorPdfToolkit().then((m) => ({ default: m.PdfToolkitModal })));
+const VendorQuoteCompareModal = lazy(() => loadVendorPdfToolkit().then((m) => ({ default: m.VendorQuoteCompareModal })));
+const OfficeLabelsAndAssetQrModal = lazy(() => loadVoucherLabels().then((m) => ({ default: m.OfficeLabelsAndAssetQrModal })));
+const PaymentVoucherVietQrModal = lazy(() => loadVoucherLabels().then((m) => ({ default: m.PaymentVoucherVietQrModal })));
+const ChatToActionBriefModal = lazy(() => loadSurveyChatAction().then((m) => ({ default: m.ChatToActionBriefModal })));
+const OfficeMiniFormBuilderModal = lazy(() => loadSurveyChatAction().then((m) => ({ default: m.OfficeMiniFormBuilderModal })));
+const BusinessTripOrderModal = lazy(() => loadSalesQuoteTrip().then((m) => ({ default: m.BusinessTripOrderModal })));
+const SalesQuotationBuilderModal = lazy(() => loadSalesQuoteTrip().then((m) => ({ default: m.SalesQuotationBuilderModal })));
+const HandoverProtocolModal = lazy(() => loadHandoverOrgRaci().then((m) => ({ default: m.HandoverProtocolModal })));
+const OrgChartAndRaciModal = lazy(() => loadHandoverOrgRaci().then((m) => ({ default: m.OrgChartAndRaciModal })));
+const FctDiscountUnitCalcModal = lazy(() => loadDataCleanerFct().then((m) => ({ default: m.FctDiscountUnitCalcModal })));
+const SheetDataCleanerModal = lazy(() => loadDataCleanerFct().then((m) => ({ default: m.SheetDataCleanerModal })));
+const WeeklyToMonthlyReportModal = lazy(() => loadWeeklyReport().then((m) => ({ default: m.WeeklyToMonthlyReportModal })));
+const ClauseSnippetLibraryModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ default: m.ClauseSnippetLibraryModal })));
+const DebtReminderVietQrModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ default: m.DebtReminderVietQrModal })));
+const GanttTimelineProModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ default: m.GanttTimelineProModal })));
+const MoneyWordsAndLoanProModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ default: m.MoneyWordsAndLoanProModal })));
+const VnEncodingConverterModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ default: m.VnEncodingConverterModal })));
+const WpsPdfStudioModal = lazy(() => loadWpsPdfStudio().then((m) => ({ default: m.WpsPdfStudioModal })));
+const WpsAutoBackupVaultModal = lazy(() => loadBackupVault().then((m) => ({ default: m.WpsAutoBackupVaultModal })));
+const OnlyOfficeFillableFormModal = lazy(() => loadFillableForm().then((m) => ({ default: m.OnlyOfficeFillableFormModal })));
+const MasterDocumentBuilderModal = lazy(() => loadMasterDoc().then((m) => ({ default: m.MasterDocumentBuilderModal })));
+const LiveVariablesSsoTModal = lazy(() => loadLiveVars().then((m) => ({ default: m.LiveVariablesSsoTModal })));
+const BatchStampAndSealModal = lazy(() => loadInvoiceStamp().then((m) => ({ default: m.BatchStampAndSealModal })));
+const VinaInvoiceStudioModal = lazy(() => loadInvoiceStamp().then((m) => ({ default: m.VinaInvoiceStudioModal })));
+const ClientESignPortalModal = lazy(() => loadContractPortal().then((m) => ({ default: m.ClientESignPortalModal })));
+const ContractCrossCheckModal = lazy(() => loadContractPortal().then((m) => ({ default: m.ContractCrossCheckModal })));
+const BatchFileLabModal = lazy(() => loadBatchFileWiki().then((m) => ({ default: m.BatchFileLabModal })));
+const MiniWikiPublishModal = lazy(() => loadBatchFileWiki().then((m) => ({ default: m.MiniWikiPublishModal })));
+const VinaRedactProModal = lazy(() => loadAdvancedOps().then((m) => ({ default: m.VinaRedactProModal })));
+const VinaBankReconcileModal = lazy(() => loadAdvancedOps().then((m) => ({ default: m.VinaBankReconcileModal })));
+const VinaExcelSplitterModal = lazy(() => loadAdvancedOps().then((m) => ({ default: m.VinaExcelSplitterModal })));
+const VinaBrandCardModal = lazy(() => loadProductivityStudio().then((m) => ({ default: m.VinaBrandCardModal })));
+const VinaCaptureStudioModal = lazy(() => loadProductivityStudio().then((m) => ({ default: m.VinaCaptureStudioModal })));
+const VinaShiftOtModal = lazy(() => loadProductivityStudio().then((m) => ({ default: m.VinaShiftOtModal })));
+
+const prefetchedToolsSet = new Set<string>();
+function prefetchToolChunk(toolId: UnifiedOfficeToolId) {
+  if (prefetchedToolsSet.has(toolId)) return;
+  prefetchedToolsSet.add(toolId);
+  const loaders: Partial<Record<UnifiedOfficeToolId, () => Promise<unknown>>> = {
+    command_palette: loadCommandVoice,
+    voice_form: loadCommandVoice,
+    auto_meeting: loadAutomationSuite,
+    auto_invoices: loadAutomationSuite,
+    auto_profile: loadAutomationSuite,
+    mail_merge: loadOfficeProSuite,
+    approval: loadOfficeProSuite,
+    diff: loadOfficeProSuite,
+    id_ocr: loadOfficeProSuite,
+    email: loadOfficeProSuite,
+    command_hub: loadOfficeProSuite,
+    vat_ledger: loadEnterpriseSuite,
+    legal_audit: loadEnterpriseSuite,
+    doc_to_slide: loadSlideIndustrySuite,
+    industry_bundles: loadSlideIndustrySuite,
+    approval_share: loadApprovalShare,
+    student_study: loadStudentStudy,
+    bilingual_contract: loadBilingualBinder,
+    pdf_binder: loadBilingualBinder,
+    vn_calculators: loadVnCalculators,
+    dispatch_ledger: loadDispatchCleaner,
+    text_cleaner: loadDispatchCleaner,
+    vendor_quote: loadVendorPdfToolkit,
+    pdf_toolkit: loadVendorPdfToolkit,
+    payment_voucher: loadVoucherLabels,
+    office_labels: loadVoucherLabels,
+    mini_form: loadSurveyChatAction,
+    chat_to_action: loadSurveyChatAction,
+    sales_quote: loadSalesQuoteTrip,
+    business_trip: loadSalesQuoteTrip,
+    handover_protocol: loadHandoverOrgRaci,
+    org_raci: loadHandoverOrgRaci,
+    data_cleaner: loadDataCleanerFct,
+    fct_calc: loadDataCleanerFct,
+    weekly_report: loadWeeklyReport,
+    vn_encoding: loadMsOfficeProSuite,
+    clause_library: loadMsOfficeProSuite,
+    gantt_pro: loadMsOfficeProSuite,
+    debt_reminder: loadMsOfficeProSuite,
+    money_loan_pro: loadMsOfficeProSuite,
+    wps_pdf_studio: loadWpsPdfStudio,
+    backup_vault: loadBackupVault,
+    fillable_form: loadFillableForm,
+    master_doc: loadMasterDoc,
+    live_vars_ssot: loadLiveVars,
+    vina_invoice: loadInvoiceStamp,
+    batch_stamp_seal: loadInvoiceStamp,
+    client_esign_portal: loadContractPortal,
+    contract_crosscheck: loadContractPortal,
+    batch_file_lab: loadBatchFileWiki,
+    mini_wiki_publish: loadBatchFileWiki,
+    vina_redact: loadAdvancedOps,
+    bank_reconcile: loadAdvancedOps,
+    excel_splitter: loadAdvancedOps,
+    brand_card: loadProductivityStudio,
+    capture_studio: loadProductivityStudio,
+    shift_ot: loadProductivityStudio,
+  };
+  const fn = loaders[toolId];
+  if (fn) {
+    void fn().catch(() => {
+      prefetchedToolsSet.delete(toolId);
+    });
+  }
+}
+
+const SWR_CMS_KEY = 'vinaoffice_swr_cms_v1';
+const SWR_PROFILE_PREFIX = 'vinaoffice_swr_profile_v1_';
+const SWR_RBAC_PREFIX = 'vinaoffice_swr_rbac_v1_';
+const SWR_DOCS_PREFIX = 'vinaoffice_swr_docs_v1_';
+
+function saveSwrCompactDocs(uid: string, docs: OfficeDocument[]) {
+  try {
+    // Cache up to 18 most recent docs if compact (< 420KB) for instant warm reload
+    const subset = docs.slice(0, 18);
+    const serialized = JSON.stringify(subset);
+    if (serialized.length <= 420_000) {
+      localStorage.setItem(`${SWR_DOCS_PREFIX}${uid}`, serialized);
+    } else {
+      const tiny = docs.slice(0, 6);
+      const tinyStr = JSON.stringify(tiny);
+      if (tinyStr.length <= 420_000) {
+        localStorage.setItem(`${SWR_DOCS_PREFIX}${uid}`, tinyStr);
+      }
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 type MainSection =
   | 'landing'
@@ -414,7 +506,10 @@ function VinaOfficeApp() {
   const [docFolderFilter, setDocFolderFilter] = useState<string>('all');
   const [docSortBy, setDocSortBy] = useState<'updated' | 'title'>('updated');
   const [docViewMode, setDocViewMode] = useState<'list' | 'grid'>('list');
-  const [cmsConfig, setCmsConfig] = useState<CmsConfigData>(DEFAULT_CMS_CONFIG);
+  const [cmsConfig, setCmsConfig] = useState<CmsConfigData>(() => {
+    const cached = loadJson<Partial<CmsConfigData> | null>(SWR_CMS_KEY, null);
+    return cached ? { ...DEFAULT_CMS_CONFIG, ...cached } : DEFAULT_CMS_CONFIG;
+  });
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authDomainBlocked, setAuthDomainBlocked] = useState(false);
@@ -872,9 +967,40 @@ function VinaOfficeApp() {
     }
   }, [tickets]);
 
-  // Load Public CMS Pricing & Announcement Config
+  // Load Public CMS Pricing & Announcement Config (Stale-While-Revalidate)
   useEffect(() => {
-    loadCmsConfig().then(setCmsConfig).catch(() => {});
+    loadCmsConfig()
+      .then((fresh) => {
+        setCmsConfig(fresh);
+        try {
+          localStorage.setItem(SWR_CMS_KEY, JSON.stringify(fresh));
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Idle background prefetch of the most frequently used editors so opening a doc is instantaneous
+  useEffect(() => {
+    const warmCoreChunks = () => {
+      void loadWordEditor().catch(() => {});
+      void loadExcelEditor().catch(() => {});
+      void loadPowerPointEditor().catch(() => {});
+      void loadVinaDriveCloudView().catch(() => {});
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(warmCoreChunks, { timeout: 3500 });
+      return () => {
+        win.cancelIdleCallback?.(id);
+      };
+    }
+    const t = window.setTimeout(warmCoreChunks, 2400);
+    return () => window.clearTimeout(t);
   }, []);
 
   // Capture ?ref=CODE affiliate invite link on arrival
@@ -889,7 +1015,7 @@ function VinaOfficeApp() {
     }
   }, []);
 
-  // Auth Readiness Gate + Granular RBAC Role Check (Isolated via allSettled so one auxiliary error never blocks session)
+  // Auth Readiness Gate + Granular RBAC Role Check + Instant SWR Hydration
   useEffect(() => {
     // Capture completed redirect sign-in (skip when system-browser desktop handoff screen owns the redirect result)
     if (!readDesktopAuthParams()) {
@@ -923,6 +1049,23 @@ function VinaOfficeApp() {
         } catch {
           // ignore storage error
         }
+        // Instant SWR hydration: paint cached profile, RBAC & recent docs in <5ms before Firestore replies
+        const cachedProfile = loadJson<UserAccountProfile | null>(`${SWR_PROFILE_PREFIX}${u.uid}`, null);
+        if (cachedProfile) setUserProfile(cachedProfile);
+        const cachedRbac = loadJson<{ isAdmin: boolean; isSuperAdmin: boolean; permissions: AdminPermission[] } | null>(
+          `${SWR_RBAC_PREFIX}${u.uid}`,
+          null
+        );
+        if (cachedRbac) {
+          setIsAdmin(Boolean(cachedRbac.isAdmin));
+          setIsSuperAdmin(Boolean(cachedRbac.isSuperAdmin));
+          setAdminPermissions(Array.isArray(cachedRbac.permissions) ? cachedRbac.permissions : []);
+        }
+        const cachedDocs = loadJson<OfficeDocument[]>(`${SWR_DOCS_PREFIX}${u.uid}`, []);
+        if (cachedDocs.length > 0) {
+          setCloudDocs((prev) => (prev.length === 0 ? cachedDocs : prev));
+        }
+
         // Immediately enter workspace for already-signed-in accounts without waiting for Firestore network calls
         if (!userManuallyOpenedLandingRef.current) {
           setSection((curr) => (curr === 'landing' ? 'hub' : curr));
@@ -933,14 +1076,19 @@ function VinaOfficeApp() {
         } catch {
           capturedRef = '';
         }
-        const [profileRes, adminRes, ticketsRes] = await Promise.allSettled([
+        // Critical startup reads only: profile + RBAC (support tickets deferred off critical path)
+        const [profileRes, adminRes] = await Promise.allSettled([
           ensureUserProfile(u, lang, capturedRef),
           getCurrentAdminAccess(u),
-          loadCloudSupportTickets(u),
         ]);
         const resolvedProfile = profileRes.status === 'fulfilled' ? profileRes.value : null;
         if (resolvedProfile) {
           setUserProfile(resolvedProfile);
+          try {
+            localStorage.setItem(`${SWR_PROFILE_PREFIX}${u.uid}`, JSON.stringify(resolvedProfile));
+          } catch {
+            // ignore
+          }
         } else if (profileRes.status === 'rejected') {
           setSyncError(formatFriendlyCloudError(profileRes.reason, lang));
         }
@@ -957,18 +1105,32 @@ function VinaOfficeApp() {
         if (isActiveMember && !userManuallyOpenedLandingRef.current) {
           setSection((curr) => (curr === 'landing' ? 'hub' : curr));
         }
+        let nextIsAdmin = false;
+        let nextIsSuper = false;
+        let nextPerms: AdminPermission[] = [];
         if (adminRes.status === 'fulfilled') {
-          setIsAdmin(adminRes.value.isAdmin || resolvedProfile?.role === 'admin');
-          setIsSuperAdmin(adminRes.value.isSuperAdmin);
-          setAdminPermissions(adminRes.value.permissions);
+          nextIsAdmin = adminRes.value.isAdmin || resolvedProfile?.role === 'admin';
+          nextIsSuper = adminRes.value.isSuperAdmin;
+          nextPerms = adminRes.value.permissions;
         } else {
-          setIsAdmin(resolvedProfile?.role === 'admin');
-          setIsSuperAdmin(false);
-          setAdminPermissions([]);
+          nextIsAdmin = resolvedProfile?.role === 'admin';
         }
-        if (ticketsRes.status === 'fulfilled') {
-          setTickets(ticketsRes.value);
+        setIsAdmin(nextIsAdmin);
+        setIsSuperAdmin(nextIsSuper);
+        setAdminPermissions(nextPerms);
+        try {
+          localStorage.setItem(
+            `${SWR_RBAC_PREFIX}${u.uid}`,
+            JSON.stringify({ isAdmin: nextIsAdmin, isSuperAdmin: nextIsSuper, permissions: nextPerms })
+          );
+        } catch {
+          // ignore
         }
+
+        // Load support tickets asynchronously in background after critical workspace data is hydrated
+        void loadCloudSupportTickets(u)
+          .then((list) => setTickets(list))
+          .catch(() => {});
       } else {
         setUserProfile(null);
         setIsAdmin(false);
@@ -987,7 +1149,7 @@ function VinaOfficeApp() {
     return unsub;
   }, []);
 
-  // Live Firestore Documents Subscription (Gated on authReady + uid)
+  // Live Firestore Documents Subscription (Gated on authReady + uid + SWR cache sync)
   useEffect(() => {
     if (!authReady || !user) {
       setCloudDocs([]);
@@ -997,6 +1159,7 @@ function VinaOfficeApp() {
       user,
       (docs) => {
         setCloudDocs(docs);
+        saveSwrCompactDocs(user.uid, docs);
         setSyncError('');
       },
       (err) => {
@@ -1314,6 +1477,7 @@ function VinaOfficeApp() {
     setLocalImportBusy(true);
     setLocalImportNotice(null);
     try {
+      const { importLocalFileToDocument } = await import('./utils/officeIO');
       const imported = await importLocalFileToDocument(file);
       if (imported.type === 'word' && imported.wordPayload) {
         await handleCreateCustomDoc('word', imported.title, imported.wordPayload, 'Mở từ Máy tính');
@@ -2681,7 +2845,7 @@ function VinaOfficeApp() {
   useEffect(() => {
     if (!activeDoc) return;
     const id = window.setInterval(() => {
-      saveBackupSnapshotToVault(activeDoc, 'auto');
+      void loadBackupVault().then((m) => m.saveBackupSnapshotToVault(activeDoc, 'auto'));
     }, 90_000);
     return () => window.clearInterval(id);
   }, [activeDoc]);
@@ -2842,7 +3006,7 @@ function VinaOfficeApp() {
   };
 
   const sharedQuickModals = (
-    <>
+    <Suspense fallback={null}>
       <input
         ref={localFileInputRef}
         type="file"
@@ -2913,7 +3077,9 @@ function VinaOfficeApp() {
           activeDoc={activeDoc}
           onRestoreSnapshot={handleRestoreFromBackupVault}
           onManualBackupNow={() => {
-            if (activeDoc) saveBackupSnapshotToVault(activeDoc, 'manual');
+            if (activeDoc) {
+              void loadBackupVault().then((m) => m.saveBackupSnapshotToVault(activeDoc, 'manual'));
+            }
           }}
           onClose={() => setShowBackupVault(false)}
         />
@@ -3599,7 +3765,7 @@ function VinaOfficeApp() {
           }}
         />
       )}
-    </>
+    </Suspense>
   );
 
   const handleLaunchUnifiedTool = (toolId: UnifiedOfficeToolId) => {
@@ -3762,19 +3928,22 @@ function VinaOfficeApp() {
     );
   }
 
-  const persistentCallOverlay = (
-    <VinaCallOverlay
-      key="vina-call-overlay-root"
-      user={user}
-      officeDocs={allDocs}
-      outgoingRequest={outgoingCall}
-      onClearOutgoing={() => setOutgoingCall(null)}
-      onOpenDoc={(docId) => {
-        setActiveDocId(docId);
-      }}
-      onNotify={(msg) => setShareToast(msg)}
-    />
-  );
+  const persistentCallOverlay =
+    user || outgoingCall ? (
+      <Suspense fallback={null}>
+        <VinaCallOverlay
+          key="vina-call-overlay-root"
+          user={user}
+          officeDocs={allDocs}
+          outgoingRequest={outgoingCall}
+          onClearOutgoing={() => setOutgoingCall(null)}
+          onOpenDoc={(docId) => {
+            setActiveDocId(docId);
+          }}
+          onNotify={(msg) => setShareToast(msg)}
+        />
+      </Suspense>
+    ) : null;
 
   // If a document is open, render the full-screen Office Studio Editor
   if (activeDoc) {
@@ -4211,23 +4380,25 @@ function VinaOfficeApp() {
           )}
 
           {collabTab && (
-            <CollabDrawer
-              tab={collabTab}
-              lang={lang}
-              comments={comments}
-              versions={versions}
-              collaborators={collab.collaborators}
-              chatMessages={collab.chatMessages}
-              wsConnected={collab.connected}
-              onAddComment={handleAddComment}
-              onToggleComment={handleToggleComment}
-              onDeleteComment={handleDeleteComment}
-              onSaveVersion={handleSaveVersion}
-              onRestoreVersion={handleRestoreVersion}
-              onSendChat={collab.sendChatMessage}
-              onChangeTab={setCollabTab}
-              onClose={() => setCollabTab(null)}
-            />
+            <Suspense fallback={null}>
+              <CollabDrawer
+                tab={collabTab}
+                lang={lang}
+                comments={comments}
+                versions={versions}
+                collaborators={collab.collaborators}
+                chatMessages={collab.chatMessages}
+                wsConnected={collab.connected}
+                onAddComment={handleAddComment}
+                onToggleComment={handleToggleComment}
+                onDeleteComment={handleDeleteComment}
+                onSaveVersion={handleSaveVersion}
+                onRestoreVersion={handleRestoreVersion}
+                onSendChat={collab.sendChatMessage}
+                onChangeTab={setCollabTab}
+                onClose={() => setCollabTab(null)}
+              />
+            </Suspense>
           )}
 
           <WorkspaceRightSidePanel
@@ -4244,15 +4415,17 @@ function VinaOfficeApp() {
         </div>
 
         {showShareModal && (
-          <ShareModal
-            doc={activeDoc}
-            lang={lang}
-            onUpdateShare={(patch) => {
-              mutateActiveDoc((d) => ({ ...d, ...patch }), true);
-              recordAudit(activeDoc.title, lang === 'vi' ? 'Cập nhật phân quyền chia sẻ' : 'Updated sharing policy');
-            }}
-            onClose={() => setShowShareModal(false)}
-          />
+          <Suspense fallback={null}>
+            <ShareModal
+              doc={activeDoc}
+              lang={lang}
+              onUpdateShare={(patch) => {
+                mutateActiveDoc((d) => ({ ...d, ...patch }), true);
+                recordAudit(activeDoc.title, lang === 'vi' ? 'Cập nhật phân quyền chia sẻ' : 'Updated sharing policy');
+              }}
+              onClose={() => setShowShareModal(false)}
+            />
+          </Suspense>
         )}
 
         {sharedQuickModals}
@@ -5266,6 +5439,16 @@ function VinaOfficeApp() {
         {/* Viewport Body + Collapsible Right Workspace Side Panel */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
         <main className="flex-1 overflow-y-auto pb-20 lg:pb-6">
+          <Suspense
+            fallback={
+              <div className="min-h-[320px] flex items-center justify-center p-6">
+                <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xs text-xs font-medium text-slate-600 dark:text-slate-300">
+                  <div className="w-4 h-4 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+                  <span>{lang === 'vi' ? 'Đang mở phân hệ...' : 'Loading module...'}</span>
+                </div>
+              </div>
+            }
+          >
           {section === 'admin' && isAdmin && user ? (
             <AdminCmsView
               user={user}
@@ -6247,6 +6430,7 @@ function VinaOfficeApp() {
                 <OfficeUtilitiesDirectory
                   lang={lang}
                   onLaunchTool={handleLaunchUnifiedTool}
+                  onPrefetchTool={prefetchToolChunk}
                   disabledToolIds={cmsConfig.disabledTools || []}
                   pinnedToolIds={pinnedToolIds}
                   onTogglePinTool={handleTogglePinUtility}
@@ -6326,11 +6510,13 @@ function VinaOfficeApp() {
 
               {/* Showcase Stage: Deadlines & Action Checklist Hub (Only shown when 'deadlines' card is clicked) */}
               {section === 'hub' && hubShowcaseTab === 'deadlines' && (
-                <DeadlinesHubPanel
-                  docs={allDocs}
-                  lang={lang}
-                  onOpenDoc={(id) => setActiveDocId(id)}
-                />
+                <Suspense fallback={null}>
+                  <DeadlinesHubPanel
+                    docs={allDocs}
+                    lang={lang}
+                    onOpenDoc={(id) => setActiveDocId(id)}
+                  />
+                </Suspense>
               )}
 
               {/* Cloud Sync Starter Import Prompt (Shown on Docs view when signed in with empty cloud) */}
@@ -6610,6 +6796,7 @@ function VinaOfficeApp() {
               )}
             </div>
           )}
+          </Suspense>
         </main>
         <WorkspaceRightSidePanel
           lang={lang}
@@ -6822,6 +7009,7 @@ function VinaOfficeApp() {
         ]}
       />
 
+      <Suspense fallback={null}>
       {hubAutomationModal === 'meeting' && (
         <MeetingMinutesModal
           lang={lang}
@@ -6984,27 +7172,32 @@ function VinaOfficeApp() {
           }
         />
       )}
+      </Suspense>
 
       {sharedQuickModals}
 
-      <QuickStartTourModal
-        open={showQuickTour}
-        onFinish={() => {
-          markQuickTourDone();
-          setShowQuickTour(false);
-        }}
-      />
+      {showQuickTour && (
+        <QuickStartTourModal
+          open={showQuickTour}
+          onFinish={() => {
+            markQuickTourDone();
+            setShowQuickTour(false);
+          }}
+        />
+      )}
 
-      <LicenseRenewalModal
-        open={showRenewalModal || (licenseState.isExpired && !isAdmin)}
-        forceLock={licenseState.isExpired && !isAdmin}
-        license={licenseState}
-        user={user}
-        cmsConfig={cmsConfig}
-        officeDocs={allDocs}
-        onSignIn={() => void handleGoogleSignIn()}
-        onClose={() => setShowRenewalModal(false)}
-      />
+      {(showRenewalModal || (licenseState.isExpired && !isAdmin)) && (
+        <LicenseRenewalModal
+          open={showRenewalModal || (licenseState.isExpired && !isAdmin)}
+          forceLock={licenseState.isExpired && !isAdmin}
+          license={licenseState}
+          user={user}
+          cmsConfig={cmsConfig}
+          officeDocs={allDocs}
+          onSignIn={() => void handleGoogleSignIn()}
+          onClose={() => setShowRenewalModal(false)}
+        />
+      )}
 
       {showReleaseNotesModal && (
         <div

@@ -7,6 +7,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -3826,12 +3827,101 @@ Hãy đọc chính xác toàn bộ nội dung trong ảnh và trả về JSON th
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     const indexHtmlPath = path.join(distPath, 'index.html');
-    app.use(express.static(distPath, { index: false }));
+    const cachedIndexHtml = fs.existsSync(indexHtmlPath) ? fs.readFileSync(indexHtmlPath, 'utf-8') : null;
+
+    // Lightweight built-in gzip compression for JS/CSS/HTML/SVG/JSON responses in production
+    app.use((req, res, next) => {
+      const acceptEncoding = String(req.headers['accept-encoding'] || '');
+      if (!acceptEncoding.includes('gzip') || req.method === 'HEAD') return next();
+      const ext = path.extname(req.path).toLowerCase();
+      const compressibleExt =
+        !ext ||
+        ext === '.js' ||
+        ext === '.mjs' ||
+        ext === '.css' ||
+        ext === '.html' ||
+        ext === '.json' ||
+        ext === '.svg' ||
+        ext === '.xml' ||
+        ext === '.txt' ||
+        ext === '.webmanifest';
+      if (!compressibleExt) return next();
+
+      const originalEnd = res.end.bind(res);
+      const originalWrite = res.write.bind(res);
+      const chunks: Buffer[] = [];
+
+      // Skip compressing streaming/binary responses
+      res.write = ((chunk: unknown, encoding?: BufferEncoding, cb?: (error: Error | null | undefined) => void) => {
+        if (chunk) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), encoding || 'utf-8'));
+        }
+        if (typeof cb === 'function') cb(null);
+        return true;
+      }) as typeof res.write;
+
+      res.end = ((chunk?: unknown, encoding?: BufferEncoding, cb?: () => void) => {
+        if (chunk && typeof chunk !== 'function') {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), encoding || 'utf-8'));
+        }
+        const body = Buffer.concat(chunks);
+        const contentType = String(res.getHeader('Content-Type') || '');
+        const alreadyEncoded = Boolean(res.getHeader('Content-Encoding'));
+        const shouldGzip =
+          !alreadyEncoded &&
+          body.length >= 1024 &&
+          (/text|javascript|json|svg|xml|manifest|wasm/i.test(contentType) || !contentType);
+
+        if (!shouldGzip) {
+          res.write = originalWrite;
+          res.end = originalEnd;
+          return originalEnd(body, typeof encoding === 'function' ? encoding : cb);
+        }
+
+        zlib.gzip(body, { level: 6 }, (err, compressed) => {
+          res.write = originalWrite;
+          res.end = originalEnd;
+          if (err) {
+            return originalEnd(body);
+          }
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Length', String(compressed.length));
+          return originalEnd(compressed);
+        });
+        return res;
+      }) as typeof res.end;
+
+      return next();
+    });
+
+    // Immutable long-term cache for Vite content-hashed assets
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        index: false,
+        maxAge: '1y',
+        immutable: true,
+        etag: true,
+      })
+    );
+    app.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '1d',
+        etag: true,
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js') || filePath.endsWith('.webmanifest')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (req, res) => {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.setHeader('Pragma', 'no-cache');
       try {
-        let html = fs.readFileSync(indexHtmlPath, 'utf-8');
+        let html = cachedIndexHtml ?? fs.readFileSync(indexHtmlPath, 'utf-8');
         const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
         const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
         if (host && !host.includes('localhost') && !host.includes('127.0.0.1') && !host.includes('vinaoffice.asia')) {

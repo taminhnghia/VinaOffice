@@ -170,4 +170,18 @@ async function testConnection() {
   }
 }
 
-testConnection();
+if (typeof window !== 'undefined') {
+  const scheduleProbe = () => {
+    void testConnection();
+  };
+  const win = window as Window & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+  };
+  if (typeof win.requestIdleCallback === 'function') {
+    win.requestIdleCallback(scheduleProbe, { timeout: 2500 });
+  } else {
+    window.setTimeout(scheduleProbe, 1800);
+  }
+} else {
+  void testConnection();
+}

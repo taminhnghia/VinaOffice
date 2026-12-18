@@ -7,11 +7,29 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.5.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_DATE = '2026-12-17';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '1.5.0',
+    date: '17/12/2026',
+    titleVi: 'Khởi động Siêu tốc, Tải dữ liệu tức thì (SWR) & Nâng cấp Trung tâm Tiện ích',
+    titleEn: 'Turbo Fast Startup, Instant SWR Data Hydration & Upgraded Utilities Hub',
+    highlightsVi: [
+      'Tách gói tải lười (Code-Splitting & Lazy Load) cho 45+ hộp thoại, thư viện đọc/ghi Office & PDF giúp giảm mạnh dung lượng tải ban đầu và khởi động gần như tức thì.',
+      'Tối ưu phông chữ không chặn hiển thị, bật nén Gzip + bộ nhớ đệm bất biến (Immutable Cache) cho tài nguyên tĩnh và rút gọn màn hình khởi động.',
+      'Tải nhanh dữ liệu theo cơ chế SWR (Stale-While-Revalidate): hiện ngay hồ sơ, hạn gói, dung lượng VinaDrive & tài liệu gần đây ở khung hình đầu tiên trong khi đồng bộ ngầm với Cloud.',
+      'Nâng cấp Trung tâm Tiện ích: tìm kiếm tiếng Việt không dấu siêu nhanh (phím /), thanh Dùng gần đây (Recently Used), lọc 0đ/AI và nạp trước thông minh khi di chuột.',
+    ],
+    highlightsEn: [
+      'Deep code-splitting & lazy loading across 45+ modals, secondary views, and Office/PDF parsers for dramatically faster cold & warm startup.',
+      'Non-blocking secondary fonts, Firebase preconnect hints, Gzip compression, immutable asset caching, and instant repeat-session startup.',
+      'Stale-While-Revalidate (SWR) local hydration displays profile, plan quota, CMS banners & recent docs instantly while Firestore syncs silently.',
+      'Upgraded Utilities Hub with diacritic-insensitive instant search (/ shortcut), Recently Used bar, 0đ/AI filter chips & hover prefetching.',
+    ],
+  },
   {
     version: '1.4.0',
     date: '17/12/2026',
