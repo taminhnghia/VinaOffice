@@ -1142,6 +1142,8 @@ export const OfficeUtilitiesDirectory: React.FC<{
   lang: AppLanguage;
   disabledToolIds?: string[];
   pinnedToolIds?: string[];
+  externalCategory?: UtilityCategoryKey;
+  onCategoryChange?: (cat: UtilityCategoryKey) => void;
   onTogglePinTool?: (toolId: UnifiedOfficeToolId) => void;
   onShareTool?: (toolId: UnifiedOfficeToolId, title: string) => void;
   onPrefetchTool?: (toolId: UnifiedOfficeToolId) => void;
@@ -1150,13 +1152,23 @@ export const OfficeUtilitiesDirectory: React.FC<{
   lang,
   disabledToolIds = [],
   pinnedToolIds = [],
+  externalCategory,
+  onCategoryChange,
   onTogglePinTool,
   onShareTool,
   onPrefetchTool,
   onLaunchTool,
 }) => {
   const isVi = lang === 'vi';
-  const [activeCat, setActiveCat] = useState<UtilityCategoryKey>('featured');
+  const [internalCat, setInternalCat] = useState<UtilityCategoryKey>(externalCategory || 'featured');
+  const activeCat = externalCategory ?? internalCat;
+  const setActiveCat = (cat: UtilityCategoryKey) => {
+    setInternalCat(cat);
+    onCategoryChange?.(cat);
+  };
+  useEffect(() => {
+    if (externalCategory) setInternalCat(externalCategory);
+  }, [externalCategory]);
   const [pricingFilter, setPricingFilter] = useState<'all' | 'free' | 'ai'>('all');
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
