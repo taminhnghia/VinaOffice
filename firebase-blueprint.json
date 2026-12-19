@@ -356,7 +356,7 @@
         "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "authorPhoto": { "type": "string", "maxLength": 500 },
         "category": { "type": "string", "enum": ["general", "template_share", "qa_office", "student_corner", "announcement"] },
-        "content": { "type": "string", "minLength": 1, "maxLength": 5000 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 450000 },
         "mediaType": { "type": "string", "enum": ["none", "image", "video_link", "audio_link", "doc_link"] },
         "mediaUrl": { "type": "string", "maxLength": 800 },
         "mediaDataUrl": { "type": "string", "maxLength": 450000 },
