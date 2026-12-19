@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage, OfficeDocument, WordPayload } from '../types';
 import {
+  buildOptionsFromWordPayload,
   buildWordToPdfScopedCss,
   DEFAULT_WORD_TO_PDF_OPTIONS,
   exportPaginatedPagesToPdf,
@@ -45,6 +46,8 @@ import {
   type WordToPdfPresetId,
   type WordToPdfQuality,
 } from '../utils/wordToPdfEngine';
+import { resolveWordMarginsCm } from '../utils/officeIO';
+import { resolveFontCss } from '../data/fonts';
 
 interface WordToPdfStudioModalProps {
   lang: AppLanguage;
@@ -92,13 +95,7 @@ export const WordToPdfStudioModal: React.FC<WordToPdfStudioModalProps> = ({
   const [opts, setOpts] = useState<WordToPdfOptions>(() => {
     if (initialDoc && initialDoc.type === 'word') {
       const p = initialDoc.payload as WordPayload;
-      return {
-        ...DEFAULT_WORD_TO_PDF_OPTIONS,
-        paperSize: p.pageSize || 'A4',
-        orientation: p.orientation || 'portrait',
-        headerText: p.headerText || '',
-        footerText: p.footerText || '',
-      };
+      return buildOptionsFromWordPayload(p, resolveWordMarginsCm(p), resolveFontCss(p.fontFamily));
     }
     return { ...DEFAULT_WORD_TO_PDF_OPTIONS };
   });
@@ -145,7 +142,11 @@ export const WordToPdfStudioModal: React.FC<WordToPdfStudioModalProps> = ({
   }, [paginated.pages.length, activePreviewPage]);
 
   const updateOpt = <K extends keyof WordToPdfOptions>(key: K, val: WordToPdfOptions[K]) => {
-    setOpts((prev) => ({ ...prev, [key]: val }));
+    setOpts((prev) => ({
+      ...prev,
+      [key]: val,
+      ...(key === 'fontId' ? { customFontCss: undefined } : {}),
+    }));
   };
 
   const updateMargin = (side: keyof WordToPdfOptions['marginsCm'], raw: string) => {
@@ -164,6 +165,7 @@ export const WordToPdfStudioModal: React.FC<WordToPdfStudioModalProps> = ({
       ...prev,
       preset: presetId,
       ...found.patch,
+      customFontCss: undefined,
       marginsCm: found.patch.marginsCm ? { ...found.patch.marginsCm } : prev.marginsCm,
     }));
     flash(
@@ -219,13 +221,7 @@ export const WordToPdfStudioModal: React.FC<WordToPdfStudioModalProps> = ({
     setSourceHtml(p?.html || '<p></p>');
     setDocTitle(doc.title || 'Tai_lieu');
     setSourceName(`${doc.title} (VinaDoc)`);
-    setOpts((prev) => ({
-      ...prev,
-      paperSize: p?.pageSize || prev.paperSize,
-      orientation: p?.orientation || prev.orientation,
-      headerText: p?.headerText || prev.headerText,
-      footerText: p?.footerText || prev.footerText,
-    }));
+    setOpts(buildOptionsFromWordPayload(p, resolveWordMarginsCm(p), resolveFontCss(p.fontFamily)));
     setStageMode('preview');
     setActivePreviewPage(0);
     flash(isVi ? `Đã mở "${doc.title}" từ không gian làm việc!` : `Loaded "${doc.title}"!`);

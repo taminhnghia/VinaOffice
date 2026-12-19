@@ -4765,24 +4765,19 @@ export const WordEditor: React.FC<WordEditorProps> = ({
   };
 
   const handleExportPdf = async () => {
-    if (!pagePaperRef.current) return;
     setSelectedObjId(null);
     setBusyExport(true);
     try {
       await new Promise((r) => setTimeout(r, 80));
       const cssFont = resolveFontCss(payload.fontFamily);
-      const hasBreaks =
-        /word-page-break|word-section-break/i.test(payload.html || '') || objects.length === 0;
-      if (hasBreaks && objects.length === 0) {
-        await exportWordPaginatedPdf(title || 'VinaOffice_Word', payload, cssFont);
-      } else {
-        await exportElementToPdf(
-          pagePaperRef.current,
-          title || 'VinaOffice_Word',
-          payload.orientation || 'portrait',
-          payload.pageSize || 'A4'
-        );
-      }
+      const currentHtml = getCleanEditorHtml();
+      const stridePx = pageHeightPx + SHEET_GAP_PX;
+      await exportWordPaginatedPdf(
+        title || 'VinaOffice_Word',
+        { ...payload, html: currentHtml },
+        cssFont,
+        stridePx
+      );
       notify(lang === 'vi' ? 'Đã xuất tệp PDF chuẩn phân trang thành công!' : 'Exported paginated PDF successfully!');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Lỗi xuất PDF');
@@ -6249,8 +6244,13 @@ export const WordEditor: React.FC<WordEditorProps> = ({
                     setShowExportMenu(false);
                     setBusyExport(true);
                     try {
-                      const currentHtml = editorRef.current?.innerHTML ?? payload.html;
-                      await exportWordHybridPdf(title || 'VinaOffice_Word', { ...payload, html: currentHtml }, resolveFontCss(payload.fontFamily));
+                      const currentHtml = getCleanEditorHtml();
+                      await exportWordHybridPdf(
+                        title || 'VinaOffice_Word',
+                        { ...payload, html: currentHtml },
+                        resolveFontCss(payload.fontFamily),
+                        pageHeightPx + SHEET_GAP_PX
+                      );
                       notify(lang === 'vi' ? 'Đã xuất Hybrid PDF thông minh (mở lại vào VinaOffice vẫn sửa được 100%)!' : 'Exported Hybrid Editable PDF!');
                     } finally {
                       setBusyExport(false);

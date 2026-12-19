@@ -2,6 +2,7 @@ import mammoth from 'mammoth';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import { downloadBlob, sanitizeFilename } from './officeIO';
+import type { WordFloatingObject, WordPayload } from '../types';
 
 export type WordToPdfPaperSize = 'A4' | 'Letter' | 'A5';
 export type WordToPdfOrientation = 'portrait' | 'landscape';
@@ -48,6 +49,116 @@ export interface WordToPdfOptions {
   borderStyle: WordToPdfBorderStyle;
   accentColor: string;
   quality: WordToPdfQuality;
+  customFontCss?: string;
+}
+
+export interface ExportPaginatedPdfConfig {
+  autoDownload?: boolean;
+  pageBackground?: string;
+  floatingObjects?: WordFloatingObject[];
+  editorSheetStridePx?: number;
+}
+
+const VINADOC_PAGE_BG: Record<string, string> = {
+  white: '#ffffff',
+  ivory: '#fcfaf2',
+  sky: '#f0f7ff',
+  sepia: '#f7f0df',
+  eye_green: '#e3edcd',
+  dark: '#ffffff',
+};
+
+export function resolveVinaDocPageBg(pageColor?: WordPayload['pageColor']): string {
+  return (pageColor && VINADOC_PAGE_BG[pageColor]) || '#ffffff';
+}
+
+/**
+ * Faithfully converts a VinaDoc WordPayload into WordToPdfOptions so direct PDF exports
+ * and Word → PDF Studio preserve the author's exact page size, margins, font, spacing,
+ * headers, footers, page numbering, borders, and watermark with clean block-level pagination.
+ */
+export function buildOptionsFromWordPayload(
+  payload: WordPayload,
+  marginsCm: WordToPdfMarginsCm,
+  customFontCss?: string
+): WordToPdfOptions {
+  const f = (payload.fontFamily || '').toLowerCase();
+  const fontId: WordToPdfFontId =
+    f.includes('times') || f.includes('serif')
+      ? 'times'
+      : f.includes('georgia')
+      ? 'georgia'
+      : f.includes('roboto')
+      ? 'roboto'
+      : f.includes('arial')
+      ? 'arial'
+      : 'inter';
+
+  const showNums = payload.showPageNumbers ?? true;
+  const rawPos = payload.pageNumberPosition || 'footer_right';
+  const pageNumberPosition: WordToPdfPageNumPos = !showNums
+    ? 'none'
+    : rawPos === 'header_center'
+    ? 'header_right'
+    : rawPos;
+  const rawFmt = payload.pageNumberFormat || 'page_of_total';
+  const pageNumberFormat: WordToPdfPageNumFormat =
+    rawFmt === 'arabic' || rawFmt === 'roman_lower' || rawFmt === 'roman_upper'
+      ? rawFmt
+      : 'page_of_total';
+
+  const hasHeaderChrome =
+    Boolean((payload.headerText || '').trim()) || pageNumberPosition.startsWith('header_');
+  const hasFooterChrome =
+    Boolean((payload.footerText || '').trim()) || pageNumberPosition.startsWith('footer_');
+
+  // Ensure header/footer bands never collide with body text when margins are narrow
+  const safeMargins: WordToPdfMarginsCm = {
+    top: hasHeaderChrome ? Math.max(1.7, marginsCm.top) : marginsCm.top,
+    bottom: hasFooterChrome ? Math.max(2.0, marginsCm.bottom) : marginsCm.bottom,
+    left: marginsCm.left,
+    right: marginsCm.right,
+  };
+
+  const borderStyle: WordToPdfBorderStyle =
+    payload.pageBorder === 'double'
+      ? 'double'
+      : payload.pageBorder === 'thin' || payload.pageBorder === 'dashed' || payload.pageBorder === 'ornate'
+      ? 'thin'
+      : 'none';
+
+  return {
+    preset: payload.margins === 'vn_official' ? 'nd30' : 'standard',
+    paperSize: payload.pageSize || 'A4',
+    orientation: payload.orientation || 'portrait',
+    marginsCm: safeMargins,
+    fontId,
+    // Exact match to VinaDoc editor canvas (15px === 11.25pt)
+    fontSizePt: 11.25,
+    lineSpacing: payload.lineSpacing || 1.65,
+    paragraphSpacePt: payload.paragraphSpaceAfterPt ?? 6,
+    firstLineIndentCm: payload.firstLineIndentCm || 0,
+    justifyBody: false,
+    collapseBlankLines: false,
+    keepHeadingsWithNext: true,
+    preventSplitBlocks: true,
+    repeatTableHeader: true,
+    polishTables: false,
+    fitImagesToPage: true,
+    normalizeFonts: false,
+    trimEdgeWhitespace: false,
+    headerText: payload.headerText || '',
+    footerText: payload.footerText || '',
+    pageNumberFormat,
+    pageNumberPosition,
+    pageNumberStartAt: Math.max(1, payload.pageNumberStartAt || 1),
+    differentFirstPage: Boolean(payload.differentFirstPage),
+    watermarkText: payload.watermarkText || '',
+    borderStyle,
+    accentColor: '#1e3a8a',
+    quality: 'high',
+    customFontCss,
+  };
 }
 
 export interface WordToPdfPresetDef {
@@ -543,6 +654,32 @@ function optimizeNodeHtml(rawHtml: string, opts: WordToPdfOptions): {
   const doc = parser.parseFromString(rawHtml || '<p></p>', 'text/html');
   sanitizeDomTree(doc.body);
 
+  // Strip live VinaDoc editor pagination artifacts so PDF export always repaginates cleanly
+  doc.body.querySelectorAll('.word-page-break, .word-section-break').forEach((node) => {
+    const pb = node as HTMLElement;
+    pb.style.removeProperty('margin-top');
+    pb.style.removeProperty('margin-bottom');
+  });
+  doc.body.querySelectorAll('[data-auto-page-push="1"]').forEach((node) => {
+    const pushed = node as HTMLElement;
+    const origMt = pushed.getAttribute('data-orig-mt');
+    if (origMt) pushed.style.marginTop = origMt;
+    else pushed.style.removeProperty('margin-top');
+    pushed.removeAttribute('data-auto-page-push');
+    pushed.removeAttribute('data-orig-mt');
+  });
+  doc.body.querySelectorAll('[data-auto-cell-push="1"]').forEach((node) => {
+    const cell = node as HTMLElement;
+    const origPt = cell.getAttribute('data-orig-pt');
+    if (origPt) cell.style.paddingTop = origPt;
+    else cell.style.removeProperty('padding-top');
+    cell.removeAttribute('data-auto-cell-push');
+    cell.removeAttribute('data-orig-pt');
+  });
+  doc.body.querySelectorAll('[data-auto-line-push="1"]').forEach((node) => {
+    node.remove();
+  });
+
   let removedBlankCount = 0;
 
   // Unwrap single outer wrapper divs cleanly if they contain block elements
@@ -666,10 +803,10 @@ function optimizeNodeHtml(rawHtml: string, opts: WordToPdfOptions): {
       imgs.forEach((img) => {
         img.style.maxWidth = '100%';
         img.style.height = 'auto';
-        img.style.display = 'block';
-        img.style.margin = '6px auto';
-        img.style.borderRadius = '2px';
-        img.removeAttribute('width');
+        if (!img.style.display) {
+          img.style.display = 'block';
+        }
+        img.style.margin = img.style.margin || '6px auto';
         img.removeAttribute('height');
       });
     }
@@ -721,7 +858,7 @@ function optimizeNodeHtml(rawHtml: string, opts: WordToPdfOptions): {
  * Generates crisp CSS scoped to `.vpdf-page-content` matching user optimization options.
  */
 export function buildWordToPdfScopedCss(opts: WordToPdfOptions): string {
-  const fontCss = WORD_TO_PDF_FONTS[opts.fontId].css;
+  const fontCss = opts.customFontCss || WORD_TO_PDF_FONTS[opts.fontId].css;
   const accent = /^#[0-9a-fA-F]{6}$/.test(opts.accentColor) ? opts.accentColor : '#2563eb';
   const isSerif = opts.fontId === 'times' || opts.fontId === 'georgia';
   const headerBg = opts.preset === 'executive' ? `${accent}14` : '#f1f5f9';
@@ -1302,12 +1439,15 @@ export async function exportPaginatedPagesToPdf(
   title: string,
   paginated: PaginatedDocumentResult,
   opts: WordToPdfOptions,
-  onProgress?: (current: number, total: number) => void
+  onProgress?: (current: number, total: number) => void,
+  config?: ExportPaginatedPdfConfig
 ): Promise<Blob> {
   const { widthMm, heightMm } = getPaperDimensionsMm(opts.paperSize, opts.orientation);
   const scale = opts.quality === 'ultra' ? 2.5 : opts.quality === 'high' ? 2 : 1.5;
   const imgFormat: 'JPEG' | 'PNG' = opts.quality === 'ultra' ? 'PNG' : 'JPEG';
   const jpegQuality = opts.quality === 'high' ? 0.94 : 0.86;
+  const pageBg = config?.pageBackground || '#ffffff';
+  const shouldDownload = config?.autoDownload ?? true;
 
   const pdf = new jsPDF({
     orientation: opts.orientation,
@@ -1351,10 +1491,10 @@ export async function exportPaginatedPagesToPdf(
       sheet.style.position = 'relative';
       sheet.style.width = `${paginated.stats.pageWidthPx}px`;
       sheet.style.height = `${paginated.stats.pageHeightPx}px`;
-      sheet.style.background = '#ffffff';
+      sheet.style.background = pageBg;
       sheet.style.boxSizing = 'border-box';
       sheet.style.overflow = 'hidden';
-      sheet.style.fontFamily = WORD_TO_PDF_FONTS[opts.fontId].css;
+      sheet.style.fontFamily = opts.customFontCss || WORD_TO_PDF_FONTS[opts.fontId].css;
 
       if (opts.borderStyle !== 'none') {
         const borderEl = document.createElement('div');
@@ -1464,6 +1604,50 @@ export async function exportPaginatedPagesToPdf(
         sheet.appendChild(ftr);
       }
 
+      // Render floating VinaDoc objects (signatures, stamps, images, textboxes) on their matching sheet
+      if (config?.floatingObjects && config.floatingObjects.length > 0) {
+        const stride = config.editorSheetStridePx || paginated.stats.pageHeightPx + 36;
+        config.floatingObjects.forEach((obj) => {
+          const objPageIdx = Math.max(0, Math.floor(Math.max(0, obj.y) / stride));
+          const targetIdx = Math.min(totalPages - 1, objPageIdx);
+          if (targetIdx !== i) return;
+          const localY = Math.max(0, obj.y - objPageIdx * stride);
+          const el = document.createElement('div');
+          el.style.position = 'absolute';
+          el.style.left = `${obj.x}px`;
+          el.style.top = `${Math.min(paginated.stats.pageHeightPx - 16, localY)}px`;
+          el.style.width = `${obj.w}px`;
+          el.style.height = `${obj.h}px`;
+          el.style.zIndex = '25';
+          el.style.opacity = String(obj.opacity ?? 1);
+          if (obj.rotate) el.style.transform = `rotate(${obj.rotate}deg)`;
+          if (obj.imageUrl) {
+            const im = document.createElement('img');
+            im.src = obj.imageUrl;
+            im.style.width = '100%';
+            im.style.height = '100%';
+            im.style.objectFit = 'contain';
+            el.appendChild(im);
+          } else {
+            el.style.display = 'flex';
+            el.style.alignItems = 'center';
+            el.style.justifyContent =
+              obj.align === 'right' ? 'flex-end' : obj.align === 'center' ? 'center' : 'flex-start';
+            el.style.background = obj.bg || 'transparent';
+            el.style.color = obj.textColor || '#0f172a';
+            el.style.fontSize = `${obj.fontSize || 13}px`;
+            if (obj.borderWidth && obj.borderStyle !== 'none') {
+              el.style.border = `${obj.borderWidth}px ${obj.borderStyle || 'solid'} ${obj.borderColor || '#334155'}`;
+            }
+            el.style.padding = '4px 6px';
+            el.style.whiteSpace = 'pre-wrap';
+            el.style.overflow = 'hidden';
+            el.textContent = obj.text || '';
+          }
+          sheet.appendChild(el);
+        });
+      }
+
       host.appendChild(sheet);
 
       // Ensure images finish decoding before capture
@@ -1487,7 +1671,7 @@ export async function exportPaginatedPagesToPdf(
         scale,
         useCORS: true,
         allowTaint: true,
-        backgroundColor: '#ffffff',
+        backgroundColor: pageBg,
         logging: false,
       });
       host.removeChild(sheet);
@@ -1502,7 +1686,9 @@ export async function exportPaginatedPagesToPdf(
   }
 
   const blob = pdf.output('blob');
-  downloadBlob(blob, `${sanitizeFilename(title, 'VinaOffice_Word_PDF')}.pdf`);
+  if (shouldDownload) {
+    downloadBlob(blob, `${sanitizeFilename(title, 'VinaOffice_Word_PDF')}.pdf`);
+  }
   return blob;
 }
 
