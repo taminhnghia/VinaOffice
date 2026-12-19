@@ -425,6 +425,9 @@ export interface ExcelSheet {
   printFooter?: string;
   printMargins?: 'normal' | 'narrow' | 'wide';
   repeatRow1OnPrint?: boolean;
+  hidden?: boolean;
+  pageBreakRow?: number;
+  pageBreakCol?: number;
 }
 
 export interface ExcelDashboardWidget {
