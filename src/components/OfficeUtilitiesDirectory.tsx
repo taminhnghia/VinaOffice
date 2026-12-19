@@ -21,6 +21,7 @@ import {
   FileDiff,
   FilePenLine,
   FileStack,
+  FileText,
   Filter,
   FolderArchive,
   GraduationCap,
@@ -114,6 +115,7 @@ export type UnifiedOfficeToolId =
   | 'money_loan_pro'
   | 'reminder_notes'
   | 'wps_pdf_studio'
+  | 'word_to_pdf'
   | 'backup_vault'
   | 'fillable_form'
   | 'master_doc'
@@ -534,6 +536,19 @@ export const ALL_UTILITIES: UtilityCardDef[] = [
     descVi: 'Tô sáng highlight, ghi chú, ký tay, đóng mộc đỏ trực tiếp trên PDF, nén nhẹ & chuyển sang Doc/Sheet.',
     descEn: 'Highlight, add notes, sign & stamp PDFs directly, compress size & convert to VinaDoc/VinaSheet.',
     keywords: 'pdf studio sua pdf ky so dong dau nen pdf chuyen doi pdf sang word excel highlight',
+  },
+  {
+    id: 'word_to_pdf',
+    category: 'pdf_data',
+    featured: true,
+    pricing: '0đ',
+    icon: FileText,
+    iconStyle: 'bg-orange-50 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400',
+    titleVi: 'Word → PDF (Phân trang & Canh chuẩn đẹp)',
+    titleEn: 'Word → PDF (Smart Pagination & Layout)',
+    descVi: 'Chuyển .docx/.doc/.md sang PDF không cắt dòng, tự lặp tiêu đề bảng, canh lề NĐ 30, cân trang & xem trước.',
+    descEn: 'Convert .docx/.doc/.md to crisp paginated PDF with auto layout optimization, table headers & preview.',
+    keywords: 'word sang pdf docx to pdf chuyen word sang pdf phan trang canh le chuan nd30 dep xuat pdf in an',
   },
   {
     id: 'backup_vault',

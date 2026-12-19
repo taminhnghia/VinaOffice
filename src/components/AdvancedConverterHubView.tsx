@@ -76,6 +76,7 @@ interface AdvancedConverterHubViewProps {
   lang: AppLanguage;
   initialTab?: ConverterHubTab;
   onCreateExcelFromGpa?: (title: string, payload: ExcelPayload) => void;
+  onOpenWordToPdf?: () => void;
   onClose?: () => void;
   onShareLink?: (tabId: ConverterHubTab) => void;
 }
@@ -170,6 +171,7 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
   lang,
   initialTab,
   onCreateExcelFromGpa,
+  onOpenWordToPdf,
   onClose,
   onShareLink,
 }) => {
@@ -765,6 +767,16 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
             </div>
 
             <div className="flex flex-wrap gap-2">
+              {onOpenWordToPdf && (
+                <button
+                  type="button"
+                  onClick={onOpenWordToPdf}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Word → PDF (Phân trang &amp; Canh đẹp)</span>
+                </button>
+              )}
               {(['md', 'html', 'txt'] as const).map((fmt) => (
                 <label
                   key={fmt}

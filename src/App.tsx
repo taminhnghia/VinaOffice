@@ -267,6 +267,7 @@ const loadDataCleanerFct = () => import('./components/DataCleanerAndFctCalcModal
 const loadWeeklyReport = () => import('./components/WeeklyToMonthlyReportModal');
 const loadMsOfficeProSuite = () => import('./components/MsOfficeProSuiteModals');
 const loadWpsPdfStudio = () => import('./components/WpsPdfStudioModal');
+const loadWordToPdfStudio = () => import('./components/WordToPdfStudioModal');
 const loadBackupVault = () => import('./components/WpsBackupAndLongImageModal');
 const loadFillableForm = () => import('./components/OnlyOfficeFillableFormModal');
 const loadMasterDoc = () => import('./components/MasterDocAndNavigatorModal');
@@ -333,6 +334,7 @@ const GanttTimelineProModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ d
 const MoneyWordsAndLoanProModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ default: m.MoneyWordsAndLoanProModal })));
 const VnEncodingConverterModal = lazy(() => loadMsOfficeProSuite().then((m) => ({ default: m.VnEncodingConverterModal })));
 const WpsPdfStudioModal = lazy(() => loadWpsPdfStudio().then((m) => ({ default: m.WpsPdfStudioModal })));
+const WordToPdfStudioModal = lazy(() => loadWordToPdfStudio().then((m) => ({ default: m.WordToPdfStudioModal })));
 const WpsAutoBackupVaultModal = lazy(() => loadBackupVault().then((m) => ({ default: m.WpsAutoBackupVaultModal })));
 const OnlyOfficeFillableFormModal = lazy(() => loadFillableForm().then((m) => ({ default: m.OnlyOfficeFillableFormModal })));
 const MasterDocumentBuilderModal = lazy(() => loadMasterDoc().then((m) => ({ default: m.MasterDocumentBuilderModal })));
@@ -410,6 +412,7 @@ function prefetchToolChunk(toolId: UnifiedOfficeToolId) {
     debt_reminder: loadMsOfficeProSuite,
     money_loan_pro: loadMsOfficeProSuite,
     wps_pdf_studio: loadWpsPdfStudio,
+    word_to_pdf: loadWordToPdfStudio,
     backup_vault: loadBackupVault,
     fillable_form: loadFillableForm,
     master_doc: loadMasterDoc,
@@ -913,6 +916,7 @@ function VinaOfficeApp() {
   >(null);
   const [showReminderNotesModal, setShowReminderNotesModal] = useState(false);
   const [showWpsPdfStudio, setShowWpsPdfStudio] = useState(false);
+  const [showWordToPdfModal, setShowWordToPdfModal] = useState(false);
   const [showBackupVault, setShowBackupVault] = useState(false);
   const [showFillableFormModal, setShowFillableFormModal] = useState(false);
   const [showMasterDocModal, setShowMasterDocModal] = useState(false);
@@ -3161,6 +3165,18 @@ function VinaOfficeApp() {
         />
       )}
 
+      {showWordToPdfModal && (
+        <WordToPdfStudioModal
+          lang={lang}
+          allDocs={allDocs}
+          initialDoc={activeDoc?.type === 'word' ? activeDoc : null}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'Word → PDF')
+          }
+          onClose={() => setShowWordToPdfModal(false)}
+        />
+      )}
+
       {showBackupVault && (
         <WpsAutoBackupVaultModal
           lang={lang}
@@ -4053,6 +4069,10 @@ function VinaOfficeApp() {
     }
     if (toolId === 'wps_pdf_studio') {
       setShowWpsPdfStudio(true);
+      return;
+    }
+    if (toolId === 'word_to_pdf') {
+      setShowWordToPdfModal(true);
       return;
     }
     if (toolId === 'backup_vault') {
@@ -6353,6 +6373,7 @@ function VinaOfficeApp() {
               lang={lang}
               initialTab={converterTab}
               onCreateExcelFromGpa={handleCreateExcelFromGpa}
+              onOpenWordToPdf={() => setShowWordToPdfModal(true)}
               onClose={() => setSection('hub')}
               onShareLink={(tabId) =>
                 void handleShareDeepLink({ section: 'converters', tab: tabId }, `Chuyển đổi (${tabId})`)
