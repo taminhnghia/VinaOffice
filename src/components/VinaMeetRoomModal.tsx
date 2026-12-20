@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   BarChart3,
+  BellRing,
   CalendarPlus,
   Check,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   Clock,
   Copy,
   Crown,
+  Download,
   ExternalLink,
   FileSpreadsheet,
   FileText,
@@ -20,6 +22,7 @@ import {
   LayoutGrid,
   Link2,
   Lock,
+  Mail,
   Maximize2,
   MessageCircle,
   MessageSquare,
@@ -69,6 +72,7 @@ import type {
 import { MeetCloudRelay } from '../services/meetCloudRelay';
 import { VinaMeetWhiteboard } from './VinaMeetWhiteboard';
 import { VinaMeetToolsPanel } from './VinaMeetToolsPanel';
+import { appendExternalReminder } from './ScheduleReminderNotesModal';
 
 interface VinaMeetRoomModalProps {
   lang: AppLanguage;
@@ -83,6 +87,9 @@ interface VinaMeetRoomModalProps {
   onOpenVinaTask?: () => void;
   onShareToVinaChat?: (roomCode: string, roomTitle: string, note?: string) => Promise<void> | void;
   onShareToVinaBook?: (roomCode: string, roomTitle: string, summaryText: string) => Promise<void> | void;
+  onOpenVinaChat?: () => void;
+  onOpenVinaBook?: () => void;
+  onRequestSignIn?: () => void;
   onNotify?: (msg: string) => void;
   onClose: () => void;
 }
@@ -371,6 +378,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   onOpenVinaTask,
   onShareToVinaChat,
   onShareToVinaBook,
+  onOpenVinaChat,
+  onOpenVinaBook,
+  onRequestSignIn,
   onNotify,
   onClose,
 }) => {
@@ -390,6 +400,11 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const [sharingBusy, setSharingBusy] = useState<'chat' | 'book' | null>(null);
   const [joining, setJoining] = useState(false);
   const [transportMode, setTransportMode] = useState<'ws' | 'cloud' | 'local'>('ws');
+  const [shareFeedback, setShareFeedback] = useState<{
+    kind: 'success' | 'error' | 'warn';
+    text: string;
+    action?: 'open_chat' | 'open_book' | 'sign_in';
+  } | null>(null);
 
   // Scheduling state
   const [schedules, setSchedules] = useState<MeetScheduledItem[]>(() => loadSchedules());
@@ -399,6 +414,12 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     d.setMinutes(0, 0, 0);
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   });
+  const [schedAttendees, setSchedAttendees] = useState('');
+  const [schedRemindMin, setSchedRemindMin] = useState<number>(10);
+  const [schedAddReminder, setSchedAddReminder] = useState<boolean>(true);
+  const [schedAutoChat, setSchedAutoChat] = useState<boolean>(true);
+  const [schedAutoBook, setSchedAutoBook] = useState<boolean>(false);
+  const [schedBusy, setSchedBusy] = useState<boolean>(false);
 
   // Media state
   const [micMuted, setMicMuted] = useState(false);
@@ -1900,19 +1921,153 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     window.setTimeout(() => setCopiedKey(''), 1800);
   };
 
-  const handleAddSchedule = (e: React.FormEvent) => {
+  const downloadMeetingIcs = (s: MeetScheduledItem) => {
+    const startMs = new Date(s.startIso).getTime();
+    if (Number.isNaN(startMs)) return;
+    const endMs = startMs + 60 * 60_000;
+    const toIcsDate = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const link = buildInviteLink(s.roomId);
+    const attendeesLines = (s.attendees || [])
+      .filter((a) => a.includes('@'))
+      .map((em) => `ATTENDEE;RSVP=TRUE:mailto:${em}`)
+      .join('\r\n');
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//VinaOffice//VinaMeet//VI',
+      'BEGIN:VEVENT',
+      `UID:${s.id}@vinaoffice.asia`,
+      `DTSTAMP:${toIcsDate(Date.now())}`,
+      `DTSTART:${toIcsDate(startMs)}`,
+      `DTEND:${toIcsDate(endMs)}`,
+      `SUMMARY:${s.title.replace(/\r?\n/g, ' ')}`,
+      `DESCRIPTION:Tham gia phòng họp VinaMeet (${s.roomId}): ${link}`,
+      `URL:${link}`,
+      attendeesLines,
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ]
+      .filter(Boolean)
+      .join('\r\n');
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `VinaMeet-${s.roomId}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAddSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = schedTitle.trim() || (isVi ? 'Họp nhóm nhanh' : 'Quick team sync');
+    const code = generateRoomCode();
+    const attendees = schedAttendees
+      .split(/[,;\n]+/)
+      .map((x) => x.trim())
+      .filter((x) => x.length > 0)
+      .slice(0, 30);
+    const timeLabel = schedTime.replace('T', ' ');
+    const inviteLink = buildInviteLink(code);
+
+    setSchedBusy(true);
+    let sentChat = false;
+    let sentBook = false;
+    const deployedNotes: string[] = [];
+
+    // 1. Auto-add to VinaOffice Reminder System (fires live alert + gentle chime)
+    if (schedAddReminder) {
+      const startDateObj = new Date(schedTime);
+      const alertMs = Number.isNaN(startDateObj.getTime())
+        ? Date.now()
+        : startDateObj.getTime() - schedRemindMin * 60_000;
+      const alertDt = new Date(alertMs > Date.now() ? alertMs : Math.max(Date.now() + 10_000, startDateObj.getTime()));
+      const rDate = `${alertDt.getFullYear()}-${String(alertDt.getMonth() + 1).padStart(2, '0')}-${String(
+        alertDt.getDate()
+      ).padStart(2, '0')}`;
+      const rTime = `${String(alertDt.getHours()).padStart(2, '0')}:${String(alertDt.getMinutes()).padStart(2, '0')}`;
+      const attendeesText = attendees.length > 0 ? `\nThành viên: ${attendees.join(', ')}` : '';
+      appendExternalReminder({
+        title: `Họp VinaMeet: ${title} (${timeLabel})`,
+        date: rDate,
+        time: rTime,
+        note: `Mã phòng: ${code} · Link: ${inviteLink}${attendeesText}`,
+        priority: schedRemindMin <= 5 ? 'urgent' : 'high',
+        repeat: 'none',
+      });
+      if (typeof Notification !== 'undefined' && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+      deployedNotes.push(isVi ? `Nhắc lịch trước ${schedRemindMin}p` : `Reminder -${schedRemindMin}m`);
+    }
+
+    // 2. Auto-deploy invite card to VinaChat
+    if (schedAutoChat && onShareToVinaChat) {
+      if (user) {
+        try {
+          const chatTitle = `${title} · ${timeLabel}`.replace(/[|\]]/g, ' ').slice(0, 80);
+          await onShareToVinaChat(code, chatTitle);
+          sentChat = true;
+          deployedNotes.push('VinaChat');
+        } catch {
+          // Reported below
+        }
+      }
+    }
+
+    // 3. Auto-deploy schedule announcement to VinaBook
+    if (schedAutoBook && onShareToVinaBook) {
+      if (user) {
+        try {
+          const attLine = attendees.length > 0 ? `\nThành viên mời: ${attendees.join(', ')}` : '';
+          await onShareToVinaBook(
+            code,
+            `${title} (${timeLabel})`,
+            `📅 Lịch họp mới: ${title}\n⏰ Thời gian: ${timeLabel}\n🔑 Mã phòng: ${code}${attLine}\n\nNhấn thẻ bên dưới để tham gia đúng giờ!`
+          );
+          sentBook = true;
+          deployedNotes.push('VinaBook');
+        } catch {
+          // Reported below
+        }
+      }
+    }
+
     const item: MeetScheduledItem = {
       id: `sch_${Date.now()}`,
-      roomId: generateRoomCode(),
+      roomId: code,
       title,
       startIso: schedTime,
+      attendees,
+      remindMinutesBefore: schedAddReminder ? schedRemindMin : 0,
+      sentToVinaChat: sentChat,
+      sentToVinaBook: sentBook,
       createdAt: Date.now(),
     };
     setSchedules((prev) => [item, ...prev].slice(0, 20));
     setSchedTitle('');
-    onNotify?.(isVi ? `Đã lên lịch "${title}" (${item.roomId})` : `Scheduled "${title}"`);
+    setSchedAttendees('');
+    setSchedBusy(false);
+
+    const needsLogin = (schedAutoChat || schedAutoBook) && !user;
+    const msg =
+      deployedNotes.length > 0
+        ? isVi
+          ? `Đã tạo lịch "${title}" (${code}) · Tự đồng bộ: ${deployedNotes.join(', ')}${
+              needsLogin ? ' (đăng nhập Google để tự gửi VinaChat/VinaBook)' : ''
+            }.`
+          : `Scheduled "${title}" (${code}) · Synced: ${deployedNotes.join(', ')}.`
+        : isVi
+        ? `Đã tạo lịch họp "${title}" (${code}).`
+        : `Scheduled "${title}" (${code}).`;
+    setShareFeedback({
+      kind: needsLogin ? 'warn' : 'success',
+      text: msg,
+      action: needsLogin ? 'sign_in' : sentChat ? 'open_chat' : sentBook ? 'open_book' : undefined,
+    });
+    onNotify?.(msg);
   };
 
   const handleLeaveRoom = () => {
@@ -1978,24 +2133,61 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   };
 
   const handleQuickShareVinaChat = async () => {
+    const inviteUrl = buildInviteLink(roomCode);
+    await navigator.clipboard?.writeText(inviteUrl).catch(() => {});
     if (!onShareToVinaChat) {
-      copyText(buildInviteLink(roomCode), 'share_chat', isVi ? 'Đã chép link mời họp để gửi vào VinaChat!' : 'Invite link copied!');
+      setShareFeedback({
+        kind: 'success',
+        text: isVi ? `Đã chép link mời họp (${roomCode}) — dán vào VinaChat để mời!` : 'Invite link copied!',
+      });
+      onNotify?.(isVi ? 'Đã chép link mời họp để gửi vào VinaChat!' : 'Invite link copied!');
+      return;
+    }
+    if (!user) {
+      const msg = isVi
+        ? `Cần đăng nhập Google để gửi trực tiếp vào VinaChat (đã chép sẵn link mời ${roomCode}).`
+        : 'Sign in with Google to send to VinaChat (invite link copied).';
+      setShareFeedback({ kind: 'warn', text: msg, action: 'sign_in' });
+      onNotify?.(msg);
       return;
     }
     setSharingBusy('chat');
     try {
       await onShareToVinaChat(roomCode, roomTitle);
-      onNotify?.(isVi ? `Đã gửi thẻ mời họp (${roomCode}) vào VinaChat!` : 'Meeting invite sent to VinaChat!');
-    } catch {
-      onNotify?.(isVi ? 'Vui lòng đăng nhập để gửi thẻ mời vào VinaChat.' : 'Please sign in to share to VinaChat.');
+      const okMsg = isVi
+        ? `Đã gửi thẻ mời họp (${roomCode}) vào phòng #Cộng đồng VinaChat!`
+        : `Meeting invite (${roomCode}) sent to VinaChat!`;
+      setShareFeedback({ kind: 'success', text: okMsg, action: 'open_chat' });
+      onNotify?.(okMsg);
+    } catch (err) {
+      const errDetail = err instanceof Error ? err.message : '';
+      const msg = isVi
+        ? `Không gửi được vào VinaChat${errDetail ? `: ${errDetail.slice(0, 100)}` : ''}. Đã chép sẵn link mời ${roomCode}!`
+        : 'Failed to send to VinaChat. Invite link copied!';
+      setShareFeedback({ kind: 'error', text: msg });
+      onNotify?.(msg);
     } finally {
       setSharingBusy(null);
     }
   };
 
   const handleQuickShareVinaBook = async (includeMinutes = false) => {
+    const inviteUrl = buildInviteLink(roomCode);
+    await navigator.clipboard?.writeText(inviteUrl).catch(() => {});
     if (!onShareToVinaBook) {
-      copyText(buildInviteLink(roomCode), 'share_book', isVi ? 'Đã chép link mời họp để đăng VinaBook!' : 'Invite link copied!');
+      setShareFeedback({
+        kind: 'success',
+        text: isVi ? `Đã chép link mời họp (${roomCode}) để đăng VinaBook!` : 'Invite link copied!',
+      });
+      onNotify?.(isVi ? 'Đã chép link mời họp để đăng VinaBook!' : 'Invite link copied!');
+      return;
+    }
+    if (!user) {
+      const msg = isVi
+        ? `Cần đăng nhập Google để đăng lên VinaBook (đã chép sẵn link mời ${roomCode}).`
+        : 'Sign in with Google to post to VinaBook (invite link copied).';
+      setShareFeedback({ kind: 'warn', text: msg, action: 'sign_in' });
+      onNotify?.(msg);
       return;
     }
     setSharingBusy('book');
@@ -2005,9 +2197,18 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
           ? `📝 Biên bản họp: ${roomTitle} (${roomCode})\n\n${sharedNotes.trim().slice(0, 1200)}`
           : `🎥 Phòng họp trực tuyến VinaMeet đang mở: ${roomTitle}\nMã phòng: ${roomCode} · Nhấn thẻ bên dưới để tham gia ngay (có Video, Bảng trắng, Bình chọn & Hỏi đáp)!`;
       await onShareToVinaBook(roomCode, roomTitle, recap);
-      onNotify?.(isVi ? 'Đã đăng lên bảng tin VinaBook!' : 'Posted to VinaBook feed!');
-    } catch {
-      onNotify?.(isVi ? 'Vui lòng đăng nhập để đăng lên VinaBook.' : 'Please sign in to post to VinaBook.');
+      const okMsg = isVi
+        ? `Đã đăng thẻ phòng họp (${roomCode}) lên bảng tin VinaBook!`
+        : `Meeting posted (${roomCode}) to VinaBook feed!`;
+      setShareFeedback({ kind: 'success', text: okMsg, action: 'open_book' });
+      onNotify?.(okMsg);
+    } catch (err) {
+      const errDetail = err instanceof Error ? err.message : '';
+      const msg = isVi
+        ? `Không đăng được lên VinaBook${errDetail ? `: ${errDetail.slice(0, 100)}` : ''}. Đã chép sẵn link mời ${roomCode}!`
+        : 'Failed to post to VinaBook. Invite link copied!';
+      setShareFeedback({ kind: 'error', text: msg });
+      onNotify?.(msg);
     } finally {
       setSharingBusy(null);
     }
@@ -2262,6 +2463,73 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline Share / Schedule Feedback Banner (always visible above modal content) */}
+      {shareFeedback && (
+        <div
+          className={`px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
+            shareFeedback.kind === 'success'
+              ? 'bg-emerald-950/90 border-emerald-600/50 text-emerald-100'
+              : shareFeedback.kind === 'warn'
+              ? 'bg-amber-950/90 border-amber-600/50 text-amber-100'
+              : 'bg-rose-950/90 border-rose-600/50 text-rose-100'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 min-w-0 flex-1">
+            {shareFeedback.kind === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            )}
+            <span className="break-words">{shareFeedback.text}</span>
+          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {shareFeedback.action === 'open_chat' && onOpenVinaChat && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (phase === 'in_room') setMiniMode(true);
+                  else onClose();
+                  onOpenVinaChat();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold cursor-pointer"
+              >
+                {isVi ? 'Mở VinaChat →' : 'Open VinaChat →'}
+              </button>
+            )}
+            {shareFeedback.action === 'open_book' && onOpenVinaBook && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (phase === 'in_room') setMiniMode(true);
+                  else onClose();
+                  onOpenVinaBook();
+                }}
+                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold cursor-pointer"
+              >
+                {isVi ? 'Xem VinaBook →' : 'View VinaBook →'}
+              </button>
+            )}
+            {shareFeedback.action === 'sign_in' && onRequestSignIn && (
+              <button
+                type="button"
+                onClick={() => onRequestSignIn()}
+                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold cursor-pointer"
+              >
+                {isVi ? 'Đăng nhập Google' : 'Sign in Google'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShareFeedback(null)}
+              className="p-0.5 rounded hover:bg-white/10"
+              aria-label="Đóng thông báo"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* LOBBY / PRE-JOIN */}
       {phase === 'lobby' && (
@@ -2545,13 +2813,18 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                 </div>
               </div>
 
-              {/* Quick Scheduler */}
+              {/* Quick Scheduler + Auto Reminder & Attendee Deploy */}
               <div className="rounded-2xl bg-slate-900 border border-slate-800 p-4 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
-                  <CalendarPlus className="w-4 h-4 text-blue-400" />
-                  {isVi ? 'Lên lịch họp nhanh' : 'Quick schedule'}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
+                    <CalendarPlus className="w-4 h-4 text-blue-400" />
+                    {isVi ? 'Lên lịch họp nhanh & tự nhắc lịch' : 'Quick schedule & auto-notify'}
+                  </div>
+                  <span className="text-[10px] font-semibold text-emerald-400 inline-flex items-center gap-1">
+                    <BellRing className="w-3 h-3" /> {isVi ? 'Đồng bộ Nhắc lịch' : 'Synced'}
+                  </span>
                 </div>
-                <form onSubmit={handleAddSchedule} className="grid grid-cols-1 gap-2">
+                <form onSubmit={(e) => void handleAddSchedule(e)} className="grid grid-cols-1 gap-2">
                   <input
                     type="text"
                     value={schedTitle}
@@ -2559,69 +2832,154 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                     placeholder={isVi ? 'Chủ đề (VD: Họp giao ban thứ Hai)...' : 'Meeting topic...'}
                     className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={schedAttendees}
+                    onChange={(e) => setSchedAttendees(e.target.value)}
+                    placeholder={isVi ? 'Email / tên thành viên mời (ngăn cách dấu phẩy)...' : 'Attendee emails/names (comma-separated)...'}
+                    className="rounded-lg bg-slate-950 border border-slate-700 px-3 py-1.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <div className="flex flex-wrap gap-2">
                     <input
                       type="datetime-local"
                       value={schedTime}
                       onChange={(e) => setSchedTime(e.target.value)}
-                      className="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
+                      className="flex-1 min-w-[160px] rounded-lg bg-slate-950 border border-slate-700 px-2.5 py-1.5 text-xs text-white"
                     />
+                    <select
+                      value={schedRemindMin}
+                      onChange={(e) => setSchedRemindMin(Number(e.target.value))}
+                      className="rounded-lg bg-slate-950 border border-slate-700 px-2 py-1.5 text-xs text-slate-200"
+                      title={isVi ? 'Thời điểm báo nhắc trước giờ họp' : 'Reminder lead time'}
+                    >
+                      <option value={5}>{isVi ? 'Nhắc -5p' : '-5 min'}</option>
+                      <option value={10}>{isVi ? 'Nhắc -10p' : '-10 min'}</option>
+                      <option value={15}>{isVi ? 'Nhắc -15p' : '-15 min'}</option>
+                      <option value={30}>{isVi ? 'Nhắc -30p' : '-30 min'}</option>
+                    </select>
                     <button
                       type="submit"
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap"
+                      disabled={schedBusy}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
                     >
-                      {isVi ? 'Tạo lịch' : 'Schedule'}
+                      {schedBusy ? (isVi ? 'Đang tạo...' : 'Saving...') : isVi ? 'Tạo lịch' : 'Schedule'}
                     </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px] text-slate-300">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={schedAddReminder}
+                        onChange={(e) => setSchedAddReminder(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      <span>{isVi ? 'Gắn Nhắc lịch' : 'Add reminder'}</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={schedAutoChat}
+                        onChange={(e) => setSchedAutoChat(e.target.checked)}
+                        className="accent-indigo-500"
+                      />
+                      <span>{isVi ? 'Tự gửi VinaChat' : 'Auto VinaChat'}</span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={schedAutoBook}
+                        onChange={(e) => setSchedAutoBook(e.target.checked)}
+                        className="accent-sky-500"
+                      />
+                      <span>{isVi ? 'Đăng VinaBook' : 'Auto VinaBook'}</span>
+                    </label>
                   </div>
                 </form>
                 {schedules.length > 0 && (
-                  <div className="max-h-36 overflow-y-auto space-y-1.5 pt-1">
-                    {schedules.map((s) => (
-                      <div
-                        key={s.id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px]"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-200 truncate">{s.title}</div>
-                          <div className="text-[10px] text-slate-400">
-                            {s.startIso.replace('T', ' ')} · <span className="font-mono">{s.roomId}</span>
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pt-1">
+                    {schedules.map((s) => {
+                      const emails = (s.attendees || []).filter((x) => x.includes('@'));
+                      const inviteUrl = buildInviteLink(s.roomId);
+                      const mailtoHref = `mailto:${encodeURIComponent(emails.join(','))}?subject=${encodeURIComponent(
+                        `[Mời họp VinaMeet] ${s.title}`
+                      )}&body=${encodeURIComponent(
+                        `Kính mời anh/chị tham gia cuộc họp: ${s.title}\nThời gian: ${s.startIso.replace('T', ' ')}\nMã phòng: ${s.roomId}\nLink tham gia: ${inviteUrl}`
+                      )}`;
+                      return (
+                        <div
+                          key={s.id}
+                          className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px]"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-slate-200 truncate">{s.title}</div>
+                            <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                              <span>{s.startIso.replace('T', ' ')}</span>
+                              <span className="font-mono text-slate-300">{s.roomId}</span>
+                              {s.remindMinutesBefore ? (
+                                <span className="text-emerald-400">· 🔔 -{s.remindMinutesBefore}p</span>
+                              ) : null}
+                              {(s.attendees?.length || 0) > 0 && (
+                                <span className="text-blue-300">· {s.attendees!.length} TV</span>
+                              )}
+                              {s.sentToVinaChat && <span className="text-indigo-300">· Chat ✓</span>}
+                              {s.sentToVinaBook && <span className="text-sky-300">· Feed ✓</span>}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void connectAndJoinRoom(s.roomId, s.title)}
+                              className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px]"
+                            >
+                              {isVi ? 'Vào' : 'Join'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => downloadMeetingIcs(s)}
+                              className="p-1 rounded hover:bg-slate-800 text-emerald-400"
+                              title={isVi ? 'Tải tệp lịch (.ics) để thêm vào Lịch điện thoại/máy tính' : 'Download .ics'}
+                            >
+                              <Download className="w-3 h-3" />
+                            </button>
+                            {emails.length > 0 && (
+                              <a
+                                href={mailtoHref}
+                                className="p-1 rounded hover:bg-slate-800 text-amber-300"
+                                title={isVi ? `Gửi email mời tới ${emails.length} thành viên` : 'Email attendees'}
+                              >
+                                <Mail className="w-3 h-3" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                copyText(
+                                  inviteUrl,
+                                  s.id,
+                                  isVi ? 'Đã chép link lịch họp!' : 'Schedule link copied!'
+                                )
+                              }
+                              className="p-1 rounded hover:bg-slate-800 text-slate-300"
+                              title={isVi ? 'Chép link mời họp' : 'Copy invite link'}
+                            >
+                              {copiedKey === s.id ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setSchedules((prev) => prev.filter((x) => x.id !== s.id))}
+                              className="p-1 rounded hover:bg-slate-800 text-rose-400"
+                              title={isVi ? 'Xóa lịch' : 'Delete schedule'}
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void connectAndJoinRoom(s.roomId, s.title)}
-                            className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold text-[10px]"
-                          >
-                            {isVi ? 'Vào' : 'Join'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              copyText(
-                                buildInviteLink(s.roomId),
-                                s.id,
-                                isVi ? 'Đã chép link lịch họp!' : 'Schedule link copied!'
-                              )
-                            }
-                            className="p-1 rounded hover:bg-slate-800 text-slate-300"
-                          >
-                            {copiedKey === s.id ? (
-                              <Check className="w-3 h-3 text-emerald-400" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSchedules((prev) => prev.filter((x) => x.id !== s.id))}
-                            className="p-1 rounded hover:bg-slate-800 text-rose-400"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

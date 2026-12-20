@@ -7,6 +7,7 @@ import {
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -2577,7 +2578,7 @@ export function subscribeSocialPosts(
   onPosts: (posts: SocialPostItem[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const q = query(collection(db, 'socialPosts'), limit(60));
+  const q = query(collection(db, 'socialPosts'), orderBy('createdAt', 'desc'), limit(60));
   return onSnapshot(
     q,
     (snap) => {
@@ -3049,7 +3050,7 @@ export function subscribeCommunityChatMessages(
     collection(db, 'chatMessages'),
     where('roomType', '==', 'community'),
     where('roomId', '==', roomId),
-    limit(80)
+    limit(400)
   );
   return onSnapshot(
     q,

@@ -41,6 +41,27 @@ function loadJsonSafe<T>(key: string, fallback: T): T {
   }
 }
 
+export const REMINDERS_UPDATED_EVENT = 'vinaoffice:reminders-updated';
+
+export function appendExternalReminder(input: Omit<ScheduledReminderItem, 'id' | 'done' | 'notified' | 'createdAt'>): ScheduledReminderItem {
+  const newItem: ScheduledReminderItem = {
+    ...input,
+    id: `rem_meet_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    done: false,
+    notified: false,
+    createdAt: Date.now(),
+  };
+  const existing = loadJsonSafe<ScheduledReminderItem[]>(REMINDERS_KEY, []);
+  const next = [newItem, ...existing].slice(0, 100);
+  try {
+    localStorage.setItem(REMINDERS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(REMINDERS_UPDATED_EVENT, { detail: newItem }));
+  } catch {
+    // ignore storage errors
+  }
+  return newItem;
+}
+
 export function playGentleReminderChime() {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -102,8 +123,13 @@ export function useDueRemindersWatcher() {
       }
     };
     checkDue();
+    const onUpdated = () => checkDue();
+    window.addEventListener(REMINDERS_UPDATED_EVENT, onUpdated);
     const id = window.setInterval(checkDue, 20000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.removeEventListener(REMINDERS_UPDATED_EVENT, onUpdated);
+      window.clearInterval(id);
+    };
   }, []);
 
   const dismissDue = () => setDueReminder(null);
@@ -198,6 +224,14 @@ export const ScheduleReminderNotesModal: React.FC<{
       // ignore
     }
   }, [reminders]);
+
+  useEffect(() => {
+    const onExternalUpdate = () => {
+      setReminders(loadJsonSafe<ScheduledReminderItem[]>(REMINDERS_KEY, []));
+    };
+    window.addEventListener(REMINDERS_UPDATED_EVENT, onExternalUpdate);
+    return () => window.removeEventListener(REMINDERS_UPDATED_EVENT, onExternalUpdate);
+  }, []);
 
   useEffect(() => {
     try {

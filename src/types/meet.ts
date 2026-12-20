@@ -143,5 +143,9 @@ export interface MeetScheduledItem {
   roomId: string;
   title: string;
   startIso: string;
+  attendees?: string[];
+  remindMinutesBefore?: number;
+  sentToVinaChat?: boolean;
+  sentToVinaBook?: boolean;
   createdAt: number;
 }

@@ -3525,6 +3525,15 @@ function VinaOfficeApp() {
               mediaCaption: `${cleanTitle} (${roomCode})`,
             });
           }}
+          onOpenVinaChat={() => {
+            setVinaBookTab('chat');
+            setSection('vinabook');
+          }}
+          onOpenVinaBook={() => {
+            setVinaBookTab('feed');
+            setSection('vinabook');
+          }}
+          onRequestSignIn={() => void handleGoogleSignIn()}
           onNotify={(msg) => setShareToast(msg)}
           onClose={() => setVinaMeetSession({ open: false })}
         />
@@ -7816,7 +7825,7 @@ function VinaOfficeApp() {
       )}
 
       {shareToast && (
-        <div className="fixed bottom-20 lg:bottom-6 right-5 z-[80] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl border border-slate-700 flex items-center gap-2">
+        <div className="fixed bottom-20 lg:bottom-6 right-5 z-[120] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl border border-slate-700 flex items-center gap-2">
           <Share2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
           <span>{shareToast}</span>
         </div>
