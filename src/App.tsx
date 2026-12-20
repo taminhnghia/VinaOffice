@@ -126,6 +126,7 @@ import {
   addCloudComment,
   createCloudDocument,
   createCloudSupportTicket,
+  createSocialPost,
   DEFAULT_CMS_CONFIG,
   deleteCloudComment,
   deleteCloudDocument,
@@ -138,6 +139,7 @@ import {
   loadCmsConfig,
   recordTrialLead,
   saveCloudVersion,
+  sendVinaChatMessage,
   subscribeDocComments,
   subscribeUserDocuments,
   toggleCloudComment,
@@ -3495,6 +3497,34 @@ function VinaOfficeApp() {
             handleCreateCustomDoc('ppt', docTitle, pptPayload, folder || 'VinaMeet · Bảng trắng')
           }
           onOpenVinaTask={() => setShowVinaTaskHubModal(true)}
+          onShareToVinaChat={async (roomCode, roomTitle) => {
+            if (!user) {
+              setShareToast('Vui lòng đăng nhập để gửi lời mời vào VinaChat!');
+              throw new Error('Cần đăng nhập');
+            }
+            const safeTitle = (roomTitle || `Phòng họp ${roomCode}`).replace(/[|\]]/g, ' ').trim().slice(0, 80);
+            await sendVinaChatMessage(user, {
+              roomId: 'community_general',
+              roomType: 'community',
+              text: `[[VINA_MEET:${roomCode}|${safeTitle}]]`,
+            });
+          }}
+          onShareToVinaBook={async (roomCode, roomTitle, summaryText) => {
+            if (!user) {
+              setShareToast('Vui lòng đăng nhập để đăng lên bảng tin VinaBook!');
+              throw new Error('Cần đăng nhập');
+            }
+            const cleanTitle = (roomTitle || `Phòng họp ${roomCode}`).trim().slice(0, 120);
+            await createSocialPost(user, {
+              category: 'general',
+              content:
+                summaryText?.trim() ||
+                `Mời anh/chị tham gia phòng họp VinaMeet "${cleanTitle}" (mã phòng: ${roomCode}).`,
+              mediaType: 'doc_link',
+              mediaUrl: `${window.location.origin}/?meet=${encodeURIComponent(roomCode)}`,
+              mediaCaption: `${cleanTitle} (${roomCode})`,
+            });
+          }}
           onNotify={(msg) => setShareToast(msg)}
           onClose={() => setVinaMeetSession({ open: false })}
         />

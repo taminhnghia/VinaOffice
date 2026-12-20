@@ -8,6 +8,7 @@ export interface MeetParticipant {
   camOff: boolean;
   screenSharing: boolean;
   handRaised: boolean;
+  handRaisedAt?: number;
   isHost: boolean;
   joinedAt: number;
 }
@@ -28,6 +29,40 @@ export interface MeetChatMessage {
   senderColor: string;
   text: string;
   timestamp: number;
+  pinned?: boolean;
+}
+
+export interface MeetPollOption {
+  id: string;
+  text: string;
+  voterIds: string[];
+}
+
+export interface MeetPoll {
+  id: string;
+  question: string;
+  options: MeetPollOption[];
+  createdBy: string;
+  creatorClientId: string;
+  closed: boolean;
+  createdAt: number;
+}
+
+export interface MeetQaItem {
+  id: string;
+  question: string;
+  authorId: string;
+  authorName: string;
+  upvoterIds: string[];
+  answered: boolean;
+  createdAt: number;
+}
+
+export interface MeetAgendaItem {
+  id: string;
+  text: string;
+  done: boolean;
+  minutes: number;
 }
 
 export type MeetWbTool =
@@ -84,6 +119,12 @@ export interface MeetRoomSnapshot {
   participants: MeetParticipant[];
   waiting: MeetWaitingMember[];
   chat: MeetChatMessage[];
+  pinnedChatId: string | null;
+  polls: MeetPoll[];
+  qa: MeetQaItem[];
+  agenda: MeetAgendaItem[];
+  timerEndsAt: number | null;
+  timerLabel: string;
   whiteboard: MeetWbItem[];
   notes: string;
   pinnedDoc: MeetPinnedDoc | null;

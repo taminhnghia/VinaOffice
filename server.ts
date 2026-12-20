@@ -184,6 +184,7 @@ async function startServer() {
     camOff: boolean;
     screenSharing: boolean;
     handRaised: boolean;
+    handRaisedAt?: number;
     isHost: boolean;
     joinedAt: number;
   }
@@ -202,6 +203,31 @@ async function startServer() {
     senderColor: string;
     text: string;
     timestamp: number;
+    pinned?: boolean;
+  }
+  interface MeetPollState {
+    id: string;
+    question: string;
+    options: { id: string; text: string; voterIds: string[] }[];
+    createdBy: string;
+    creatorClientId: string;
+    closed: boolean;
+    createdAt: number;
+  }
+  interface MeetQaItemState {
+    id: string;
+    question: string;
+    authorId: string;
+    authorName: string;
+    upvoterIds: string[];
+    answered: boolean;
+    createdAt: number;
+  }
+  interface MeetAgendaItemState {
+    id: string;
+    text: string;
+    done: boolean;
+    minutes: number;
   }
   interface MeetWbItemState {
     id: string;
@@ -234,6 +260,12 @@ async function startServer() {
     participants: Map<string, { state: MeetParticipantState; ws: WebSocket }>;
     waiting: Map<string, { state: MeetWaitingState; ws: WebSocket }>;
     chat: MeetChatMsgState[];
+    pinnedChatId: string | null;
+    polls: MeetPollState[];
+    qa: MeetQaItemState[];
+    agenda: MeetAgendaItemState[];
+    timerEndsAt: number | null;
+    timerLabel: string;
     whiteboard: MeetWbItemState[];
     notes: string;
     pinnedDoc: MeetPinnedDocState | null;
@@ -259,7 +291,13 @@ async function startServer() {
     waitingRoomEnabled: room.waitingRoomEnabled,
     participants: Array.from(room.participants.values()).map((p) => p.state),
     waiting: Array.from(room.waiting.values()).map((w) => w.state),
-    chat: room.chat.slice(-80),
+    chat: room.chat.slice(-100),
+    pinnedChatId: room.pinnedChatId,
+    polls: room.polls,
+    qa: room.qa,
+    agenda: room.agenda,
+    timerEndsAt: room.timerEndsAt,
+    timerLabel: room.timerLabel,
     whiteboard: room.whiteboard,
     notes: room.notes,
     pinnedDoc: room.pinnedDoc,
@@ -676,6 +714,12 @@ async function startServer() {
                 participants: new Map(),
                 waiting: new Map(),
                 chat: [],
+                pinnedChatId: null,
+                polls: [],
+                qa: [],
+                agenda: [],
+                timerEndsAt: null,
+                timerLabel: '',
                 whiteboard: [],
                 notes: '',
                 pinnedDoc: null,
@@ -766,7 +810,10 @@ async function startServer() {
               if (typeof msg.micMuted === 'boolean') selfEntry.state.micMuted = msg.micMuted;
               if (typeof msg.camOff === 'boolean') selfEntry.state.camOff = msg.camOff;
               if (typeof msg.screenSharing === 'boolean') selfEntry.state.screenSharing = msg.screenSharing;
-              if (typeof msg.handRaised === 'boolean') selfEntry.state.handRaised = msg.handRaised;
+              if (typeof msg.handRaised === 'boolean') {
+                selfEntry.state.handRaised = msg.handRaised;
+                selfEntry.state.handRaisedAt = msg.handRaised ? Date.now() : undefined;
+              }
               broadcastMeet(room, {
                 type: 'meet:participants_update',
                 participants: Array.from(room.participants.values()).map((p) => p.state),
@@ -788,6 +835,136 @@ async function startServer() {
                 if (room.chat.length > 120) room.chat.shift();
               }
               broadcastMeet(room, { type: 'meet:chat', message: chatMsg });
+            } else if (mType === 'meet:chat_pin') {
+              const messageId = msg.messageId ? String(msg.messageId).slice(0, 48) : null;
+              if (!messageId) {
+                room.pinnedChatId = null;
+              } else {
+                const targetMsg = room.chat.find((c) => c.id === messageId);
+                if (!targetMsg) return;
+                room.pinnedChatId = room.pinnedChatId === messageId ? null : messageId;
+              }
+              broadcastMeet(room, { type: 'meet:chat_pin', pinnedChatId: room.pinnedChatId });
+            } else if (mType === 'meet:poll_create') {
+              const question = String(msg.question || '').trim().slice(0, 220);
+              const rawOpts = Array.isArray(msg.options) ? msg.options : [];
+              const options = rawOpts
+                .map((o: unknown, idx: number) => ({
+                  id: `opt_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+                  text: String(o || '').trim().slice(0, 120),
+                  voterIds: [] as string[],
+                }))
+                .filter((o: { text: string }) => o.text.length > 0)
+                .slice(0, 6);
+              if (!question || options.length < 2) return;
+              const poll: MeetPollState = {
+                id: String(msg.id || `poll_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`).slice(0, 48),
+                question,
+                options,
+                createdBy: selfEntry.state.name,
+                creatorClientId: selfEntry.state.clientId,
+                closed: false,
+                createdAt: Date.now(),
+              };
+              if (!room.polls.some((p) => p.id === poll.id)) {
+                room.polls.unshift(poll);
+                if (room.polls.length > 30) room.polls.pop();
+              }
+              broadcastMeet(room, { type: 'meet:polls_update', polls: room.polls });
+            } else if (mType === 'meet:poll_vote') {
+              const pollId = String(msg.pollId || '').slice(0, 48);
+              const optionId = String(msg.optionId || '').slice(0, 48);
+              const poll = room.polls.find((p) => p.id === pollId);
+              if (!poll || poll.closed) return;
+              const targetOpt = poll.options.find((o) => o.id === optionId);
+              if (!targetOpt) return;
+              const voterId = selfEntry.state.userId || selfEntry.state.clientId;
+              for (const opt of poll.options) {
+                opt.voterIds = opt.voterIds.filter((v) => v !== voterId);
+              }
+              targetOpt.voterIds.push(voterId);
+              broadcastMeet(room, { type: 'meet:polls_update', polls: room.polls });
+            } else if (mType === 'meet:poll_close') {
+              const pollId = String(msg.pollId || '').slice(0, 48);
+              const poll = room.polls.find((p) => p.id === pollId);
+              if (!poll) return;
+              if (room.hostClientId !== info.clientId && poll.creatorClientId !== info.clientId) return;
+              poll.closed = Boolean(msg.closed ?? true);
+              broadcastMeet(room, { type: 'meet:polls_update', polls: room.polls });
+            } else if (mType === 'meet:qa_add') {
+              const question = String(msg.question || '').trim().slice(0, 320);
+              if (!question) return;
+              const item: MeetQaItemState = {
+                id: String(msg.id || `qa_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`).slice(0, 48),
+                question,
+                authorId: selfEntry.state.userId || selfEntry.state.clientId,
+                authorName: selfEntry.state.name,
+                upvoterIds: [],
+                answered: false,
+                createdAt: Date.now(),
+              };
+              if (!room.qa.some((q) => q.id === item.id)) {
+                room.qa.unshift(item);
+                if (room.qa.length > 60) room.qa.pop();
+              }
+              broadcastMeet(room, { type: 'meet:qa_update', qa: room.qa });
+            } else if (mType === 'meet:qa_upvote') {
+              const qaId = String(msg.qaId || '').slice(0, 48);
+              const item = room.qa.find((q) => q.id === qaId);
+              if (!item) return;
+              const uid = selfEntry.state.userId || selfEntry.state.clientId;
+              if (item.upvoterIds.includes(uid)) {
+                item.upvoterIds = item.upvoterIds.filter((v) => v !== uid);
+              } else {
+                item.upvoterIds.push(uid);
+              }
+              broadcastMeet(room, { type: 'meet:qa_update', qa: room.qa });
+            } else if (mType === 'meet:qa_answer') {
+              const qaId = String(msg.qaId || '').slice(0, 48);
+              const item = room.qa.find((q) => q.id === qaId);
+              if (!item) return;
+              if (room.hostClientId !== info.clientId && item.authorId !== (selfEntry.state.userId || selfEntry.state.clientId)) return;
+              item.answered = Boolean(msg.answered ?? true);
+              broadcastMeet(room, { type: 'meet:qa_update', qa: room.qa });
+            } else if (mType === 'meet:agenda_add') {
+              const text = String(msg.text || '').trim().slice(0, 160);
+              if (!text) return;
+              const minutes = Math.max(1, Math.min(180, Math.round(Number(msg.minutes) || 5)));
+              const item: MeetAgendaItemState = {
+                id: String(msg.id || `ag_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`).slice(0, 48),
+                text,
+                done: false,
+                minutes,
+              };
+              if (!room.agenda.some((a) => a.id === item.id) && room.agenda.length < 30) {
+                room.agenda.push(item);
+              }
+              broadcastMeet(room, { type: 'meet:agenda_update', agenda: room.agenda });
+            } else if (mType === 'meet:agenda_toggle') {
+              const agId = String(msg.id || '').slice(0, 48);
+              const item = room.agenda.find((a) => a.id === agId);
+              if (!item) return;
+              item.done = !item.done;
+              broadcastMeet(room, { type: 'meet:agenda_update', agenda: room.agenda });
+            } else if (mType === 'meet:agenda_delete') {
+              const agId = String(msg.id || '').slice(0, 48);
+              room.agenda = room.agenda.filter((a) => a.id !== agId);
+              broadcastMeet(room, { type: 'meet:agenda_update', agenda: room.agenda });
+            } else if (mType === 'meet:timer_set') {
+              const durationSec = Math.round(Number(msg.durationSec) || 0);
+              if (durationSec <= 0) {
+                room.timerEndsAt = null;
+                room.timerLabel = '';
+              } else {
+                const clamped = Math.min(7200, Math.max(30, durationSec));
+                room.timerEndsAt = Date.now() + clamped * 1000;
+                room.timerLabel = String(msg.label || 'Thời lượng thảo luận').trim().slice(0, 60);
+              }
+              broadcastMeet(room, {
+                type: 'meet:timer_update',
+                timerEndsAt: room.timerEndsAt,
+                timerLabel: room.timerLabel,
+              });
             } else if (mType === 'meet:reaction') {
               const emoji = String(msg.emoji || '').slice(0, 8);
               if (!emoji) return;
@@ -932,6 +1109,27 @@ async function startServer() {
                       p.ws.send(JSON.stringify({ type: 'meet:force_mute', byName: selfEntry.state.name }));
                     }
                   }
+                }
+                broadcastMeet(room, {
+                  type: 'meet:participants_update',
+                  participants: Array.from(room.participants.values()).map((p) => p.state),
+                  hostClientId: room.hostClientId,
+                });
+              } else if (action === 'lower_hand' && targetClientId) {
+                const tEntry = room.participants.get(targetClientId);
+                if (tEntry) {
+                  tEntry.state.handRaised = false;
+                  tEntry.state.handRaisedAt = undefined;
+                  broadcastMeet(room, {
+                    type: 'meet:participants_update',
+                    participants: Array.from(room.participants.values()).map((p) => p.state),
+                    hostClientId: room.hostClientId,
+                  });
+                }
+              } else if (action === 'lower_all_hands') {
+                for (const p of room.participants.values()) {
+                  p.state.handRaised = false;
+                  p.state.handRaisedAt = undefined;
                 }
                 broadcastMeet(room, {
                   type: 'meet:participants_update',

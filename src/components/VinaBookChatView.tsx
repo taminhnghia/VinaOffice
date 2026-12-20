@@ -541,6 +541,7 @@ const VinaBookPostCard: React.FC<{
   onDeletePost: (post: SocialPostItem, isPrivateLocal: boolean) => void;
   onSharePost: (post: SocialPostItem) => void;
   onJumpToPost?: (postId: string) => void;
+  onOpenMeetingRoom?: (roomCode: string, roomTitle?: string) => void;
   onSignIn: () => void;
   onNotify: (msg: string) => void;
 }> = ({
@@ -565,6 +566,7 @@ const VinaBookPostCard: React.FC<{
   onDeletePost,
   onSharePost,
   onJumpToPost,
+  onOpenMeetingRoom,
   onSignIn,
   onNotify,
 }) => {
@@ -1780,20 +1782,59 @@ const VinaBookPostCard: React.FC<{
         </div>
       )}
 
-      {post.mediaType === 'doc_link' && post.mediaUrl && (
-        <a
-          href={post.mediaUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70"
-        >
-          <span className="flex items-center gap-2 truncate">
-            <FileText className="w-4 h-4 shrink-0" />
-            <span className="truncate">{post.mediaCaption || post.mediaUrl}</span>
-          </span>
-          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-        </a>
-      )}
+      {post.mediaType === 'doc_link' && post.mediaUrl && (() => {
+        const meetMatch = post.mediaUrl.match(/[?&]meet=([A-Z0-9-]{3,24})/i);
+        if (meetMatch) {
+          const code = meetMatch[1].toUpperCase();
+          const title = (post.mediaCaption || `Phòng họp ${code}`).trim();
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-gradient-to-r from-indigo-50 via-blue-50 to-sky-50 dark:from-indigo-950/50 dark:via-slate-900 dark:to-blue-950/40 border border-indigo-200 dark:border-indigo-800">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Video className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+                    Phòng họp VinaMeet · {code}
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white truncate">{title}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Video HD, Bảng trắng chung, Giơ tay, Bình chọn & Hỏi đáp
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenMeetingRoom) {
+                    onOpenMeetingRoom(code, title);
+                  } else {
+                    window.location.href = post.mediaUrl;
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shrink-0 transition-colors cursor-pointer"
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span>Tham gia phòng họp</span>
+              </button>
+            </div>
+          );
+        }
+        return (
+          <a
+            href={post.mediaUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-between gap-2 p-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100/70"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <FileText className="w-4 h-4 shrink-0" />
+              <span className="truncate">{post.mediaCaption || post.mediaUrl}</span>
+            </span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+          </a>
+        );
+      })()}
 
       {/* Attached GIF */}
       {meta.gifUrl && (
@@ -5115,6 +5156,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                       onDeletePost={(p, priv) => requestDeletePost(p, priv)}
                       onSharePost={(p) => handleSharePost(p)}
                       onJumpToPost={handleJumpToPost}
+                      onOpenMeetingRoom={onOpenMeetingRoom ? (code, title) => onOpenMeetingRoom(code, title) : undefined}
                       onSignIn={onSignIn}
                       onNotify={notify}
                     />
@@ -5412,6 +5454,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                 onDeletePost={(p, priv) => requestDeletePost(p, priv)}
                 onSharePost={(p) => handleSharePost(p)}
                 onJumpToPost={handleJumpToPost}
+                onOpenMeetingRoom={onOpenMeetingRoom ? (code, title) => onOpenMeetingRoom(code, title) : undefined}
                 onSignIn={onSignIn}
                 onNotify={notify}
               />
@@ -5697,22 +5740,50 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                   </>
                 )}
                 {onOpenMeetingRoom && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenMeetingRoom(
-                        undefined,
-                        chatRoomMode === 'dm' && dmTarget
-                          ? `Họp nhanh với ${dmTarget.name}`
-                          : 'Họp nhóm VinaChat'
-                      )
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold whitespace-nowrap"
-                    title="Tạo phòng họp nhóm có Bảng trắng & Ghi hình"
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Phòng họp</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!user) {
+                          onSignIn();
+                          return;
+                        }
+                        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+                        const seg = () =>
+                          Array.from({ length: 3 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+                        const code = `VM-${seg()}-${seg()}`;
+                        const rawTitle =
+                          chatRoomMode === 'dm' && dmTarget
+                            ? `Họp nhanh với ${dmTarget.name}`
+                            : 'Họp nhóm VinaChat';
+                        const safeTitle = rawTitle.replace(/[|\]]/g, ' ').trim().slice(0, 80);
+                        await sendChatTextDirect(`[[VINA_MEET:${code}|${safeTitle}]]`);
+                        notify(`Đã gửi thẻ mời họp ${code} vào phòng chat!`);
+                        onOpenMeetingRoom(code, safeTitle);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold whitespace-nowrap"
+                      title="Tạo mã phòng họp mới và gửi thẻ mời trực tiếp vào cuộc trò chuyện này"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Gửi mời họp</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenMeetingRoom(
+                          undefined,
+                          chatRoomMode === 'dm' && dmTarget
+                            ? `Họp nhanh với ${dmTarget.name}`
+                            : 'Họp nhóm VinaChat'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold whitespace-nowrap"
+                      title="Tạo phòng họp nhóm có Bảng trắng & Ghi hình"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Phòng họp</span>
+                    </button>
+                  </>
                 )}
                 {chatRoomMode === 'dm' && dmTarget && !activeDmIsFriend && (
                   <button
@@ -5978,6 +6049,55 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                                     Nhấn để xem bài viết →
                                   </div>
                                 </button>
+                              );
+                            }
+                            const meetMatch = txt.match(/^\[\[VINA_MEET:([^|\]]+)\|([^\]]*)\]\]$/);
+                            if (meetMatch) {
+                              const [, roomCode, roomTitle] = meetMatch;
+                              const cleanCode = roomCode.trim().toUpperCase();
+                              const cleanTitle = (roomTitle || 'Phòng họp nhóm').trim();
+                              return (
+                                <div
+                                  className={`p-2.5 rounded-xl w-full min-w-[225px] space-y-2 border ${
+                                    isMe
+                                      ? 'bg-white/15 border-white/25 text-white'
+                                      : 'bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/60 dark:to-slate-900 border-indigo-200 dark:border-indigo-800 text-slate-900 dark:text-white'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    <span
+                                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                        isMe ? 'bg-white/20 text-white' : 'bg-indigo-600 text-white'
+                                      }`}
+                                    >
+                                      <Video className="w-4 h-4" />
+                                    </span>
+                                    <span className="min-w-0 flex-1">
+                                      <span className="block text-[10px] font-bold uppercase tracking-wider opacity-85">
+                                        Lời mời VinaMeet · {cleanCode}
+                                      </span>
+                                      <span className="block text-xs font-bold truncate">{cleanTitle}</span>
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (onOpenMeetingRoom) {
+                                        onOpenMeetingRoom(cleanCode, cleanTitle);
+                                      } else {
+                                        window.location.href = `${window.location.origin}/?meet=${encodeURIComponent(cleanCode)}`;
+                                      }
+                                    }}
+                                    className={`w-full py-1.5 px-3 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                                      isMe
+                                        ? 'bg-white text-indigo-700 hover:bg-indigo-50'
+                                        : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                    }`}
+                                  >
+                                    <Video className="w-3.5 h-3.5" />
+                                    <span>Tham gia phòng họp ngay</span>
+                                  </button>
+                                </div>
                               );
                             }
                             return txt ? <p className="whitespace-pre-wrap break-words">{txt}</p> : null;

@@ -1,21 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AlertTriangle,
+  BarChart3,
   CalendarPlus,
   Check,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Copy,
   Crown,
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  FlipHorizontal,
   Hand,
+  HelpCircle,
   KanbanSquare,
   LayoutGrid,
   Link2,
   Lock,
   Maximize2,
+  MessageCircle,
   MessageSquare,
   Mic,
   MicOff,
@@ -23,12 +29,16 @@ import {
   MonitorUp,
   PenTool,
   PhoneOff,
+  PictureInPicture2,
   Pin,
   Presentation,
   Radio,
+  RefreshCw,
   Send,
+  Share2,
   ShieldCheck,
   Smile,
+  Sparkles,
   Square,
   Trash2,
   Unlock,
@@ -37,14 +47,18 @@ import {
   Users,
   Video,
   VideoOff,
+  Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import type { AppLanguage, OfficeDocument, PptPayload, WordPayload } from '../types';
 import type {
+  MeetAgendaItem,
   MeetChatMessage,
   MeetParticipant,
   MeetPinnedDoc,
+  MeetPoll,
+  MeetQaItem,
   MeetReactionEvent,
   MeetRemoteCursor,
   MeetRoomSnapshot,
@@ -53,6 +67,7 @@ import type {
   MeetWbItem,
 } from '../types/meet';
 import { VinaMeetWhiteboard } from './VinaMeetWhiteboard';
+import { VinaMeetToolsPanel } from './VinaMeetToolsPanel';
 
 interface VinaMeetRoomModalProps {
   lang: AppLanguage;
@@ -65,6 +80,8 @@ interface VinaMeetRoomModalProps {
   onCreateWordDoc?: (title: string, payload: WordPayload, folder?: string) => void;
   onCreatePptDoc?: (title: string, payload: PptPayload, folder?: string) => void;
   onOpenVinaTask?: () => void;
+  onShareToVinaChat?: (roomCode: string, roomTitle: string, note?: string) => Promise<void> | void;
+  onShareToVinaBook?: (roomCode: string, roomTitle: string, summaryText: string) => Promise<void> | void;
   onNotify?: (msg: string) => void;
   onClose: () => void;
 }
@@ -141,37 +158,81 @@ function parseMinutesFromNotes(text: string): { decisions: string[]; actions: { 
 interface RemoteVideoTileProps {
   participant: MeetParticipant;
   stream: MediaStream | null;
+  connState?: string;
   pinned: boolean;
   isHostSelf: boolean;
   isVi: boolean;
   onPin: () => void;
   onMutePeer: () => void;
+  onLowerHandPeer: () => void;
   onKickPeer: () => void;
+  onAudioBlocked?: () => void;
 }
 
 const RemoteVideoTile: React.FC<RemoteVideoTileProps> = ({
   participant,
   stream,
+  connState,
   pinned,
   isHostSelf,
   isVi,
   onPin,
   onMutePeer,
+  onLowerHandPeer,
   onKickPeer,
+  onAudioBlocked,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [hasLiveVideo, setHasLiveVideo] = useState(false);
 
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream;
+    const vEl = videoRef.current;
+    const aEl = audioRef.current;
+    if (!stream) {
+      setHasLiveVideo(false);
+      if (vEl) vEl.srcObject = null;
+      if (aEl) aEl.srcObject = null;
+      return;
     }
-    if (audioRef.current && stream) {
-      audioRef.current.srcObject = stream;
-    }
-  }, [stream]);
 
-  const showVideo = Boolean(stream && (!participant.camOff || participant.screenSharing));
+    const vTracks = stream.getVideoTracks().filter((t) => t.readyState !== 'ended');
+    setHasLiveVideo(vTracks.length > 0 && vTracks.some((t) => !t.muted));
+
+    const handleTrackState = () => {
+      const active = stream.getVideoTracks().filter((t) => t.readyState === 'live' && !t.muted);
+      setHasLiveVideo(active.length > 0);
+      if (vEl && active.length > 0) {
+        vEl.play().catch(() => {});
+      }
+    };
+    vTracks.forEach((t) => {
+      t.addEventListener('unmute', handleTrackState);
+      t.addEventListener('mute', handleTrackState);
+      t.addEventListener('ended', handleTrackState);
+    });
+
+    if (vEl) {
+      if (vEl.srcObject !== stream) vEl.srcObject = stream;
+      vEl.play().catch(() => {});
+    }
+    if (aEl) {
+      if (aEl.srcObject !== stream) aEl.srcObject = stream;
+      aEl.play().catch(() => {
+        onAudioBlocked?.();
+      });
+    }
+
+    return () => {
+      vTracks.forEach((t) => {
+        t.removeEventListener('unmute', handleTrackState);
+        t.removeEventListener('mute', handleTrackState);
+        t.removeEventListener('ended', handleTrackState);
+      });
+    };
+  }, [stream, onAudioBlocked]);
+
+  const showVideo = Boolean(stream && hasLiveVideo && (!participant.camOff || participant.screenSharing));
 
   return (
     <div
@@ -187,7 +248,11 @@ const RemoteVideoTile: React.FC<RemoteVideoTileProps> = ({
       <video
         ref={videoRef}
         autoPlay
+        muted
         playsInline
+        onLoadedMetadata={(e) => {
+          e.currentTarget.play().catch(() => {});
+        }}
         className={`w-full h-full ${participant.screenSharing ? 'object-contain bg-slate-950' : 'object-cover'} ${
           showVideo ? 'block' : 'hidden'
         }`}
@@ -225,6 +290,15 @@ const RemoteVideoTile: React.FC<RemoteVideoTileProps> = ({
               <MonitorUp className="w-3 h-3" /> {isVi ? 'Màn hình' : 'Screen'}
             </span>
           )}
+          {connState === 'connecting' || connState === 'new' ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-900/80 text-slate-300 text-[10px] font-semibold">
+              {isVi ? 'Đang kết nối...' : 'Connecting...'}
+            </span>
+          ) : connState === 'failed' ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/90 text-white text-[10px] font-bold">
+              {isVi ? 'Mạng yếu/Lỗi video' : 'Connection lost'}
+            </span>
+          ) : null}
         </div>
 
         <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-auto">
@@ -236,6 +310,16 @@ const RemoteVideoTile: React.FC<RemoteVideoTileProps> = ({
           >
             <Pin className="w-3.5 h-3.5" />
           </button>
+          {isHostSelf && participant.handRaised && (
+            <button
+              type="button"
+              onClick={onLowerHandPeer}
+              className="p-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white"
+              title={isVi ? 'Hạ tay thành viên' : 'Lower hand'}
+            >
+              <Hand className="w-3.5 h-3.5" />
+            </button>
+          )}
           {isHostSelf && !participant.isHost && (
             <>
               <button
@@ -284,6 +368,8 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   onCreateWordDoc,
   onCreatePptDoc,
   onOpenVinaTask,
+  onShareToVinaChat,
+  onShareToVinaBook,
   onNotify,
   onClose,
 }) => {
@@ -297,7 +383,10 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   );
   const [displayName, setDisplayName] = useState<string>(defaultName);
   const [lobbyError, setLobbyError] = useState<string>('');
+  const [mediaError, setMediaError] = useState<string>('');
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string>('');
+  const [sharingBusy, setSharingBusy] = useState<'chat' | 'book' | null>(null);
 
   // Scheduling state
   const [schedules, setSchedules] = useState<MeetScheduledItem[]>(() => loadSchedules());
@@ -311,10 +400,14 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   // Media state
   const [micMuted, setMicMuted] = useState(false);
   const [camOff, setCamOff] = useState(false);
+  const [hasVideoTrack, setHasVideoTrack] = useState(false);
+  const [hasAudioTrack, setHasAudioTrack] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [hasTurnServer, setHasTurnServer] = useState(false);
+  const [mirrorCam, setMirrorCam] = useState(true);
+  const [camFilter, setCamFilter] = useState<'normal' | 'soft' | 'studio'>('normal');
 
   // Room state
   const [selfClientId, setSelfClientId] = useState<string>(() => `mc_${Math.random().toString(36).slice(2, 9)}`);
@@ -324,6 +417,13 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const [participants, setParticipants] = useState<MeetParticipant[]>([]);
   const [waitingList, setWaitingList] = useState<MeetWaitingMember[]>([]);
   const [chatMessages, setChatMessages] = useState<MeetChatMessage[]>([]);
+  const [pinnedChatId, setPinnedChatId] = useState<string | null>(null);
+  const [polls, setPolls] = useState<MeetPoll[]>([]);
+  const [qaItems, setQaItems] = useState<MeetQaItem[]>([]);
+  const [agenda, setAgenda] = useState<MeetAgendaItem[]>([]);
+  const [timerEndsAt, setTimerEndsAt] = useState<number | null>(null);
+  const [timerLabel, setTimerLabel] = useState('');
+  const [timerRemainingSec, setTimerRemainingSec] = useState(0);
   const [unreadChat, setUnreadChat] = useState(0);
   const [chatDraft, setChatDraft] = useState('');
   const [wbItems, setWbItems] = useState<MeetWbItem[]>([]);
@@ -332,10 +432,11 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const [sharedNotes, setSharedNotes] = useState('');
   const [pinnedDoc, setPinnedDoc] = useState<MeetPinnedDoc | null>(null);
   const [pinnedPeerId, setPinnedPeerId] = useState<string | null>(null);
+  const [videoLayout, setVideoLayout] = useState<'grid' | 'spotlight'>('grid');
 
   // UI view state
   const [stageMode, setStageMode] = useState<'grid' | 'whiteboard' | 'doc_split'>('grid');
-  const [sideTab, setSideTab] = useState<'chat' | 'people' | 'notes' | null>(null);
+  const [sideTab, setSideTab] = useState<'chat' | 'people' | 'polls' | 'qa' | 'tools' | 'notes' | null>(null);
   const [showEmojiMenu, setShowEmojiMenu] = useState(false);
   const [showDocPicker, setShowDocPicker] = useState(false);
   const [miniMode, setMiniMode] = useState(false);
@@ -345,13 +446,18 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const [recording, setRecording] = useState(false);
   const [recordSec, setRecordSec] = useState(0);
 
-  // Peer remote streams
+  // Peer remote streams & connection states
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [peerConnStates, setPeerConnStates] = useState<Record<string, string>>({});
 
   // Refs
   const wsRef = useRef<WebSocket | null>(null);
   const iceConfigRef = useRef<RTCConfiguration>(DEFAULT_ICE_CONFIG);
   const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const remoteTracksRef = useRef<Map<string, MediaStreamTrack[]>>(new Map());
+  const pendingCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const makingOfferRef = useRef<Map<string, boolean>>(new Map());
+  const prevRaisedCountRef = useRef<number>(0);
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -403,33 +509,163 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       });
   }, []);
 
-  // Acquire local media for pre-join lobby preview
-  const ensureLocalMedia = useCallback(async () => {
-    if (localStreamRef.current) {
-      if (previewVideoRef.current) previewVideoRef.current.srcObject = localStreamRef.current;
-      if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
-      return localStreamRef.current;
-    }
+  const isEmbeddedFrame = useMemo(() => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: { width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
-      localStreamRef.current = stream;
-      if (previewVideoRef.current) previewVideoRef.current.srcObject = stream;
-      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
-      return stream;
+      return window.self !== window.top;
     } catch {
-      try {
-        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        localStreamRef.current = audioOnly;
-        setCamOff(true);
-        return audioOnly;
-      } catch {
+      return true;
+    }
+  }, []);
+
+  const describeMediaError = useCallback(
+    (err: unknown): string => {
+      const name = (err as { name?: string })?.name || '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+        if (isEmbeddedFrame) {
+          return isVi
+            ? 'Khung xem trước hiện tại đang chặn quyền Camera/Micro. Nhấn "Mở tab mới" để cấp quyền trực tiếp rồi thử lại.'
+            : 'The embedded preview frame is blocking Camera/Mic. Click "Open in new tab" to grant permission.';
+        }
+        return isVi
+          ? 'Trình duyệt chưa cấp quyền Camera/Micro. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ → Cho phép Camera rồi nhấn Thử lại.'
+          : 'Camera/Microphone permission denied. Allow access in browser settings and retry.';
+      }
+      if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        return isVi
+          ? 'Không tìm thấy thiết bị Camera hoặc Micro trên máy này.'
+          : 'No camera or microphone device found.';
+      }
+      if (name === 'NotReadableError' || name === 'TrackStartError') {
+        return isVi
+          ? 'Camera đang được dùng bởi ứng dụng khác. Hãy đóng ứng dụng đó rồi nhấn Thử lại.'
+          : 'Camera is busy in another application.';
+      }
+      if (name === 'OverconstrainedError') {
+        return isVi
+          ? 'Camera không hỗ trợ độ phân giải yêu cầu. Đang thử cấu hình mặc định — hãy nhấn Thử lại.'
+          : 'Camera does not support requested resolution. Please retry.';
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        return isVi
+          ? 'Trình duyệt/khung hiện tại không cho phép truy cập Camera. Hãy mở ứng dụng ở tab trình duyệt riêng (HTTPS).'
+          : 'Camera API unavailable in this frame. Open in a standalone HTTPS tab.';
+      }
+      return isVi ? 'Không thể khởi động Camera. Vui lòng kiểm tra thiết bị và quyền truy cập.' : 'Unable to start camera.';
+    },
+    [isEmbeddedFrame, isVi]
+  );
+
+  const attachVideoElement = useCallback((el: HTMLVideoElement | null, stream: MediaStream | null) => {
+    if (!el) return;
+    if (!stream) {
+      el.srcObject = null;
+      return;
+    }
+    if (el.srcObject !== stream) {
+      el.srcObject = stream;
+    }
+    el.muted = true;
+    el.play().catch(() => {});
+  }, []);
+
+  const requestVideoWithFallback = useCallback(async (withAudio: boolean): Promise<MediaStream> => {
+    const audioConstraint = withAudio
+      ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      : false;
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraint,
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+      });
+    } catch (firstErr) {
+      const n = (firstErr as { name?: string })?.name || '';
+      if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError' || n === 'NotFoundError') {
+        throw firstErr;
+      }
+      // Retry with unconstrained default camera settings for maximum hardware compatibility
+      return await navigator.mediaDevices.getUserMedia({
+        audio: withAudio ? true : false,
+        video: true,
+      });
+    }
+  }, []);
+
+  // Acquire local media for pre-join lobby preview with full diagnostics
+  const ensureLocalMedia = useCallback(
+    async (forceRetryVideo = false) => {
+      if (localStreamRef.current && !forceRetryVideo) {
+        attachVideoElement(previewVideoRef.current, localStreamRef.current);
+        attachVideoElement(localVideoRef.current, localStreamRef.current);
+        setHasVideoTrack(localStreamRef.current.getVideoTracks().some((t) => t.readyState === 'live'));
+        setHasAudioTrack(localStreamRef.current.getAudioTracks().some((t) => t.readyState === 'live'));
+        return localStreamRef.current;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setMediaError(describeMediaError(new Error('unavailable')));
         setCamOff(true);
         setMicMuted(true);
+        setHasVideoTrack(false);
+        setHasAudioTrack(false);
         return null;
       }
+      setMediaError('');
+      try {
+        const stream = await requestVideoWithFallback(true);
+        if (localStreamRef.current && forceRetryVideo) {
+          localStreamRef.current.getTracks().forEach((t) => t.stop());
+        }
+        localStreamRef.current = stream;
+        setHasVideoTrack(stream.getVideoTracks().some((t) => t.readyState === 'live'));
+        setHasAudioTrack(stream.getAudioTracks().some((t) => t.readyState === 'live'));
+        setCamOff(false);
+        setMicMuted(false);
+        attachVideoElement(previewVideoRef.current, stream);
+        attachVideoElement(localVideoRef.current, stream);
+        return stream;
+      } catch (err) {
+        setMediaError(describeMediaError(err));
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+            video: false,
+          });
+          localStreamRef.current = audioOnly;
+          setHasVideoTrack(false);
+          setHasAudioTrack(audioOnly.getAudioTracks().length > 0);
+          setCamOff(true);
+          return audioOnly;
+        } catch {
+          setHasVideoTrack(false);
+          setHasAudioTrack(false);
+          setCamOff(true);
+          setMicMuted(true);
+          return null;
+        }
+      }
+    },
+    [attachVideoElement, describeMediaError, requestVideoWithFallback]
+  );
+
+  // Subtle Web Audio chime when someone raises a hand
+  const playHandChime = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.14);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+      window.setTimeout(() => ctx.close().catch(() => {}), 380);
+    } catch {
+      // Ignore audio restriction errors
     }
   }, []);
 
@@ -470,16 +706,40 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     };
   }, [ensureLocalMedia]);
 
-  // Attach local stream whenever video element mounts
+  // Attach local stream whenever video element mounts or layout switches
   useEffect(() => {
     const stream = screenSharing && screenStreamRef.current ? screenStreamRef.current : localStreamRef.current;
-    if (previewVideoRef.current && localStreamRef.current) {
-      previewVideoRef.current.srcObject = localStreamRef.current;
+    if (localStreamRef.current) {
+      attachVideoElement(previewVideoRef.current, localStreamRef.current);
     }
-    if (localVideoRef.current && stream) {
-      localVideoRef.current.srcObject = stream;
+    if (stream) {
+      attachVideoElement(localVideoRef.current, stream);
     }
-  }, [phase, stageMode, screenSharing, miniMode, camOff]);
+  }, [phase, stageMode, screenSharing, miniMode, camOff, hasVideoTrack, videoLayout, attachVideoElement]);
+
+  // Synced countdown timer ticker
+  useEffect(() => {
+    if (!timerEndsAt) {
+      setTimerRemainingSec(0);
+      return;
+    }
+    const update = () => {
+      const left = Math.max(0, Math.ceil((timerEndsAt - Date.now()) / 1000));
+      setTimerRemainingSec(left);
+    };
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, [timerEndsAt]);
+
+  // Play chime when count of raised hands increases
+  useEffect(() => {
+    const count = participants.filter((p) => p.handRaised).length;
+    if (phase === 'in_room' && count > prevRaisedCountRef.current) {
+      playHandChime();
+    }
+    prevRaisedCountRef.current = count;
+  }, [participants, phase, playHandChime]);
 
   // Meeting elapsed timer
   useEffect(() => {
@@ -532,12 +792,53 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       }
       pcsRef.current.delete(clientId);
     }
+    remoteTracksRef.current.delete(clientId);
+    pendingCandidatesRef.current.delete(clientId);
+    makingOfferRef.current.delete(clientId);
+    setPeerConnStates((prev) => {
+      if (!(clientId in prev)) return prev;
+      const next = { ...prev };
+      delete next[clientId];
+      return next;
+    });
     setRemoteStreams((prev) => {
       if (!(clientId in prev)) return prev;
       const next = { ...prev };
       delete next[clientId];
       return next;
     });
+  }, []);
+
+  const renegotiatePeer = useCallback(
+    async (targetClientId: string, pc: RTCPeerConnection) => {
+      if (pc.signalingState === 'closed' || makingOfferRef.current.get(targetClientId)) return;
+      try {
+        makingOfferRef.current.set(targetClientId, true);
+        const offer = await pc.createOffer();
+        if (pc.signalingState !== 'stable') return;
+        await pc.setLocalDescription(offer);
+        sendWs({
+          type: 'meet:signal',
+          targetClientId,
+          signalKind: 'offer',
+          data: pc.localDescription,
+        });
+      } catch {
+        // ignore offer race
+      } finally {
+        makingOfferRef.current.set(targetClientId, false);
+      }
+    },
+    [sendWs]
+  );
+
+  const flushPendingIce = useCallback(async (targetClientId: string, pc: RTCPeerConnection) => {
+    const queue = pendingCandidatesRef.current.get(targetClientId);
+    if (!queue || queue.length === 0) return;
+    pendingCandidatesRef.current.delete(targetClientId);
+    for (const cand of queue) {
+      await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+    }
   }, []);
 
   const createPeerConnection = useCallback(
@@ -557,6 +858,7 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
 
       const pc = new RTCPeerConnection(iceConfigRef.current);
       pcsRef.current.set(targetClientId, pc);
+      setPeerConnStates((prev) => ({ ...prev, [targetClientId]: 'connecting' }));
 
       // Attach local audio + active video (screen share if active, else cam)
       const audioTrack = localStreamRef.current?.getAudioTracks()[0];
@@ -584,38 +886,39 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       };
 
       pc.ontrack = (e) => {
-        const [remoteStream] = e.streams;
-        if (!remoteStream) return;
-        setRemoteStreams((prev) => ({ ...prev, [targetClientId]: remoteStream }));
+        // Always assemble a brand-new MediaStream from accumulated tracks so video appearing after audio re-renders immediately
+        const prevTracks = (remoteTracksRef.current.get(targetClientId) || []).filter(
+          (t) => t.readyState !== 'ended' && t.id !== e.track.id
+        );
+        const nextTracks = [...prevTracks, e.track];
+        remoteTracksRef.current.set(targetClientId, nextTracks);
+        const freshStream = new MediaStream(nextTracks);
+        setRemoteStreams((prev) => ({ ...prev, [targetClientId]: freshStream }));
+
+        e.track.onended = () => {
+          const alive = (remoteTracksRef.current.get(targetClientId) || []).filter(
+            (t) => t.id !== e.track.id && t.readyState !== 'ended'
+          );
+          remoteTracksRef.current.set(targetClientId, alive);
+          setRemoteStreams((prev) => ({ ...prev, [targetClientId]: new MediaStream(alive) }));
+        };
       };
 
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-          if (pc.connectionState === 'failed') {
-            pc.restartIce?.();
-          }
+        const st = pc.connectionState;
+        setPeerConnStates((prev) => ({ ...prev, [targetClientId]: st }));
+        if (st === 'failed') {
+          pc.restartIce?.();
         }
       };
 
       if (initiator) {
-        pc.createOffer()
-          .then((offer) => pc.setLocalDescription(offer).then(() => offer))
-          .then((offer) => {
-            sendWs({
-              type: 'meet:signal',
-              targetClientId,
-              signalKind: 'offer',
-              data: offer,
-            });
-          })
-          .catch(() => {
-            // ignore offer race
-          });
+        void renegotiatePeer(targetClientId, pc);
       }
 
       return pc;
     },
-    [sendWs]
+    [renegotiatePeer, sendWs]
   );
 
   const stopRecording = useCallback(() => {
@@ -650,6 +953,10 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
         }
       });
       pcsRef.current.clear();
+      remoteTracksRef.current.clear();
+      pendingCandidatesRef.current.clear();
+      makingOfferRef.current.clear();
+      setPeerConnStates({});
       setRemoteStreams({});
       try {
         wsRef.current?.close();
@@ -686,9 +993,17 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     setParticipants(snapshot.participants);
     setWaitingList(snapshot.waiting || []);
     setChatMessages(snapshot.chat || []);
+    setPinnedChatId(snapshot.pinnedChatId || null);
+    setPolls(snapshot.polls || []);
+    setQaItems(snapshot.qa || []);
+    setAgenda(snapshot.agenda || []);
+    setTimerEndsAt(snapshot.timerEndsAt || null);
+    setTimerLabel(snapshot.timerLabel || '');
     setWbItems(snapshot.whiteboard || []);
     setSharedNotes(snapshot.notes || '');
     setPinnedDoc(snapshot.pinnedDoc || null);
+    const me = snapshot.participants.find((p) => p.clientId === assignedSelfId);
+    if (me) setHandRaised(me.handRaised);
     setPhase('in_room');
     setLobbyError('');
   }, []);
@@ -773,8 +1088,13 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
               setParticipants(msg.participants || []);
               if (msg.hostClientId) setHostClientId(msg.hostClientId);
             } else if (msg.type === 'meet:participants_update') {
-              setParticipants(msg.participants || []);
+              const updatedList: MeetParticipant[] = msg.participants || [];
+              setParticipants(updatedList);
               if (msg.hostClientId) setHostClientId(msg.hostClientId);
+              const selfEntry = updatedList.find((p) => p.clientId === selfClientIdRef.current);
+              if (selfEntry) {
+                setHandRaised(selfEntry.handRaised);
+              }
             } else if (msg.type === 'meet:waiting_update') {
               setWaitingList(msg.waiting || []);
             } else if (msg.type === 'meet:room_flags') {
@@ -794,24 +1114,36 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
               if (msg.signalKind === 'offer') {
                 const pc = createPeerConnection(fromId, false);
                 if (!pc) return;
+                const offerCollision = makingOfferRef.current.get(fromId) || pc.signalingState !== 'stable';
+                const polite = selfClientIdRef.current < fromId;
+                if (offerCollision && !polite) return;
+                if (offerCollision && polite) {
+                  await pc.setLocalDescription({ type: 'rollback' } as RTCSessionDescriptionInit).catch(() => {});
+                }
                 await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+                await flushPendingIce(fromId, pc);
                 const answer = await pc.createAnswer();
                 await pc.setLocalDescription(answer);
                 sendWs({
                   type: 'meet:signal',
                   targetClientId: fromId,
                   signalKind: 'answer',
-                  data: answer,
+                  data: pc.localDescription || answer,
                 });
               } else if (msg.signalKind === 'answer') {
                 const pc = pcsRef.current.get(fromId);
                 if (pc && pc.signalingState !== 'stable') {
                   await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+                  await flushPendingIce(fromId, pc);
                 }
-              } else if (msg.signalKind === 'ice') {
+              } else if (msg.signalKind === 'ice' && msg.data) {
                 const pc = pcsRef.current.get(fromId);
-                if (pc && msg.data) {
+                if (pc && pc.remoteDescription && pc.remoteDescription.type) {
                   await pc.addIceCandidate(new RTCIceCandidate(msg.data)).catch(() => {});
+                } else {
+                  const queue = pendingCandidatesRef.current.get(fromId) || [];
+                  queue.push(msg.data as RTCIceCandidateInit);
+                  pendingCandidatesRef.current.set(fromId, queue.slice(-40));
                 }
               }
             } else if (msg.type === 'meet:chat' && msg.message) {
@@ -820,6 +1152,17 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
               if (sideTabRef.current !== 'chat') {
                 setUnreadChat((u) => u + 1);
               }
+            } else if (msg.type === 'meet:chat_pin') {
+              setPinnedChatId(msg.pinnedChatId || null);
+            } else if (msg.type === 'meet:polls_update' && Array.isArray(msg.polls)) {
+              setPolls(msg.polls as MeetPoll[]);
+            } else if (msg.type === 'meet:qa_update' && Array.isArray(msg.qa)) {
+              setQaItems(msg.qa as MeetQaItem[]);
+            } else if (msg.type === 'meet:agenda_update' && Array.isArray(msg.agenda)) {
+              setAgenda(msg.agenda as MeetAgendaItem[]);
+            } else if (msg.type === 'meet:timer_update') {
+              setTimerEndsAt(msg.timerEndsAt || null);
+              setTimerLabel(String(msg.timerLabel || ''));
             } else if (msg.type === 'meet:reaction') {
               const rx: MeetReactionEvent = {
                 id: msg.id || `rx_${Date.now()}`,
@@ -900,27 +1243,115 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     }
   }, [autoJoin, connectAndJoinRoom, initialRoomCode, roomTitle]);
 
-  const toggleMic = () => {
+  const toggleMic = async () => {
     const next = !micMuted;
+    if (!next && !localStreamRef.current?.getAudioTracks().some((t) => t.readyState === 'live')) {
+      try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+        const newAudio = audioStream.getAudioTracks()[0];
+        if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+        localStreamRef.current.addTrack(newAudio);
+        setHasAudioTrack(true);
+        pcsRef.current.forEach((pc, peerId) => {
+          const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+          if (sender) {
+            sender.replaceTrack(newAudio).catch(() => {});
+          } else {
+            pc.addTrack(newAudio, localStreamRef.current!);
+            void renegotiatePeer(peerId, pc);
+          }
+        });
+      } catch (err) {
+        setMediaError(describeMediaError(err));
+        onNotify?.(describeMediaError(err));
+        return;
+      }
+    }
     setMicMuted(next);
     localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !next));
     if (phase === 'in_room') sendWs({ type: 'meet:media_state', micMuted: next });
   };
 
-  const toggleCam = () => {
+  const replaceOrAddOutboundVideoTrack = (newTrack: MediaStreamTrack | null, ownerStream: MediaStream | null) => {
+    pcsRef.current.forEach((pc, peerId) => {
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+      if (sender) {
+        sender.replaceTrack(newTrack).catch(() => {});
+      } else if (newTrack && ownerStream) {
+        pc.addTrack(newTrack, ownerStream);
+        void renegotiatePeer(peerId, pc);
+      }
+    });
+  };
+
+  const toggleCam = async () => {
     const next = !camOff;
+    if (!next) {
+      const existingLive = localStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
+      if (!existingLive) {
+        try {
+          const camStream = await requestVideoWithFallback(false);
+          const newTrack = camStream.getVideoTracks()[0];
+          if (!localStreamRef.current) localStreamRef.current = new MediaStream();
+          localStreamRef.current.getVideoTracks().forEach((old) => {
+            if (old.readyState !== 'live') {
+              localStreamRef.current?.removeTrack(old);
+            }
+          });
+          localStreamRef.current.addTrack(newTrack);
+          setHasVideoTrack(true);
+          setMediaError('');
+          if (!screenSharing) {
+            replaceOrAddOutboundVideoTrack(newTrack, localStreamRef.current);
+            attachVideoElement(localVideoRef.current, localStreamRef.current);
+            attachVideoElement(previewVideoRef.current, localStreamRef.current);
+          }
+        } catch (err) {
+          const msg = describeMediaError(err);
+          setMediaError(msg);
+          onNotify?.(msg);
+          return;
+        }
+      } else {
+        existingLive.enabled = true;
+        setHasVideoTrack(true);
+        if (!screenSharing) {
+          replaceOrAddOutboundVideoTrack(existingLive, localStreamRef.current);
+          attachVideoElement(localVideoRef.current, localStreamRef.current);
+          attachVideoElement(previewVideoRef.current, localStreamRef.current);
+        }
+      }
+    } else {
+      localStreamRef.current?.getVideoTracks().forEach((t) => (t.enabled = false));
+    }
     setCamOff(next);
-    localStreamRef.current?.getVideoTracks().forEach((t) => (t.enabled = !next));
     if (phase === 'in_room') sendWs({ type: 'meet:media_state', camOff: next });
   };
 
-  const replaceOutboundVideoTrack = (newTrack: MediaStreamTrack | null) => {
-    pcsRef.current.forEach((pc) => {
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-      if (sender && newTrack) {
-        sender.replaceTrack(newTrack).catch(() => {});
-      }
-    });
+  const retryMediaAndSyncPeers = async () => {
+    const stream = await ensureLocalMedia(true);
+    if (!stream) return;
+    const vTrack = stream.getVideoTracks().find((t) => t.readyState === 'live') || null;
+    const aTrack = stream.getAudioTracks().find((t) => t.readyState === 'live') || null;
+    if (!screenSharing && vTrack) {
+      replaceOrAddOutboundVideoTrack(vTrack, stream);
+    }
+    if (aTrack) {
+      pcsRef.current.forEach((pc, peerId) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+        if (sender) {
+          sender.replaceTrack(aTrack).catch(() => {});
+        } else {
+          pc.addTrack(aTrack, stream);
+          void renegotiatePeer(peerId, pc);
+        }
+      });
+    }
+    if (phase === 'in_room') {
+      sendWs({ type: 'meet:media_state', camOff: !vTrack, micMuted: !aTrack });
+    }
   };
 
   const toggleScreenShare = async () => {
@@ -928,9 +1359,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
       screenStreamRef.current = null;
       setScreenSharing(false);
-      const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
-      replaceOutboundVideoTrack(camTrack);
-      if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+      const camTrack = !camOffRef.current ? localStreamRef.current?.getVideoTracks()[0] || null : null;
+      replaceOrAddOutboundVideoTrack(camTrack, localStreamRef.current);
+      attachVideoElement(localVideoRef.current, localStreamRef.current);
       sendWs({ type: 'meet:media_state', screenSharing: false });
       return;
     }
@@ -944,15 +1375,15 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       const screenTrack = screen.getVideoTracks()[0];
       screenStreamRef.current = screen;
       setScreenSharing(true);
-      replaceOutboundVideoTrack(screenTrack);
-      if (localVideoRef.current) localVideoRef.current.srcObject = screen;
+      replaceOrAddOutboundVideoTrack(screenTrack, screen);
+      attachVideoElement(localVideoRef.current, screen);
       sendWs({ type: 'meet:media_state', screenSharing: true });
       screenTrack.onended = () => {
         screenStreamRef.current = null;
         setScreenSharing(false);
-        const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
-        replaceOutboundVideoTrack(camTrack);
-        if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+        const camTrack = !camOffRef.current ? localStreamRef.current?.getVideoTracks()[0] || null : null;
+        replaceOrAddOutboundVideoTrack(camTrack, localStreamRef.current);
+        attachVideoElement(localVideoRef.current, localStreamRef.current);
         sendWs({ type: 'meet:media_state', screenSharing: false });
       };
     } catch {
@@ -1187,6 +1618,79 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
 
   const parsedMinutes = useMemo(() => parseMinutesFromNotes(sharedNotes), [sharedNotes]);
 
+  const raisedHandPeers = useMemo(
+    () =>
+      participants
+        .filter((p) => p.handRaised)
+        .sort((a, b) => (a.handRaisedAt || a.joinedAt) - (b.handRaisedAt || b.joinedAt)),
+    [participants]
+  );
+
+  const pinnedChatMsg = useMemo(
+    () => (pinnedChatId ? chatMessages.find((m) => m.id === pinnedChatId) || null : null),
+    [chatMessages, pinnedChatId]
+  );
+
+  const camFilterClass =
+    camFilter === 'soft'
+      ? 'brightness-105 contrast-95 saturate-105'
+      : camFilter === 'studio'
+      ? 'contrast-105 saturate-115 sepia-[0.08] brightness-105'
+      : '';
+
+  const handleTogglePiP = async () => {
+    const vEl = localVideoRef.current;
+    if (!vEl || typeof document === 'undefined' || !('pictureInPictureEnabled' in document)) {
+      onNotify?.(isVi ? 'Trình duyệt không hỗ trợ Hình-trong-Hình (PiP).' : 'Picture-in-Picture not supported.');
+      return;
+    }
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await vEl.requestPictureInPicture();
+      }
+    } catch {
+      onNotify?.(isVi ? 'Cần bật Camera trước khi dùng chế độ PiP.' : 'Enable camera before using PiP.');
+    }
+  };
+
+  const handleQuickShareVinaChat = async () => {
+    if (!onShareToVinaChat) {
+      copyText(buildInviteLink(roomCode), 'share_chat', isVi ? 'Đã chép link mời họp để gửi vào VinaChat!' : 'Invite link copied!');
+      return;
+    }
+    setSharingBusy('chat');
+    try {
+      await onShareToVinaChat(roomCode, roomTitle);
+      onNotify?.(isVi ? `Đã gửi thẻ mời họp (${roomCode}) vào VinaChat!` : 'Meeting invite sent to VinaChat!');
+    } catch {
+      onNotify?.(isVi ? 'Vui lòng đăng nhập để gửi thẻ mời vào VinaChat.' : 'Please sign in to share to VinaChat.');
+    } finally {
+      setSharingBusy(null);
+    }
+  };
+
+  const handleQuickShareVinaBook = async (includeMinutes = false) => {
+    if (!onShareToVinaBook) {
+      copyText(buildInviteLink(roomCode), 'share_book', isVi ? 'Đã chép link mời họp để đăng VinaBook!' : 'Invite link copied!');
+      return;
+    }
+    setSharingBusy('book');
+    try {
+      const recap =
+        includeMinutes && sharedNotes.trim()
+          ? `📝 Biên bản họp: ${roomTitle} (${roomCode})\n\n${sharedNotes.trim().slice(0, 1200)}`
+          : `🎥 Phòng họp trực tuyến VinaMeet đang mở: ${roomTitle}\nMã phòng: ${roomCode} · Nhấn thẻ bên dưới để tham gia ngay (có Video, Bảng trắng, Bình chọn & Hỏi đáp)!`;
+      await onShareToVinaBook(roomCode, roomTitle, recap);
+      onNotify?.(isVi ? 'Đã đăng lên bảng tin VinaBook!' : 'Posted to VinaBook feed!');
+    } catch {
+      onNotify?.(isVi ? 'Vui lòng đăng nhập để đăng lên VinaBook.' : 'Please sign in to post to VinaBook.');
+    } finally {
+      setSharingBusy(null);
+    }
+  };
+
   const pinnedFullDoc = useMemo(
     () => (pinnedDoc ? officeDocs.find((d) => d.id === pinnedDoc.id) || null : null),
     [officeDocs, pinnedDoc]
@@ -1305,6 +1809,16 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   <Radio className="w-3 h-3" /> REC {formatTimer(recordSec)}
                 </span>
               )}
+              {phase === 'in_room' && timerRemainingSec > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSideTab('tools')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-600/90 text-white text-[10px] font-bold tabular-nums"
+                  title={timerLabel}
+                >
+                  <Clock className="w-3 h-3" /> {formatTimer(timerRemainingSec)}
+                </button>
+              )}
             </div>
             {phase === 'in_room' && (
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
@@ -1324,6 +1838,24 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                 >
                   {copiedKey === 'link' ? <Check className="w-3 h-3" /> : <Link2 className="w-3 h-3" />}
                   {isVi ? 'Mời' : 'Invite'}
+                </button>
+                <button
+                  type="button"
+                  disabled={sharingBusy === 'chat'}
+                  onClick={() => void handleQuickShareVinaChat()}
+                  className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-900/70 hover:bg-indigo-800 text-indigo-200 font-semibold disabled:opacity-50"
+                  title={isVi ? 'Gửi thẻ mời họp vào VinaChat' : 'Share to VinaChat'}
+                >
+                  <MessageCircle className="w-3 h-3" /> VinaChat
+                </button>
+                <button
+                  type="button"
+                  disabled={sharingBusy === 'book'}
+                  onClick={() => void handleQuickShareVinaBook(false)}
+                  className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-900/70 hover:bg-sky-800 text-sky-200 font-semibold disabled:opacity-50"
+                  title={isVi ? 'Đăng lời mời họp lên VinaBook' : 'Post to VinaBook'}
+                >
+                  <Share2 className="w-3 h-3" /> VinaBook
                 </button>
               </div>
             )}
@@ -1400,18 +1932,29 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   autoPlay
                   muted
                   playsInline
-                  className={`w-full h-full object-cover scale-x-[-1] ${camOff ? 'hidden' : 'block'}`}
+                  onLoadedMetadata={(e) => {
+                    e.currentTarget.play().catch(() => {});
+                  }}
+                  className={`w-full h-full object-cover ${mirrorCam ? 'scale-x-[-1]' : ''} ${camFilterClass} ${
+                    camOff || !hasVideoTrack ? 'hidden' : 'block'
+                  }`}
                 />
-                {camOff && (
-                  <div className="flex flex-col items-center gap-3">
+                {(camOff || !hasVideoTrack) && (
+                  <div className="flex flex-col items-center gap-3 px-4 text-center">
                     <div
                       style={{ backgroundColor: myColorRef.current }}
                       className="w-20 h-20 rounded-full flex items-center justify-center text-3xl font-extrabold text-white shadow-lg"
                     >
                       {(displayName || 'U').charAt(0).toUpperCase()}
                     </div>
-                    <span className="text-sm text-slate-400">
-                      {isVi ? 'Camera đang tắt' : 'Camera is off'}
+                    <span className="text-sm text-slate-300 font-semibold">
+                      {!hasVideoTrack && mediaError
+                        ? isVi
+                          ? 'Chưa kết nối được Camera'
+                          : 'Camera unavailable'
+                        : isVi
+                        ? 'Camera đang tắt'
+                        : 'Camera is off'}
                     </span>
                   </div>
                 )}
@@ -1425,15 +1968,48 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                     />
                   </div>
                   <span className="text-slate-300">
-                    {micMuted ? (isVi ? 'Đã tắt mic' : 'Muted') : isVi ? 'Mic hoạt động' : 'Mic ready'}
+                    {!hasAudioTrack
+                      ? isVi
+                        ? 'Chưa có Mic'
+                        : 'No Mic'
+                      : micMuted
+                      ? isVi
+                        ? 'Đã tắt mic'
+                        : 'Muted'
+                      : isVi
+                      ? 'Mic hoạt động'
+                      : 'Mic ready'}
                   </span>
+                </div>
+
+                {/* Camera Effect Pills in Lobby */}
+                <div className="absolute top-3 right-3 flex items-center gap-1 bg-slate-950/70 backdrop-blur px-1.5 py-1 rounded-full">
+                  <button
+                    type="button"
+                    onClick={() => setMirrorCam((m) => !m)}
+                    className={`p-1 rounded-full ${mirrorCam ? 'text-blue-400' : 'text-slate-400'}`}
+                    title={isVi ? 'Lật gương camera' : 'Mirror camera'}
+                  >
+                    <FlipHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCamFilter((f) => (f === 'normal' ? 'soft' : f === 'soft' ? 'studio' : 'normal'))}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${
+                      camFilter !== 'normal' ? 'bg-indigo-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                    title={isVi ? 'Bộ lọc ánh sáng Camera' : 'Camera light filter'}
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    {camFilter === 'normal' ? (isVi ? 'Gốc' : 'Raw') : camFilter === 'soft' ? (isVi ? 'Mịn' : 'Soft') : 'Studio'}
+                  </button>
                 </div>
 
                 {/* Controls overlay */}
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3">
                   <button
                     type="button"
-                    onClick={toggleMic}
+                    onClick={() => void toggleMic()}
                     className={`p-3 rounded-full shadow-lg transition-colors ${
                       micMuted ? 'bg-rose-600 hover:bg-rose-500' : 'bg-slate-800/90 hover:bg-slate-700 border border-slate-600'
                     }`}
@@ -1442,22 +2018,60 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={toggleCam}
+                    onClick={() => void toggleCam()}
                     className={`p-3 rounded-full shadow-lg transition-colors ${
-                      camOff ? 'bg-rose-600 hover:bg-rose-500' : 'bg-slate-800/90 hover:bg-slate-700 border border-slate-600'
+                      camOff || !hasVideoTrack
+                        ? 'bg-rose-600 hover:bg-rose-500'
+                        : 'bg-slate-800/90 hover:bg-slate-700 border border-slate-600'
                     }`}
                   >
-                    {camOff ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
+                    {camOff || !hasVideoTrack ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void ensureLocalMedia(true)}
+                    className="p-3 rounded-full shadow-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600"
+                    title={isVi ? 'Thử kết nối lại Camera / Micro' : 'Retry camera & mic'}
+                  >
+                    <RefreshCw className="w-5 h-5" />
                   </button>
                 </div>
               </div>
+
+              {mediaError && (
+                <div className="rounded-xl bg-amber-950/60 border border-amber-500/40 px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-3 text-xs text-amber-100">
+                  <div className="flex items-start gap-2 min-w-0 flex-1">
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <span>{mediaError}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isEmbeddedFrame && (
+                      <a
+                        href={`${window.location.origin}${window.location.pathname}${roomCode ? `?meet=${encodeURIComponent(roomCode)}` : ''}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold shrink-0"
+                      >
+                        {isVi ? 'Mở tab mới' : 'Open tab'}
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void ensureLocalMedia(true)}
+                      className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold shrink-0"
+                    >
+                      {isVi ? 'Thử lại' : 'Retry'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                   {isVi
-                    ? 'Hỗ trợ video nhóm, bảng trắng cộng tác, chia sẻ màn hình, ghi hình & biên bản tự động'
-                    : 'Group video, live whiteboard, screen share, recording & auto minutes'}
+                    ? 'Hỗ trợ video nhóm, giơ tay, bình chọn, hỏi đáp, bảng trắng, chia sẻ màn hình & ghi hình'
+                    : 'Group video, raise hand, polls, Q&A, whiteboard, screen share & recording'}
                 </span>
                 <span className={hasTurnServer ? 'text-emerald-400' : 'text-slate-400'}>
                   {hasTurnServer ? 'STUN + TURN' : 'STUN Ready'}
@@ -1559,6 +2173,26 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   <Video className="w-4 h-4" />
                   {isVi ? 'Vào phòng họp ngay' : 'Join Meeting Now'}
                 </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={sharingBusy === 'chat'}
+                    onClick={() => void handleQuickShareVinaChat()}
+                    className="py-2 rounded-xl bg-indigo-950/70 hover:bg-indigo-900 border border-indigo-700/60 text-indigo-200 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    {isVi ? 'Mời qua VinaChat' : 'Invite VinaChat'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sharingBusy === 'book'}
+                    onClick={() => void handleQuickShareVinaBook(false)}
+                    className="py-2 rounded-xl bg-sky-950/70 hover:bg-sky-900 border border-sky-700/60 text-sky-200 text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    {isVi ? 'Đăng lên VinaBook' : 'Post VinaBook'}
+                  </button>
+                </div>
               </div>
 
               {/* Quick Scheduler */}
@@ -1675,6 +2309,83 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       {/* IN-ROOM */}
       {phase === 'in_room' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Audio autoplay unlock banner */}
+          {audioBlocked && (
+            <div className="px-4 py-2 bg-blue-600/20 border-b border-blue-500/40 flex items-center justify-between gap-2 text-xs shrink-0">
+              <span className="inline-flex items-center gap-2 text-blue-100 font-semibold">
+                <Volume2 className="w-4 h-4 text-blue-300" />
+                {isVi
+                  ? 'Trình duyệt tạm chặn âm thanh tự động. Nhấn để nghe tiếng đồng đội.'
+                  : 'Browser paused autoplay audio. Click to unmute call audio.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  document.querySelectorAll('audio').forEach((a) => {
+                    a.play().catch(() => {});
+                  });
+                  setAudioBlocked(false);
+                }}
+                className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px]"
+              >
+                {isVi ? 'Bật âm thanh' : 'Enable audio'}
+              </button>
+            </div>
+          )}
+
+          {/* Raised hand live queue banner */}
+          {raisedHandPeers.length > 0 && (
+            <div className="px-4 py-1.5 bg-amber-500/15 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+              <span className="font-semibold text-amber-200 inline-flex items-center gap-1.5">
+                <Hand className="w-4 h-4 text-amber-400 animate-bounce" />
+                {isVi
+                  ? `${raisedHandPeers.length} người đang giơ tay: ${raisedHandPeers.map((p) => p.name).join(', ')}`
+                  : `${raisedHandPeers.length} hand(s) raised: ${raisedHandPeers.map((p) => p.name).join(', ')}`}
+              </span>
+              {isHostSelf && (
+                <button
+                  type="button"
+                  onClick={() => sendWs({ type: 'meet:host_action', action: 'lower_all_hands' })}
+                  className="px-2.5 py-0.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-bold"
+                >
+                  {isVi ? 'Hạ tay tất cả' : 'Lower all'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* In-room camera error banner */}
+          {mediaError && (
+            <div className="px-4 py-1.5 bg-rose-950/70 border-b border-rose-700/50 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-100 shrink-0">
+              <span className="inline-flex items-center gap-2 min-w-0 flex-1">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span className="truncate">{mediaError}</span>
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isEmbeddedFrame && (
+                  <a
+                    href={`${window.location.origin}${window.location.pathname}${roomCode ? `?meet=${encodeURIComponent(roomCode)}` : ''}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold"
+                  >
+                    {isVi ? 'Mở tab mới' : 'Open tab'}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void retryMediaAndSyncPeers()}
+                  className="px-2.5 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold"
+                >
+                  {isVi ? 'Thử lại' : 'Retry'}
+                </button>
+                <button type="button" onClick={() => setMediaError('')} className="p-0.5 hover:bg-rose-900 rounded">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Host waiting-room approval toast */}
           {isHostSelf && waitingList.length > 0 && (
             <div className="px-4 py-2 bg-amber-500/15 border-b border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
@@ -1810,12 +2521,15 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         <RemoteVideoTile
                           participant={p}
                           stream={remoteStreams[p.clientId] || null}
+                          connState={peerConnStates[p.clientId]}
                           pinned={pinnedPeerId === p.clientId}
                           isHostSelf={isHostSelf}
                           isVi={isVi}
                           onPin={() => setPinnedPeerId(pinnedPeerId === p.clientId ? null : p.clientId)}
                           onMutePeer={() => sendWs({ type: 'meet:host_action', action: 'mute_req', targetClientId: p.clientId })}
+                          onLowerHandPeer={() => sendWs({ type: 'meet:host_action', action: 'lower_hand', targetClientId: p.clientId })}
                           onKickPeer={() => sendWs({ type: 'meet:host_action', action: 'kick', targetClientId: p.clientId })}
+                          onAudioBlocked={() => setAudioBlocked(true)}
                         />
                       </div>
                     ))}
@@ -1961,12 +2675,15 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         <RemoteVideoTile
                           participant={p}
                           stream={remoteStreams[p.clientId] || null}
+                          connState={peerConnStates[p.clientId]}
                           pinned={pinnedPeerId === p.clientId}
                           isHostSelf={isHostSelf}
                           isVi={isVi}
                           onPin={() => setPinnedPeerId(pinnedPeerId === p.clientId ? null : p.clientId)}
                           onMutePeer={() => sendWs({ type: 'meet:host_action', action: 'mute_req', targetClientId: p.clientId })}
+                          onLowerHandPeer={() => sendWs({ type: 'meet:host_action', action: 'lower_hand', targetClientId: p.clientId })}
                           onKickPeer={() => sendWs({ type: 'meet:host_action', action: 'kick', targetClientId: p.clientId })}
+                          onAudioBlocked={() => setAudioBlocked(true)}
                         />
                       </div>
                     ))}
@@ -2005,11 +2722,47 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                     </div>
                   )}
 
-                  <div className={`flex-1 min-h-0 grid ${gridColsClass} gap-3 auto-rows-fr`}>
+                  <div className="flex items-center justify-end gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setVideoLayout((l) => (l === 'grid' ? 'spotlight' : 'grid'))}
+                      className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-300"
+                    >
+                      {videoLayout === 'grid' ? (isVi ? 'Chế độ Tập trung' : 'Spotlight') : isVi ? 'Chế độ Lưới' : 'Grid'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMirrorCam((m) => !m)}
+                      className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                      title={isVi ? 'Lật gương' : 'Mirror'}
+                    >
+                      <FlipHorizontal className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleTogglePiP()}
+                      className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+                      title={isVi ? 'Hình trong Hình (PiP)' : 'PiP'}
+                    >
+                      <PictureInPicture2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div
+                    className={`flex-1 min-h-0 grid ${
+                      videoLayout === 'spotlight' && remotePeers.length > 0
+                        ? 'grid-cols-1 lg:grid-cols-4'
+                        : gridColsClass
+                    } gap-3 auto-rows-fr`}
+                  >
                     {/* Self Tile */}
                     <div
                       className={`relative rounded-2xl overflow-hidden bg-slate-800 border flex items-center justify-center min-h-[150px] ${
                         handRaised ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-slate-700/80'
+                      } ${
+                        videoLayout === 'spotlight' && remotePeers.length > 0 && !pinnedPeerId
+                          ? 'lg:col-span-3'
+                          : ''
                       }`}
                     >
                       <video
@@ -2017,11 +2770,16 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         autoPlay
                         muted
                         playsInline
-                        className={`w-full h-full ${screenSharing ? 'object-contain bg-slate-950' : 'object-cover scale-x-[-1]'} ${
-                          camOff && !screenSharing ? 'hidden' : 'block'
-                        }`}
+                        onLoadedMetadata={(e) => {
+                          e.currentTarget.play().catch(() => {});
+                        }}
+                        className={`w-full h-full ${
+                          screenSharing
+                            ? 'object-contain bg-slate-950'
+                            : `object-cover ${mirrorCam ? 'scale-x-[-1]' : ''} ${camFilterClass}`
+                        } ${(!hasVideoTrack || camOff) && !screenSharing ? 'hidden' : 'block'}`}
                       />
-                      {camOff && !screenSharing && (
+                      {((!hasVideoTrack || camOff) && !screenSharing) && (
                         <div className="flex flex-col items-center gap-2">
                           <div
                             style={{ backgroundColor: myColorRef.current }}
@@ -2030,6 +2788,15 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                             {(displayName || 'U').charAt(0).toUpperCase()}
                           </div>
                           <span className="text-xs text-slate-300 font-semibold">{displayName}</span>
+                          {!hasVideoTrack && (
+                            <button
+                              type="button"
+                              onClick={() => void toggleCam()}
+                              className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold"
+                            >
+                              {isVi ? 'Bật lại Camera' : 'Retry Camera'}
+                            </button>
+                          )}
                         </div>
                       )}
                       <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
@@ -2053,60 +2820,65 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
 
                     {/* Remote Tiles */}
                     {remotePeers.map((p) => (
-                      <RemoteVideoTile
+                      <div
                         key={p.clientId}
-                        participant={p}
-                        stream={remoteStreams[p.clientId] || null}
-                        pinned={pinnedPeerId === p.clientId}
-                        isHostSelf={isHostSelf}
-                        isVi={isVi}
-                        onPin={() => setPinnedPeerId(pinnedPeerId === p.clientId ? null : p.clientId)}
-                        onMutePeer={() => sendWs({ type: 'meet:host_action', action: 'mute_req', targetClientId: p.clientId })}
-                        onKickPeer={() => sendWs({ type: 'meet:host_action', action: 'kick', targetClientId: p.clientId })}
-                      />
+                        className={
+                          videoLayout === 'spotlight' && pinnedPeerId === p.clientId
+                            ? 'lg:col-span-3'
+                            : ''
+                        }
+                      >
+                        <RemoteVideoTile
+                          participant={p}
+                          stream={remoteStreams[p.clientId] || null}
+                          connState={peerConnStates[p.clientId]}
+                          pinned={pinnedPeerId === p.clientId}
+                          isHostSelf={isHostSelf}
+                          isVi={isVi}
+                          onPin={() => setPinnedPeerId(pinnedPeerId === p.clientId ? null : p.clientId)}
+                          onMutePeer={() => sendWs({ type: 'meet:host_action', action: 'mute_req', targetClientId: p.clientId })}
+                          onLowerHandPeer={() => sendWs({ type: 'meet:host_action', action: 'lower_hand', targetClientId: p.clientId })}
+                          onKickPeer={() => sendWs({ type: 'meet:host_action', action: 'kick', targetClientId: p.clientId })}
+                          onAudioBlocked={() => setAudioBlocked(true)}
+                        />
+                      </div>
                     ))}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Side Drawer: Chat / People & Host Controls / Live Minutes */}
+            {/* Side Drawer: Chat / People / Polls / Q&A / Tools / Minutes */}
             {sideTab && (
-              <div className="w-full sm:w-80 lg:w-96 bg-slate-900 border-l border-slate-800 flex flex-col shrink-0 z-30 absolute sm:static inset-0">
-                <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-800">
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setSideTab('chat')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                        sideTab === 'chat' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Chat
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSideTab('people')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                        sideTab === 'people' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {isVi ? `Thành viên (${participants.length})` : `People (${participants.length})`}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSideTab('notes')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                        sideTab === 'notes' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {isVi ? 'Biên bản' : 'Minutes'}
-                    </button>
+              <div className="w-full sm:w-80 lg:w-[400px] bg-slate-900 border-l border-slate-800 flex flex-col shrink-0 z-30 absolute sm:static inset-0">
+                <div className="flex items-center justify-between px-2.5 py-2 border-b border-slate-800 gap-1">
+                  <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
+                    {(
+                      [
+                        { id: 'chat', label: 'Chat' },
+                        { id: 'people', label: `${isVi ? 'Người' : 'People'} (${participants.length})` },
+                        { id: 'polls', label: isVi ? 'Chọn' : 'Polls' },
+                        { id: 'qa', label: 'Q&A' },
+                        { id: 'tools', label: isVi ? 'Công cụ' : 'Tools' },
+                        { id: 'notes', label: isVi ? 'Biên bản' : 'Notes' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSideTab(t.id)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors ${
+                          sideTab === t.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
                   <button
                     type="button"
                     onClick={() => setSideTab(null)}
-                    className="p-1 rounded-lg hover:bg-slate-800 text-slate-400"
+                    className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2114,6 +2886,23 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
 
                 {sideTab === 'chat' && (
                   <div className="flex-1 min-h-0 flex flex-col">
+                    {pinnedChatMsg && (
+                      <div className="px-3 py-1.5 bg-blue-950/60 border-b border-blue-500/30 flex items-center justify-between gap-2 text-[11px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Pin className="w-3 h-3 text-blue-400 shrink-0" />
+                          <span className="truncate text-blue-100">
+                            <strong>{pinnedChatMsg.senderName}:</strong> {pinnedChatMsg.text}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => sendWs({ type: 'meet:chat_pin', messageId: null })}
+                          className="text-slate-400 hover:text-white shrink-0"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
                     <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
                       {chatMessages.length === 0 ? (
                         <div className="text-center text-xs text-slate-500 pt-10">
@@ -2121,16 +2910,30 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         </div>
                       ) : (
                         chatMessages.map((m) => (
-                          <div key={m.id} className="space-y-0.5">
-                            <div className="flex items-center gap-1.5 text-[10px]">
-                              <span style={{ color: m.senderColor }} className="font-bold">
-                                {m.senderName}
-                              </span>
-                              <span className="text-slate-500">
-                                {new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                              </span>
+                          <div key={m.id} className="space-y-0.5 group">
+                            <div className="flex items-center justify-between gap-1.5 text-[10px]">
+                              <div className="flex items-center gap-1.5">
+                                <span style={{ color: m.senderColor }} className="font-bold">
+                                  {m.senderName}
+                                </span>
+                                <span className="text-slate-500">
+                                  {new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => sendWs({ type: 'meet:chat_pin', messageId: m.id })}
+                                className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-blue-400"
+                                title={isVi ? 'Ghim tin nhắn' : 'Pin message'}
+                              >
+                                <Pin className="w-3 h-3" />
+                              </button>
                             </div>
-                            <div className="rounded-xl bg-slate-800 px-3 py-1.5 text-xs text-slate-100 whitespace-pre-wrap break-words">
+                            <div
+                              className={`rounded-xl px-3 py-1.5 text-xs text-slate-100 whitespace-pre-wrap break-words ${
+                                pinnedChatId === m.id ? 'bg-blue-900/50 border border-blue-500/40' : 'bg-slate-800'
+                              }`}
+                            >
                               {m.text}
                             </div>
                           </div>
@@ -2138,7 +2941,25 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                       )}
                       <div ref={chatEndRef} />
                     </div>
-                    <form onSubmit={sendChatMessage} className="p-2.5 border-t border-slate-800 flex gap-2">
+                    <div className="px-2.5 pt-2 flex items-center gap-1 overflow-x-auto no-scrollbar">
+                      {['Đồng ý 👍', 'Nghe rõ rồi', 'Xin phát biểu 🙋', 'Đang ghi nhận'].map((quick) => (
+                        <button
+                          key={quick}
+                          type="button"
+                          onClick={() =>
+                            sendWs({
+                              type: 'meet:chat',
+                              id: `mc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                              text: quick,
+                            })
+                          }
+                          className="px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap"
+                        >
+                          {quick}
+                        </button>
+                      ))}
+                    </div>
+                    <form onSubmit={sendChatMessage} className="p-2.5 border-t border-slate-800 flex gap-2 mt-1.5">
                       <input
                         type="text"
                         value={chatDraft}
@@ -2155,6 +2976,40 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                       </button>
                     </form>
                   </div>
+                )}
+
+                {(sideTab === 'polls' || sideTab === 'qa' || sideTab === 'tools') && (
+                  <VinaMeetToolsPanel
+                    mode={sideTab}
+                    isVi={isVi}
+                    isHostSelf={isHostSelf}
+                    selfUserId={user?.uid || selfClientId}
+                    selfClientId={selfClientId}
+                    polls={polls}
+                    qaItems={qaItems}
+                    agenda={agenda}
+                    timerRemainingSec={timerRemainingSec}
+                    timerLabel={timerLabel}
+                    onCreatePoll={(question, options) =>
+                      sendWs({ type: 'meet:poll_create', id: `poll_${Date.now()}`, question, options })
+                    }
+                    onVotePoll={(pollId, optionId) => sendWs({ type: 'meet:poll_vote', pollId, optionId })}
+                    onClosePoll={(pollId, closed) => sendWs({ type: 'meet:poll_close', pollId, closed })}
+                    onAddQa={(question) => sendWs({ type: 'meet:qa_add', id: `qa_${Date.now()}`, question })}
+                    onUpvoteQa={(qaId) => sendWs({ type: 'meet:qa_upvote', qaId })}
+                    onToggleQaAnswered={(qaId, answered) => sendWs({ type: 'meet:qa_answer', qaId, answered })}
+                    onAddAgenda={(text, minutes) =>
+                      sendWs({ type: 'meet:agenda_add', id: `ag_${Date.now()}`, text, minutes })
+                    }
+                    onToggleAgenda={(id) => sendWs({ type: 'meet:agenda_toggle', id })}
+                    onDeleteAgenda={(id) => sendWs({ type: 'meet:agenda_delete', id })}
+                    onSetTimer={(durationSec, label) => sendWs({ type: 'meet:timer_set', durationSec, label })}
+                    onAppendNotes={(line) => {
+                      const next = sharedNotes.trim() ? `${sharedNotes.trim()}\n- ${line}` : `- ${line}`;
+                      handleNotesChange(next);
+                    }}
+                    onNotify={onNotify}
+                  />
                 )}
 
                 {sideTab === 'people' && (
@@ -2188,13 +3043,22 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                             {waitingEnabled ? (isVi ? 'Bật chờ' : 'Lobby On') : isVi ? 'Phòng chờ' : 'Lobby Off'}
                           </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => sendWs({ type: 'meet:host_action', action: 'mute_all' })}
-                          className="w-full py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1.5"
-                        >
-                          <VolumeX className="w-3.5 h-3.5" /> {isVi ? 'Tắt mic tất cả thành viên' : 'Mute all'}
-                        </button>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => sendWs({ type: 'meet:host_action', action: 'mute_all' })}
+                            className="py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-[11px] font-bold flex items-center justify-center gap-1"
+                          >
+                            <VolumeX className="w-3.5 h-3.5" /> {isVi ? 'Tắt mic hết' : 'Mute all'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => sendWs({ type: 'meet:host_action', action: 'lower_all_hands' })}
+                            className="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-bold flex items-center justify-center gap-1"
+                          >
+                            <Hand className="w-3.5 h-3.5 text-amber-400" /> {isVi ? 'Hạ tay hết' : 'Lower all'}
+                          </button>
+                        </div>
                       </div>
                     )}
 
@@ -2302,6 +3166,26 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         <KanbanSquare className="w-3.5 h-3.5" />
                         {isVi ? 'Đẩy đầu việc sang VinaTask' : 'Push to VinaTask'}
                       </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={sharingBusy === 'chat'}
+                          onClick={() => void handleQuickShareVinaChat()}
+                          className="py-2 rounded-xl bg-indigo-700 hover:bg-indigo-600 text-white text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          VinaChat
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sharingBusy === 'book'}
+                          onClick={() => void handleQuickShareVinaBook(true)}
+                          className="py-2 rounded-xl bg-sky-700 hover:bg-sky-600 text-white text-[11px] font-bold flex items-center justify-center gap-1 disabled:opacity-50"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          {isVi ? 'Đăng VinaBook' : 'VinaBook'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2446,9 +3330,45 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                 title={isVi ? 'Thành viên & Chủ trì' : 'Participants'}
               >
                 <Users className="w-4 h-4" />
-                {waitingList.length > 0 && (
+                {(waitingList.length > 0 || raisedHandPeers.length > 0) && (
                   <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400" />
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab((t) => (t === 'polls' ? null : 'polls'))}
+                className={`relative p-2 rounded-xl transition-colors ${
+                  sideTab === 'polls' ? 'bg-blue-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                }`}
+                title={isVi ? 'Bình chọn trực tiếp' : 'Live Polls'}
+              >
+                <BarChart3 className="w-4 h-4" />
+                {polls.filter((p) => !p.closed).length > 0 && (
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab((t) => (t === 'qa' ? null : 'qa'))}
+                className={`relative p-2 rounded-xl transition-colors ${
+                  sideTab === 'qa' ? 'bg-blue-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                }`}
+                title={isVi ? 'Hỏi & Đáp (Q&A)' : 'Q&A'}
+              >
+                <HelpCircle className="w-4 h-4" />
+                {qaItems.filter((q) => !q.answered).length > 0 && (
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSideTab((t) => (t === 'tools' ? null : 'tools'))}
+                className={`p-2 rounded-xl transition-colors ${
+                  sideTab === 'tools' ? 'bg-blue-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                }`}
+                title={isVi ? 'Đồng hồ & Chương trình họp' : 'Timer & Agenda'}
+              >
+                <Clock className="w-4 h-4" />
               </button>
               <button
                 type="button"

@@ -146,22 +146,37 @@ export const VinaCallOverlay: React.FC<VinaCallOverlayProps> = ({
   };
 
   const acquireLocalMedia = async (mode: 'audio' | 'video'): Promise<MediaStream | null> => {
+    const attach = (s: MediaStream) => {
+      localStreamRef.current = s;
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = s;
+        localVideoRef.current.muted = true;
+        localVideoRef.current.play().catch(() => {});
+      }
+    };
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
-        video: mode === 'video' ? { width: { ideal: 1280 }, height: { ideal: 720 } } : false,
+        video: mode === 'video' ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' } : false,
       });
-      localStreamRef.current = stream;
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-      }
+      attach(stream);
       return stream;
     } catch {
+      if (mode === 'video') {
+        try {
+          const basicStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+          attach(basicStream);
+          return basicStream;
+        } catch {
+          // fall through to audio-only
+        }
+      }
       try {
         // Fallback to audio-only if camera unavailable
         const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        localStreamRef.current = audioOnly;
+        attach(audioOnly);
         setCamOff(true);
+        setStatusNote('Không bật được Camera — vui lòng cấp quyền Camera hoặc mở ứng dụng ở tab mới.');
         return audioOnly;
       } catch {
         setStatusNote('Không thể truy cập Micro/Camera — đang chạy ở chế độ chỉ nghe/chia sẻ tài liệu.');

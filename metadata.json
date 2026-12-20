@@ -1,7 +1,7 @@
 {
   "name": "VinaOffice AI",
   "description": "VinaDoc NĐ 30, VinaSheet, VinaSlide 7 Tab, VinaPDF, VinaDrive Cloud từ 9k, Ký số VN, Tra cứu MST, Tỷ giá VCB & Thời tiết. Miễn phí 0đ cho Học sinh - Sinh viên.",
-  "requestFramePermissions": ["microphone"],
+  "requestFramePermissions": ["microphone", "camera"],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
