@@ -134,6 +134,8 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader(
       'Permissions-Policy',
       'microphone=(self), camera=(self), display-capture=(self), autoplay=(self)'
@@ -143,7 +145,7 @@ async function startServer() {
   app.use(express.json({ limit: '45mb' }));
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
 
   server.on('upgrade', (request, socket, head) => {
     try {
@@ -170,6 +172,180 @@ async function startServer() {
     questions: { id: string; author: string; text: string; upvotes: number; createdAt: number }[];
   }
   const slidePollSessions = new Map<string, LiveSlidePollSession>();
+
+  // --- VinaMeet Group Meeting & Collaborative Whiteboard Server-Authoritative State ---
+  interface MeetParticipantState {
+    clientId: string;
+    userId: string;
+    name: string;
+    avatar: string;
+    color: string;
+    micMuted: boolean;
+    camOff: boolean;
+    screenSharing: boolean;
+    handRaised: boolean;
+    isHost: boolean;
+    joinedAt: number;
+  }
+  interface MeetWaitingState {
+    clientId: string;
+    userId: string;
+    name: string;
+    avatar: string;
+    color: string;
+    requestedAt: number;
+  }
+  interface MeetChatMsgState {
+    id: string;
+    senderId: string;
+    senderName: string;
+    senderColor: string;
+    text: string;
+    timestamp: number;
+  }
+  interface MeetWbItemState {
+    id: string;
+    kind: 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'sticky' | 'text';
+    color: string;
+    strokeWidth: number;
+    points?: { x: number; y: number }[];
+    x1?: number;
+    y1?: number;
+    x2?: number;
+    y2?: number;
+    text?: string;
+    bg?: string;
+    authorName?: string;
+    updatedAt: number;
+  }
+  interface MeetPinnedDocState {
+    id: string;
+    title: string;
+    type: 'word' | 'excel' | 'ppt';
+    sharedBy: string;
+  }
+  interface MeetRoomState {
+    roomId: string;
+    title: string;
+    hostClientId: string;
+    hostUserId: string;
+    locked: boolean;
+    waitingRoomEnabled: boolean;
+    participants: Map<string, { state: MeetParticipantState; ws: WebSocket }>;
+    waiting: Map<string, { state: MeetWaitingState; ws: WebSocket }>;
+    chat: MeetChatMsgState[];
+    whiteboard: MeetWbItemState[];
+    notes: string;
+    pinnedDoc: MeetPinnedDocState | null;
+    createdAt: number;
+  }
+  const meetRooms = new Map<string, MeetRoomState>();
+  const socketToMeetInfo = new WeakMap<WebSocket, { roomId: string; clientId: string }>();
+
+  const sanitizeMeetRoomId = (raw: unknown): string => {
+    const cleaned = String(raw || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .slice(0, 24);
+    return cleaned.length >= 3 ? cleaned : '';
+  };
+
+  const buildMeetSnapshot = (room: MeetRoomState) => ({
+    roomId: room.roomId,
+    title: room.title,
+    hostClientId: room.hostClientId,
+    hostUserId: room.hostUserId,
+    locked: room.locked,
+    waitingRoomEnabled: room.waitingRoomEnabled,
+    participants: Array.from(room.participants.values()).map((p) => p.state),
+    waiting: Array.from(room.waiting.values()).map((w) => w.state),
+    chat: room.chat.slice(-80),
+    whiteboard: room.whiteboard,
+    notes: room.notes,
+    pinnedDoc: room.pinnedDoc,
+    createdAt: room.createdAt,
+  });
+
+  const broadcastMeet = (room: MeetRoomState, payload: unknown, exclude?: WebSocket) => {
+    const raw = JSON.stringify(payload);
+    for (const p of room.participants.values()) {
+      if (p.ws !== exclude && p.ws.readyState === WebSocket.OPEN) {
+        p.ws.send(raw);
+      }
+    }
+  };
+
+  const sanitizeWbItem = (raw: any, fallbackAuthor: string): MeetWbItemState | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const allowedKinds = new Set(['pen', 'highlighter', 'line', 'arrow', 'rect', 'ellipse', 'sticky', 'text']);
+    const kind = String(raw.kind || '');
+    if (!allowedKinds.has(kind)) return null;
+    const id = String(raw.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+    if (!id) return null;
+    const clampNum = (v: unknown, def = 0) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(-2000, Math.min(6000, n)) : def;
+    };
+    const item: MeetWbItemState = {
+      id,
+      kind: kind as MeetWbItemState['kind'],
+      color: /^#[0-9a-fA-F]{3,8}$/.test(String(raw.color || '')) ? String(raw.color) : '#2563eb',
+      strokeWidth: Math.max(1, Math.min(28, Number(raw.strokeWidth) || 3)),
+      authorName: String(raw.authorName || fallbackAuthor).slice(0, 60),
+      updatedAt: Date.now(),
+    };
+    if (Array.isArray(raw.points)) {
+      item.points = raw.points.slice(0, 400).map((pt: any) => ({
+        x: clampNum(pt?.x),
+        y: clampNum(pt?.y),
+      }));
+    }
+    if (raw.x1 !== undefined) item.x1 = clampNum(raw.x1);
+    if (raw.y1 !== undefined) item.y1 = clampNum(raw.y1);
+    if (raw.x2 !== undefined) item.x2 = clampNum(raw.x2);
+    if (raw.y2 !== undefined) item.y2 = clampNum(raw.y2);
+    if (typeof raw.text === 'string') item.text = raw.text.slice(0, 300);
+    if (typeof raw.bg === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(raw.bg)) item.bg = raw.bg;
+    return item;
+  };
+
+  const leaveMeetRoom = (ws: WebSocket) => {
+    const info = socketToMeetInfo.get(ws);
+    if (!info) return;
+    socketToMeetInfo.delete(ws);
+    const room = meetRooms.get(info.roomId);
+    if (!room) return;
+
+    const wasWaiting = room.waiting.delete(info.clientId);
+    const wasParticipant = room.participants.delete(info.clientId);
+
+    if (room.participants.size === 0 && room.waiting.size === 0) {
+      meetRooms.delete(info.roomId);
+      return;
+    }
+
+    if (wasParticipant) {
+      if (room.hostClientId === info.clientId) {
+        const nextEntry = room.participants.values().next().value;
+        if (nextEntry) {
+          room.hostClientId = nextEntry.state.clientId;
+          room.hostUserId = nextEntry.state.userId;
+          nextEntry.state.isHost = true;
+        }
+      }
+      broadcastMeet(room, {
+        type: 'meet:peer_left',
+        clientId: info.clientId,
+        hostClientId: room.hostClientId,
+        participants: Array.from(room.participants.values()).map((p) => p.state),
+      });
+    } else if (wasWaiting) {
+      broadcastMeet(room, {
+        type: 'meet:waiting_update',
+        waiting: Array.from(room.waiting.values()).map((w) => w.state),
+      });
+    }
+  };
 
   const registerUserSocket = (userId: string, ws: WebSocket) => {
     if (!userId) return;
@@ -472,6 +648,313 @@ async function startServer() {
           if (session) {
             ws.send(JSON.stringify({ type: 'slide:poll_state', session }));
           }
+        } else if (typeof msg.type === 'string' && msg.type.startsWith('meet:')) {
+          const mType = msg.type;
+          if (mType === 'meet:join') {
+            const roomId = sanitizeMeetRoomId(msg.roomId);
+            if (!roomId) {
+              ws.send(JSON.stringify({ type: 'meet:error', message: 'Mã phòng họp không hợp lệ.' }));
+              return;
+            }
+            leaveMeetRoom(ws);
+            const clientId = String(msg.clientId || `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 64);
+            const userId = String(msg.userId || clientId).slice(0, 80);
+            const name = String(msg.name || 'Thành viên').trim().slice(0, 80) || 'Thành viên';
+            const avatar = typeof msg.avatar === 'string' ? msg.avatar.slice(0, 500) : '';
+            const color = /^#[0-9a-fA-F]{3,8}$/.test(String(msg.color || '')) ? String(msg.color) : '#2563EB';
+            registerUserSocket(userId, ws);
+
+            let room = meetRooms.get(roomId);
+            if (!room) {
+              room = {
+                roomId,
+                title: String(msg.title || `Phòng họp ${roomId}`).trim().slice(0, 120) || `Phòng họp ${roomId}`,
+                hostClientId: clientId,
+                hostUserId: userId,
+                locked: false,
+                waitingRoomEnabled: false,
+                participants: new Map(),
+                waiting: new Map(),
+                chat: [],
+                whiteboard: [],
+                notes: '',
+                pinnedDoc: null,
+                createdAt: Date.now(),
+              };
+              meetRooms.set(roomId, room);
+            } else if (room.participants.size === 0) {
+              room.hostClientId = clientId;
+              room.hostUserId = userId;
+            }
+
+            const isHost = room.hostClientId === clientId || room.hostUserId === userId;
+            socketToMeetInfo.set(ws, { roomId, clientId });
+
+            if (!isHost && (room.locked || room.waitingRoomEnabled)) {
+              if (room.locked && !room.waitingRoomEnabled) {
+                socketToMeetInfo.delete(ws);
+                ws.send(JSON.stringify({ type: 'meet:locked', roomId, message: 'Phòng họp đang bị khóa bởi chủ trì.' }));
+                return;
+              }
+              const waitState: MeetWaitingState = {
+                clientId,
+                userId,
+                name,
+                avatar,
+                color,
+                requestedAt: Date.now(),
+              };
+              room.waiting.set(clientId, { state: waitState, ws });
+              ws.send(JSON.stringify({ type: 'meet:waiting_ack', roomId, title: room.title }));
+              broadcastMeet(room, {
+                type: 'meet:waiting_update',
+                waiting: Array.from(room.waiting.values()).map((w) => w.state),
+              });
+              return;
+            }
+
+            const pState: MeetParticipantState = {
+              clientId,
+              userId,
+              name,
+              avatar,
+              color,
+              micMuted: Boolean(msg.micMuted),
+              camOff: Boolean(msg.camOff),
+              screenSharing: false,
+              handRaised: false,
+              isHost,
+              joinedAt: Date.now(),
+            };
+            if (isHost) room.hostClientId = clientId;
+            room.participants.set(clientId, { state: pState, ws });
+            ws.send(JSON.stringify({ type: 'meet:state', snapshot: buildMeetSnapshot(room), selfClientId: clientId }));
+            broadcastMeet(
+              room,
+              {
+                type: 'meet:peer_joined',
+                participant: pState,
+                participants: Array.from(room.participants.values()).map((p) => p.state),
+              },
+              ws
+            );
+          } else if (mType === 'meet:leave') {
+            leaveMeetRoom(ws);
+          } else {
+            const info = socketToMeetInfo.get(ws);
+            if (!info) return;
+            const room = meetRooms.get(info.roomId);
+            if (!room) return;
+            const selfEntry = room.participants.get(info.clientId);
+            if (!selfEntry) return; // Block waiting/unadmitted sockets from room traffic
+
+            if (mType === 'meet:signal') {
+              const targetClientId = String(msg.targetClientId || '').slice(0, 64);
+              const target = room.participants.get(targetClientId);
+              if (!target || target.ws.readyState !== WebSocket.OPEN) return;
+              const signalKind = String(msg.signalKind || '');
+              if (!['offer', 'answer', 'ice'].includes(signalKind)) return;
+              target.ws.send(
+                JSON.stringify({
+                  type: 'meet:signal',
+                  fromClientId: info.clientId,
+                  signalKind,
+                  data: msg.data,
+                })
+              );
+            } else if (mType === 'meet:media_state') {
+              if (typeof msg.micMuted === 'boolean') selfEntry.state.micMuted = msg.micMuted;
+              if (typeof msg.camOff === 'boolean') selfEntry.state.camOff = msg.camOff;
+              if (typeof msg.screenSharing === 'boolean') selfEntry.state.screenSharing = msg.screenSharing;
+              if (typeof msg.handRaised === 'boolean') selfEntry.state.handRaised = msg.handRaised;
+              broadcastMeet(room, {
+                type: 'meet:participants_update',
+                participants: Array.from(room.participants.values()).map((p) => p.state),
+                hostClientId: room.hostClientId,
+              });
+            } else if (mType === 'meet:chat') {
+              const text = String(msg.text || '').trim().slice(0, 1000);
+              if (!text) return;
+              const chatMsg: MeetChatMsgState = {
+                id: String(msg.id || `mc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`).slice(0, 48),
+                senderId: selfEntry.state.clientId,
+                senderName: selfEntry.state.name,
+                senderColor: selfEntry.state.color,
+                text,
+                timestamp: Date.now(),
+              };
+              if (!room.chat.some((c) => c.id === chatMsg.id)) {
+                room.chat.push(chatMsg);
+                if (room.chat.length > 120) room.chat.shift();
+              }
+              broadcastMeet(room, { type: 'meet:chat', message: chatMsg });
+            } else if (mType === 'meet:reaction') {
+              const emoji = String(msg.emoji || '').slice(0, 8);
+              if (!emoji) return;
+              broadcastMeet(room, {
+                type: 'meet:reaction',
+                id: `rx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                senderName: selfEntry.state.name,
+                emoji,
+                timestamp: Date.now(),
+              });
+            } else if (mType === 'meet:notes_update') {
+              room.notes = String(msg.notes || '').slice(0, 15000);
+              broadcastMeet(room, { type: 'meet:notes_update', notes: room.notes, senderId: info.clientId }, ws);
+            } else if (mType === 'meet:pin_doc') {
+              if (!msg.doc) {
+                room.pinnedDoc = null;
+              } else {
+                const docType = msg.doc.type === 'excel' || msg.doc.type === 'ppt' ? msg.doc.type : 'word';
+                room.pinnedDoc = {
+                  id: String(msg.doc.id || '').slice(0, 80),
+                  title: String(msg.doc.title || 'Tài liệu').slice(0, 160),
+                  type: docType,
+                  sharedBy: selfEntry.state.name,
+                };
+              }
+              broadcastMeet(room, { type: 'meet:pin_doc', pinnedDoc: room.pinnedDoc });
+            } else if (mType === 'meet:wb_add') {
+              const item = sanitizeWbItem(msg.item, selfEntry.state.name);
+              if (!item) return;
+              if (!room.whiteboard.some((x) => x.id === item.id)) {
+                room.whiteboard.push(item);
+                if (room.whiteboard.length > 400) room.whiteboard.shift();
+              }
+              broadcastMeet(room, { type: 'meet:wb_add', item }, ws);
+            } else if (mType === 'meet:wb_update') {
+              const item = sanitizeWbItem(msg.item, selfEntry.state.name);
+              if (!item) return;
+              const idx = room.whiteboard.findIndex((x) => x.id === item.id);
+              if (idx >= 0) room.whiteboard[idx] = item;
+              else room.whiteboard.push(item);
+              broadcastMeet(room, { type: 'meet:wb_update', item }, ws);
+            } else if (mType === 'meet:wb_delete') {
+              const targetId = String(msg.id || '').slice(0, 48);
+              if (!targetId) return;
+              room.whiteboard = room.whiteboard.filter((x) => x.id !== targetId);
+              broadcastMeet(room, { type: 'meet:wb_delete', id: targetId }, ws);
+            } else if (mType === 'meet:wb_clear') {
+              room.whiteboard = [];
+              broadcastMeet(room, { type: 'meet:wb_clear' });
+            } else if (mType === 'meet:wb_cursor') {
+              const x = Number(msg.x);
+              const y = Number(msg.y);
+              if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+              broadcastMeet(
+                room,
+                {
+                  type: 'meet:wb_cursor',
+                  clientId: info.clientId,
+                  name: selfEntry.state.name,
+                  color: selfEntry.state.color,
+                  x: Math.max(0, Math.min(4000, x)),
+                  y: Math.max(0, Math.min(3000, y)),
+                },
+                ws
+              );
+            } else if (mType === 'meet:host_action') {
+              // Strictly enforce host privileges on the server
+              if (room.hostClientId !== info.clientId) {
+                ws.send(JSON.stringify({ type: 'meet:error', message: 'Chỉ chủ trì phòng họp mới có quyền thực hiện thao tác này.' }));
+                return;
+              }
+              const action = String(msg.action || '');
+              const targetClientId = String(msg.targetClientId || '').slice(0, 64);
+              if (action === 'lock') {
+                room.locked = Boolean(msg.value);
+                broadcastMeet(room, { type: 'meet:room_flags', locked: room.locked, waitingRoomEnabled: room.waitingRoomEnabled });
+              } else if (action === 'waiting_room') {
+                room.waitingRoomEnabled = Boolean(msg.value);
+                broadcastMeet(room, { type: 'meet:room_flags', locked: room.locked, waitingRoomEnabled: room.waitingRoomEnabled });
+              } else if (action === 'admit' && targetClientId) {
+                const wEntry = room.waiting.get(targetClientId);
+                if (!wEntry) return;
+                room.waiting.delete(targetClientId);
+                const admittedState: MeetParticipantState = {
+                  clientId: wEntry.state.clientId,
+                  userId: wEntry.state.userId,
+                  name: wEntry.state.name,
+                  avatar: wEntry.state.avatar,
+                  color: wEntry.state.color,
+                  micMuted: false,
+                  camOff: false,
+                  screenSharing: false,
+                  handRaised: false,
+                  isHost: false,
+                  joinedAt: Date.now(),
+                };
+                room.participants.set(targetClientId, { state: admittedState, ws: wEntry.ws });
+                if (wEntry.ws.readyState === WebSocket.OPEN) {
+                  wEntry.ws.send(JSON.stringify({ type: 'meet:state', snapshot: buildMeetSnapshot(room), selfClientId: targetClientId }));
+                }
+                broadcastMeet(
+                  room,
+                  {
+                    type: 'meet:peer_joined',
+                    participant: admittedState,
+                    participants: Array.from(room.participants.values()).map((p) => p.state),
+                  },
+                  wEntry.ws
+                );
+                broadcastMeet(room, {
+                  type: 'meet:waiting_update',
+                  waiting: Array.from(room.waiting.values()).map((w) => w.state),
+                });
+              } else if (action === 'deny' && targetClientId) {
+                const wEntry = room.waiting.get(targetClientId);
+                if (!wEntry) return;
+                room.waiting.delete(targetClientId);
+                socketToMeetInfo.delete(wEntry.ws);
+                if (wEntry.ws.readyState === WebSocket.OPEN) {
+                  wEntry.ws.send(JSON.stringify({ type: 'meet:denied', roomId: room.roomId }));
+                }
+                broadcastMeet(room, {
+                  type: 'meet:waiting_update',
+                  waiting: Array.from(room.waiting.values()).map((w) => w.state),
+                });
+              } else if (action === 'mute_req' && targetClientId) {
+                const tEntry = room.participants.get(targetClientId);
+                if (tEntry && tEntry.ws.readyState === WebSocket.OPEN) {
+                  tEntry.state.micMuted = true;
+                  tEntry.ws.send(JSON.stringify({ type: 'meet:force_mute', byName: selfEntry.state.name }));
+                  broadcastMeet(room, {
+                    type: 'meet:participants_update',
+                    participants: Array.from(room.participants.values()).map((p) => p.state),
+                    hostClientId: room.hostClientId,
+                  });
+                }
+              } else if (action === 'mute_all') {
+                for (const p of room.participants.values()) {
+                  if (p.state.clientId !== info.clientId) {
+                    p.state.micMuted = true;
+                    if (p.ws.readyState === WebSocket.OPEN) {
+                      p.ws.send(JSON.stringify({ type: 'meet:force_mute', byName: selfEntry.state.name }));
+                    }
+                  }
+                }
+                broadcastMeet(room, {
+                  type: 'meet:participants_update',
+                  participants: Array.from(room.participants.values()).map((p) => p.state),
+                  hostClientId: room.hostClientId,
+                });
+              } else if (action === 'kick' && targetClientId && targetClientId !== info.clientId) {
+                const tEntry = room.participants.get(targetClientId);
+                if (!tEntry) return;
+                room.participants.delete(targetClientId);
+                socketToMeetInfo.delete(tEntry.ws);
+                if (tEntry.ws.readyState === WebSocket.OPEN) {
+                  tEntry.ws.send(JSON.stringify({ type: 'meet:kicked', roomId: room.roomId }));
+                }
+                broadcastMeet(room, {
+                  type: 'meet:peer_left',
+                  clientId: targetClientId,
+                  hostClientId: room.hostClientId,
+                  participants: Array.from(room.participants.values()).map((p) => p.state),
+                });
+              }
+            }
+          }
         }
       } catch {
         // Ignore malformed websocket frames
@@ -479,6 +962,7 @@ async function startServer() {
     });
 
     ws.on('close', () => {
+      leaveMeetRoom(ws);
       if (client.presence) {
         unregisterUserSocket(client.presence.userId, ws);
         const docId = client.presence.docId;
@@ -527,29 +1011,42 @@ async function startServer() {
 
   // Lightweight per-IP sliding-window rate limiter for /api/* routes (prevents abuse without heavy deps)
   const apiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const checkSlidingRateLimit = (key: string, maxPerMin: number): boolean => {
+    const now = Date.now();
+    const bucket = apiRateBuckets.get(key);
+    if (!bucket || now > bucket.resetAt) {
+      apiRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+      if (apiRateBuckets.size > 2000) {
+        for (const [k, v] of apiRateBuckets) {
+          if (now > v.resetAt) apiRateBuckets.delete(k);
+        }
+      }
+      return true;
+    }
+    if (bucket.count >= maxPerMin) {
+      return false;
+    }
+    bucket.count += 1;
+    return true;
+  };
   app.use('/api', (req, res, next) => {
     if (req.path === '/health' || req.method === 'GET') {
       next();
       return;
     }
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'local').split(',')[0].trim();
-    const now = Date.now();
-    const bucket = apiRateBuckets.get(ip);
-    if (!bucket || now > bucket.resetAt) {
-      apiRateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
-      if (apiRateBuckets.size > 1000) {
-        for (const [k, v] of apiRateBuckets) {
-          if (now > v.resetAt) apiRateBuckets.delete(k);
-        }
-      }
-      next();
-      return;
-    }
-    if (bucket.count >= 90) {
+    if (!checkSlidingRateLimit(`all:${ip}`, 90)) {
       res.status(429).json({ error: 'Quá nhiều yêu cầu trong 1 phút. Vui lòng thử lại sau giây lát.' });
       return;
     }
-    bucket.count += 1;
+    if (req.path.startsWith('/ai/') && !checkSlidingRateLimit(`ai:${ip}`, 45)) {
+      res.status(429).json({ error: 'Bạn đã gửi quá nhiều yêu cầu AI trong 1 phút. Vui lòng chờ giây lát.' });
+      return;
+    }
+    if (req.path === '/social/upload-media' && !checkSlidingRateLimit(`media:${ip}`, 20)) {
+      res.status(429).json({ error: 'Tải lên media quá nhanh. Vui lòng chờ 1 phút trước khi thử lại.' });
+      return;
+    }
     next();
   });
 
@@ -590,13 +1087,17 @@ async function startServer() {
     }
   });
 
+  const resolvedSocialMediaRoot = path.resolve(socialMediaDir);
   app.get('/api/social/media/:filename', (req, res) => {
     try {
       const filename = String(req.params.filename || '');
       if (!/^[a-zA-Z0-9_-]+\.(mp4|webm|mov|ogg|weba|m4a|mp3)$/.test(filename)) {
         return res.status(400).end();
       }
-      const fullPath = path.join(socialMediaDir, filename);
+      const fullPath = path.resolve(resolvedSocialMediaRoot, filename);
+      if (!fullPath.startsWith(resolvedSocialMediaRoot + path.sep)) {
+        return res.status(403).end();
+      }
       if (!fs.existsSync(fullPath)) {
         return res.status(404).end();
       }
@@ -611,7 +1112,7 @@ async function startServer() {
         const parts = range.replace(/bytes=/, '').split('-');
         const start = parseInt(parts[0], 10);
         const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
-        if (Number.isNaN(start) || start >= stat.size || end >= stat.size) {
+        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || end < start || start >= stat.size || end >= stat.size) {
           res.status(416).setHeader('Content-Range', `bytes */${stat.size}`);
           return res.end();
         }
@@ -634,9 +1135,41 @@ async function startServer() {
     }
   });
 
-  // Health endpoint
+  // Health endpoint (non-sensitive readiness metadata only)
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, timestamp: Date.now() });
+    res.json({
+      ok: true,
+      status: 'healthy',
+      service: 'vinaoffice-ai',
+      version: '2027.3.0-audit',
+      timestamp: Date.now(),
+      uptimeSec: Math.round(process.uptime()),
+      aiConfigured: Boolean((process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim()),
+      activeMeetRooms: meetRooms.size,
+      activeWsClients: wss.clients.size,
+    });
+  });
+
+  // WebRTC ICE server config (always provides public STUN; attaches optional TURN from server env)
+  app.get('/api/meet/ice-config', (_req, res) => {
+    const iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+    ];
+    const turnUrlsRaw = (process.env.TURN_URLS || '').trim();
+    if (turnUrlsRaw) {
+      const urls = turnUrlsRaw
+        .split(',')
+        .map((u) => u.trim())
+        .filter((u) => /^turns?:/i.test(u));
+      if (urls.length > 0) {
+        const entry: { urls: string[]; username?: string; credential?: string } = { urls };
+        if (process.env.TURN_USERNAME) entry.username = process.env.TURN_USERNAME;
+        if (process.env.TURN_CREDENTIAL) entry.credential = process.env.TURN_CREDENTIAL;
+        iceServers.push(entry);
+      }
+    }
+    res.json({ iceServers, hasTurn: iceServers.length > 2 });
   });
 
   // 1. Word AI Assistant Endpoint

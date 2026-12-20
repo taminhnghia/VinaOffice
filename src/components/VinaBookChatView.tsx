@@ -194,6 +194,7 @@ interface VinaBookChatViewProps {
   onRestoreDocs: (docs: OfficeDocument[]) => void;
   onCloneCommunityTemplate?: (tpl: CommunityTemplateItem) => void;
   onStartCall?: (target: { uid: string; name: string; avatar?: string }, mode: 'audio' | 'video') => void;
+  onOpenMeetingRoom?: (roomCode?: string, roomTitle?: string) => void;
   onOpenOfficeDoc?: (docId: string) => void;
   onSignIn: () => void;
   onClose?: () => void;
@@ -1976,6 +1977,7 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
   onClose,
   onShareLink,
   onStartCall,
+  onOpenMeetingRoom,
   onOpenOfficeDoc,
 }) => {
   const isVi = lang === 'vi';
@@ -5693,6 +5695,24 @@ export const VinaBookChatView: React.FC<VinaBookChatViewProps> = ({
                       <span className="hidden sm:inline">Video</span>
                     </button>
                   </>
+                )}
+                {onOpenMeetingRoom && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenMeetingRoom(
+                        undefined,
+                        chatRoomMode === 'dm' && dmTarget
+                          ? `Họp nhanh với ${dmTarget.name}`
+                          : 'Họp nhóm VinaChat'
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold whitespace-nowrap"
+                    title="Tạo phòng họp nhóm có Bảng trắng & Ghi hình"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Phòng họp</span>
+                  </button>
                 )}
                 {chatRoomMode === 'dm' && dmTarget && !activeDmIsFriend && (
                   <button

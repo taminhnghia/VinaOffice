@@ -244,6 +244,8 @@ const MemberAccountView = lazy(() => import('./components/MemberAccountView').th
 const MemberFeedbackView = lazy(() => import('./components/MemberFeedbackView').then((m) => ({ default: m.MemberFeedbackView })));
 const FeatureGuideModal = lazy(() => import('./components/FeatureGuideModal').then((m) => ({ default: m.FeatureGuideModal })));
 const VinaCallOverlay = lazy(() => import('./components/VinaCallOverlay').then((m) => ({ default: m.VinaCallOverlay })));
+const loadVinaMeetRoom = () => import('./components/VinaMeetRoomModal');
+const VinaMeetRoomModal = lazy(() => loadVinaMeetRoom().then((m) => ({ default: m.VinaMeetRoomModal })));
 const VinaSlideAudiencePollPage = lazy(() => import('./components/VinaSlideStudioExtraModal').then((m) => ({ default: m.VinaSlideAudiencePollPage })));
 const VinaSlideRemoteController = lazy(() => import('./components/VinaSlideRemoteController').then((m) => ({ default: m.VinaSlideRemoteController })));
 
@@ -413,6 +415,7 @@ function prefetchToolChunk(toolId: UnifiedOfficeToolId) {
     money_loan_pro: loadMsOfficeProSuite,
     wps_pdf_studio: loadWpsPdfStudio,
     word_to_pdf: loadWordToPdfStudio,
+    vina_meet_room: loadVinaMeetRoom,
     backup_vault: loadBackupVault,
     fillable_form: loadFillableForm,
     master_doc: loadMasterDoc,
@@ -944,6 +947,7 @@ function VinaOfficeApp() {
   const [showVinaFinSlideModal, setShowVinaFinSlideModal] = useState(false);
   const [showVinaPhotoLabModal, setShowVinaPhotoLabModal] = useState(false);
   const [showVinaBoardModal, setShowVinaBoardModal] = useState(false);
+  const [vinaMeetSession, setVinaMeetSession] = useState<{ open: boolean; roomCode?: string; roomTitle?: string; autoJoin?: boolean }>({ open: false });
   const [showVinaCrmMiniModal, setShowVinaCrmMiniModal] = useState(false);
   const [showVinaPayrollStudioModal, setShowVinaPayrollStudioModal] = useState(false);
   const [showVinaCashflowModal, setShowVinaCashflowModal] = useState(false);
@@ -1266,6 +1270,15 @@ function VinaOfficeApp() {
       setActiveDocId(linkedDocId);
     }
   }, [authReady, user?.uid]);
+
+  // Check URL ?meet=ROOMCODE for direct VinaMeet invite link joining
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const meetCode = (params.get('meet') || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (meetCode.length >= 3) {
+      setVinaMeetSession({ open: true, roomCode: meetCode, autoJoin: false });
+    }
+  }, []);
 
   // Unified Document List (Cloud when signed in, Local otherwise)
   const allDocs = useMemo(() => {
@@ -3466,6 +3479,27 @@ function VinaOfficeApp() {
         />
       )}
 
+      {vinaMeetSession.open && (
+        <VinaMeetRoomModal
+          lang={lang}
+          user={user}
+          officeDocs={allDocs}
+          initialRoomCode={vinaMeetSession.roomCode}
+          initialRoomTitle={vinaMeetSession.roomTitle}
+          autoJoin={vinaMeetSession.autoJoin}
+          onOpenDoc={(docId) => setActiveDocId(docId)}
+          onCreateWordDoc={(docTitle, wordPayload, folder) =>
+            handleCreateCustomDoc('word', docTitle, wordPayload, folder || 'VinaMeet · Biên bản')
+          }
+          onCreatePptDoc={(docTitle, pptPayload, folder) =>
+            handleCreateCustomDoc('ppt', docTitle, pptPayload, folder || 'VinaMeet · Bảng trắng')
+          }
+          onOpenVinaTask={() => setShowVinaTaskHubModal(true)}
+          onNotify={(msg) => setShareToast(msg)}
+          onClose={() => setVinaMeetSession({ open: false })}
+        />
+      )}
+
       {showVinaCrmMiniModal && (
         <VinaCrmMiniModal
           lang={lang}
@@ -4203,6 +4237,10 @@ function VinaOfficeApp() {
     }
     if (toolId === 'vina_cashflow_sme') {
       setShowVinaCashflowModal(true);
+      return;
+    }
+    if (toolId === 'vina_meet_room') {
+      setVinaMeetSession({ open: true });
       return;
     }
     setProOfficeModal(toolId);
@@ -6337,6 +6375,9 @@ function VinaOfficeApp() {
                 void handleShareDeepLink({ section: 'vinabook', tab: vinaBookTab }, 'VinaBook & VinaChat')
               }
               onStartCall={handleStartVinaCall}
+              onOpenMeetingRoom={(code, roomTitle) =>
+                setVinaMeetSession({ open: true, roomCode: code, roomTitle, autoJoin: false })
+              }
               onOpenOfficeDoc={(docId) => setActiveDocId(docId)}
             />
           ) : section === 'vinaultra' ? (

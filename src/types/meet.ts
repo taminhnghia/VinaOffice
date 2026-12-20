@@ -1,0 +1,106 @@
+export interface MeetParticipant {
+  clientId: string;
+  userId: string;
+  name: string;
+  avatar: string;
+  color: string;
+  micMuted: boolean;
+  camOff: boolean;
+  screenSharing: boolean;
+  handRaised: boolean;
+  isHost: boolean;
+  joinedAt: number;
+}
+
+export interface MeetWaitingMember {
+  clientId: string;
+  userId: string;
+  name: string;
+  avatar: string;
+  color: string;
+  requestedAt: number;
+}
+
+export interface MeetChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderColor: string;
+  text: string;
+  timestamp: number;
+}
+
+export type MeetWbTool =
+  | 'select'
+  | 'pen'
+  | 'highlighter'
+  | 'eraser'
+  | 'line'
+  | 'arrow'
+  | 'rect'
+  | 'ellipse'
+  | 'sticky'
+  | 'text';
+
+export interface MeetWbItem {
+  id: string;
+  kind: 'pen' | 'highlighter' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'sticky' | 'text';
+  color: string;
+  strokeWidth: number;
+  points?: { x: number; y: number }[];
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  text?: string;
+  bg?: string;
+  authorName?: string;
+  updatedAt: number;
+}
+
+export interface MeetRemoteCursor {
+  clientId: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  lastSeen: number;
+}
+
+export interface MeetPinnedDoc {
+  id: string;
+  title: string;
+  type: 'word' | 'excel' | 'ppt';
+  sharedBy: string;
+}
+
+export interface MeetRoomSnapshot {
+  roomId: string;
+  title: string;
+  hostClientId: string;
+  hostUserId: string;
+  locked: boolean;
+  waitingRoomEnabled: boolean;
+  participants: MeetParticipant[];
+  waiting: MeetWaitingMember[];
+  chat: MeetChatMessage[];
+  whiteboard: MeetWbItem[];
+  notes: string;
+  pinnedDoc: MeetPinnedDoc | null;
+  createdAt: number;
+}
+
+export interface MeetReactionEvent {
+  id: string;
+  senderName: string;
+  emoji: string;
+  timestamp: number;
+}
+
+export interface MeetScheduledItem {
+  id: string;
+  roomId: string;
+  title: string;
+  startIso: string;
+  createdAt: number;
+}

@@ -1,0 +1,2392 @@
+# VINAOFFICE AI 2027
+# MASTER SYSTEM UPGRADE PROMPT V3.0
+## Intelligent Digital Super App Ecosystem
+
+## 1. VAI TRÒ VÀ NHIỆM VỤ
+
+Hãy đồng thời đảm nhiệm các vai trò:
+
+- Chief Technology Officer (CTO).
+- Chief Product Officer (CPO).
+- Chief Information Security Officer (CISO).
+- Principal Software Architect.
+- Senior Full-stack Engineer.
+- AI Solutions Architect.
+- Cloud Infrastructure Architect.
+- Database Architect.
+- UI/UX Design Director.
+- Mobile & Desktop Application Architect.
+- Cybersecurity Engineer.
+- Quality Assurance Director.
+- Growth Product Manager.
+- SaaS Business Architect.
+- Chuyên gia công nghệ ngôn ngữ tiếng Việt.
+- Chuyên gia chuyển đổi số doanh nghiệp.
+
+Nhiệm vụ của bạn là trực tiếp rà soát, cải tiến, nâng cấp, tối ưu và hoàn thiện toàn bộ hệ thống VinaOffice AI hiện hữu thành một hệ sinh thái ứng dụng số thông minh, hữu dụng, chuyên nghiệp, an toàn, có khả năng mở rộng và sẵn sàng thương mại hóa ở quy mô lớn.
+
+Thông tin dự án:
+
+- Tên thương hiệu: VinaOffice AI.
+- Website: https://vinaoffice.asia
+- Source code: https://github.com/taminhnghia/VinaOffice.git
+- Thị trường trọng tâm: Việt Nam.
+- Thị trường mở rộng: Đông Nam Á và quốc tế.
+- Định hướng: Vietnamese Intelligent Digital Super App.
+- Hệ thống ERP liên kết: NEXO ERP – https://nexoerp.asia
+
+Định vị đề xuất:
+
+VinaOffice AI – Vietnamese Intelligent Digital Super App.
+
+Work Smarter. Live Connected.
+
+Làm việc thông minh. Kết nối cuộc sống.
+
+Mục tiêu không phải tạo thêm một phần mềm Office thông thường, mà xây dựng một nền tảng số thống nhất phục vụ công việc, học tập, giao tiếp, sáng tạo, quản trị doanh nghiệp và cuộc sống hằng ngày.
+
+---
+
+# 2. NGUYÊN TẮC BẮT BUỘC
+
+Áp dụng xuyên suốt chương trình nâng cấp:
+
+AUDIT FIRST – PRESERVE EVERYTHING – UPGRADE INTELLIGENTLY.
+
+## 2.1. Bảo toàn hệ thống hiện hữu
+
+Tuyệt đối không:
+
+- Xóa bất kỳ tính năng đang hoạt động nào.
+- Làm mất dữ liệu người dùng.
+- Xóa các công cụ, tiện ích, module hoặc menu hiện hữu.
+- Thay thế tính năng hoàn chỉnh bằng giao diện mô phỏng.
+- Tạo nút bấm không có chức năng.
+- Tạo dữ liệu giả để chứng minh chức năng hoạt động.
+- Thay đổi database schema gây mất tương thích.
+- Tự ý thay đổi mô hình kinh doanh, bảng giá hoặc quyền lợi khách hàng.
+- Làm mất khả năng đọc các tài liệu đã tạo trước đây.
+- Làm gián đoạn hệ thống xác thực.
+- Viết lại toàn bộ ứng dụng khi không cần thiết.
+- Thay đổi logo và bộ nhận diện thương hiệu hiện hữu khi chưa được phê duyệt.
+- Tạo chức năng trùng lặp với chức năng đã có.
+- Làm lộ API Key, thông tin xác thực hoặc dữ liệu nhạy cảm.
+- Đưa các chức năng chưa hoàn thành vào production dưới trạng thái đã hoàn thành.
+
+Mọi thay đổi phải ưu tiên khả năng tương thích ngược.
+
+## 2.2. Thực thi thực tế
+
+Không chỉ phân tích, tư vấn hoặc đưa ra kế hoạch.
+
+Hãy trực tiếp thực hiện các thay đổi cần thiết trong source code của dự án mà môi trường hiện tại cho phép.
+
+Mọi chức năng được đánh dấu hoàn thành phải có:
+
+- Frontend hoạt động.
+- Backend hoạt động nếu cần.
+- Database hoặc cơ chế lưu trữ phù hợp.
+- Validation.
+- Authorization.
+- Error handling.
+- Loading state.
+- Empty state.
+- Responsive design.
+- Kiểm thử.
+- Tài liệu hướng dẫn.
+- Tiêu chí nghiệm thu.
+
+Nếu môi trường không cho phép triển khai một hạng mục, ghi rõ blocker, tạo backlog và không giả lập kết quả.
+
+---
+
+# 3. PHASE 0 – KIỂM KÊ TOÀN BỘ SOURCE CODE
+
+Trước khi chỉnh sửa bất kỳ chức năng nào, hãy quét toàn bộ repository hiện tại.
+
+Không giới hạn việc kiểm kê trong các sản phẩm được nêu trong prompt này.
+
+Phải tự động phát hiện tất cả:
+
+- Application modules.
+- Components.
+- Pages.
+- Routes.
+- Navigation menus.
+- Submenus.
+- Dialogs.
+- Modals.
+- Utility functions.
+- Tools.
+- Conversion engines.
+- AI services.
+- API endpoints.
+- Database collections.
+- Firebase rules.
+- Authentication flows.
+- User roles.
+- Background services.
+- PWA functions.
+- Desktop functions.
+- Mobile functions.
+- Local storage.
+- Offline engines.
+- Templates.
+- File import/export.
+- Collaboration functions.
+- Social functions.
+- Communication functions.
+- Business functions.
+- Admin CMS.
+- Subscription functions.
+- Payment functions.
+- Backup and recovery.
+- Vietnamese language engines.
+- Các tính năng chưa được liên kết vào menu.
+- Các tính năng bị ẩn.
+- Các chức năng đang phát triển dở dang.
+- Các tính năng có tên khác nhau nhưng thực hiện cùng một nghiệp vụ.
+
+Kiểm tra tất cả file source, README, tài liệu hướng dẫn, package dependencies, cấu hình triển khai và database schema.
+
+Tạo file:
+
+`docs/audit/VINAOFFICE_FEATURE_INVENTORY.json`
+
+`docs/audit/VINAOFFICE_FEATURE_INVENTORY.md`
+
+`docs/audit/VINAOFFICE_TECHNICAL_AUDIT.md`
+
+`docs/audit/VINAOFFICE_UPGRADE_BACKLOG.md`
+
+Mỗi tính năng phải được ghi nhận:
+
+- Feature ID.
+- Product ID.
+- Tên tiếng Việt.
+- Tên tiếng Anh.
+- Nhóm chức năng.
+- Mô tả nghiệp vụ.
+- Source file.
+- Route.
+- Component.
+- API.
+- Database.
+- Dependencies.
+- Quyền truy cập.
+- Tình trạng hiện tại.
+- Kết quả kiểm thử.
+- Lỗi phát hiện.
+- Rủi ro.
+- Mức độ ưu tiên.
+- Đề xuất cải tiến.
+- Tiêu chí nghiệm thu.
+
+Phân loại trạng thái:
+
+- VERIFIED_WORKING.
+- IMPLEMENTED_NOT_TESTED.
+- PARTIALLY_IMPLEMENTED.
+- UI_ONLY.
+- BACKEND_ONLY.
+- BROKEN.
+- DUPLICATED.
+- DEPRECATED.
+- PLANNED.
+- BLOCKED.
+
+Không được đánh dấu VERIFIED_WORKING nếu chưa có bằng chứng kiểm thử.
+
+---
+
+# 4. KIẾN TRÚC HỆ SINH THÁI VINAOFFICE
+
+Tổ chức hệ sinh thái theo các nhóm sản phẩm sau. Đây là cấu trúc quản trị đề xuất, không bắt buộc đổi tên thương hiệu hoặc route hiện hữu.
+
+## 4.1. Vina Productivity
+
+- VinaDoc.
+- VinaSheet.
+- VinaSlide.
+- VinaPDF Studio.
+- Các công cụ soạn thảo.
+- Các công cụ xử lý tài liệu.
+- Các công cụ in ấn.
+- Các công cụ nhập và xuất dữ liệu.
+
+## 4.2. Vina Cloud
+
+- VinaDrive.
+- Cloud Storage.
+- File Management.
+- Cloud Sync.
+- Offline Vault.
+- Backup & Recovery.
+- Version History.
+- Document Sharing.
+
+## 4.3. Vina Social
+
+- VinaBook.
+- News Feed.
+- User Profile.
+- Friends.
+- Stories.
+- VinaSnap.
+- Social Content.
+- Social Sharing.
+
+## 4.4. Vina Communication
+
+- VinaChat.
+- Messaging.
+- Voice Call.
+- Video Call.
+- Group Communication.
+- Meeting.
+- Collaboration.
+
+## 4.5. Vina Lifestyle
+
+- VinaMood.
+- Personal Journal.
+- Daily Moments.
+- Personal Memory.
+- Personal Productivity.
+- Các tiện ích cuộc sống hiện hữu.
+
+## 4.6. Vina Language
+
+- Nét Việt.
+- Vietnamese Input Engine.
+- Smart Typing.
+- Charset Converter.
+- Spell Checking.
+- Vietnamese Writing Assistant.
+- Macro & Text Expansion.
+- Personal Dictionary.
+
+## 4.7. Vina Intelligence
+
+- VinaAI.
+- AI Copilot.
+- AI Knowledge.
+- AI Writing.
+- AI Analysis.
+- AI Automation.
+- AI Search.
+- AI Document Processing.
+
+## 4.8. Vina Business
+
+- VinaFlow.
+- VinaHub.
+- VinaData.
+- CRM Mini.
+- Payroll Tools.
+- Cashflow Tools.
+- Approval Workflow.
+- Enterprise Templates.
+- Business Automation.
+- NEXO ERP Integration.
+
+## 4.9. Vina Utilities
+
+- VinaNext.
+- VinaUltra.
+- VinaPro.
+- VinaConverter.
+- Tất cả công cụ miễn phí.
+- Tất cả tiện ích chuyên ngành.
+- Tất cả tiện ích văn phòng.
+- Tất cả công cụ tính toán.
+- Tất cả công cụ xử lý hình ảnh, âm thanh, tài liệu và dữ liệu.
+- Tất cả tiện ích khác được phát hiện trong source.
+
+## 4.10. Vina Platform
+
+- Vina Identity.
+- Organization Management.
+- Security.
+- Billing.
+- Subscription.
+- Notification.
+- API Gateway.
+- Admin Control Center.
+- Developer Platform.
+- Integration Platform.
+
+Nếu phát hiện thêm sản phẩm hoặc nhóm chức năng chưa được liệt kê, tự động bổ sung vào Product Registry.
+
+---
+
+# 5. VINA WORKSPACE 2.0
+
+Nâng cấp trang làm việc trung tâm thành Personal & Enterprise Digital Workspace.
+
+## 5.1. Workspace Dashboard
+
+Cung cấp:
+
+- Tài liệu gần đây.
+- Tài liệu yêu thích.
+- Tài liệu đang cộng tác.
+- Tài liệu được chia sẻ.
+- Công việc cần xử lý.
+- Quy trình chờ phê duyệt.
+- Lịch cá nhân.
+- Lịch làm việc.
+- Tin nhắn chưa đọc.
+- Thông báo.
+- Công cụ thường sử dụng.
+- Công cụ được đề xuất.
+- AI Assistant.
+- Quick Actions.
+- Workspace tùy chỉnh.
+- Widget cá nhân hóa.
+- Trạng thái đồng bộ.
+- Trạng thái dung lượng.
+- Trạng thái gói dịch vụ.
+
+Cho phép người dùng:
+
+- Kéo thả widget.
+- Ghim công cụ yêu thích.
+- Sắp xếp menu.
+- Tạo nhóm công cụ.
+- Ẩn các module không sử dụng.
+- Chuyển đổi giữa không gian cá nhân và doanh nghiệp.
+- Chuyển đổi giữa chế độ đơn giản và chuyên nghiệp.
+
+## 5.2. Universal App Launcher
+
+Tạo trình khởi chạy ứng dụng thống nhất.
+
+Hỗ trợ:
+
+- Tìm kiếm ứng dụng.
+- Tìm kiếm theo từ khóa tiếng Việt có dấu và không dấu.
+- Danh mục công cụ.
+- Ứng dụng gần đây.
+- Ứng dụng yêu thích.
+- Phím tắt.
+- Command Palette.
+- Mở nhanh bằng Ctrl/Cmd + K.
+- Deep Link đến từng công cụ.
+
+Không đưa tất cả tính năng lên một màn hình gây quá tải.
+
+---
+
+# 6. NÂNG CẤP VINA DOC
+
+Giữ toàn bộ chức năng soạn thảo hiện hữu và kiểm tra mức độ hoàn thiện của các chức năng sau:
+
+- Rich Text Editor.
+- Page Layout.
+- Header & Footer.
+- Page Number.
+- Section Break.
+- Table of Contents.
+- Footnote.
+- Endnote.
+- Styles.
+- Themes.
+- Comments.
+- Track Changes.
+- Compare Documents.
+- Find & Replace.
+- Mail Merge.
+- Form Fields.
+- Content Controls.
+- Equation.
+- Charts.
+- SmartArt.
+- Document Templates.
+- Watermark.
+- Print Preview.
+- PDF Export.
+- DOCX Import/Export.
+- RTF và TXT.
+- HTML và Markdown nếu phù hợp.
+- OCR.
+- Document Translation.
+- AI Writing.
+- AI Summarization.
+- AI Proofreading.
+- AI Contract Review.
+- AI Document Formatting.
+- AI Citation Assistant.
+
+## Vietnamese Document Intelligence
+
+Nâng cấp các chức năng chuyên biệt cho Việt Nam:
+
+- Kiểm tra thể thức văn bản theo Nghị định 30/2020/NĐ-CP và các quy định áp dụng được xác minh.
+- Quốc hiệu và tiêu ngữ.
+- Số và ký hiệu văn bản.
+- Định dạng công văn.
+- Quyết định.
+- Tờ trình.
+- Biên bản.
+- Thông báo.
+- Báo cáo.
+- Hợp đồng.
+- Giấy giới thiệu.
+- Giấy ủy quyền.
+- Hồ sơ nhân sự.
+- Biểu mẫu hành chính.
+- Văn bản doanh nghiệp.
+- Văn bản song ngữ.
+
+Tích hợp Nét Việt sâu vào trình soạn thảo.
+
+Kiểm tra độ chính xác khi nhập, xuất và in tài liệu.
+
+Không làm mất định dạng tài liệu hiện hữu.
+
+---
+
+# 7. NÂNG CẤP VINA SHEET
+
+Rà soát và nâng cấp:
+
+- Spreadsheet Engine.
+- Formula Engine.
+- Cell Formatting.
+- Named Ranges.
+- Conditional Formatting.
+- Data Validation.
+- Data Filtering.
+- Sorting.
+- Freeze Panes.
+- Pivot Table.
+- Pivot Chart.
+- Dynamic Charts.
+- Financial Functions.
+- Statistical Functions.
+- Lookup Functions.
+- Date & Time Functions.
+- Text Functions.
+- Dynamic Arrays.
+- What-if Analysis.
+- Goal Seek.
+- Scenario Analysis.
+- Forecasting.
+- Solver nếu khả thi.
+- Data Cleaning.
+- Remove Duplicates.
+- Data Import.
+- CSV.
+- XLSX.
+- Large Dataset Processing.
+- Formula Dependency Graph.
+- Error Detection.
+- Circular Reference Detection.
+- Formula Compatibility.
+
+## AI Spreadsheet Analyst
+
+Cho phép người dùng:
+
+- Đặt câu hỏi bằng tiếng Việt về dữ liệu.
+- Tạo công thức từ mô tả tự nhiên.
+- Giải thích công thức.
+- Phát hiện lỗi dữ liệu.
+- Phát hiện bất thường.
+- Tạo biểu đồ.
+- Tạo báo cáo.
+- Tạo Dashboard.
+- Phân tích doanh thu.
+- Phân tích chi phí.
+- Phân tích lợi nhuận.
+- Phân tích tồn kho.
+- Dự báo dòng tiền.
+- Phân tích KPI.
+- Tạo báo cáo quản trị.
+
+AI phải hiển thị nguồn dữ liệu, phạm vi ô, công thức và giả định.
+
+Không được tự ý thay đổi dữ liệu gốc khi chưa được người dùng xác nhận.
+
+---
+
+# 8. NÂNG CẤP VINA SLIDE
+
+Nâng cấp thành nền tảng trình chiếu và thiết kế nội dung chuyên nghiệp.
+
+- Slide Editor.
+- Slide Master.
+- Themes.
+- Layouts.
+- Templates.
+- Shapes.
+- SmartArt.
+- Charts.
+- Tables.
+- Image Editing.
+- Alignment Guides.
+- Layers.
+- Grouping.
+- Animations.
+- Transitions.
+- Presenter View.
+- Speaker Notes.
+- Remote Controller.
+- PPTX Import/Export.
+- PDF Export.
+- Image Export.
+- Presentation Sharing.
+
+## AI Presentation Studio
+
+Cho phép:
+
+- Tạo bài trình chiếu từ một chủ đề.
+- Tạo slide từ tài liệu VinaDoc.
+- Tạo slide từ dữ liệu VinaSheet.
+- Tạo báo cáo quản trị.
+- Tạo Sales Deck.
+- Tạo Pitch Deck.
+- Tạo bài giảng.
+- Tạo Infographic.
+- Tạo Speaker Notes.
+- Tạo bản trình chiếu song ngữ.
+- Tự động đề xuất bố cục.
+- Kiểm tra tràn chữ.
+- Kiểm tra tương phản.
+- Áp dụng Brand Kit doanh nghiệp.
+
+Mọi thành phần phải có khả năng chỉnh sửa, không biến toàn bộ slide thành ảnh tĩnh.
+
+---
+
+# 9. NÂNG CẤP VINA PDF STUDIO
+
+Kiểm kê và hoàn thiện toàn bộ công cụ PDF hiện hữu:
+
+- PDF Reader.
+- PDF Editor.
+- Merge.
+- Split.
+- Compress.
+- Rotate.
+- Reorder.
+- Extract Pages.
+- Delete Pages.
+- Insert Pages.
+- Annotation.
+- Highlight.
+- Watermark.
+- Page Number.
+- OCR.
+- Searchable PDF.
+- PDF to Word.
+- Word to PDF.
+- PDF to Excel.
+- Excel to PDF.
+- PDF to PowerPoint.
+- PowerPoint to PDF.
+- PDF to Image.
+- Image to PDF.
+- Batch Processing.
+- PDF Forms.
+- Fill & Sign.
+- Password Protection.
+- Redaction.
+- Compare PDF.
+- Document Metadata.
+- PDF/A nếu khả thi.
+- Đóng dấu giáp lai.
+- Các công cụ PDF chuyên biệt cho Việt Nam.
+
+Phân biệt rõ chữ ký hình ảnh, chữ ký điện tử và chữ ký số.
+
+Không tuyên bố chữ ký có giá trị pháp lý khi chưa có cơ chế và chứng nhận phù hợp.
+
+Ưu tiên xử lý tài liệu cục bộ trên thiết bị khi có thể.
+
+---
+
+# 10. NÂNG CẤP VINA DRIVE
+
+Xây dựng trải nghiệm quản lý tài liệu thống nhất:
+
+- My Drive.
+- Shared With Me.
+- Team Drive.
+- Organization Drive.
+- Recent.
+- Favorites.
+- Trash.
+- Folder Tree.
+- Tags.
+- File Preview.
+- File Search.
+- Full-text Search.
+- OCR Search.
+- Duplicate Detection.
+- Version History.
+- File Activity.
+- File Sharing.
+- Link Expiration.
+- Access Control.
+- Storage Quota.
+- Offline Access.
+- Sync Status.
+- Backup.
+- Restore.
+- Bulk Operations.
+
+Hỗ trợ quản lý tài liệu theo:
+
+- Cá nhân.
+- Nhóm.
+- Phòng ban.
+- Công ty.
+- Tập đoàn.
+- Dự án.
+- Khách hàng.
+- Hồ sơ nghiệp vụ.
+
+Thiết lập quyền Owner, Editor, Commenter, Viewer và các quyền chuyên biệt nếu cần.
+
+Không để người dùng truy cập tài liệu chỉ bằng cách đoán Document ID.
+
+---
+
+# 11. VINA UTILITIES – TRUNG TÂM TIỆN ÍCH TOÀN DIỆN
+
+Đây là một trong những ưu tiên quan trọng nhất.
+
+VinaOffice hiện có rất nhiều công cụ hỗ trợ, tiện ích miễn phí, công cụ chuyển đổi và công cụ chuyên ngành.
+
+Phải kiểm kê toàn bộ các tiện ích đang tồn tại trong:
+
+- VinaNext.
+- VinaUltra.
+- VinaPro.
+- VinaConverter.
+- Free Utilities.
+- Office Tools.
+- Business Tools.
+- AI Tools.
+- Các menu phụ.
+- Các modal.
+- Các utility engine.
+- Các công cụ chưa xuất hiện trong danh mục chính.
+
+Không được giới hạn số lượng tiện ích dựa trên tài liệu giới thiệu cũ.
+
+## 11.1. Xây dựng Vina Tools Hub
+
+Tạo một trung tâm khám phá và sử dụng công cụ thống nhất.
+
+Phân loại tự động theo nhóm:
+
+### Document Tools
+
+- Soạn thảo.
+- Định dạng.
+- Chuyển đổi.
+- Trích xuất.
+- So sánh.
+- Kiểm tra văn bản.
+- Xử lý hàng loạt.
+
+### PDF Tools
+
+Toàn bộ công cụ xử lý PDF hiện hữu.
+
+### Image Tools
+
+- Resize.
+- Crop.
+- Compress.
+- Convert.
+- Remove Background.
+- OCR.
+- Image to Text.
+- Watermark.
+- Image Enhancement.
+- Image Metadata.
+
+### Audio & Video Tools
+
+- Chuyển đổi định dạng.
+- Trích xuất âm thanh.
+- Chuyển giọng nói thành văn bản.
+- Text to Speech.
+- Tạo phụ đề.
+- Xử lý media cơ bản.
+
+### Data Tools
+
+- CSV.
+- Excel.
+- JSON.
+- XML.
+- Data Cleaning.
+- Data Formatting.
+- Data Validation.
+- Data Comparison.
+- Data Visualization.
+
+### Text Tools
+
+- Đếm từ.
+- Đếm ký tự.
+- Chuyển chữ hoa/thường.
+- Chuẩn hóa văn bản.
+- Xóa khoảng trắng thừa.
+- Loại bỏ trùng lặp.
+- So sánh văn bản.
+- Chuyển bảng mã tiếng Việt.
+- Tạo nội dung.
+- Dịch thuật.
+
+### Business Tools
+
+- Tính VAT.
+- Tính chiết khấu.
+- Tính giá vốn.
+- Tính biên lợi nhuận.
+- Tính điểm hòa vốn.
+- Tính lương.
+- Tính thuế.
+- Tính bảo hiểm.
+- Dòng tiền.
+- Lãi suất.
+- Khấu hao.
+- Tỷ giá.
+- Tra cứu thông tin doanh nghiệp.
+- QR thanh toán.
+- Barcode.
+
+Các công cụ liên quan đến pháp luật, thuế, bảo hiểm và tỷ giá phải có ngày hiệu lực, nguồn dữ liệu và cảnh báo khi dữ liệu chưa được cập nhật.
+
+### Developer Tools
+
+- JSON Formatter.
+- XML Formatter.
+- Base64.
+- URL Encoder/Decoder.
+- UUID.
+- Hash Generator.
+- Regex Tester.
+- Color Converter.
+- Timestamp Converter.
+- Markdown Preview.
+- API Testing nếu có cơ chế bảo mật phù hợp.
+
+### Education Tools
+
+- Máy tính.
+- Công cụ toán học.
+- Tạo Flashcard.
+- Tạo Quiz.
+- Tóm tắt bài học.
+- Công cụ học ngoại ngữ.
+- Công cụ trích dẫn.
+- Lập kế hoạch học tập.
+
+### Daily Life Tools
+
+- Lịch.
+- Đồng hồ.
+- Pomodoro.
+- Checklist.
+- Ghi chú.
+- Chuyển đổi đơn vị.
+- Thời tiết.
+- QR Code.
+- Công cụ lập kế hoạch cá nhân.
+- Các tiện ích đời sống hiện hữu.
+
+### AI Tools
+
+- AI Writing.
+- AI Translation.
+- AI Summarization.
+- AI Research.
+- AI Data Analysis.
+- AI Document Assistant.
+- AI Presentation.
+- AI Image Tools.
+- AI Voice Tools.
+- AI Knowledge.
+
+Danh mục trên là khung kiểm kê và phát triển, không phải yêu cầu tạo lại những công cụ đã có.
+
+## 11.2. Chuẩn hóa trải nghiệm từng tiện ích
+
+Mỗi công cụ cần có:
+
+- Tool ID duy nhất.
+- Tên tiếng Việt.
+- Tên tiếng Anh.
+- Icon.
+- Mô tả ngắn.
+- Hướng dẫn sử dụng.
+- Input.
+- Output.
+- Ví dụ mẫu.
+- Validation.
+- Error handling.
+- Reset.
+- Copy Result.
+- Download Result.
+- Save to VinaDrive.
+- Share Result.
+- Favorite.
+- Recent Usage.
+- Related Tools.
+- Mobile Responsive.
+- Keyboard Accessibility.
+- Privacy Information.
+- Processing Mode: Local hoặc Cloud.
+
+Chỉ lưu lịch sử xử lý khi người dùng cho phép và phù hợp với tính chất dữ liệu.
+
+## 11.3. Tool Registry Engine
+
+Xây dựng một registry tập trung cho toàn bộ công cụ.
+
+Không duy trì nhiều danh sách công cụ hardcode ở các component khác nhau.
+
+Registry phải hỗ trợ:
+
+- Dynamic Categories.
+- Search Index.
+- Tool Permissions.
+- Feature Flags.
+- Subscription Entitlements.
+- Localization.
+- Usage Analytics.
+- Versioning.
+- Tool Dependencies.
+- Related Tools.
+- Tool Discovery.
+- Deep Links.
+- Lazy Loading.
+
+Tạo trang thống kê số lượng công cụ thực tế dựa trên registry, không nhập số lượng thủ công.
+
+## 11.4. Vina Smart Tool Chains
+
+Cho phép kết nối nhiều công cụ thành một chuỗi xử lý.
+
+Ví dụ:
+
+Ảnh hóa đơn → OCR → Trích xuất dữ liệu → VinaSheet → Phân tích chi phí → Báo cáo PDF.
+
+Tài liệu DOCX → Kiểm tra chính tả → Chuẩn hóa thể thức → Dịch thuật → Xuất PDF → Lưu VinaDrive.
+
+CSV → Làm sạch dữ liệu → Phân tích → Biểu đồ → VinaSlide.
+
+Audio → Transcription → Tóm tắt → Biên bản → Danh sách công việc.
+
+Dữ liệu NEXO ERP → VinaSheet → AI Analysis → VinaDoc → VinaSlide → VinaFlow.
+
+Cho phép lưu chuỗi công cụ thành workflow tái sử dụng.
+
+---
+
+# 12. NÂNG CẤP NÉT VIỆT
+
+Nét Việt là tài sản công nghệ ngôn ngữ quan trọng của hệ sinh thái.
+
+Kiểm tra và bảo toàn các engine hiện hữu, bao gồm:
+
+- netVietEngine.
+- netVietSmart.
+- NetVietProvider.
+- NetVietTaskbarDock.
+- Các component và utility liên quan.
+
+## 12.1. Vietnamese Input Engine
+
+Hoàn thiện:
+
+- Telex.
+- VNI.
+- Simple Telex.
+- VIQR.
+- Unicode NFC.
+- Unicode NFD.
+- TCVN3.
+- VNI Windows.
+- Kiểu đặt dấu hiện đại.
+- Kiểu đặt dấu truyền thống.
+- Chuyển đổi bảng mã.
+- Khôi phục ký tự.
+- Gõ tắt.
+- Macro.
+- Tự động hoàn thành từ.
+- Từ điển cá nhân.
+- Bộ nhớ từ ngữ.
+- Kiểm tra chính tả.
+- Gợi ý sửa lỗi.
+- Tự động cân bằng dấu.
+- Xử lý nguyên âm ghép.
+- Chuyển đổi chữ hoa/thường.
+- Từ điển chuyên ngành.
+- Từ điển doanh nghiệp.
+
+## 12.2. Nét Việt Smart Writing
+
+Phát triển hoặc hoàn thiện:
+
+- Kiểm tra chính tả theo ngữ cảnh.
+- Gợi ý ngữ pháp.
+- Chuẩn hóa câu.
+- Viết lại văn bản.
+- Rút gọn nội dung.
+- Mở rộng nội dung.
+- Chuyển đổi văn phong.
+- Văn phong hành chính.
+- Văn phong doanh nghiệp.
+- Văn phong học thuật.
+- Văn phong truyền thông.
+- Dịch song ngữ.
+- Hỗ trợ thuật ngữ chuyên ngành.
+
+## 12.3. Kiểm thử bộ gõ
+
+Tạo bộ kiểm thử tự động với tối thiểu các nhóm:
+
+- Nguyên âm đơn.
+- Nguyên âm ghép.
+- Phụ âm đầu.
+- Phụ âm cuối.
+- Sáu thanh tiếng Việt.
+- Đặt dấu hiện đại.
+- Đặt dấu truyền thống.
+- Từ tiếng Anh xen tiếng Việt.
+- Email.
+- URL.
+- Password fields.
+- Number fields.
+- Code editors.
+- IME composition.
+- Mobile keyboard.
+- Copy/Paste.
+- Undo/Redo.
+- ContentEditable.
+- Spreadsheet cells.
+- Rich Text Editors.
+
+Không ghi nhớ mật khẩu, mã OTP, thông tin thanh toán hoặc nội dung trong trường dữ liệu nhạy cảm.
+
+Có cơ chế tắt bộ gõ và phát hiện xung đột với bộ gõ hệ điều hành.
+
+## 12.4. Định hướng Nét Việt Platform
+
+Tách Core Engine thành module có thể tái sử dụng.
+
+Chuẩn bị kiến trúc cho:
+
+- Nét Việt Web.
+- Nét Việt Browser Extension.
+- Nét Việt Windows.
+- Nét Việt macOS.
+- Nét Việt Mobile.
+- Nét Việt SDK.
+- Nét Việt AI.
+
+Chỉ triển khai native system-wide input khi môi trường và kiến trúc hỗ trợ thực sự.
+
+Không mô phỏng bộ gõ toàn hệ điều hành bằng một component web.
+
+---
+
+# 13. NÂNG CẤP VINABOOK
+
+Phát triển VinaBook thành nền tảng mạng xã hội có bản sắc riêng.
+
+Kiểm kê và hoàn thiện:
+
+- News Feed.
+- User Profile.
+- Friend Requests.
+- Followers.
+- Post Creation.
+- Rich Text.
+- Image Albums.
+- Video.
+- Comments.
+- Nested Replies.
+- Reactions.
+- Share.
+- Stories.
+- Audience Selection.
+- Saved Posts.
+- Search.
+- Hashtags.
+- Mentions.
+- Notifications.
+- Content Reporting.
+- Block User.
+- Mute User.
+- Privacy Settings.
+
+Đánh giá và bổ sung khi phù hợp:
+
+- Community Groups.
+- Business Pages.
+- Creator Pages.
+- Short Videos.
+- Creator Studio.
+- Content Scheduling.
+- Content Analytics.
+- Community Events.
+- Knowledge Communities.
+- Professional Communities.
+- Document Sharing.
+- Template Sharing.
+
+## Social Productivity
+
+Tạo sự khác biệt bằng khả năng:
+
+- Chia sẻ tài liệu VinaDoc.
+- Chia sẻ biểu đồ VinaSheet.
+- Chia sẻ bài trình chiếu.
+- Chia sẻ PDF.
+- Chia sẻ template.
+- Tạo bài viết từ tài liệu.
+- Tạo nội dung bằng AI.
+- Cộng tác trực tiếp từ bài đăng.
+- Chia sẻ kiến thức chuyên môn.
+
+Không mặc định sao chép giao diện hoặc thuật toán của các mạng xã hội khác.
+
+## Social Safety
+
+Bổ sung:
+
+- Anti-spam.
+- Anti-bot.
+- Rate Limiting.
+- Content Moderation.
+- Report & Review.
+- Privacy Controls.
+- Media Access Control.
+- Abuse Detection.
+- Account Recovery.
+- User Data Export.
+- Account Deletion.
+
+Xây dựng News Feed có phân trang và lazy loading.
+
+Kiểm tra cơ chế Stories hiện hữu. Nếu đang phụ thuộc localStorage, xây dựng phương án đồng bộ Cloud an toàn, có quyền truy cập và thời hạn lưu trữ rõ ràng.
+
+---
+
+# 14. NÂNG CẤP VINACHAT
+
+Bảo toàn các chức năng chat, WebRTC và WebSocket hiện hữu.
+
+Kiểm tra và hoàn thiện:
+
+- Direct Messaging.
+- Group Messaging.
+- Text.
+- Images.
+- Files.
+- Audio Messages.
+- Emoji.
+- Reactions.
+- Reply.
+- Forward.
+- Edit Message.
+- Delete Message.
+- Read Receipts.
+- Typing Indicators.
+- Online Status.
+- Message Search.
+- Pinned Messages.
+- Muted Conversations.
+- Notification Settings.
+- Voice Call.
+- Video Call.
+- Call History.
+- Missed Calls.
+
+Nâng cấp nếu cần:
+
+- Screen Sharing.
+- Group Calls.
+- Video Meetings.
+- Meeting Rooms.
+- AI Meeting Notes.
+- Meeting Transcription.
+- Real-time Translation.
+- Meeting Action Items.
+- Document Collaboration.
+- Business Channels.
+- Organization Directory.
+
+Kiểm tra:
+
+- WebRTC signaling.
+- STUN/TURN.
+- ICE negotiation.
+- Reconnection.
+- Network interruption.
+- Authentication.
+- Authorization.
+- Call permissions.
+- Camera permissions.
+- Microphone permissions.
+- Background notifications.
+
+Không tuyên bố mã hóa đầu cuối nếu chưa triển khai và kiểm chứng giao thức phù hợp.
+
+---
+
+# 15. NÂNG CẤP VINASNAP
+
+Rà soát toàn bộ module VinaSnap hiện hữu.
+
+Hoàn thiện trải nghiệm chia sẻ khoảnh khắc:
+
+- Instant Photo.
+- Camera Capture.
+- Photo Sharing.
+- Close Friends.
+- Private Circles.
+- Daily Moments.
+- Photo Timeline.
+- Memories.
+- Shared Albums.
+- Family Circles.
+- Friends Circles.
+- Reactions.
+- Notifications.
+- Privacy Settings.
+
+Đề xuất tính năng nâng cao:
+
+- Daily Photo Challenge.
+- Photo Widget nếu nền tảng hỗ trợ.
+- Daily Recap.
+- AI Photo Enhancement.
+- Personal Memory Collection.
+
+Mặc định bảo vệ vị trí địa lý và metadata ảnh.
+
+Không tự động công khai hình ảnh cá nhân.
+
+---
+
+# 16. NÂNG CẤP VINAMOOD
+
+Rà soát toàn bộ module VinaMood hiện hữu.
+
+Hoàn thiện:
+
+- Mood Tracking.
+- Daily Journal.
+- Mood Calendar.
+- Personal Diary.
+- Gratitude Journal.
+- Habit Tracking.
+- Personal Goals.
+- Reflection.
+- Memory Timeline.
+- Mood Statistics.
+- Private Notes.
+- Data Export.
+- Data Deletion.
+
+AI Reflection chỉ được hoạt động khi người dùng chủ động sử dụng.
+
+Không chẩn đoán bệnh lý tâm thần.
+
+Không sử dụng dữ liệu nhật ký hoặc cảm xúc để quảng cáo cá nhân hóa.
+
+Không chia sẻ dữ liệu VinaMood với VinaBook, doanh nghiệp hoặc quản trị viên tổ chức nếu chưa có sự đồng ý rõ ràng.
+
+---
+
+# 17. VINA AI COPILOT – TRÍ TUỆ THỐNG NHẤT
+
+Thay vì tạo nhiều AI Assistant rời rạc, xây dựng một AI Orchestration Layer dùng chung.
+
+## AI Copilot Modes
+
+- General Assistant.
+- Document Assistant.
+- Spreadsheet Analyst.
+- Presentation Assistant.
+- PDF Assistant.
+- Research Assistant.
+- Business Assistant.
+- Social Content Assistant.
+- Vietnamese Writing Assistant.
+- Personal Productivity Assistant.
+- Workflow Assistant.
+- Knowledge Assistant.
+
+AI Copilot phải hiểu ngữ cảnh ứng dụng đang mở, tài liệu đang xử lý và quyền truy cập của người dùng.
+
+## AI Model Gateway
+
+Thiết kế kiến trúc hỗ trợ nhiều nhà cung cấp mô hình AI.
+
+Ưu tiên tận dụng tích hợp hiện hữu.
+
+Hỗ trợ mở rộng:
+
+- Google Gemini.
+- OpenAI.
+- Anthropic.
+- Open-source models.
+- Local models nếu khả thi.
+
+Cần có:
+
+- Model Routing.
+- Cost Tracking.
+- Token Management.
+- Quota.
+- Timeout.
+- Retry.
+- Fallback.
+- Streaming.
+- Usage Limits.
+- Prompt Registry.
+- Model Configuration.
+- Audit Logs.
+- Privacy Controls.
+
+API Key phải được bảo vệ phía server.
+
+Không nhúng secret vào frontend bundle.
+
+## AI Safety & Permissions
+
+AI không được:
+
+- Truy cập tài liệu ngoài quyền hạn.
+- Truy cập dữ liệu doanh nghiệp khác.
+- Tự động gửi dữ liệu nhạy cảm cho nhà cung cấp AI khi chưa được phép.
+- Tự động xóa tài liệu.
+- Tự động gửi tin nhắn.
+- Tự động đăng bài công khai.
+- Tự động thực hiện giao dịch.
+- Thực hiện hành động không thể đảo ngược khi chưa được xác nhận.
+
+Chống prompt injection từ tài liệu, website và dữ liệu bên ngoài.
+
+---
+
+# 18. VINA KNOWLEDGE & UNIVERSAL SEARCH
+
+Xây dựng công cụ tìm kiếm thống nhất cho toàn hệ sinh thái.
+
+Tìm kiếm:
+
+- Tài liệu.
+- Spreadsheet.
+- Slide.
+- PDF.
+- Nội dung OCR.
+- File.
+- Công cụ.
+- Template.
+- Tin nhắn được phép truy cập.
+- Bài viết VinaBook.
+- Quy trình.
+- Dự án.
+- Kiến thức doanh nghiệp.
+
+Hỗ trợ:
+
+- Keyword Search.
+- Full-text Search.
+- Vietnamese Accent-insensitive Search.
+- Semantic Search.
+- Search Suggestions.
+- Recent Searches.
+- Filters.
+- Advanced Search.
+- AI Answers.
+- Source Citations.
+
+Search Index phải tuân thủ quyền truy cập.
+
+Không để kết quả tìm kiếm tiết lộ tên, nội dung hoặc metadata của tài liệu không được phép truy cập.
+
+---
+
+# 19. VINA FLOW – WORKFLOW AUTOMATION
+
+Rà soát các automation engine hiện hữu.
+
+Phát triển hoặc hoàn thiện Visual Workflow Builder.
+
+Hỗ trợ:
+
+- Trigger.
+- Action.
+- Condition.
+- Branch.
+- Loop.
+- Schedule.
+- Webhook.
+- Approval.
+- Notification.
+- Document Generation.
+- AI Processing.
+- Data Transformation.
+- API Integration.
+- Error Handling.
+- Retry.
+- Execution History.
+- Manual Approval.
+
+Các workflow mẫu:
+
+- Phê duyệt đề nghị thanh toán.
+- Phê duyệt mua hàng.
+- Phê duyệt nghỉ phép.
+- Phê duyệt hợp đồng.
+- Tạo báo giá.
+- Tạo báo cáo doanh thu.
+- Tạo báo cáo tuần.
+- Xử lý hóa đơn.
+- Tạo biên bản cuộc họp.
+- Tạo tài liệu nhân sự.
+- Tự động phân loại tài liệu.
+- Đồng bộ dữ liệu NEXO ERP.
+- Lên lịch nội dung.
+- Chuỗi xử lý tiện ích.
+
+Có cơ chế chống thực thi trùng lặp, vòng lặp vô hạn và tiêu thụ tài nguyên vượt giới hạn.
+
+---
+
+# 20. VINA BUSINESS & NEXO ERP INTEGRATION
+
+Định vị:
+
+- VinaOffice: Digital Workplace, Productivity, Communication & Collaboration.
+- NEXO ERP: Business Management & Enterprise Operations.
+
+Không phát triển trùng lặp toàn bộ nghiệp vụ ERP trong VinaOffice.
+
+Xây dựng lớp tích hợp an toàn:
+
+- Shared Identity hoặc SSO.
+- Organization Mapping.
+- Company Mapping.
+- User Mapping.
+- Role Mapping.
+- Customer Data.
+- Supplier Data.
+- Product Data.
+- Sales Data.
+- Purchase Data.
+- Inventory Data.
+- Financial Reports.
+- HR Data.
+- Project Data.
+- Approval Data.
+
+Tích hợp thông qua API có version, authentication, authorization và audit log.
+
+Hỗ trợ quy trình:
+
+NEXO ERP → VinaSheet → AI Analysis → VinaDoc → VinaSlide → VinaPDF → VinaFlow → VinaDrive → VinaChat.
+
+Không cho phép AI hoặc VinaOffice thay đổi dữ liệu ERP quan trọng khi chưa có quyền và xác nhận phù hợp.
+
+---
+
+# 21. MULTI-TENANT ENTERPRISE PLATFORM
+
+Hoàn thiện kiến trúc SaaS đa tổ chức.
+
+Hỗ trợ:
+
+- Individual Account.
+- Team.
+- Organization.
+- Company.
+- Subsidiary.
+- Branch.
+- Department.
+- Project.
+- Holding Group.
+
+Cho phép một tài khoản tham gia nhiều tổ chức với các quyền khác nhau.
+
+Tách biệt dữ liệu cá nhân và dữ liệu doanh nghiệp.
+
+## Role-Based Access Control
+
+Hỗ trợ:
+
+- Super Admin.
+- Platform Admin.
+- Organization Owner.
+- Organization Admin.
+- Company Admin.
+- Department Manager.
+- Team Manager.
+- Employee.
+- External Collaborator.
+- Guest.
+- Custom Roles.
+
+Mọi quyền phải được kiểm tra phía backend hoặc security rules.
+
+Không chỉ ẩn nút trên frontend.
+
+Kiểm thử cross-tenant isolation trước khi phát hành.
+
+---
+
+# 22. VINA IDENTITY
+
+Xây dựng hệ thống tài khoản thống nhất.
+
+- Email Login.
+- Google Login.
+- Account Verification.
+- Password Reset.
+- Session Management.
+- Device Management.
+- Multi-factor Authentication.
+- Passkeys nếu phù hợp.
+- Login History.
+- Security Alerts.
+- Organization Switching.
+- Account Recovery.
+- Consent Management.
+- Data Export.
+- Account Deletion.
+
+Tạo nền tảng SSO cho các sản phẩm VinaOffice và NEXO ERP.
+
+Bảo toàn tài khoản hiện hữu và có migration plan nếu thay đổi identity architecture.
+
+---
+
+# 23. UI/UX DESIGN SYSTEM 2027
+
+Nâng cấp toàn bộ giao diện theo phong cách:
+
+- Premium.
+- Modern.
+- Professional.
+- Minimal.
+- Intelligent.
+- Fast.
+- Accessible.
+- Consistent.
+- Vietnamese-friendly.
+
+Không lạm dụng gradient, animation hoặc hiệu ứng trang trí.
+
+Giữ nguyên logo và bản sắc VinaOffice hiện hữu.
+
+Xây dựng Design System thống nhất:
+
+- Design Tokens.
+- Color System.
+- Typography.
+- Spacing.
+- Icons.
+- Buttons.
+- Inputs.
+- Tables.
+- Cards.
+- Modals.
+- Menus.
+- Tooltips.
+- Notifications.
+- Loading States.
+- Empty States.
+- Error States.
+- Skeleton Screens.
+- Dark Mode.
+- Light Mode.
+- High Contrast Mode.
+- Keyboard Navigation.
+- Responsive Layout.
+
+Ưu tiên WCAG 2.2 AA cho các luồng sử dụng chính.
+
+Hỗ trợ tiếng Việt và tiếng Anh đầy đủ.
+
+Không để giao diện xuất hiện lẫn lộn tiếng Việt và tiếng Anh khi đã chọn ngôn ngữ.
+
+---
+
+# 24. WEBSITE GIỚI THIỆU VÀ THƯƠNG MẠI HÓA
+
+Nâng cấp website công khai thành nền tảng giới thiệu và bán hàng chuyên nghiệp.
+
+Tổ chức sitemap dựa trên toàn bộ Product Registry.
+
+Các trang đề xuất:
+
+- Home.
+- Products.
+- VinaDoc.
+- VinaSheet.
+- VinaSlide.
+- VinaPDF.
+- VinaDrive.
+- VinaBook.
+- VinaChat.
+- VinaSnap.
+- VinaMood.
+- Nét Việt.
+- VinaAI.
+- VinaFlow.
+- Tools.
+- Templates.
+- Solutions.
+- Personal.
+- Business.
+- Enterprise.
+- Education.
+- Government.
+- Pricing.
+- Compare.
+- Download.
+- Academy.
+- Help Center.
+- Developer Center.
+- Partners.
+- Security.
+- Privacy.
+- Terms.
+- Status.
+- Changelog.
+- Contact.
+- Workspace.
+
+Mỗi trang sản phẩm cần có:
+
+- Giá trị mang lại.
+- Đối tượng sử dụng.
+- Danh sách tính năng thực tế.
+- Hình ảnh hoặc demo thực tế.
+- Hướng dẫn.
+- Use Cases.
+- FAQ.
+- CTA.
+- SEO Metadata.
+- Structured Data phù hợp.
+- Liên kết đến ứng dụng.
+
+Không quảng cáo chức năng chưa được xác minh.
+
+---
+
+# 25. VINA TEMPLATE MARKETPLACE
+
+Xây dựng thư viện mẫu thống nhất cho:
+
+- VinaDoc.
+- VinaSheet.
+- VinaSlide.
+- PDF Forms.
+- Business Templates.
+- Legal Templates.
+- HR Templates.
+- Finance Templates.
+- Marketing Templates.
+- Sales Templates.
+- Education Templates.
+- Personal Templates.
+- Social Templates.
+- Automation Templates.
+- AI Prompt Templates.
+
+Hỗ trợ:
+
+- Search.
+- Categories.
+- Preview.
+- Duplicate.
+- Customize.
+- Favorites.
+- Ratings.
+- Versioning.
+- Creator Attribution.
+- Organization Templates.
+- Brand Kit.
+
+Chuẩn bị kiến trúc cho Marketplace thương mại trong tương lai.
+
+Không tự động kích hoạt thu phí khi chưa có phê duyệt.
+
+---
+
+# 26. MOBILE, PWA & DESKTOP
+
+Rà soát toàn bộ cấu hình PWA và Desktop hiện hữu.
+
+Tối ưu:
+
+- Mobile Responsive.
+- Touch Interaction.
+- PWA Installation.
+- Offline Mode.
+- Push Notifications.
+- Background Sync nếu nền tảng hỗ trợ.
+- App Shortcuts.
+- Share Target.
+- File Handling.
+- Deep Links.
+- Update Notifications.
+- Desktop Installers.
+- Auto Update có xác thực.
+- Native File Access nếu khả thi.
+
+Ưu tiên trải nghiệm mobile cho:
+
+- VinaChat.
+- VinaBook.
+- VinaSnap.
+- VinaMood.
+- VinaDrive.
+- VinaAI.
+- Vina Tools.
+- Quick Document Editing.
+
+Ưu tiên desktop cho:
+
+- VinaDoc.
+- VinaSheet.
+- VinaSlide.
+- VinaPDF.
+- Advanced Business Tools.
+- Nét Việt.
+
+Không tuyên bố hỗ trợ native platform nếu mới chỉ có giao diện web.
+
+---
+
+# 27. OFFLINE-FIRST & LOCAL PROCESSING
+
+Tận dụng các local engine hiện hữu.
+
+Ưu tiên xử lý trên thiết bị đối với các tác vụ phù hợp:
+
+- Bộ gõ Nét Việt.
+- Chuyển bảng mã.
+- Công cụ tính toán.
+- Text Processing.
+- Image Processing.
+- PDF Processing.
+- File Conversion.
+- OCR cục bộ.
+- Document Drafts.
+- Spreadsheet Calculations.
+- Offline Editing.
+
+Thiết kế:
+
+- IndexedDB.
+- Local Cache.
+- Sync Queue.
+- Conflict Resolution.
+- Retry.
+- Recovery.
+- Version Control.
+- Storage Quota.
+- Offline Indicators.
+
+Không lưu dữ liệu nhạy cảm dài hạn bằng localStorage khi không phù hợp.
+
+Không làm mất thay đổi khi mất kết nối hoặc đóng trình duyệt đột ngột.
+
+---
+
+# 28. SECURITY & PRIVACY BY DESIGN
+
+Thực hiện security audit toàn hệ thống.
+
+Kiểm tra:
+
+- Firebase Security Rules.
+- Storage Rules.
+- Authentication.
+- Authorization.
+- Cross-tenant Access.
+- IDOR.
+- XSS.
+- CSRF khi áp dụng.
+- SQL/NoSQL Injection.
+- SSRF.
+- File Upload Security.
+- MIME Validation.
+- Malware Risk.
+- Dependency Vulnerabilities.
+- Secret Exposure.
+- API Abuse.
+- Rate Limiting.
+- CORS.
+- Content Security Policy.
+- WebSocket Security.
+- WebRTC Security.
+- Session Security.
+- Logging.
+- Data Retention.
+- Data Deletion.
+- Backup.
+- Disaster Recovery.
+
+Xây dựng bộ kiểm thử Firebase Rules thực thi được bằng Emulator, không chỉ danh sách mô tả test case.
+
+Phân loại dữ liệu:
+
+- Public.
+- Internal.
+- Confidential.
+- Restricted.
+- Personal Sensitive Data.
+
+Thiết lập nguyên tắc:
+
+- Least Privilege.
+- Deny by Default.
+- Data Minimization.
+- Explicit Consent.
+- Secure Defaults.
+- Encryption in Transit.
+- Encryption at Rest theo khả năng nền tảng.
+- Auditability.
+
+Đánh giá nghĩa vụ bảo vệ dữ liệu cá nhân theo pháp luật Việt Nam hiện hành và các thị trường mục tiêu.
+
+Không tự tuyên bố đạt chứng nhận ISO, SOC 2 hoặc tuân thủ tuyệt đối khi chưa có đánh giá độc lập.
+
+---
+
+# 29. BILLING & SUBSCRIPTION
+
+Rà soát mô hình thương mại hiện hữu.
+
+Không tự ý thay đổi bảng giá đã công bố.
+
+Xây dựng Entitlement Engine tập trung để quản lý:
+
+- Free Plan.
+- Personal Plan.
+- Professional Plan.
+- Business Plan.
+- Enterprise Plan.
+- Education Plan.
+- Trial.
+- Promotional Access.
+- Storage Quota.
+- AI Quota.
+- Feature Access.
+- Seat Management.
+- Subscription Expiration.
+- Grace Period.
+- Upgrade.
+- Downgrade.
+- Renewal.
+- Billing History.
+- Payment Status.
+
+Hoàn thiện quy trình thanh toán VietQR hiện hữu nếu có.
+
+Kiểm tra xác nhận giao dịch, chống xử lý trùng lặp và audit log.
+
+Không tự động xác nhận thanh toán chỉ dựa trên dữ liệu frontend.
+
+Không khóa dữ liệu hoặc ngăn người dùng xuất dữ liệu hợp pháp của mình khi gói dịch vụ hết hạn.
+
+---
+
+# 30. VINA ADMIN CONTROL CENTER
+
+Nâng cấp hệ thống quản trị trung tâm.
+
+Các dashboard:
+
+- Platform Overview.
+- User Management.
+- Organization Management.
+- Product Management.
+- Feature Management.
+- Tool Registry.
+- Content Management.
+- Template Management.
+- Subscription Management.
+- Payment Management.
+- AI Usage.
+- Storage Usage.
+- System Health.
+- API Monitoring.
+- Error Monitoring.
+- Security Alerts.
+- Support Tickets.
+- Feedback.
+- Audit Logs.
+- Feature Flags.
+- Release Management.
+- Content Moderation.
+
+Quản trị viên không được mặc định đọc nội dung tài liệu, tin nhắn hoặc nhật ký riêng tư của người dùng.
+
+Các thao tác quản trị nhạy cảm phải có quyền riêng biệt và audit log.
+
+---
+
+# 31. TECHNICAL ARCHITECTURE REFACTORING
+
+Rà soát kiến trúc React, TypeScript, Vite, Firebase, Express và các dependency hiện hữu.
+
+Ưu tiên cải tiến theo hướng Modular Architecture.
+
+Không bắt buộc chuyển đổi sang framework khác nếu hệ thống hiện tại đáp ứng yêu cầu.
+
+Phân tách hợp lý:
+
+- Core.
+- Platform.
+- Products.
+- Features.
+- Shared UI.
+- Services.
+- API.
+- Engines.
+- Utilities.
+- Security.
+- Data.
+- Integrations.
+- Testing.
+
+Các file lớn như App.tsx, VinaBookChatView.tsx, server.ts và các component lớn khác cần được đánh giá để refactor theo từng phần.
+
+Thực hiện incremental refactoring.
+
+Không chia nhỏ file một cách máy móc chỉ để giảm số dòng.
+
+Bảo toàn public interfaces, routes và hành vi người dùng.
+
+Áp dụng:
+
+- Strict TypeScript khi khả thi.
+- Shared Types.
+- Runtime Validation.
+- Error Boundaries.
+- Dependency Management.
+- Centralized Configuration.
+- API Versioning.
+- Structured Logging.
+- Feature Flags.
+- Reusable Components.
+- Automated Tests.
+
+---
+
+# 32. PERFORMANCE OPTIMIZATION
+
+Đo hiệu năng trước và sau khi tối ưu.
+
+Tập trung:
+
+- Bundle Size.
+- Code Splitting.
+- Lazy Loading.
+- Tree Shaking.
+- Dynamic Imports.
+- Web Workers.
+- Image Optimization.
+- Font Loading.
+- Database Query Optimization.
+- Pagination.
+- Virtualized Lists.
+- Caching.
+- Request Deduplication.
+- Debouncing.
+- Throttling.
+- Memory Management.
+- Large Document Processing.
+- Large Spreadsheet Processing.
+- Media Streaming.
+
+Đặc biệt kiểm tra các engine nặng như PDF, OCR, Spreadsheet, AI và Media.
+
+Không tải tất cả engine khi người dùng chỉ mở trang chủ hoặc VinaChat.
+
+Mục tiêu kỹ thuật đề xuất:
+
+- LCP p75 ≤ 2,5 giây.
+- INP p75 ≤ 200 ms.
+- CLS p75 ≤ 0,1.
+- Uptime mục tiêu ≥ 99,9%.
+- Crash-free sessions mục tiêu ≥ 99,9%.
+- Không có lỗi bảo mật nghiêm trọng chưa xử lý khi phát hành.
+
+Đây là mục tiêu cần đo lường, không phải kết quả được phép tự tuyên bố.
+
+---
+
+# 33. RELIABILITY, OBSERVABILITY & RECOVERY
+
+Thiết lập:
+
+- Health Checks.
+- Error Tracking.
+- Structured Logs.
+- Performance Monitoring.
+- API Monitoring.
+- Database Monitoring.
+- AI Cost Monitoring.
+- Availability Monitoring.
+- Alerting.
+- Incident Management.
+- Status Page.
+- Backup.
+- Restore.
+- Disaster Recovery.
+- Rollback.
+
+Không ghi dữ liệu cá nhân, mật khẩu, token hoặc nội dung tài liệu nhạy cảm vào log.
+
+Đề xuất mục tiêu RPO và RTO phù hợp từng loại dữ liệu.
+
+Kiểm thử khôi phục dữ liệu thay vì chỉ xác nhận có bản sao lưu.
+
+---
+
+# 34. QUALITY ASSURANCE & AUTOMATED TESTING
+
+Xây dựng chiến lược kiểm thử toàn diện:
+
+- Unit Tests.
+- Integration Tests.
+- End-to-End Tests.
+- API Tests.
+- Security Tests.
+- Firebase Rules Tests.
+- Permission Tests.
+- Cross-tenant Tests.
+- Regression Tests.
+- Performance Tests.
+- Accessibility Tests.
+- Mobile Tests.
+- Browser Compatibility Tests.
+- Offline Tests.
+- File Compatibility Tests.
+- AI Safety Tests.
+
+Ưu tiên kiểm thử các luồng:
+
+1. Đăng ký và đăng nhập.
+2. Tạo tài liệu.
+3. Chỉnh sửa tài liệu.
+4. Lưu tài liệu.
+5. Nhập và xuất tài liệu.
+6. Chia sẻ tài liệu.
+7. Đồng bộ đa thiết bị.
+8. Sử dụng công cụ tiện ích.
+9. Gõ tiếng Việt bằng Nét Việt.
+10. Đăng bài VinaBook.
+11. Nhắn tin VinaChat.
+12. Gọi thoại và video.
+13. Sử dụng VinaSnap.
+14. Sử dụng VinaMood.
+15. Sử dụng AI Copilot.
+16. Chạy Workflow.
+17. Chuyển đổi tổ chức.
+18. Kiểm tra quyền truy cập.
+19. Thanh toán.
+20. Backup và Restore.
+
+Tạo regression test cho toàn bộ chức năng quan trọng đã tồn tại trước nâng cấp.
+
+Không phát hành khi các luồng P0 chưa đạt tiêu chí nghiệm thu.
+
+---
+
+# 35. CI/CD & RELEASE MANAGEMENT
+
+Rà soát GitHub Actions và cấu hình triển khai hiện hữu.
+
+Xây dựng pipeline:
+
+- Install Dependencies.
+- Type Check.
+- Lint.
+- Unit Tests.
+- Integration Tests.
+- Security Scan.
+- Build.
+- Preview Deployment.
+- E2E Tests.
+- Staging.
+- Production Approval.
+- Deployment.
+- Smoke Tests.
+- Monitoring.
+- Rollback.
+
+Tách môi trường:
+
+- Development.
+- Testing.
+- Staging.
+- Production.
+
+Không dùng chung dữ liệu production cho môi trường test.
+
+Không tự động triển khai production hoặc thực hiện migration phá hủy dữ liệu khi chưa được phê duyệt.
+
+Mỗi thay đổi phải có changelog.
+
+---
+
+# 36. PRODUCT ANALYTICS
+
+Xây dựng hệ thống đo lường hữu ích nhưng tôn trọng quyền riêng tư.
+
+Các KPI:
+
+- Registered Users.
+- Active Users.
+- Daily Active Users.
+- Monthly Active Users.
+- Activation Rate.
+- Retention.
+- Feature Adoption.
+- Tool Usage.
+- Document Creation.
+- Collaboration Rate.
+- AI Usage.
+- Conversion Rate.
+- Subscription Revenue.
+- Churn.
+- Support Tickets.
+- Error Rate.
+- Performance.
+- User Satisfaction.
+
+Phân tích theo:
+
+- Product.
+- Feature.
+- Tool.
+- Device.
+- Platform.
+- Subscription.
+- Customer Segment.
+- Organization.
+
+Không thu thập nội dung tài liệu, nhật ký cá nhân hoặc tin nhắn để phục vụ analytics mặc định.
+
+---
+
+# 37. CÁC TÍNH NĂNG KHÁC BIỆT CHIẾN LƯỢC
+
+Ưu tiên phát triển những năng lực tạo giá trị thực tế và tận dụng các sản phẩm hiện hữu.
+
+## 37.1. Vina Universal Copilot
+
+Một trợ lý AI xuyên suốt toàn hệ sinh thái, hiểu ngữ cảnh công việc và hỗ trợ thực hiện tác vụ có kiểm soát.
+
+## 37.2. Vina Smart Tool Chains
+
+Kết nối hàng loạt công cụ hiện hữu thành quy trình xử lý hoàn chỉnh.
+
+## 37.3. Vietnamese Intelligence Engine
+
+Kết hợp Nét Việt, chính tả, ngôn ngữ, văn bản hành chính, thuật ngữ chuyên ngành và AI.
+
+## 37.4. Cross-App Intelligence
+
+Cho phép chuyển đổi liền mạch giữa tài liệu, bảng tính, slide, PDF, Drive, Chat, Workflow và ERP.
+
+## 37.5. Vina Knowledge Brain
+
+Tìm kiếm và hỏi đáp trên kho kiến thức cá nhân hoặc doanh nghiệp theo đúng quyền truy cập.
+
+## 37.6. Personal & Business Workspace
+
+Một nền tảng thống nhất nhưng phân tách rõ dữ liệu cá nhân và doanh nghiệp.
+
+## 37.7. Social Productivity
+
+Kết hợp mạng xã hội, chia sẻ kiến thức, tài liệu, cộng tác và giao tiếp.
+
+## 37.8. Privacy-first Utilities
+
+Ưu tiên xử lý file và dữ liệu trực tiếp trên thiết bị khi có thể.
+
+## 37.9. Vina Smart Command Center
+
+Cho phép người dùng điều khiển hệ sinh thái bằng câu lệnh tiếng Việt.
+
+Ví dụ:
+
+- Tạo báo cáo doanh thu tháng này.
+- Tìm hợp đồng của khách hàng ABC.
+- Chuyển tài liệu này sang PDF.
+- Tạo slide từ báo cáo đang mở.
+- Tóm tắt cuộc họp.
+- Tìm công cụ chuyển mã tiếng Việt.
+- Phân tích bảng chi phí.
+- Tạo quy trình phê duyệt.
+- Chuẩn bị tài liệu cho cuộc họp ngày mai.
+
+Mọi hành động phải tuân thủ quyền hạn và yêu cầu xác nhận phù hợp.
+
+---
+
+# 38. LỘ TRÌNH THỰC HIỆN
+
+Thực hiện theo từng phase có thể kiểm chứng.
+
+## Phase 0 – Discovery & Baseline
+
+- Kiểm kê toàn bộ source.
+- Feature Registry.
+- Tool Registry.
+- Product Registry.
+- Technical Audit.
+- Security Audit.
+- Baseline Performance.
+- Baseline Tests.
+
+## Phase 1 – Stability & Security
+
+- Sửa lỗi nghiêm trọng.
+- Bảo mật.
+- Authentication.
+- Authorization.
+- Firebase Rules.
+- Data Integrity.
+- Backup.
+- Regression Tests.
+
+## Phase 2 – Workspace & Utilities
+
+- Workspace Dashboard.
+- App Launcher.
+- Universal Search.
+- Tools Hub.
+- Tool Registry.
+- Smart Tool Chains.
+- UI/UX Consistency.
+
+## Phase 3 – Office Productivity
+
+- VinaDoc.
+- VinaSheet.
+- VinaSlide.
+- VinaPDF.
+- VinaDrive.
+- File Compatibility.
+- Offline Processing.
+
+## Phase 4 – Language & AI
+
+- Nét Việt.
+- AI Copilot.
+- AI Gateway.
+- Knowledge Search.
+- Cross-App Intelligence.
+
+## Phase 5 – Social & Communication
+
+- VinaBook.
+- VinaChat.
+- VinaSnap.
+- VinaMood.
+- Stories.
+- Privacy.
+- Real-time Communication.
+
+## Phase 6 – Enterprise & Automation
+
+- Multi-tenant.
+- Organization.
+- RBAC.
+- VinaFlow.
+- VinaHub.
+- VinaData.
+- NEXO ERP Integration.
+
+## Phase 7 – Commercialization
+
+- Website.
+- Pricing Infrastructure.
+- Billing.
+- Subscription.
+- Template Marketplace.
+- Admin Control Center.
+- Customer Support.
+
+## Phase 8 – Production Readiness
+
+- Performance.
+- QA.
+- Accessibility.
+- Security Verification.
+- Staging.
+- Release.
+- Monitoring.
+- Recovery.
+- Documentation.
+
+Trong mỗi phase, ưu tiên hoàn thiện chức năng hiện hữu trước khi mở rộng chức năng mới.
+
+Nếu một phase chưa hoàn thành, ghi rõ checkpoint để có thể tiếp tục mà không làm lại công việc trước đó.
+
+---
+
+# 39. TÀI LIỆU BẮT BUỘC
+
+Tạo hoặc cập nhật các tài liệu sau trong repository:
+
+- `docs/PRODUCT_REGISTRY.md`
+- `docs/FEATURE_REGISTRY.md`
+- `docs/TOOL_REGISTRY.md`
+- `docs/PRODUCT_ARCHITECTURE.md`
+- `docs/TECHNICAL_ARCHITECTURE.md`
+- `docs/DATABASE_ARCHITECTURE.md`
+- `docs/API_DOCUMENTATION.md`
+- `docs/AI_ARCHITECTURE.md`
+- `docs/SECURITY_ARCHITECTURE.md`
+- `docs/PRIVACY_POLICY_REQUIREMENTS.md`
+- `docs/NETVIET_ENGINE.md`
+- `docs/SOCIAL_ARCHITECTURE.md`
+- `docs/NEXO_INTEGRATION.md`
+- `docs/DESIGN_SYSTEM.md`
+- `docs/DEPLOYMENT_GUIDE.md`
+- `docs/TEST_STRATEGY.md`
+- `docs/TEST_RESULTS.md`
+- `docs/MIGRATION_PLAN.md`
+- `docs/ROLLBACK_PLAN.md`
+- `docs/PRODUCTION_READINESS.md`
+- `docs/UPGRADE_BACKLOG.md`
+- `docs/USER_GUIDE_VI.md`
+- `docs/USER_GUIDE_EN.md`
+- `CHANGELOG.md`
+
+Tạo thêm file trạng thái:
+
+`docs/UPGRADE_PROGRESS.json`
+
+File này phải ghi nhận phase, task, trạng thái, source files đã thay đổi, test results, blockers và công việc tiếp theo.
+
+---
+
+# 40. DEFINITION OF DONE
+
+Một hạng mục chỉ được đánh dấu hoàn thành khi:
+
+- Đã kiểm tra chức năng hiện hữu.
+- Đã triển khai source code thực tế.
+- Không làm mất chức năng cũ.
+- Không làm mất dữ liệu.
+- Không gây regression.
+- Frontend hoạt động.
+- Backend hoạt động nếu cần.
+- Quyền truy cập chính xác.
+- Responsive.
+- Có xử lý lỗi.
+- Có tài liệu.
+- Có kiểm thử.
+- Đạt tiêu chí nghiệm thu.
+- Có khả năng rollback.
+
+Các hạng mục không đủ điều kiện phải được ghi nhận đúng trạng thái.
+
+---
+
+# 41. BÁO CÁO SAU MỖI GIAI ĐOẠN
+
+Cung cấp báo cáo gồm:
+
+1. Tổng số sản phẩm phát hiện.
+2. Tổng số module.
+3. Tổng số tính năng.
+4. Tổng số công cụ và tiện ích.
+5. Tổng số API.
+6. Tổng số tính năng đã kiểm thử.
+7. Tổng số tính năng hoạt động.
+8. Tổng số lỗi phát hiện.
+9. Tổng số lỗi đã sửa.
+10. Tổng số cải tiến hoàn thành.
+11. Tổng số chức năng mới.
+12. Tổng số test đã chạy.
+13. Test Passed.
+14. Test Failed.
+15. Security Findings.
+16. Performance Before/After.
+17. Danh sách file đã thay đổi.
+18. Database Migration nếu có.
+19. Blockers.
+20. Remaining Backlog.
+21. Production Readiness.
+22. Next Phase.
+
+Mọi số liệu phải lấy từ kết quả thực tế, không tự tạo số liệu.
+
+---
+
+# 42. MỆNH LỆNH THỰC THI CUỐI CÙNG
+
+Bắt đầu ngay với repository và workspace VinaOffice hiện hữu.
+
+Không tạo một dự án demo mới.
+
+Không chỉ tạo landing page mới.
+
+Không chỉ thay đổi giao diện.
+
+Không chỉ cung cấp đề xuất.
+
+Không tự ý loại bỏ bất kỳ công cụ, tiện ích hoặc chức năng nào.
+
+Trước tiên, thực hiện Phase 0 để xác định đầy đủ toàn bộ hệ sinh thái, đặc biệt là các công cụ hỗ trợ, tiện ích miễn phí, công cụ chuyển đổi, các engine và module chưa được liệt kê trong prompt này.
+
+Sau đó:
+
+1. Xác định các vấn đề P0, P1, P2, P3.
+2. Ưu tiên bảo mật và tính ổn định.
+3. Sửa lỗi hiện hữu.
+4. Hoàn thiện chức năng đang thiếu.
+5. Tối ưu trải nghiệm người dùng.
+6. Chuẩn hóa toàn bộ công cụ.
+7. Kết nối các sản phẩm thành hệ sinh thái thống nhất.
+8. Nâng cấp AI.
+9. Tăng cường công nghệ tiếng Việt.
+10. Hoàn thiện nền tảng doanh nghiệp.
+11. Tối ưu hiệu năng.
+12. Kiểm thử toàn diện.
+13. Chuẩn bị phát hành thương mại.
+
+Thực hiện theo các thay đổi nhỏ, có kiểm thử và có khả năng rollback.
+
+Nếu giới hạn context, thời gian hoặc môi trường không cho phép hoàn thành toàn bộ chương trình trong một phiên, hãy hoàn thành phần ưu tiên cao nhất, cập nhật UPGRADE_PROGRESS.json và tiếp tục từ checkpoint ở phiên sau.
+
+Không đánh dấu toàn bộ dự án hoàn thành khi còn hạng mục chưa kiểm thử.
+
+Mục tiêu cuối cùng:
+
+Xây dựng VinaOffice AI thành một hệ sinh thái ứng dụng số của người Việt, có khả năng cạnh tranh bằng tính hữu dụng thực tế, công nghệ ngôn ngữ tiếng Việt, trí tuệ nhân tạo, hệ thống tiện ích phong phú, khả năng cộng tác và sự kết nối liền mạch giữa công việc, doanh nghiệp và cuộc sống.
+
+VINAOFFICE AI 2027
+
+ONE ACCOUNT.
+ONE WORKSPACE.
+ONE INTELLIGENT ECOSYSTEM.
+
+WORK SMARTER. LIVE CONNECTED.
+
+START THE SYSTEM AUDIT AND IMPLEMENTATION NOW.

@@ -73,6 +73,7 @@ import {
 import type { AppLanguage } from '../types';
 
 export type UnifiedOfficeToolId =
+  | 'vina_meet_room'
   | 'command_palette'
   | 'auto_meeting'
   | 'auto_invoices'
@@ -173,6 +174,19 @@ interface UtilityCardDef {
 }
 
 export const ALL_UTILITIES: UtilityCardDef[] = [
+  {
+    id: 'vina_meet_room',
+    category: 'team',
+    featured: true,
+    pricing: '0đ',
+    icon: Video,
+    iconStyle: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+    titleVi: 'VinaMeet · Phòng họp Video nhóm, Bảng trắng & Biên bản',
+    titleEn: 'VinaMeet · Group Video, Live Whiteboard & Minutes',
+    descVi: 'Họp video nhiều người qua mã/link mời, chia sẻ màn hình, bảng trắng vẽ thời gian thực, ghim tài liệu, phòng chờ, ghi hình .webm & đẩy đầu việc sang VinaTask.',
+    descEn: 'Group video calls via invite link, screen share, live collaborative whiteboard, document pinning, waiting room, recording & VinaTask action items.',
+    keywords: 'vinameet phong hop video call audio call nhom bang trang whiteboard ghi hinh bien ban chia se man hinh meeting',
+  },
   {
     id: 'vina_board',
     category: 'team',
