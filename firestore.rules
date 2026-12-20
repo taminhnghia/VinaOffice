@@ -663,6 +663,97 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMeetRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'title', 'hostUid', 'hostClientId', 'locked',
+          'waitingRoomEnabled', 'notes', 'stateJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'title', 'hostUid', 'hostClientId', 'locked',
+          'waitingRoomEnabled', 'notes', 'stateJson', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId == roomId
+        && isValidId(data.roomId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && isValidId(data.hostUid)
+        && isValidId(data.hostClientId)
+        && data.locked is bool
+        && data.waitingRoomEnabled is bool
+        && data.notes is string && data.notes.size() <= 20000
+        && data.stateJson is string && data.stateJson.size() >= 2 && data.stateJson.size() <= 120000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMeetRoomPeer(data, roomId, peerId) {
+      return data.keys().hasAll([
+          'roomId', 'peerId', 'uid', 'name', 'avatar', 'color',
+          'micMuted', 'camOff', 'screenSharing', 'handRaised', 'handRaisedAt',
+          'status', 'lastSeenAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'peerId', 'uid', 'name', 'avatar', 'color',
+          'micMuted', 'camOff', 'screenSharing', 'handRaised', 'handRaisedAt',
+          'status', 'lastSeenAt', 'updatedAt'
+        ])
+        && data.roomId == roomId
+        && data.peerId == peerId
+        && isValidId(data.peerId)
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.avatar is string && data.avatar.size() <= 500
+        && data.color is string && data.color.size() >= 1 && data.color.size() <= 24
+        && data.micMuted is bool
+        && data.camOff is bool
+        && data.screenSharing is bool
+        && data.handRaised is bool
+        && data.handRaisedAt is number && data.handRaisedAt >= 0 && data.handRaisedAt <= 4102444800000
+        && data.status in ['active', 'waiting', 'kicked']
+        && data.lastSeenAt is number && data.lastSeenAt >= 0 && data.lastSeenAt <= 4102444800000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMeetRoomMessage(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'senderUid', 'senderClientId', 'senderName', 'senderColor', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'senderUid', 'senderClientId', 'senderName', 'senderColor', 'text', 'createdAt'
+        ])
+        && data.roomId == roomId
+        && isValidId(data.senderUid)
+        && isValidId(data.senderClientId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderColor is string && data.senderColor.size() >= 1 && data.senderColor.size() <= 24
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMeetRoomSignal(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'fromUid', 'fromClientId', 'targetUid', 'targetClientId', 'signalKind', 'payloadJson', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'fromUid', 'fromClientId', 'targetUid', 'targetClientId', 'signalKind', 'payloadJson', 'createdAt'
+        ])
+        && data.roomId == roomId
+        && isValidId(data.fromUid)
+        && isValidId(data.fromClientId)
+        && isValidId(data.targetUid)
+        && isValidId(data.targetClientId)
+        && data.signalKind in ['offer', 'answer', 'ice', 'reaction', 'force_mute', 'lower_hand']
+        && data.payloadJson is string && data.payloadJson.size() >= 2 && data.payloadJson.size() <= 32000
+        && data.createdAt is timestamp;
+    }
+
+    function meetRoomExists(roomId) {
+      return exists(/databases/$(database)/documents/meetRooms/$(roomId));
+    }
+
+    function getMeetRoomHostUid(roomId) {
+      return get(/databases/$(database)/documents/meetRooms/$(roomId)).data.hostUid;
+    }
+
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
@@ -1565,6 +1656,121 @@ service cloud.firestore {
           )
         );
       allow delete: if isVerified() && isValidId(logId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /meetRooms/{roomId} (VinaMeet Serverless Cloud Relay) ---
+    match /meetRooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isAdmin();
+      allow create: if isVerified()
+        && isValidId(roomId)
+        && isValidMeetRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(roomId)
+        && isValidMeetRoom(incoming(), roomId)
+        && incoming().roomId == existing().roomId
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (existing().hostUid == request.auth.uid || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'hostClientId', 'locked', 'waitingRoomEnabled', 'notes', 'stateJson', 'updatedAt'
+            ])
+          )
+          || (
+            existing().locked == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'stateJson', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerified() && isValidId(roomId) && (existing().hostUid == request.auth.uid || isAdmin());
+
+      match /peers/{peerId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(peerId) && meetRoomExists(roomId);
+        allow list: if isSignedIn() && meetRoomExists(roomId);
+        allow create: if isVerified()
+          && isValidId(roomId)
+          && isValidId(peerId)
+          && meetRoomExists(roomId)
+          && isValidMeetRoomPeer(incoming(), roomId, peerId)
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(roomId)
+          && isValidId(peerId)
+          && meetRoomExists(roomId)
+          && isValidMeetRoomPeer(incoming(), roomId, peerId)
+          && incoming().roomId == existing().roomId
+          && incoming().peerId == existing().peerId
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && (
+            (
+              existing().uid == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'name', 'avatar', 'color', 'micMuted', 'camOff', 'screenSharing',
+                'handRaised', 'handRaisedAt', 'lastSeenAt', 'updatedAt'
+              ])
+            )
+            || (
+              (getMeetRoomHostUid(roomId) == request.auth.uid || isAdmin())
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'micMuted', 'handRaised', 'handRaisedAt', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerified()
+          && isValidId(roomId)
+          && isValidId(peerId)
+          && meetRoomExists(roomId)
+          && (existing().uid == request.auth.uid || getMeetRoomHostUid(roomId) == request.auth.uid || isAdmin());
+      }
+
+      match /messages/{msgId} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(msgId) && meetRoomExists(roomId);
+        allow list: if isSignedIn() && meetRoomExists(roomId);
+        allow create: if isVerified()
+          && isValidId(roomId)
+          && isValidId(msgId)
+          && meetRoomExists(roomId)
+          && isValidMeetRoomMessage(incoming(), roomId)
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified()
+          && isValidId(roomId)
+          && isValidId(msgId)
+          && meetRoomExists(roomId)
+          && (existing().senderUid == request.auth.uid || getMeetRoomHostUid(roomId) == request.auth.uid || isAdmin());
+      }
+
+      match /signals/{signalId} {
+        allow get: if isSignedIn()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && meetRoomExists(roomId)
+          && (existing().targetUid == request.auth.uid || existing().fromUid == request.auth.uid || isAdmin());
+        allow list: if isSignedIn()
+          && meetRoomExists(roomId)
+          && (existing().targetUid == request.auth.uid || existing().fromUid == request.auth.uid || isAdmin());
+        allow create: if isVerified()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && meetRoomExists(roomId)
+          && isValidMeetRoomSignal(incoming(), roomId)
+          && incoming().fromUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified()
+          && isValidId(roomId)
+          && isValidId(signalId)
+          && meetRoomExists(roomId)
+          && (existing().targetUid == request.auth.uid || existing().fromUid == request.auth.uid || isAdmin());
+      }
     }
 
     // --- Connection validation sentinel (read-only) ---

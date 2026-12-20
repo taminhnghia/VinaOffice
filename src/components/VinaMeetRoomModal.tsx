@@ -66,6 +66,7 @@ import type {
   MeetWaitingMember,
   MeetWbItem,
 } from '../types/meet';
+import { MeetCloudRelay } from '../services/meetCloudRelay';
 import { VinaMeetWhiteboard } from './VinaMeetWhiteboard';
 import { VinaMeetToolsPanel } from './VinaMeetToolsPanel';
 
@@ -387,6 +388,8 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string>('');
   const [sharingBusy, setSharingBusy] = useState<'chat' | 'book' | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [transportMode, setTransportMode] = useState<'ws' | 'cloud' | 'local'>('ws');
 
   // Scheduling state
   const [schedules, setSchedules] = useState<MeetScheduledItem[]>(() => loadSchedules());
@@ -471,6 +474,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const sideTabRef = useRef(sideTab);
   const notesTimerRef = useRef<number | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const wsOpenTimeoutRef = useRef<number | null>(null);
+  const cloudRelayRef = useRef<MeetCloudRelay | null>(null);
+  const transportModeRef = useRef<'ws' | 'cloud' | 'local'>('ws');
   const aliveRef = useRef(true);
   const phaseRef = useRef(phase);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -774,13 +780,168 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     }
   }, [schedules]);
 
-  // Send WebSocket message helper
-  const sendWs = useCallback((payload: Record<string, unknown>) => {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
-  }, []);
+  // Unified message sender: WebSocket -> Firestore Cloud Relay -> Local In-Memory
+  const sendWs = useCallback(
+    (payload: Record<string, unknown>) => {
+      const mode = transportModeRef.current;
+      if (mode === 'ws') {
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify(payload));
+          return;
+        }
+      }
+      if (mode === 'cloud' && cloudRelayRef.current) {
+        cloudRelayRef.current.send(payload);
+        return;
+      }
+      // Local studio fallback (so every meeting tool works seamlessly even offline or without WS)
+      const type = String(payload.type || '');
+      if (type === 'meet:media_state') {
+        setParticipants((prev) =>
+          prev.map((p) =>
+            p.clientId === selfClientIdRef.current
+              ? {
+                  ...p,
+                  micMuted: typeof payload.micMuted === 'boolean' ? payload.micMuted : p.micMuted,
+                  camOff: typeof payload.camOff === 'boolean' ? payload.camOff : p.camOff,
+                  screenSharing:
+                    typeof payload.screenSharing === 'boolean' ? payload.screenSharing : p.screenSharing,
+                  handRaised: typeof payload.handRaised === 'boolean' ? payload.handRaised : p.handRaised,
+                  handRaisedAt:
+                    typeof payload.handRaised === 'boolean'
+                      ? payload.handRaised
+                        ? Date.now()
+                        : undefined
+                      : p.handRaisedAt,
+                }
+              : p
+          )
+        );
+      } else if (type === 'meet:chat') {
+        const text = String(payload.text || '').trim().slice(0, 2000);
+        if (!text) return;
+        const msg: MeetChatMessage = {
+          id: `lm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          senderId: selfClientIdRef.current,
+          senderName: displayName.trim() || defaultName,
+          senderColor: myColorRef.current,
+          text,
+          timestamp: Date.now(),
+        };
+        setChatMessages((prev) => [...prev, msg]);
+      } else if (type === 'meet:chat_pin') {
+        setPinnedChatId(payload.messageId ? String(payload.messageId) : null);
+      } else if (type === 'meet:reaction') {
+        const rx: MeetReactionEvent = {
+          id: `rx_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          senderName: displayName.trim() || defaultName,
+          emoji: String(payload.emoji || '👍'),
+          timestamp: Date.now(),
+        };
+        setReactions((prev) => [...prev.slice(-14), rx]);
+        window.setTimeout(() => setReactions((prev) => prev.filter((item) => item.id !== rx.id)), 2600);
+      } else if (type === 'meet:wb_add' && payload.item) {
+        const item = payload.item as MeetWbItem;
+        setWbItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [...prev, item]));
+      } else if (type === 'meet:wb_update' && payload.item) {
+        const item = payload.item as MeetWbItem;
+        setWbItems((prev) => [...prev.filter((x) => x.id !== item.id), item]);
+      } else if (type === 'meet:wb_delete' && payload.id) {
+        setWbItems((prev) => prev.filter((x) => x.id !== payload.id));
+      } else if (type === 'meet:wb_clear') {
+        setWbItems([]);
+      } else if (type === 'meet:pin_doc') {
+        setPinnedDoc((payload.doc as MeetPinnedDoc | null) || null);
+      } else if (type === 'meet:poll_create') {
+        const question = String(payload.question || '').trim().slice(0, 200);
+        const options = (Array.isArray(payload.options) ? payload.options : [])
+          .map((t, i) => ({ id: `opt_${i}_${Date.now()}`, text: String(t || '').trim(), voterIds: [] as string[] }))
+          .filter((o) => o.text.length > 0)
+          .slice(0, 5);
+        if (question && options.length >= 2) {
+          const poll: MeetPoll = {
+            id: `poll_${Date.now()}`,
+            question,
+            createdBy: displayName.trim() || defaultName,
+            creatorClientId: selfClientIdRef.current,
+            createdAt: Date.now(),
+            closed: false,
+            options,
+          };
+          setPolls((prev) => [poll, ...prev]);
+        }
+      } else if (type === 'meet:poll_vote') {
+        setPolls((prev) =>
+          prev.map((poll) =>
+            poll.id !== payload.pollId || poll.closed
+              ? poll
+              : {
+                  ...poll,
+                  options: poll.options.map((opt) => {
+                    const cleaned = opt.voterIds.filter((id) => id !== selfClientIdRef.current);
+                    return opt.id === payload.optionId
+                      ? { ...opt, voterIds: [...cleaned, selfClientIdRef.current] }
+                      : { ...opt, voterIds: cleaned };
+                  }),
+                }
+          )
+        );
+      } else if (type === 'meet:poll_close') {
+        setPolls((prev) =>
+          prev.map((poll) => (poll.id === payload.pollId ? { ...poll, closed: Boolean(payload.closed) } : poll))
+        );
+      } else if (type === 'meet:qa_add') {
+        const question = String(payload.question || payload.text || '').trim().slice(0, 400);
+        if (!question) return;
+        setQaItems((prev) => [
+          {
+            id: `qa_${Date.now()}`,
+            question,
+            authorId: selfClientIdRef.current,
+            authorName: displayName.trim() || defaultName,
+            createdAt: Date.now(),
+            upvoterIds: [selfClientIdRef.current],
+            answered: false,
+          },
+          ...prev,
+        ]);
+      } else if (type === 'meet:qa_upvote') {
+        setQaItems((prev) =>
+          prev.map((it) => {
+            if (it.id !== payload.qaId) return it;
+            const has = it.upvoterIds.includes(selfClientIdRef.current);
+            return {
+              ...it,
+              upvoterIds: has
+                ? it.upvoterIds.filter((id) => id !== selfClientIdRef.current)
+                : [...it.upvoterIds, selfClientIdRef.current],
+            };
+          })
+        );
+      } else if (type === 'meet:qa_answer') {
+        setQaItems((prev) =>
+          prev.map((it) => (it.id === payload.qaId ? { ...it, answered: Boolean(payload.answered) } : it))
+        );
+      } else if (type === 'meet:agenda_add') {
+        const text = String(payload.text || payload.title || '').trim().slice(0, 140);
+        if (!text) return;
+        setAgenda((prev) => [
+          ...prev,
+          { id: `ag_${Date.now()}`, text, minutes: Math.max(1, Number(payload.minutes) || 5), done: false },
+        ]);
+      } else if (type === 'meet:agenda_toggle') {
+        setAgenda((prev) => prev.map((a) => (a.id === payload.id ? { ...a, done: !a.done } : a)));
+      } else if (type === 'meet:agenda_delete') {
+        setAgenda((prev) => prev.filter((a) => a.id !== payload.id));
+      } else if (type === 'meet:timer_set') {
+        const sec = Number(payload.durationSec) || 0;
+        setTimerEndsAt(sec > 0 ? Date.now() + sec * 1000 : null);
+        setTimerLabel(sec > 0 ? String(payload.label || 'Đếm ngược') : '');
+      }
+    },
+    [defaultName, displayName]
+  );
 
   const closePeerConnection = useCallback((clientId: string) => {
     const pc = pcsRef.current.get(clientId);
@@ -942,8 +1103,16 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
         window.clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
+      if (wsOpenTimeoutRef.current) {
+        window.clearTimeout(wsOpenTimeoutRef.current);
+        wsOpenTimeoutRef.current = null;
+      }
       if (notifyLeave) {
         sendWs({ type: 'meet:leave' });
+      }
+      if (cloudRelayRef.current) {
+        cloudRelayRef.current.dispose(notifyLeave);
+        cloudRelayRef.current = null;
       }
       pcsRef.current.forEach((pc) => {
         try {
@@ -1015,28 +1184,324 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
         setLobbyError(isVi ? 'Mã phòng tối thiểu 3 ký tự (VD: VM-ABC-123).' : 'Room code must be at least 3 characters.');
         return;
       }
+      const cleanTitle = targetTitle.trim() || `Phòng họp ${normalized}`;
       setLobbyError('');
+      setJoining(true);
       setRoomCode(normalized);
-      await ensureLocalMedia();
-
-      // Apply pre-join mute/cam flags to local tracks
-      localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !micMutedRef.current));
-      localStreamRef.current?.getVideoTracks().forEach((t) => (t.enabled = !camOffRef.current));
-
       cleanupConnection(false);
 
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const openSocket = () => {
+      // Acquire camera/mic in parallel so permission dialogs never freeze room entry
+      void ensureLocalMedia().then(() => {
+        localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !micMutedRef.current));
+        localStreamRef.current?.getVideoTracks().forEach((t) => (t.enabled = !camOffRef.current));
+      });
+
+      const handleIncomingMeetMessage = async (msg: Record<string, any>) => {
+        if (msg.type === 'meet:state') {
+          const snap = msg.snapshot as MeetRoomSnapshot;
+          applySnapshot(snap, msg.selfClientId || selfClientIdRef.current);
+          setJoining(false);
+          for (const p of snap.participants) {
+            if (p.clientId !== (msg.selfClientId || selfClientIdRef.current)) {
+              createPeerConnection(p.clientId, true);
+            }
+          }
+        } else if (msg.type === 'meet:waiting_ack') {
+          setPhase('waiting');
+          setJoining(false);
+          setRoomTitle(msg.title || cleanTitle);
+        } else if (msg.type === 'meet:locked') {
+          setLobbyError(msg.message || (isVi ? 'Phòng họp đang bị khóa.' : 'Meeting room is locked.'));
+          setJoining(false);
+          setPhase('lobby');
+        } else if (msg.type === 'meet:denied') {
+          setLobbyError(isVi ? 'Chủ trì đã từ chối yêu cầu tham gia.' : 'Host declined your join request.');
+          setJoining(false);
+          setPhase('lobby');
+        } else if (msg.type === 'meet:kicked') {
+          onNotify?.(isVi ? 'Bạn đã được mời rời khỏi phòng họp.' : 'You were removed from the meeting.');
+          cleanupConnection(false);
+          setJoining(false);
+          setPhase('lobby');
+        } else if (msg.type === 'meet:error') {
+          onNotify?.(msg.message || 'Lỗi phòng họp');
+        } else if (msg.type === 'meet:peer_joined') {
+          setParticipants(msg.participants || []);
+          if (msg.participant?.clientId && msg.participant.clientId !== selfClientIdRef.current) {
+            onNotify?.(
+              isVi ? `${msg.participant.name} đã vào phòng họp` : `${msg.participant.name} joined`
+            );
+          }
+        } else if (msg.type === 'meet:peer_left') {
+          if (msg.clientId) closePeerConnection(msg.clientId);
+          setParticipants(msg.participants || []);
+          if (msg.hostClientId) setHostClientId(msg.hostClientId);
+        } else if (msg.type === 'meet:participants_update') {
+          const updatedList: MeetParticipant[] = msg.participants || [];
+          setParticipants(updatedList);
+          if (msg.hostClientId) setHostClientId(msg.hostClientId);
+          const selfEntry = updatedList.find((p) => p.clientId === selfClientIdRef.current);
+          if (selfEntry) setHandRaised(selfEntry.handRaised);
+        } else if (msg.type === 'meet:waiting_update') {
+          setWaitingList(msg.waiting || []);
+        } else if (msg.type === 'meet:room_flags') {
+          setRoomLocked(Boolean(msg.locked));
+          setWaitingEnabled(Boolean(msg.waitingRoomEnabled));
+        } else if (msg.type === 'meet:force_mute') {
+          localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = false));
+          setMicMuted(true);
+          onNotify?.(
+            isVi ? `${msg.byName || 'Chủ trì'} đã tắt micro của bạn` : `${msg.byName || 'Host'} muted your mic`
+          );
+        } else if (msg.type === 'meet:signal') {
+          const fromId = String(msg.fromClientId || '');
+          if (!fromId) return;
+          if (msg.signalKind === 'offer') {
+            const pc = createPeerConnection(fromId, false);
+            if (!pc) return;
+            const offerCollision = makingOfferRef.current.get(fromId) || pc.signalingState !== 'stable';
+            const polite = selfClientIdRef.current < fromId;
+            if (offerCollision && !polite) return;
+            if (offerCollision && polite) {
+              await pc.setLocalDescription({ type: 'rollback' } as RTCSessionDescriptionInit).catch(() => {});
+            }
+            await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+            await flushPendingIce(fromId, pc);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            sendWs({
+              type: 'meet:signal',
+              targetClientId: fromId,
+              signalKind: 'answer',
+              data: pc.localDescription || answer,
+            });
+          } else if (msg.signalKind === 'answer') {
+            const pc = pcsRef.current.get(fromId);
+            if (pc && pc.signalingState !== 'stable') {
+              await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
+              await flushPendingIce(fromId, pc);
+            }
+          } else if (msg.signalKind === 'ice' && msg.data) {
+            const pc = pcsRef.current.get(fromId);
+            if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+              await pc.addIceCandidate(new RTCIceCandidate(msg.data)).catch(() => {});
+            } else {
+              const queue = pendingCandidatesRef.current.get(fromId) || [];
+              queue.push(msg.data as RTCIceCandidateInit);
+              pendingCandidatesRef.current.set(fromId, queue.slice(-40));
+            }
+          }
+        } else if (msg.type === 'meet:chat' && msg.message) {
+          const incoming: MeetChatMessage = msg.message;
+          setChatMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
+          if (sideTabRef.current !== 'chat') {
+            setUnreadChat((u) => u + 1);
+          }
+        } else if (msg.type === 'meet:chat_pin') {
+          setPinnedChatId(msg.pinnedChatId || null);
+        } else if (msg.type === 'meet:polls_update' && Array.isArray(msg.polls)) {
+          setPolls(msg.polls as MeetPoll[]);
+        } else if (msg.type === 'meet:qa_update' && Array.isArray(msg.qa)) {
+          setQaItems(msg.qa as MeetQaItem[]);
+        } else if (msg.type === 'meet:agenda_update' && Array.isArray(msg.agenda)) {
+          setAgenda(msg.agenda as MeetAgendaItem[]);
+        } else if (msg.type === 'meet:timer_update') {
+          setTimerEndsAt(msg.timerEndsAt || null);
+          setTimerLabel(String(msg.timerLabel || ''));
+        } else if (msg.type === 'meet:reaction') {
+          const rx: MeetReactionEvent = {
+            id: msg.id || `rx_${Date.now()}`,
+            senderName: msg.senderName || '',
+            emoji: msg.emoji || '👍',
+            timestamp: msg.timestamp || Date.now(),
+          };
+          setReactions((prev) => [...prev.slice(-14), rx]);
+          window.setTimeout(() => {
+            setReactions((prev) => prev.filter((item) => item.id !== rx.id));
+          }, 2600);
+        } else if (msg.type === 'meet:notes_update' && msg.senderId !== selfClientIdRef.current) {
+          setSharedNotes(String(msg.notes || ''));
+        } else if (msg.type === 'meet:pin_doc') {
+          setPinnedDoc(msg.pinnedDoc || null);
+          if (msg.pinnedDoc) {
+            onNotify?.(
+              isVi
+                ? `${msg.pinnedDoc.sharedBy} đã ghim tài liệu "${msg.pinnedDoc.title}"`
+                : `${msg.pinnedDoc.sharedBy} pinned "${msg.pinnedDoc.title}"`
+            );
+          }
+        } else if (msg.type === 'meet:wb_add' && msg.item) {
+          const item: MeetWbItem = msg.item;
+          setWbItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [...prev, item]));
+        } else if (msg.type === 'meet:wb_update' && msg.item) {
+          const item: MeetWbItem = msg.item;
+          setWbItems((prev) => {
+            const idx = prev.findIndex((x) => x.id === item.id);
+            if (idx >= 0) {
+              const next = [...prev];
+              next[idx] = item;
+              return next;
+            }
+            return [...prev, item];
+          });
+        } else if (msg.type === 'meet:wb_delete' && msg.id) {
+          setWbItems((prev) => prev.filter((x) => x.id !== msg.id));
+        } else if (msg.type === 'meet:wb_clear') {
+          setWbItems([]);
+        } else if (msg.type === 'meet:wb_cursor' && msg.clientId) {
+          setWbCursors((prev) => ({
+            ...prev,
+            [msg.clientId]: {
+              clientId: msg.clientId,
+              name: msg.name || 'Peer',
+              color: msg.color || '#2563eb',
+              x: msg.x,
+              y: msg.y,
+              lastSeen: Date.now(),
+            },
+          }));
+        }
+      };
+
+      const enterLocalFallback = (notice?: string) => {
         if (!aliveRef.current) return;
-        const ws = new WebSocket(`${proto}//${window.location.host}/ws/collab`);
+        transportModeRef.current = 'local';
+        setTransportMode('local');
+        const selfId = selfClientIdRef.current;
+        const snapshot: MeetRoomSnapshot = {
+          roomId: normalized,
+          title: cleanTitle,
+          hostClientId: selfId,
+          hostUserId: user?.uid || selfId,
+          locked: false,
+          waitingRoomEnabled: false,
+          participants: [
+            {
+              clientId: selfId,
+              userId: user?.uid || selfId,
+              name: displayName.trim() || defaultName,
+              avatar: user?.photoURL || '',
+              color: myColorRef.current,
+              isHost: true,
+              micMuted: micMutedRef.current,
+              camOff: camOffRef.current,
+              screenSharing: false,
+              handRaised: false,
+              joinedAt: Date.now(),
+            },
+          ],
+          waiting: [],
+          chat: [],
+          pinnedChatId: null,
+          polls: [],
+          qa: [],
+          agenda: [],
+          timerEndsAt: null,
+          timerLabel: '',
+          whiteboard: [],
+          notes: '',
+          pinnedDoc: null,
+          createdAt: Date.now(),
+        };
+        applySnapshot(snapshot, selfId);
+        setJoining(false);
+        if (notice) onNotify?.(notice);
+      };
+
+      const enterCloudFallback = async () => {
+        if (!aliveRef.current) return;
+        if (!user) {
+          enterLocalFallback(
+            isVi
+              ? 'Đã vào phòng họp cục bộ. Đăng nhập Google để họp trực tuyến nhiều người trên vinaoffice.asia.'
+              : 'Joined local room. Sign in with Google for multi-user meetings.'
+          );
+          return;
+        }
+        transportModeRef.current = 'cloud';
+        setTransportMode('cloud');
+        const relay = new MeetCloudRelay({
+          roomId: normalized,
+          title: cleanTitle,
+          user,
+          clientId: selfClientIdRef.current,
+          name: displayName.trim() || defaultName,
+          avatar: user.photoURL || '',
+          color: myColorRef.current,
+          micMuted: micMutedRef.current,
+          camOff: camOffRef.current,
+          onMessage: (m) => {
+            void handleIncomingMeetMessage(m);
+          },
+          onError: () => {
+            enterLocalFallback(
+              isVi
+                ? 'Không kết nối được phòng họp Cloud — đã tự chuyển sang phòng họp cục bộ để bạn dùng ngay.'
+                : 'Cloud relay unavailable — entered local studio mode.'
+            );
+          },
+        });
+        cloudRelayRef.current = relay;
+        const ok = await relay.connect();
+        if (ok) {
+          onNotify?.(isVi ? 'Đã vào phòng họp qua Cloud Realtime!' : 'Joined via Cloud Realtime!');
+        } else if (phaseRef.current === 'lobby') {
+          setJoining(false);
+        }
+      };
+
+      let settled = false;
+      const fallbackOnce = () => {
+        if (settled || !aliveRef.current) return;
+        settled = true;
+        if (wsOpenTimeoutRef.current) {
+          window.clearTimeout(wsOpenTimeoutRef.current);
+          wsOpenTimeoutRef.current = null;
+        }
+        try {
+          wsRef.current?.close();
+        } catch {
+          // ignore
+        }
+        wsRef.current = null;
+        void enterCloudFallback();
+      };
+
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const openSocket = (isReconnect = false) => {
+        if (!aliveRef.current) return;
+        let ws: WebSocket;
+        try {
+          ws = new WebSocket(`${proto}//${window.location.host}/ws/collab`);
+        } catch {
+          if (!isReconnect) fallbackOnce();
+          return;
+        }
         wsRef.current = ws;
 
+        if (!isReconnect) {
+          wsOpenTimeoutRef.current = window.setTimeout(() => {
+            if (ws.readyState !== WebSocket.OPEN) {
+              fallbackOnce();
+            }
+          }, 2200);
+        }
+
         ws.onopen = () => {
+          if (!isReconnect) {
+            settled = true;
+            if (wsOpenTimeoutRef.current) {
+              window.clearTimeout(wsOpenTimeoutRef.current);
+              wsOpenTimeoutRef.current = null;
+            }
+            transportModeRef.current = 'ws';
+            setTransportMode('ws');
+          }
           ws.send(
             JSON.stringify({
               type: 'meet:join',
               roomId: normalized,
-              title: targetTitle.trim() || `Phòng họp ${normalized}`,
+              title: cleanTitle,
               clientId: selfClientIdRef.current,
               userId: user?.uid || selfClientIdRef.current,
               name: displayName.trim() || defaultName,
@@ -1051,188 +1516,45 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
         ws.onmessage = async (evt) => {
           try {
             const msg = JSON.parse(String(evt.data));
-            if (msg.type === 'meet:state') {
-              const snap = msg.snapshot as MeetRoomSnapshot;
-              applySnapshot(snap, msg.selfClientId || selfClientIdRef.current);
-              // Existing peers wait for us to initiate offers to keep mesh deterministic
-              for (const p of snap.participants) {
-                if (p.clientId !== (msg.selfClientId || selfClientIdRef.current)) {
-                  createPeerConnection(p.clientId, true);
-                }
-              }
-            } else if (msg.type === 'meet:waiting_ack') {
-              setPhase('waiting');
-              setRoomTitle(msg.title || targetTitle);
-            } else if (msg.type === 'meet:locked') {
-              setLobbyError(msg.message || (isVi ? 'Phòng họp đang bị khóa.' : 'Meeting room is locked.'));
-              setPhase('lobby');
-            } else if (msg.type === 'meet:denied') {
-              setLobbyError(isVi ? 'Chủ trì đã từ chối yêu cầu tham gia.' : 'Host declined your join request.');
-              setPhase('lobby');
-            } else if (msg.type === 'meet:kicked') {
-              onNotify?.(isVi ? 'Bạn đã được mời rời khỏi phòng họp.' : 'You were removed from the meeting.');
-              cleanupConnection(false);
-              setPhase('lobby');
-            } else if (msg.type === 'meet:error') {
-              onNotify?.(msg.message || 'Lỗi phòng họp');
-            } else if (msg.type === 'meet:peer_joined') {
-              setParticipants(msg.participants || []);
-              // Newcomer initiates offer; ensure peer connection placeholder ready
-              if (msg.participant?.clientId && msg.participant.clientId !== selfClientIdRef.current) {
-                onNotify?.(
-                  isVi ? `${msg.participant.name} đã vào phòng họp` : `${msg.participant.name} joined`
-                );
-              }
-            } else if (msg.type === 'meet:peer_left') {
-              if (msg.clientId) closePeerConnection(msg.clientId);
-              setParticipants(msg.participants || []);
-              if (msg.hostClientId) setHostClientId(msg.hostClientId);
-            } else if (msg.type === 'meet:participants_update') {
-              const updatedList: MeetParticipant[] = msg.participants || [];
-              setParticipants(updatedList);
-              if (msg.hostClientId) setHostClientId(msg.hostClientId);
-              const selfEntry = updatedList.find((p) => p.clientId === selfClientIdRef.current);
-              if (selfEntry) {
-                setHandRaised(selfEntry.handRaised);
-              }
-            } else if (msg.type === 'meet:waiting_update') {
-              setWaitingList(msg.waiting || []);
-            } else if (msg.type === 'meet:room_flags') {
-              setRoomLocked(Boolean(msg.locked));
-              setWaitingEnabled(Boolean(msg.waitingRoomEnabled));
-            } else if (msg.type === 'meet:force_mute') {
-              localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = false));
-              setMicMuted(true);
-              onNotify?.(
-                isVi
-                  ? `${msg.byName || 'Chủ trì'} đã tắt micro của bạn`
-                  : `${msg.byName || 'Host'} muted your mic`
-              );
-            } else if (msg.type === 'meet:signal') {
-              const fromId = String(msg.fromClientId || '');
-              if (!fromId) return;
-              if (msg.signalKind === 'offer') {
-                const pc = createPeerConnection(fromId, false);
-                if (!pc) return;
-                const offerCollision = makingOfferRef.current.get(fromId) || pc.signalingState !== 'stable';
-                const polite = selfClientIdRef.current < fromId;
-                if (offerCollision && !polite) return;
-                if (offerCollision && polite) {
-                  await pc.setLocalDescription({ type: 'rollback' } as RTCSessionDescriptionInit).catch(() => {});
-                }
-                await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
-                await flushPendingIce(fromId, pc);
-                const answer = await pc.createAnswer();
-                await pc.setLocalDescription(answer);
-                sendWs({
-                  type: 'meet:signal',
-                  targetClientId: fromId,
-                  signalKind: 'answer',
-                  data: pc.localDescription || answer,
-                });
-              } else if (msg.signalKind === 'answer') {
-                const pc = pcsRef.current.get(fromId);
-                if (pc && pc.signalingState !== 'stable') {
-                  await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
-                  await flushPendingIce(fromId, pc);
-                }
-              } else if (msg.signalKind === 'ice' && msg.data) {
-                const pc = pcsRef.current.get(fromId);
-                if (pc && pc.remoteDescription && pc.remoteDescription.type) {
-                  await pc.addIceCandidate(new RTCIceCandidate(msg.data)).catch(() => {});
-                } else {
-                  const queue = pendingCandidatesRef.current.get(fromId) || [];
-                  queue.push(msg.data as RTCIceCandidateInit);
-                  pendingCandidatesRef.current.set(fromId, queue.slice(-40));
-                }
-              }
-            } else if (msg.type === 'meet:chat' && msg.message) {
-              const incoming: MeetChatMessage = msg.message;
-              setChatMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
-              if (sideTabRef.current !== 'chat') {
-                setUnreadChat((u) => u + 1);
-              }
-            } else if (msg.type === 'meet:chat_pin') {
-              setPinnedChatId(msg.pinnedChatId || null);
-            } else if (msg.type === 'meet:polls_update' && Array.isArray(msg.polls)) {
-              setPolls(msg.polls as MeetPoll[]);
-            } else if (msg.type === 'meet:qa_update' && Array.isArray(msg.qa)) {
-              setQaItems(msg.qa as MeetQaItem[]);
-            } else if (msg.type === 'meet:agenda_update' && Array.isArray(msg.agenda)) {
-              setAgenda(msg.agenda as MeetAgendaItem[]);
-            } else if (msg.type === 'meet:timer_update') {
-              setTimerEndsAt(msg.timerEndsAt || null);
-              setTimerLabel(String(msg.timerLabel || ''));
-            } else if (msg.type === 'meet:reaction') {
-              const rx: MeetReactionEvent = {
-                id: msg.id || `rx_${Date.now()}`,
-                senderName: msg.senderName || '',
-                emoji: msg.emoji || '👍',
-                timestamp: msg.timestamp || Date.now(),
-              };
-              setReactions((prev) => [...prev.slice(-14), rx]);
-              window.setTimeout(() => {
-                setReactions((prev) => prev.filter((item) => item.id !== rx.id));
-              }, 2600);
-            } else if (msg.type === 'meet:notes_update' && msg.senderId !== selfClientIdRef.current) {
-              setSharedNotes(String(msg.notes || ''));
-            } else if (msg.type === 'meet:pin_doc') {
-              setPinnedDoc(msg.pinnedDoc || null);
-              if (msg.pinnedDoc) {
-                onNotify?.(
-                  isVi
-                    ? `${msg.pinnedDoc.sharedBy} đã ghim tài liệu "${msg.pinnedDoc.title}"`
-                    : `${msg.pinnedDoc.sharedBy} pinned "${msg.pinnedDoc.title}"`
-                );
-              }
-            } else if (msg.type === 'meet:wb_add' && msg.item) {
-              const item: MeetWbItem = msg.item;
-              setWbItems((prev) => (prev.some((x) => x.id === item.id) ? prev : [...prev, item]));
-            } else if (msg.type === 'meet:wb_update' && msg.item) {
-              const item: MeetWbItem = msg.item;
-              setWbItems((prev) => {
-                const idx = prev.findIndex((x) => x.id === item.id);
-                if (idx >= 0) {
-                  const next = [...prev];
-                  next[idx] = item;
-                  return next;
-                }
-                return [...prev, item];
-              });
-            } else if (msg.type === 'meet:wb_delete' && msg.id) {
-              setWbItems((prev) => prev.filter((x) => x.id !== msg.id));
-            } else if (msg.type === 'meet:wb_clear') {
-              setWbItems([]);
-            } else if (msg.type === 'meet:wb_cursor' && msg.clientId) {
-              setWbCursors((prev) => ({
-                ...prev,
-                [msg.clientId]: {
-                  clientId: msg.clientId,
-                  name: msg.name || 'Peer',
-                  color: msg.color || '#2563eb',
-                  x: msg.x,
-                  y: msg.y,
-                  lastSeen: Date.now(),
-                },
-              }));
-            }
+            await handleIncomingMeetMessage(msg);
           } catch {
             // ignore malformed frame
           }
         };
 
+        ws.onerror = () => {
+          if (!isReconnect && !settled) fallbackOnce();
+        };
+
         ws.onclose = () => {
-          if (aliveRef.current && phaseRef.current === 'in_room') {
+          if (!isReconnect && !settled) {
+            fallbackOnce();
+            return;
+          }
+          if (aliveRef.current && transportModeRef.current === 'ws' && phaseRef.current === 'in_room') {
             reconnectTimerRef.current = window.setTimeout(() => {
-              openSocket();
+              openSocket(true);
             }, 2000);
           }
         };
       };
 
-      openSocket();
+      openSocket(false);
     },
-    [applySnapshot, cleanupConnection, closePeerConnection, createPeerConnection, defaultName, displayName, ensureLocalMedia, isVi, onNotify, sendWs, user]
+    [
+      applySnapshot,
+      cleanupConnection,
+      closePeerConnection,
+      createPeerConnection,
+      defaultName,
+      displayName,
+      ensureLocalMedia,
+      flushPendingIce,
+      isVi,
+      onNotify,
+      sendWs,
+      user,
+    ]
   );
 
   // Support instant auto-join (e.g. from ?meet=CODE or VinaChat button)
@@ -1819,6 +2141,27 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   <Clock className="w-3 h-3" /> {formatTimer(timerRemainingSec)}
                 </button>
               )}
+              {phase === 'in_room' && (
+                <span
+                  className={`hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    transportMode === 'ws'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : transportMode === 'cloud'
+                      ? 'bg-sky-500/20 text-sky-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {transportMode === 'ws'
+                    ? isVi
+                      ? 'WS Trực tiếp'
+                      : 'Live WS'
+                    : transportMode === 'cloud'
+                    ? 'Cloud Realtime'
+                    : isVi
+                    ? 'Phòng cục bộ'
+                    : 'Local'}
+                </span>
+              )}
             </div>
             {phase === 'in_room' && (
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
@@ -2167,11 +2510,18 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
 
                 <button
                   type="button"
+                  disabled={joining}
                   onClick={() => void connectAndJoinRoom(roomCode, roomTitle)}
-                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-sm font-bold shadow-lg flex items-center justify-center gap-2"
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-70 text-white text-sm font-bold shadow-lg flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Video className="w-4 h-4" />
-                  {isVi ? 'Vào phòng họp ngay' : 'Join Meeting Now'}
+                  {joining ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Video className="w-4 h-4" />}
+                  {joining
+                    ? isVi
+                      ? 'Đang kết nối phòng họp...'
+                      : 'Connecting...'
+                    : isVi
+                    ? 'Vào phòng họp ngay'
+                    : 'Join Meeting Now'}
                 </button>
                 <div className="grid grid-cols-2 gap-2">
                   <button

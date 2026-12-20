@@ -656,6 +656,77 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "MeetRoom": {
+      "title": "MeetRoom",
+      "description": "VinaMeet cloud-synced meeting room metadata, shared notes, whiteboard, polls, Q&A, agenda, and timer state for serverless deployments without WebSockets.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locked": { "type": "boolean" },
+        "waitingRoomEnabled": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 20000 },
+        "stateJson": { "type": "string", "maxLength": 120000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "title", "hostUid", "hostClientId", "locked", "waitingRoomEnabled", "notes", "stateJson", "createdAt", "updatedAt"]
+    },
+    "MeetRoomPeer": {
+      "title": "MeetRoomPeer",
+      "description": "Active or waiting participant presence and media flags inside a VinaMeet cloud room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "peerId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "avatar": { "type": "string", "maxLength": 500 },
+        "color": { "type": "string", "maxLength": 24 },
+        "micMuted": { "type": "boolean" },
+        "camOff": { "type": "boolean" },
+        "screenSharing": { "type": "boolean" },
+        "handRaised": { "type": "boolean" },
+        "handRaisedAt": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "waiting", "kicked"] },
+        "lastSeenAt": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "peerId", "uid", "name", "avatar", "color", "micMuted", "camOff", "screenSharing", "handRaised", "handRaisedAt", "status", "lastSeenAt", "updatedAt"]
+    },
+    "MeetRoomMessage": {
+      "title": "MeetRoomMessage",
+      "description": "In-room chat message inside a VinaMeet cloud room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderColor": { "type": "string", "maxLength": 24 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "senderUid", "senderClientId", "senderName", "senderColor", "text", "createdAt"]
+    },
+    "MeetRoomSignal": {
+      "title": "MeetRoomSignal",
+      "description": "Ephemeral WebRTC SDP/ICE and room action signaling record addressed to a target peer.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "signalKind": { "type": "string", "enum": ["offer", "answer", "ice", "reaction", "force_mute", "lower_hand"] },
+        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 32000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "fromUid", "fromClientId", "targetUid", "targetClientId", "signalKind", "payloadJson", "createdAt"]
     }
   },
   "firestore": {
@@ -766,6 +837,22 @@
     "/statusLogs/{logId}": {
       "schema": { "$ref": "#/entities/StatusLog" },
       "description": "VinaSetlog live status, mood, and daily activity check-in logs synced across VinaBook & VinaChat."
+    },
+    "/meetRooms/{roomId}": {
+      "schema": { "$ref": "#/entities/MeetRoom" },
+      "description": "VinaMeet cloud rooms providing serverless realtime meeting sync when WebSockets are unavailable."
+    },
+    "/meetRooms/{roomId}/peers/{peerId}": {
+      "schema": { "$ref": "#/entities/MeetRoomPeer" },
+      "description": "Participant presence and media flags inside a VinaMeet cloud room."
+    },
+    "/meetRooms/{roomId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/MeetRoomMessage" },
+      "description": "In-room chat messages synced inside a VinaMeet cloud room."
+    },
+    "/meetRooms/{roomId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/MeetRoomSignal" },
+      "description": "Ephemeral WebRTC signaling (SDP/ICE/reactions/moderation) addressed to target peers."
     }
   }
 }

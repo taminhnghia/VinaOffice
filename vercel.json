@@ -15,7 +15,7 @@
       "headers": [
         {
           "key": "Permissions-Policy",
-          "value": "microphone=(self)"
+          "value": "microphone=(self), camera=(self), display-capture=(self), autoplay=(self)"
         }
       ]
     },
