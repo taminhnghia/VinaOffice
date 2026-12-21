@@ -22,6 +22,7 @@ import {
   Italic,
   Layers,
   LayoutGrid,
+  LayoutPanelTop,
   Link2,
   List,
   Loader2,
@@ -120,6 +121,8 @@ import {
   VinaSlideEffectsStudioModal,
 } from './VinaSlideEffectsStudioModal';
 import { VinaSlideDrawingBar } from './VinaSlideDrawingBar';
+import { VinaSlideClassicToolbar } from './VinaSlideClassicToolbar';
+import { VinaSlideClassicSidebar } from './VinaSlideClassicSidebar';
 import {
   FindReplaceDialog,
   FontworkPickerDialog,
@@ -406,6 +409,25 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     }
   });
   const [showLayoutPicker, setShowLayoutPicker] = useState(false);
+  const [toolbarMode, setToolbarMode] = useState<'classic' | 'ribbon'>(() => {
+    try {
+      const saved = localStorage.getItem('vinaslide_toolbar_mode');
+      return saved === 'ribbon' ? 'ribbon' : 'classic';
+    } catch {
+      return 'classic';
+    }
+  });
+  const switchToolbarMode = (next: 'classic' | 'ribbon') => {
+    setToolbarMode(next);
+    try {
+      localStorage.setItem('vinaslide_toolbar_mode', next);
+    } catch {
+      // ignore
+    }
+  };
+  const [showClassicSlidesPane, setShowClassicSlidesPane] = useState(true);
+  const [showClassicSidebar, setShowClassicSidebar] = useState(true);
+  const classicImgInputRef = useRef<HTMLInputElement | null>(null);
   const [stageAnimKey, setStageAnimKey] = useState(0);
   const [previewAnimPulse, setPreviewAnimPulse] = useState(false);
   const [resizing, setResizing] = useState<{
@@ -2599,7 +2621,169 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         </div>
       </div>
 
-      {/* VinaSlide Compact Hover/Pin/Auto-Hide Office Ribbon */}
+      {/* Hidden Image Upload Input for Classic Menu / Toolbar / Sidebar */}
+      <input
+        ref={classicImgInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleImageUpload}
+        className="hidden"
+      />
+
+      {/* VinaSlide Classic Menu + Standard Toolbar OR Modern 7-Tab Ribbon */}
+      {toolbarMode === 'classic' ? (
+        <VinaSlideClassicToolbar
+          lang={lang}
+          activeSlide={activeSlide}
+          activeIdx={activeIdx}
+          slidesCount={slides.length}
+          selectedEl={selectedEl}
+          canUndo={undoStackRef.current.length > 0}
+          canRedo={redoStackRef.current.length > 0}
+          exportingPptx={exportingPptx}
+          showCanvasGrid={showCanvasGrid}
+          snapToGrid={snapToGrid}
+          showSlidesPane={showClassicSlidesPane}
+          showPropertiesSidebar={showClassicSidebar}
+          showDrawingBar={showDrawingBar}
+          showGridView={showGridView}
+          showLayersPanel={showLayersPanel}
+          showLayoutPicker={showLayoutPicker}
+          formatPainterActive={Boolean(formatPainterStyle)}
+          showAiPanel={showAiPanel}
+          onSwitchToRibbon={() => switchToolbarMode('ribbon')}
+          onOpenBackstage={(tab) => setBackstageTab(tab)}
+          onSaveNow={onSaveNow}
+          onExportPptx={exportPresentationPptx}
+          onExportHtml={exportPresentationHtml}
+          onExportHandout={() => setShowHandoutModal(true)}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onDuplicateElement={() => duplicateSelectedElement()}
+          onDeleteElement={deleteSelectedElement}
+          onToggleFormatPainter={() => {
+            if (formatPainterStyle) {
+              setFormatPainterStyle(null);
+              return;
+            }
+            if (!selectedEl) return;
+            setFormatPainterStyle({
+              color: selectedEl.color,
+              bg: selectedEl.bg,
+              bgGradient: selectedEl.bgGradient,
+              borderColor: selectedEl.borderColor,
+              borderWidth: selectedEl.borderWidth,
+              borderStyle: selectedEl.borderStyle,
+              borderRadius: selectedEl.borderRadius,
+              fontSize: selectedEl.fontSize,
+              bold: selectedEl.bold,
+              italic: selectedEl.italic,
+              shadow: selectedEl.shadow,
+              glass: selectedEl.glass,
+              opacity: selectedEl.opacity,
+              align: selectedEl.align,
+              extrude3d: selectedEl.extrude3d,
+              fontworkStyle: selectedEl.fontworkStyle,
+            });
+          }}
+          onOpenFindReplace={() => setQuickDialog('find')}
+          onOpenSpellCheck={() => setQuickDialog('spell')}
+          onToggleGrid={() => setShowCanvasGrid((v) => !v)}
+          onToggleSnap={() => setSnapToGrid((v) => !v)}
+          onToggleSlidesPane={() => setShowClassicSlidesPane((v) => !v)}
+          onTogglePropertiesSidebar={() => setShowClassicSidebar((v) => !v)}
+          onToggleDrawingBar={() =>
+            setShowDrawingBar((v) => {
+              const next = !v;
+              try {
+                localStorage.setItem('vinaslide_drawing_bar', next ? '1' : '0');
+              } catch {
+                // ignore
+              }
+              return next;
+            })
+          }
+          onToggleGridView={() => setShowGridView((v) => !v)}
+          onToggleLayersPanel={() => setShowLayersPanel((v) => !v)}
+          onToggleLayoutPicker={() => setShowLayoutPicker((v) => !v)}
+          onOpenMasterModal={() => setShowMasterModal(true)}
+          onOpenAutoLayout={() => setShowAutoLayoutModal(true)}
+          onOpenSmartArt={() => setShowSmartArtModal(true)}
+          onOpenEffects={(tab) => setEffectsStudioTab(tab)}
+          onOpenDiagrams={() => setDiagramsDualTab('diagrams')}
+          onOpenUltimateMedia={() => setUltimateStudioTab('media_voice')}
+          onOpenStudioExtra={() => setShowStudioExtraModal(true)}
+          onOpenApex={() => setShowSlideApexModal(true)}
+          onOpenAiPanel={() => (showAiPanel ? onCloseAiPanel() : setShowStudioExtraModal(true))}
+          onOpenQaModal={() => setShowQaModal(true)}
+          onOpenLinkedChart={() => setShowLinkedChartModal(true)}
+          onOpenSymbols={() => setQuickDialog('symbols')}
+          onOpenFontwork={() => setQuickDialog('fontwork')}
+          onOpenHyperlink={() => {
+            if (selectedEl) setQuickDialog('hyperlink');
+          }}
+          onAddElement={addElement}
+          onInsertQuickShape={(kind) => {
+            const id = `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+            const isLine = kind === 'line' || kind === 'arrow_line' || kind === 'double_arrow';
+            const isElbow = kind === 'connector_elbow';
+            const newShape: SlideElement = {
+              id,
+              type: 'shape',
+              shapeKind: kind,
+              x: 28 + Math.random() * 14,
+              y: 28 + Math.random() * 14,
+              w: isLine ? 28 : isElbow ? 18 : kind === 'callout' ? 24 : 18,
+              h: kind === 'line' ? 2 : isLine ? 8 : isElbow ? 18 : kind === 'smile' || kind === 'heart' || kind === 'circle' ? 24 : 18,
+              content: '',
+              bg:
+                kind === 'smile'
+                  ? '#facc15'
+                  : kind === 'heart'
+                  ? '#e11d48'
+                  : kind === 'cloud'
+                  ? '#38bdf8'
+                  : isElbow
+                  ? 'transparent'
+                  : payload.master?.accentColor || theme.accent,
+              color: kind === 'smile' ? '#1e293b' : '#ffffff',
+              borderWidth: isElbow ? 3 : 0,
+              borderColor: payload.master?.accentColor || theme.accent,
+              shadow: !isLine && !isElbow,
+            };
+            updateSlide(activeIdx, (s) => ({ ...s, elements: [...s.elements, newShape] }));
+            setSelectedElId(id);
+            setSelectedElIds([id]);
+          }}
+          onTriggerImageUpload={() => classicImgInputRef.current?.click()}
+          onAddSlide={addSlide}
+          onDuplicateSlide={duplicateSlide}
+          onDeleteSlide={() => deleteSlide(activeIdx)}
+          onMoveSlide={moveSlide}
+          onToggleSkipSlide={() => updateSlide(activeIdx, (s) => ({ ...s, skipped: !s.skipped }))}
+          onReorderElement={reorderSelectedElement}
+          onDistribute={distributeElements}
+          onStartFromBeginning={() => {
+            onChange({ ...payload, activeSlideIndex: 0 });
+            setRevealStep(0);
+            setPresenting(true);
+          }}
+          onStartFromCurrent={() => {
+            setRevealStep(0);
+            setPresenting(true);
+          }}
+          onOpenPresenterStudio={() => {
+            setPresenting(true);
+            setPresenterViewMode(true);
+            setShowQrRemoteCard(true);
+          }}
+          onPreviewTransition={triggerStagePreview}
+          onResetZoom={() => setZoomPct(100)}
+          onShareLink={onShareLink}
+          onClose={onClose}
+        />
+      ) : (
+      /* VinaSlide Compact Hover/Pin/Auto-Hide Office Ribbon */
       <div
         onMouseEnter={openRibbonOnHover}
         onMouseLeave={scheduleCloseRibbonHover}
@@ -2782,6 +2966,15 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             >
               <Play className="w-3.5 h-3.5 fill-current" />
               <span>{t(lang, 'pptPresent')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchToolbarMode('classic')}
+              className="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+              title={lang === 'vi' ? 'Chuyển sang Giao diện Cổ điển (Menu + Thanh chuẩn + Bảng Thuộc tính)' : 'Switch to Classic Impress Toolbar'}
+            >
+              <LayoutPanelTop className="w-3.5 h-3.5 text-[#B7472A] dark:text-orange-400 shrink-0" />
+              <span>{lang === 'vi' ? 'Cổ điển' : 'Classic'}</span>
             </button>
             <div className="inline-flex items-center p-0.5 rounded-md bg-slate-200/75 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shrink-0">
               <button
@@ -3740,6 +3933,42 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           </div>
         )}
       </div>
+      )}
+
+      {toolbarMode === 'classic' && showLayoutPicker && (
+        <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-orange-50/80 dark:bg-slate-950 border-b border-orange-200/80 dark:border-slate-800 overflow-x-auto no-scrollbar shrink-0">
+          <span className="text-[11px] font-bold text-[#B7472A] dark:text-orange-400 whitespace-nowrap shrink-0">
+            {lang === 'vi' ? 'Thêm Slide theo Bố cục:' : '1-Click Layouts:'}
+          </span>
+          {(
+            [
+              { id: 'title', vi: 'Trang bìa', en: 'Title Cover' },
+              { id: 'content', vi: 'Tiêu đề & Ý chính', en: 'Title & Bullets' },
+              { id: 'two_col', vi: 'So sánh 2 cột', en: '2-Column' },
+              { id: 'kpi3', vi: '3 Thẻ KPI', en: '3 KPI Cards' },
+              { id: 'process3', vi: 'Quy trình 3 bước', en: '3-Step Process' },
+              { id: 'quote', vi: 'Trích dẫn', en: 'Quote' },
+              { id: 'blank', vi: 'Trang trắng', en: 'Blank' },
+            ] as const
+          ).map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => addSlideFromPreset(preset.id)}
+              className="px-2 py-1 rounded-[3px] bg-white dark:bg-slate-900 border border-orange-200 dark:border-slate-700 hover:border-[#B7472A] text-[11px] font-medium whitespace-nowrap shrink-0"
+            >
+              + {lang === 'vi' ? preset.vi : preset.en}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setShowLayoutPicker(false)}
+            className="ml-auto p-1 rounded hover:bg-orange-100 dark:hover:bg-slate-800 text-slate-500"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Classic Drawing & Quick Studio Toolbar */}
       {showDrawingBar && (
@@ -4177,7 +4406,34 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
       {/* Main Split: Left Filmstrip + Center 16:9 Stage + Right AI Panel */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
         {/* Left Slide Filmstrip */}
-        <aside className="hidden md:flex flex-col w-56 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 overflow-y-auto gap-2.5 shrink-0">
+        {(toolbarMode !== 'classic' || showClassicSlidesPane) && (
+        <aside className={`hidden md:flex flex-col ${toolbarMode === 'classic' ? 'w-48 bg-[#f5f6f7] dark:bg-slate-900 border-r border-slate-300 dark:border-slate-700/80' : 'w-56 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800'} shrink-0 min-h-0`}>
+          {toolbarMode === 'classic' && (
+            <div className="flex items-center justify-between px-2.5 h-[28px] border-b border-slate-300/80 dark:border-slate-800 bg-[#eceef0] dark:bg-slate-950/60 shrink-0">
+              <span className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
+                {lang === 'vi' ? 'Slides' : 'Slides'}
+              </span>
+              <div className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={addSlide}
+                  className="p-0.5 rounded hover:bg-slate-300/70 dark:hover:bg-slate-800 text-[#B7472A]"
+                  title={lang === 'vi' ? 'Thêm trang chiếu (Ctrl+M)' : 'New Slide'}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowClassicSlidesPane(false)}
+                  className="p-0.5 rounded hover:bg-slate-300/70 dark:hover:bg-slate-800 text-slate-500"
+                  title={lang === 'vi' ? 'Thu gọn ngăn Slides' : 'Collapse Slides Pane'}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="flex-1 p-2.5 overflow-y-auto flex flex-col gap-2">
           {slides.map((s, idx) => {
             const isActive = idx === activeIdx;
             return (
@@ -4286,13 +4542,17 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               </div>
             );
           })}
+          </div>
         </aside>
+        )}
 
         {/* Center Slide Canvas & Speaker Notes (Proportional 16:9 Fit-to-Screen Scaling) */}
         <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
           <div
             ref={stageWrapRef}
-            className="flex-1 overflow-hidden p-2 sm:p-6 flex items-center justify-center relative"
+            className={`flex-1 overflow-hidden p-2 sm:p-6 flex items-center justify-center relative ${
+              toolbarMode === 'classic' ? 'bg-[#e2e5e9] dark:bg-slate-950' : ''
+            }`}
             onClick={() => {
               setSelectedElId(null);
               setSelectedElIds([]);
@@ -4421,6 +4681,31 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                       className="absolute left-0 right-0 h-px bg-orange-500/90 pointer-events-none z-40"
                       style={{ top: `${snapGuideY}%` }}
                     />
+                  )}
+
+                  {activeSlide.elements.length === 0 && toolbarMode === 'classic' && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 px-14 py-12 pointer-events-auto">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addElement('heading');
+                        }}
+                        className="w-full h-[26%] border-2 border-dashed border-slate-300 dark:border-slate-600 rounded flex items-center justify-center text-[34px] font-medium text-slate-500/80 hover:border-blue-500 hover:bg-blue-50/40 transition-colors"
+                      >
+                        {lang === 'vi' ? 'Nhấp để thêm Tiêu đề' : 'Click to add Title'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          addElement('bullets');
+                        }}
+                        className="w-full flex-1 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded flex items-center justify-center text-[24px] text-slate-500/80 hover:border-blue-500 hover:bg-blue-50/40 transition-colors"
+                      >
+                        {lang === 'vi' ? 'Nhấp để thêm Nội dung' : 'Click to add Text'}
+                      </button>
+                    </div>
                   )}
 
                   {activeSlide.elements.map((el) => renderSlideElement(el, true))}
@@ -4642,7 +4927,128 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
             </div>
           </aside>
         )}
+
+        {/* Right Docked Classic Impress Properties Sidebar */}
+        {toolbarMode === 'classic' && !showAiPanel && (
+          <VinaSlideClassicSidebar
+            lang={lang}
+            payload={payload}
+            activeSlide={activeSlide}
+            activeIdx={activeIdx}
+            selectedEl={selectedEl}
+            themes={THEMES}
+            gradients={SLIDE_BG_GRADIENTS}
+            open={showClassicSidebar}
+            onToggleOpen={setShowClassicSidebar}
+            onSelectElement={(id) => {
+              setSelectedElId(id);
+              setSelectedElIds(id ? [id] : []);
+            }}
+            onUpdateSlide={(updater) => updateSlide(activeIdx, updater)}
+            onUpdateElement={updateElement}
+            onDeleteElement={deleteElement}
+            onDuplicateElement={duplicateSelectedElement}
+            onReorderElement={reorderSelectedElement}
+            onSetTheme={(themeId) => commitChange({ ...payload, theme: themeId })}
+            onSetTransition={(tr) => updateSlide(activeIdx, (s) => ({ ...s, transitionOverride: tr }))}
+            onApplyTransitionAll={(tr) => {
+              const nextSlides = slides.map((s) => ({ ...s, transitionOverride: undefined }));
+              commitChange({ ...payload, transition: tr, slides: nextSlides });
+            }}
+            onSetTransitionDuration={(ms) => commitChange({ ...payload, transitionDurationMs: ms })}
+            onPreviewTransition={triggerStagePreview}
+            onToggleShowSlideNumbers={() =>
+              commitChange({
+                ...payload,
+                master: {
+                  ...(payload.master || {}),
+                  showSlideNumbers: !(payload.master?.showSlideNumbers ?? true),
+                },
+              })
+            }
+            onOpenMasterModal={() => setShowMasterModal(true)}
+            onAddSlideFromPreset={addSlideFromPreset}
+            onOpenAutoLayout={() => setShowAutoLayoutModal(true)}
+            onTriggerImageUpload={() => classicImgInputRef.current?.click()}
+            onAddElement={addElement}
+            onOpenDiagrams={() => setDiagramsDualTab('diagrams')}
+            onOpenLinkedChart={() => setShowLinkedChartModal(true)}
+            onOpenFontwork={() => setQuickDialog('fontwork')}
+            onOpenEffects={(tab) => setEffectsStudioTab(tab)}
+          />
+        )}
       </div>
+
+      {/* Classic Bottom Status Bar (LibreOffice Impress Style) */}
+      {toolbarMode === 'classic' && (
+        <div className="hidden md:flex items-center justify-between h-[24px] px-2.5 bg-[#f0f2f4] dark:bg-slate-900 border-t border-slate-300 dark:border-slate-700/80 text-[11px] text-slate-700 dark:text-slate-300 shrink-0 select-none gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="font-mono font-medium whitespace-nowrap">
+              {lang === 'vi' ? `Trang ${activeIdx + 1} / ${slides.length}` : `Slide ${activeIdx + 1} of ${slides.length}`}
+            </span>
+            <span className="h-3 w-px bg-slate-300 dark:bg-slate-700" />
+            <span className="truncate text-slate-600 dark:text-slate-400">
+              {lang === 'vi' ? theme.nameVi : theme.nameEn}
+            </span>
+            {selectedEl && (
+              <>
+                <span className="h-3 w-px bg-slate-300 dark:bg-slate-700" />
+                <span className="font-mono text-[10.5px] text-slate-500 whitespace-nowrap">
+                  {Math.round(selectedEl.x)}%, {Math.round(selectedEl.y)}% · {Math.round(selectedEl.w)}×{Math.round(selectedEl.h)}%
+                </span>
+              </>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-slate-500 hidden lg:inline">
+              {lang === 'vi' ? 'Tiếng Việt (VN)' : 'English (US)'}
+            </span>
+            <span className="h-3 w-px bg-slate-300 dark:bg-slate-700 hidden lg:inline-block" />
+            <button
+              type="button"
+              onClick={() => setShowGridView((v) => !v)}
+              className="px-1.5 py-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-[10.5px]"
+              title={lang === 'vi' ? 'Chế độ Lưới Slide (Sorter)' : 'Slide Sorter Grid'}
+            >
+              <LayoutGrid className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomPct((z) => Math.max(40, z - 10))}
+              className="px-1 hover:bg-slate-200 dark:hover:bg-slate-800 rounded font-bold"
+              title={lang === 'vi' ? 'Thu nhỏ' : 'Zoom Out'}
+            >
+              −
+            </button>
+            <input
+              type="range"
+              min={40}
+              max={160}
+              step={5}
+              value={zoomPct}
+              onChange={(e) => setZoomPct(Number(e.target.value))}
+              className="w-24 accent-[#2563eb] h-1"
+              aria-label="Zoom"
+            />
+            <button
+              type="button"
+              onClick={() => setZoomPct((z) => Math.min(160, z + 10))}
+              className="px-1 hover:bg-slate-200 dark:hover:bg-slate-800 rounded font-bold"
+              title={lang === 'vi' ? 'Phóng to' : 'Zoom In'}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomPct(100)}
+              className="font-mono w-10 text-right hover:underline"
+              title={lang === 'vi' ? 'Đặt lại 100%' : 'Reset Zoom'}
+            >
+              {zoomPct}%
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Fullscreen Presentation & Presenter View Pro Overlay */}
       {presenting && activeSlide && (

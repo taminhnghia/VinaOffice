@@ -199,6 +199,8 @@ import {
 import { TodayCommandCockpit } from './components/TodayCommandCockpit';
 import { GlobalQuickDockWidgets } from './components/GlobalQuickDockWidgets';
 import { UnifiedWorkspaceBar } from './components/UnifiedWorkspaceBar';
+import { SafePwaUpdateBanner } from './components/SafePwaUpdateBanner';
+import { ProductionActivationCenterModal } from './components/ProductionActivationCenterModal';
 import type { WorkspaceScope } from './types/workspace';
 import {
   copyToolShareUrl,
@@ -885,6 +887,7 @@ function VinaOfficeApp() {
   const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScope>('personal');
   const [workspaceFavoritesOnly, setWorkspaceFavoritesOnly] = useState(false);
   const [workspaceRecentOnly, setWorkspaceRecentOnly] = useState(false);
+  const [showActivationCenter, setShowActivationCenter] = useState(false);
   const [proOfficeModal, setProOfficeModal] = useState<
     | 'mail_merge'
     | 'approval'
@@ -5964,14 +5967,33 @@ function VinaOfficeApp() {
             }
           >
           {section === 'admin' && isAdmin && user ? (
-            <AdminCmsView
+            <div className="space-y-4">
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-amber-900 dark:text-amber-200">
+                  <span className="font-bold">
+                    {lang === 'vi' ? 'VinaOffice AI V4.1 — Stable Pilot (Vercel First): ' : 'V4.1 Stable Pilot: '}
+                  </span>
+                  {lang === 'vi'
+                    ? 'Xem trạng thái LOCAL / CONNECTED / COMMERCIAL LOCK, biến môi trường còn thiếu & phiên bản triển khai.'
+                    : 'Inspect runtime capabilities, missing env vars & commercial activation locks.'}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowActivationCenter(true)}
+                  className="rounded-lg bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+                >
+                  {lang === 'vi' ? 'Trung tâm Kích hoạt Sản xuất' : 'Production Activation Center'}
+                </button>
+              </div>
+              <AdminCmsView
               user={user}
               lang={lang}
               cmsConfig={cmsConfig}
               onCmsConfigSaved={setCmsConfig}
               adminPermissions={adminPermissions}
               isSuperAdmin={isSuperAdmin}
-            />
+              />
+            </div>
           ) : section === 'account' ? (
             user && userProfile ? (
               <MemberAccountView
@@ -7858,6 +7880,14 @@ function VinaOfficeApp() {
         </div>
       )}
 
+      {showActivationCenter && isAdmin && (
+        <ProductionActivationCenterModal
+          lang={lang}
+          onClose={() => setShowActivationCenter(false)}
+        />
+      )}
+
+      <SafePwaUpdateBanner lang={lang} />
       <OfflineIndicator lang={lang} />
     </div>
     {persistentCallOverlay}

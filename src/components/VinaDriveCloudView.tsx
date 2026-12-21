@@ -60,6 +60,21 @@ import {
 import { formatFriendlyCloudError } from '../firebase';
 import { buildVietQrPayload, renderQrPngDataUrl } from '../utils/vietQrAndBarcode';
 import { downloadBlob } from '../utils/officeIO';
+import { DriveStorageStatusBanner } from './DriveStorageStatusBanner';
+import {
+  deleteLocalDriveFile,
+  estimateBrowserStorageQuota,
+  exportLocalDriveBackupJson,
+  getLocalDriveFile,
+  getSyncStateLabelVi,
+  listLocalDriveFiles,
+  moveLocalDriveFile,
+  renameLocalDriveFile,
+  saveLocalDriveFile,
+  trashLocalDriveFile,
+  verifyLocalDriveFileIntegrity,
+  type LocalStoredFileEntry,
+} from '../services/localIndexedDbStorage';
 
 export interface CloudStorageTierSpec {
   id: CloudStorageTierId;
@@ -331,6 +346,27 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
   onSubmitUpgradeTicket,
 }) => {
   const isVi = lang === 'vi';
+  const [localVaultEntries, setLocalVaultEntries] = useState<LocalStoredFileEntry[]>([]);
+  const [browserQuota, setBrowserQuota] = useState<{ supported: boolean; usageBytes: number; quotaBytes: number }>({
+    supported: false,
+    usageBytes: 0,
+    quotaBytes: 0,
+  });
+
+  const refreshLocalVault = async () => {
+    const owner = user?.uid || 'local_guest';
+    const [entries, quota] = await Promise.all([
+      listLocalDriveFiles({ ownerUid: owner, includeTrashed: true }),
+      estimateBrowserStorageQuota(),
+    ]);
+    setLocalVaultEntries(entries);
+    setBrowserQuota(quota);
+  };
+
+  useEffect(() => {
+    void refreshLocalVault();
+  }, [user?.uid]);
+
   const [cloudFiles, setCloudFiles] = useState<CloudFileItem[]>(() => {
     try {
       const raw = localStorage.getItem(LOCAL_CLOUD_KEY);
@@ -641,6 +677,7 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
       : 'Tài liệu chung';
     let added = 0;
 
+    const ownerUid = user?.uid || 'local_guest';
     for (const file of Array.from(fileList)) {
       const ext = (file.name.split('.').pop() || '').toLowerCase().slice(0, 16);
       const category = detectCategory(file.name, file.type);
@@ -648,12 +685,31 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
       let inlineData = '';
 
       try {
+        // Persist FULL real bytes into account-isolated local IndexedDB (never drop bytes silently).
+        const rawBytes = new Uint8Array(await file.arrayBuffer());
+        const fileId = `local_cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const storedMeta = await saveLocalDriveFile({
+          id: fileId,
+          name: file.name,
+          bytes: rawBytes,
+          ownerUid,
+          folder: targetFolder,
+          contentType: file.type || 'application/octet-stream',
+          workspaceScope: 'personal',
+          syncState: 'local_only',
+        });
+
+        if (file.type.startsWith('text/') || ['txt', 'md', 'csv', 'json', 'html'].includes(ext)) {
+          previewText = new TextDecoder('utf-8', { fatal: false }).decode(rawBytes.subarray(0, 3500));
+        } else {
+          previewText = `${getSyncStateLabelVi(storedMeta.syncState)} · SHA-256: ${storedMeta.sha256.slice(0, 16)}…`;
+        }
+
+        // Only attach small inline preview payload to Firestore metadata; real bytes stay in IndexedDB/adapter.
         if (file.size <= 380_000) {
           if (file.type.startsWith('text/') || ['txt', 'md', 'csv', 'json', 'html'].includes(ext)) {
-            const txt = await file.text();
-            previewText = txt.slice(0, 3500);
             inlineData = `data:${file.type || 'text/plain'};base64,${btoa(
-              unescape(encodeURIComponent(txt.slice(0, 350_000)))
+              unescape(encodeURIComponent(previewText.slice(0, 120_000)))
             )}`;
           } else {
             inlineData = await new Promise<string>((resolve) => {
@@ -663,13 +719,9 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
               reader.readAsDataURL(file);
             });
           }
-        } else {
-          previewText = isVi
-            ? `Tệp dung lượng ${formatBytes(file.size)} đã lập chỉ mục lên VinaDrive Cloud.`
-            : `File (${formatBytes(file.size)}) indexed in VinaDrive Cloud.`;
         }
 
-        if (user) {
+        if (user && file.size <= 380_000) {
           await createCloudFile(user, {
             name: file.name,
             folder: targetFolder,
@@ -681,36 +733,44 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
             previewText,
             inlineData,
           });
-        } else {
-          const localItem: CloudFileItem = {
-            id: `local_cf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            ownerId: 'local_guest',
-            ownerName: isVi ? 'Khách trình duyệt' : 'Local Guest',
-            name: file.name,
-            folder: targetFolder,
-            mimeType: file.type || 'application/octet-stream',
-            extension: ext,
-            category,
-            sizeBytes: file.size,
-            starred: false,
-            trashed: false,
-            shareMode: 'private',
-            shareCode: `VN${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
-            sharePin: '',
-            storageTier: selectedTierId,
-            linkedDocId: '',
-            previewText,
-            inlineData,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-          setCloudFiles((prev) => [localItem, ...prev]);
         }
+
+        const localItem: CloudFileItem = {
+          id: fileId,
+          ownerId: ownerUid,
+          ownerName: user?.displayName || (isVi ? 'Thiết bị cục bộ' : 'Local Device'),
+          name: file.name,
+          folder: targetFolder,
+          mimeType: file.type || 'application/octet-stream',
+          extension: ext,
+          category,
+          sizeBytes: file.size,
+          starred: false,
+          trashed: false,
+          shareMode: 'private',
+          shareCode: `LOCAL-${storedMeta.sha256.slice(0, 6).toUpperCase()}`,
+          sharePin: '',
+          storageTier: selectedTierId,
+          linkedDocId: '',
+          previewText,
+          inlineData,
+          createdAt: storedMeta.createdAt,
+          updatedAt: storedMeta.updatedAt,
+        };
+        setCloudFiles((prev) => [localItem, ...prev.filter((f) => f.id !== fileId)]);
         added += 1;
+        if (storedMeta.storageTier === 'memory_fallback') {
+          notify(
+            isVi
+              ? `"${file.name}" đang lưu ở bộ nhớ tạm (trình duyệt chặn IndexedDB) — tải lại trang sẽ mất!`
+              : `"${file.name}" is in temporary memory storage only!`
+          );
+        }
       } catch (err) {
         notify(formatFriendlyCloudError(err, lang));
       }
     }
+    await refreshLocalVault();
 
     setBusy(false);
     if (added > 0) {
@@ -813,7 +873,9 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     if (user && !item.id.startsWith('local_')) {
       await updateCloudFile(item.id, { trashed: next });
     } else {
+      await trashLocalDriveFile(item.id, !next, user?.uid || 'local_guest');
       setCloudFiles((prev) => prev.map((f) => (f.id === item.id ? { ...f, trashed: next } : f)));
+      await refreshLocalVault();
     }
     notify(
       next
@@ -830,7 +892,9 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     if (user && !item.id.startsWith('local_')) {
       await deleteCloudFile(item.id);
     } else {
+      await deleteLocalDriveFile(item.id, user?.uid || 'local_guest');
       setCloudFiles((prev) => prev.filter((f) => f.id !== item.id));
+      await refreshLocalVault();
     }
     notify(isVi ? `Đã xóa vĩnh viễn "${item.name}".` : `Permanently deleted "${item.name}".`);
   };
@@ -869,9 +933,26 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
     }
   };
 
-  const handleDownloadFile = (item: CloudFileItem) => {
+  const handleDownloadFile = async (item: CloudFileItem) => {
     if (item.linkedDocId && onOpenOfficeDoc) {
       onOpenOfficeDoc(item.linkedDocId);
+      return;
+    }
+    const ownerUid = user?.uid || 'local_guest';
+    const localStored = await getLocalDriveFile(item.id, ownerUid);
+    if (localStored) {
+      const integrity = await verifyLocalDriveFileIntegrity(item.id, ownerUid);
+      if (!integrity.ok) {
+        notify(
+          isVi
+            ? `Cảnh báo: mã kiểm tra SHA-256 của "${item.name}" không khớp!`
+            : `Warning: SHA-256 integrity mismatch for "${item.name}"!`
+        );
+      }
+      const blob = new Blob([localStored.bytes.slice()], {
+        type: localStored.meta.contentType || item.mimeType || 'application/octet-stream',
+      });
+      downloadBlob(blob, localStored.meta.name || item.name);
       return;
     }
     if (item.inlineData && item.inlineData.startsWith('data:')) {
@@ -881,15 +962,34 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
       a.click();
       return;
     }
-    const fallback = new Blob(
-      [
-        `VinaDrive Cloud Record\nFile: ${item.name}\nFolder: ${item.folder}\nSize: ${formatBytes(
-          item.sizeBytes
-        )}\nShare Code: ${item.shareCode}\n\n${item.previewText || ''}`,
-      ],
-      { type: 'text/plain;charset=utf-8' }
+    notify(
+      isVi
+        ? `Không tìm thấy dữ liệu gốc của "${item.name}" trên thiết bị này (chưa cấu hình Cloud Object Storage).`
+        : `Original file bytes for "${item.name}" are not available on this device (Cloud Object Storage not configured).`
     );
-    downloadBlob(fallback, `${item.name.replace(/\.[^.]+$/, '')}_info.txt`);
+  };
+
+  const handleExportLocalBackup = async () => {
+    const json = await exportLocalDriveBackupJson(user?.uid || 'local_guest');
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    downloadBlob(blob, `vinaoffice-local-drive-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    notify(isVi ? 'Đã xuất bản sao lưu dữ liệu cục bộ (kèm SHA-256).' : 'Exported local Drive backup JSON.');
+  };
+
+  const handleRenameLocalEntry = async (entry: LocalStoredFileEntry) => {
+    const next = window.prompt(isVi ? 'Nhập tên tệp mới:' : 'Enter new file name:', entry.name);
+    if (!next || next.trim() === entry.name) return;
+    await renameLocalDriveFile(entry.id, next.trim(), user?.uid || 'local_guest');
+    await refreshLocalVault();
+    notify(isVi ? `Đã đổi tên thành "${next.trim()}".` : `Renamed to "${next.trim()}".`);
+  };
+
+  const handleMoveLocalEntry = async (entry: LocalStoredFileEntry) => {
+    const next = window.prompt(isVi ? 'Chuyển sang thư mục cục bộ:' : 'Move to local folder:', entry.folder);
+    if (!next || next.trim() === entry.folder) return;
+    await moveLocalDriveFile(entry.id, next.trim(), user?.uid || 'local_guest');
+    await refreshLocalVault();
+    notify(isVi ? `Đã chuyển vào thư mục "${next.trim()}".` : `Moved to "${next.trim()}".`);
   };
 
   const handleSaveShare = async (mode: CloudFileShareMode) => {
@@ -1588,12 +1688,19 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
         </div>
       )}
 
+      {/* V4.1 Honest Storage Durability & Local-First IndexedDB Vault */}
+      <DriveStorageStatusBanner
+        usedBytes={browserQuota.usageBytes || localVaultEntries.reduce((s, f) => s + f.sizeBytes, 0)}
+        quotaBytes={browserQuota.quotaBytes || undefined}
+        lang={lang}
+      />
+
       {!user && (
         <div className="px-4 py-3 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-blue-900 dark:text-blue-200">
             {isVi
-              ? 'Bạn đang dùng VinaDrive ở chế độ cục bộ. Đăng nhập Google để đồng bộ tệp lên Firestore Cloud trên mọi thiết bị.'
-              : 'You are using local mode. Sign in with Google to sync files across all devices.'}
+              ? 'Bạn đang dùng VinaDrive ở chế độ cục bộ (IndexedDB trên thiết bị này, có thể bị trình duyệt xóa nếu đầy bộ nhớ). Hãy sao lưu định kỳ hoặc đăng nhập Google để đồng bộ metadata.'
+              : 'You are using local IndexedDB mode. Browser may evict data when low on disk — export backups regularly.'}
           </div>
           {onSignIn && (
             <button
@@ -1601,9 +1708,82 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
               onClick={onSignIn}
               className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold whitespace-nowrap"
             >
-              {isVi ? 'Đăng nhập đồng bộ Cloud' : 'Sign In to Sync'}
+              {isVi ? 'Đăng nhập đồng bộ metadata' : 'Sign In to Sync'}
             </button>
           )}
+        </div>
+      )}
+
+      {localVaultEntries.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <HardDrive className="w-4 h-4 text-blue-600" />
+              <span>
+                {isVi
+                  ? `Tệp lưu trực tiếp trên thiết bị (${localVaultEntries.filter((e) => !e.trashedAt).length} hoạt động · ${localVaultEntries.filter((e) => e.trashedAt).length} thùng rác)`
+                  : `Device Local-First Files (${localVaultEntries.filter((e) => !e.trashedAt).length} active)`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleExportLocalBackup()}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{isVi ? 'Xuất sao lưu JSON' : 'Export Backup'}</span>
+            </button>
+          </div>
+          <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {localVaultEntries.slice(0, 12).map((entry) => (
+              <div key={entry.id} className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="min-w-0 flex-1">
+                  <div className={`font-semibold truncate ${entry.trashedAt ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}>
+                    {entry.name}
+                  </div>
+                  <div className="text-slate-500 flex flex-wrap items-center gap-2">
+                    <span>{entry.folder}</span>
+                    <span>{formatBytes(entry.sizeBytes)}</span>
+                    <span>v{entry.version}</span>
+                    <span className="font-mono">SHA256:{entry.sha256.slice(0, 8)}</span>
+                    <span className={entry.storageTier === 'memory_fallback' ? 'text-rose-600 font-semibold' : 'text-emerald-700 dark:text-emerald-400'}>
+                      {getSyncStateLabelVi(entry.syncState)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {!entry.trashedAt && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleRenameLocalEntry(entry)}
+                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        {isVi ? 'Đổi tên' : 'Rename'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleMoveLocalEntry(entry)}
+                        className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        {isVi ? 'Di chuyển' : 'Move'}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await trashLocalDriveFile(entry.id, Boolean(entry.trashedAt), user?.uid || 'local_guest');
+                      await refreshLocalVault();
+                    }}
+                    className="px-2 py-0.5 rounded border border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-300"
+                  >
+                    {entry.trashedAt ? (isVi ? 'Khôi phục' : 'Restore') : (isVi ? 'Thùng rác' : 'Trash')}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

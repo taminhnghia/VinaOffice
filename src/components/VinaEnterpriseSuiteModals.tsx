@@ -1,3 +1,4 @@
+import { authFetch } from '../services/authApiClient';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -388,7 +389,7 @@ export const VatInvoiceLedgerModal: React.FC<{
             reader.onerror = () => reject(new Error('Không thể đọc tệp'));
             reader.readAsDataURL(file);
           });
-          const res = await fetch('/api/ai/vat-invoice-scan', {
+          const res = await authFetch('/api/ai/vat-invoice-scan', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -871,7 +872,7 @@ export const LegalContractAuditorModal: React.FC<{
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/ai/legal-contract-audit', {
+      const res = await authFetch('/api/ai/legal-contract-audit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, content, contractType, partyRole, language: lang }),

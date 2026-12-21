@@ -1516,16 +1516,31 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     const storage = getStorageReadiness();
     const ai = getAiGatewayStatus();
+    const turnUrls = String(process.env.TURN_URLS || process.env.VITE_TURN_URLS || '').trim();
+    const turnConfigured = Boolean(turnUrls && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL);
+    const commitSha = String(
+      process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || process.env.COMMIT_SHA || 'local-dev'
+    ).slice(0, 40);
     res.json({
       ok: true,
       status: 'healthy',
       service: 'vinaoffice-ai',
-      version: '3.1.0',
+      version: '4.1.0',
+      commitSha,
+      runtime: 'express-node',
       timestamp: Date.now(),
       uptimeSec: Math.round(process.uptime()),
       aiConfigured: ai.configured,
+      ai,
       storageProvider: storage.provider,
       storageDurable: storage.durable,
+      storage,
+      turn: { configured: turnConfigured },
+      operatingModes: {
+        local: true,
+        connected: true,
+        commercialReady: Boolean(storage.durable && turnConfigured),
+      },
       activeMeetRooms: meetRooms.size,
       activeWsClients: wss.clients.size,
     });

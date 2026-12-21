@@ -1,3 +1,4 @@
+import { authFetch } from '../services/authApiClient';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -306,7 +307,7 @@ export const VinaSlideApexModal: React.FC<VinaSlideApexModalProps> = ({
     setQaLoading(true);
     setQaError('');
     try {
-      const resp = await fetch('/api/ai/apex/slide-apex', {
+      const resp = await authFetch('/api/ai/apex/slide-apex', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -375,7 +376,7 @@ export const VinaSlideApexModal: React.FC<VinaSlideApexModalProps> = ({
     setPitchLoading(true);
     setPitchError('');
     try {
-      const resp = await fetch('/api/ai/apex/slide-apex', {
+      const resp = await authFetch('/api/ai/apex/slide-apex', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -661,7 +662,7 @@ export const VinaSlideApexModal: React.FC<VinaSlideApexModalProps> = ({
     setTranslating(true);
     setTranslateError('');
     try {
-      const resp = await fetch('/api/ai/apex/translate', {
+      const resp = await authFetch('/api/ai/apex/translate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ mode: 'slide', targetLang, payload: entries }),

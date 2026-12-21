@@ -11,7 +11,7 @@ export default defineConfig(() => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: ['brand-logo.jpg', 'favicon-32x32.png', 'apple-touch-icon.png', 'og-thumbnail.jpg', 'og-thumbnail-v2.jpg', 'og-thumbnail-v3.jpg'],
         manifest: {
           id: '/',
@@ -46,6 +46,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/installers\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

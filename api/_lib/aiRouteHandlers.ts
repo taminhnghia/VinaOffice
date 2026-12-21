@@ -8,16 +8,21 @@ import {
 } from './auth.ts';
 import {
   AI_MODEL_REGISTRY,
+  extractBase64MediaPart,
   getAiGatewayStatus,
   getRecentAiCostSummary,
+  runMultimodalAiInteraction,
   runStructuredAiInteraction,
+  stripBase64FromPayload,
   type AiTaskTier,
+  type MultimodalMediaPart,
 } from './aiGateway.ts';
 import {
   ALLOWED_MEDIA_MIME_EXT,
   createSignedStorageToken,
   getStorageReadiness,
   putObjectViaAdapter,
+  sanitizeStorageKey,
 } from './storageAdapter.ts';
 import {
   enqueueIdempotentErpEvent,
@@ -25,6 +30,9 @@ import {
   verifyNexoWebhookSignature,
   type ErpEventType,
 } from './nexoErpGateway.ts';
+
+export const APP_DEPLOYMENT_VERSION = '4.1.0';
+export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
 
@@ -35,7 +43,8 @@ export interface AiRouteDefinition {
   tier: AiTaskTier;
   rateLimitPerMin: number;
   timeoutMs: number;
-  requiredField?: string;
+  multimodal?: boolean;
+  requiredAnyField?: string[];
   systemGoalVi: string;
   fallbackSummaryVi: string;
   hasDedicatedFile?: boolean;
@@ -48,46 +57,71 @@ export const ALL_AI_ROUTE_DEFINITIONS: readonly AiRouteDefinition[] = [
   // 7 dedicated existing Vercel serverless files
   { route: 'ai/bilingual-contract', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Đối chiếu hợp đồng song ngữ Anh–Việt', fallbackSummaryVi: 'Cần GEMINI_API_KEY để đối chiếu song ngữ nâng cao.', hasDedicatedFile: true },
   { route: 'ai/knowledge', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 30, timeoutMs: 22_000, systemGoalVi: 'Hỏi đáp kho tri thức có kiểm chứng trích dẫn', fallbackSummaryVi: 'Trả về trích dẫn khớp từ khóa cục bộ.', hasDedicatedFile: true },
-  { route: 'ai/phone-scan', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 25, timeoutMs: 20_000, systemGoalVi: 'Nhận dạng tài liệu chụp từ điện thoại', fallbackSummaryVi: 'Gợi ý dùng OCR cục bộ Tesseract trong trình duyệt.', hasDedicatedFile: true },
+  { route: 'ai/phone-scan', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 25, timeoutMs: 20_000, multimodal: true, systemGoalVi: 'Nhận dạng tài liệu chụp từ điện thoại', fallbackSummaryVi: 'Gợi ý dùng OCR cục bộ Tesseract trong trình duyệt.', hasDedicatedFile: true },
   { route: 'ai/status', method: 'GET', authPolicy: 'public', tier: 'fast', rateLimitPerMin: 120, timeoutMs: 5_000, systemGoalVi: 'Kiểm tra trạng thái AI Gateway và route parity', fallbackSummaryVi: 'Luôn sẵn sàng.', hasDedicatedFile: true },
-  { route: 'ai/transcribe', method: 'POST', authPolicy: 'optional_auth', tier: 'audio', rateLimitPerMin: 15, timeoutMs: 30_000, systemGoalVi: 'Chuyển giọng nói thành văn bản', fallbackSummaryVi: 'Dùng Web Speech API trình duyệt khi chưa có API key.', hasDedicatedFile: true },
+  { route: 'ai/transcribe', method: 'POST', authPolicy: 'optional_auth', tier: 'audio', rateLimitPerMin: 15, timeoutMs: 30_000, multimodal: true, systemGoalVi: 'Chuyển giọng nói thành văn bản', fallbackSummaryVi: 'Dùng Web Speech API trình duyệt khi chưa có API key.', hasDedicatedFile: true },
   { route: 'ai/tts', method: 'POST', authPolicy: 'optional_auth', tier: 'tts', rateLimitPerMin: 30, timeoutMs: 20_000, systemGoalVi: 'Đọc văn bản tiếng Việt thành giọng nói', fallbackSummaryVi: 'Dùng SpeechSynthesis cục bộ trên thiết bị.', hasDedicatedFile: true },
   { route: 'ai/tts-stream', method: 'GET', authPolicy: 'optional_auth', tier: 'tts', rateLimitPerMin: 30, timeoutMs: 25_000, systemGoalVi: 'Luồng âm thanh đọc văn bản TTS', fallbackSummaryVi: 'Dùng SpeechSynthesis cục bộ trên thiết bị.', hasDedicatedFile: true },
 
-  // 28 newly unified serverless routes via api/ai/dispatch.ts
-  { route: 'ai/word', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 30, timeoutMs: 22_000, requiredField: 'prompt', systemGoalVi: 'Soạn thảo & biên tập văn bản VinaDoc', fallbackSummaryVi: 'Đã tạo dàn ý văn bản mẫu cục bộ để bạn chỉnh sửa ngay.' },
+  // 28 dispatched serverless routes via api/ai/dispatch.ts (aligned with frontend contracts)
+  { route: 'ai/word', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 30, timeoutMs: 22_000, requiredAnyField: ['prompt', 'instruction', 'text', 'content'], systemGoalVi: 'Soạn thảo & biên tập văn bản VinaDoc', fallbackSummaryVi: 'Đã tạo dàn ý văn bản mẫu cục bộ để bạn chỉnh sửa ngay.' },
   { route: 'ai/word-copilot', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 40, timeoutMs: 18_000, systemGoalVi: 'Trợ lý ngữ cảnh VinaDoc Copilot', fallbackSummaryVi: 'Đã tạo bản nháp gợi ý cục bộ; kiểm tra lại trước khi áp dụng.' },
-  { route: 'ai/word-proofing', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 35, timeoutMs: 18_000, requiredField: 'text', systemGoalVi: 'Rà soát chính tả & văn phong tiếng Việt', fallbackSummaryVi: 'Đã kiểm tra khoảng trắng kép và chuẩn dấu câu cơ bản cục bộ.' },
-  { route: 'ai/word-redline', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 22_000, systemGoalVi: 'Đánh dấu sửa đổi & gợi ý điều khoản Redline', fallbackSummaryVi: 'Chưa cấu hình AI — vui lòng bật so sánh phiên bản cục bộ.' },
+  { route: 'ai/word-proofing', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 35, timeoutMs: 18_000, requiredAnyField: ['text', 'content'], systemGoalVi: 'Rà soát chính tả & văn phong tiếng Việt', fallbackSummaryVi: 'Đã kiểm tra khoảng trắng kép và chuẩn dấu câu cơ bản cục bộ.' },
+  { route: 'ai/word-redline', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 22_000, systemGoalVi: 'Đánh dấu sửa đổi & gợi ý điều khoản Redline', fallbackSummaryVi: 'Chưa cấu hình AI — vui lòng dùng so sánh phiên bản cục bộ.' },
   { route: 'ai/word-to-slides', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Chuyển tài liệu Word sang dàn ý VinaSlide', fallbackSummaryVi: 'Đã tách cấu trúc tiêu đề/đoạn văn thành slide cục bộ.' },
   { route: 'ai/excel', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 30, timeoutMs: 20_000, systemGoalVi: 'Hỗ trợ phân tích bảng tính VinaSheet', fallbackSummaryVi: 'Đã tạo gợi ý cấu trúc bảng/công thức cơ bản cục bộ.' },
-  { route: 'ai/excel-copilot', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 40, timeoutMs: 18_000, systemGoalVi: 'Trợ lý công thức & làm sạch VinaSheet', fallbackSummaryVi: 'Gợi ý sử dụng hàm SUM, AVERAGE, IF, XLOOKUP hoặc bộ kiểm lỗi cục bộ.' },
-  { route: 'ai/excel-ocr', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Trích xuất bảng tính từ ảnh chụp', fallbackSummaryVi: 'Sử dụng Tesseract OCR cục bộ trong trình duyệt khi chưa cấu hình AI.' },
+  { route: 'ai/excel-copilot', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 40, timeoutMs: 18_000, systemGoalVi: 'Trợ lý công thức & làm sạch VinaSheet', fallbackSummaryVi: 'Gợi ý hàm SUM, AVERAGE, IF, XLOOKUP hoặc bộ kiểm lỗi cục bộ.' },
+  { route: 'ai/excel-ocr', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 20, timeoutMs: 28_000, multimodal: true, systemGoalVi: 'Trích xuất bảng tính từ ảnh chụp', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY cho OCR bảng AI — hãy dùng Tesseract cục bộ.' },
   { route: 'ai/excel-to-doc', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 22_000, systemGoalVi: 'Sinh báo cáo văn bản từ dữ liệu VinaSheet', fallbackSummaryVi: 'Đã tạo khung báo cáo tóm tắt số liệu cục bộ.' },
   { route: 'ai/slides', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 25, timeoutMs: 25_000, systemGoalVi: 'Tạo cấu trúc bài thuyết trình VinaSlide', fallbackSummaryVi: 'Đã dựng khung slide chuẩn gồm Mở đầu, Nội dung chính, Kết luận.' },
   { route: 'ai/doc-to-slides', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Chuyển đổi tài liệu bất kỳ sang VinaSlide', fallbackSummaryVi: 'Đã tách nội dung thành các slide ngắn gọn theo đoạn.' },
-  { route: 'ai/meeting-minutes', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 25, timeoutMs: 25_000, systemGoalVi: 'Tạo biên bản cuộc họp & đầu việc', fallbackSummaryVi: 'Đã trích xuất khung biên bản và các câu chứa động từ hành động cục bộ.' },
-  { route: 'ai/meeting-diarize', method: 'POST', authPolicy: 'optional_auth', tier: 'audio', rateLimitPerMin: 15, timeoutMs: 30_000, systemGoalVi: 'Phân tách người nói trong cuộc họp', fallbackSummaryVi: 'Cần GEMINI_API_KEY để phân tách người nói nâng cao.' },
-  { route: 'ai/ocr-extract', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 25, timeoutMs: 25_000, systemGoalVi: 'Trích xuất văn bản OCR đa định dạng', fallbackSummaryVi: 'Khuyến nghị chuyển sang OCR cục bộ Tesseract.' },
-  { route: 'ai/batch-invoice-ocr', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 15, timeoutMs: 30_000, systemGoalVi: 'Quét hóa đơn hàng loạt', fallbackSummaryVi: 'Chưa cấu hình AI — trả về trạng thái local_fallback an toàn.' },
-  { route: 'ai/vat-invoice-scan', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Bóc tách hóa đơn GTGT/VAT Việt Nam', fallbackSummaryVi: 'Vui lòng nhập hoặc đối chiếu MST/số tiền thủ công khi chưa cấu hình AI.' },
-  { route: 'ai/id-extract', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Trích xuất thông tin giấy tờ tùy thân CCCD/CMND', fallbackSummaryVi: 'Chưa cấu hình AI — không lưu trữ ảnh giấy tờ tùy thân lên server.' },
-  { route: 'ai/legal-contract-audit', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 15, timeoutMs: 28_000, systemGoalVi: 'Rà soát rủi ro điều khoản hợp đồng', fallbackSummaryVi: 'Đã chạy kiểm tra từ khóa điều khoản bắt buộc (phạt, thanh toán, bảo mật, tranh chấp) — chỉ mang tính tham khảo.' },
+  { route: 'ai/meeting-minutes', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 25, timeoutMs: 28_000, multimodal: true, systemGoalVi: 'Tạo biên bản cuộc họp & đầu việc', fallbackSummaryVi: 'Đã trích xuất khung biên bản từ văn bản ghi chép cục bộ.' },
+  { route: 'ai/meeting-diarize', method: 'POST', authPolicy: 'optional_auth', tier: 'audio', rateLimitPerMin: 15, timeoutMs: 30_000, multimodal: true, systemGoalVi: 'Phân tách người nói trong cuộc họp', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY để phân tách người nói từ âm thanh.' },
+  { route: 'ai/ocr-extract', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 25, timeoutMs: 28_000, multimodal: true, systemGoalVi: 'Trích xuất văn bản OCR đa định dạng', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY cho OCR AI — hãy chuyển sang OCR Tesseract cục bộ.' },
+  { route: 'ai/batch-invoice-ocr', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 15, timeoutMs: 30_000, multimodal: true, systemGoalVi: 'Quét hóa đơn hàng loạt', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY cho OCR hóa đơn hàng loạt.' },
+  { route: 'ai/vat-invoice-scan', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 20, timeoutMs: 28_000, multimodal: true, systemGoalVi: 'Bóc tách hóa đơn GTGT/VAT Việt Nam', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY — vui lòng đối chiếu MST và số tiền thủ công.' },
+  { route: 'ai/id-extract', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 20, timeoutMs: 28_000, multimodal: true, systemGoalVi: 'Trích xuất thông tin giấy tờ tùy thân CCCD/CMND', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY — hệ thống không lưu ảnh giấy tờ lên server.' },
+  { route: 'ai/legal-contract-audit', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 15, timeoutMs: 28_000, systemGoalVi: 'Rà soát rủi ro điều khoản hợp đồng', fallbackSummaryVi: 'Đã chạy kiểm tra từ khóa điều khoản bắt buộc — chỉ mang tính tham khảo.' },
   { route: 'ai/email-draft', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 35, timeoutMs: 18_000, systemGoalVi: 'Soạn thảo email công việc chuyên nghiệp', fallbackSummaryVi: 'Đã dựng khung email lịch sự gồm Lời chào, Nội dung chính và Chữ ký.' },
   { route: 'ai/study-assistant', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 30, timeoutMs: 22_000, systemGoalVi: 'Trợ lý học tập, giải thích bài giảng & tạo câu hỏi ôn tập', fallbackSummaryVi: 'Đã tạo dàn ý ôn tập cục bộ theo chủ đề đầu vào.' },
-  { route: 'ai/voice-to-form', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 25, timeoutMs: 20_000, systemGoalVi: 'Chuyển lời nói thành dữ liệu biểu mẫu', fallbackSummaryVi: 'Đã tách các cặp trường dữ liệu cơ bản cục bộ.' },
+  { route: 'ai/voice-to-form', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 25, timeoutMs: 20_000, multimodal: true, systemGoalVi: 'Chuyển lời nói thành dữ liệu biểu mẫu', fallbackSummaryVi: 'Đã tách các cặp trường dữ liệu cơ bản từ văn bản.' },
   { route: 'ai/chat-to-action', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 35, timeoutMs: 18_000, systemGoalVi: 'Chuyển hội thoại VinaChat thành đầu việc VinaTask', fallbackSummaryVi: 'Đã trích xuất các dòng có mốc thời gian/từ khóa hành động cục bộ.' },
   { route: 'ai/weekly-to-monthly', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Tổng hợp báo cáo tuần thành báo cáo tháng', fallbackSummaryVi: 'Đã gộp nội dung các tuần theo mục Thành tựu, Vấn đề, Kế hoạch.' },
   { route: 'ai/support', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 40, timeoutMs: 18_000, systemGoalVi: 'Hỗ trợ sử dụng tính năng VinaOffice AI', fallbackSummaryVi: 'Trả về hướng dẫn nhanh cục bộ từ danh mục tính năng.' },
-  { route: 'ai/apex/translate', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 35, timeoutMs: 22_000, requiredField: 'text', systemGoalVi: 'Dịch thuật văn bản chuyên ngành đa ngôn ngữ', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY để dịch tự động chất lượng cao.' },
+  { route: 'ai/apex/translate', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 35, timeoutMs: 22_000, requiredAnyField: ['text', 'payload', 'content', 'entries'], systemGoalVi: 'Dịch thuật văn bản/slide/sheet đa ngôn ngữ', fallbackSummaryVi: 'Chưa cấu hình GEMINI_API_KEY để dịch tự động chất lượng cao.' },
   { route: 'ai/apex/doc-qa', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 25, timeoutMs: 25_000, systemGoalVi: 'Hỏi đáp sâu trên nội dung tài liệu đang mở', fallbackSummaryVi: 'Đã tìm đoạn văn khớp từ khóa cục bộ trong tài liệu.' },
-  { route: 'ai/apex/nl2formula', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 40, timeoutMs: 18_000, systemGoalVi: 'Chuyển mô tả tiếng Việt sang công thức VinaSheet', fallbackSummaryVi: 'Đã khớp mẫu công thức thông dụng (SUM/AVERAGE/IF/COUNTIF) cục bộ.' },
+  { route: 'ai/apex/nl2formula', method: 'POST', authPolicy: 'optional_auth', tier: 'fast', rateLimitPerMin: 40, timeoutMs: 18_000, requiredAnyField: ['query', 'prompt', 'question', 'text'], systemGoalVi: 'Chuyển mô tả tiếng Việt sang công thức VinaSheet', fallbackSummaryVi: 'Đã khớp mẫu công thức thông dụng (SUM/AVERAGE/IF/COUNTIF) cục bộ.' },
   { route: 'ai/apex/slide-apex', method: 'POST', authPolicy: 'optional_auth', tier: 'reasoning', rateLimitPerMin: 20, timeoutMs: 25_000, systemGoalVi: 'Thiết kế & tối ưu nội dung VinaSlide Apex', fallbackSummaryVi: 'Đã tạo gợi ý bố cục slide & ghi chú diễn giả cục bộ.' },
 ];
 
 export const DISPATCHED_AI_ROUTE_MAP = new Map<string, AiRouteDefinition>(
   ALL_AI_ROUTE_DEFINITIONS.filter((r) => !r.hasDedicatedFile).map((r) => [r.route, r])
 );
+
+const STRICT_MEDIA_CONFIG_REQUIRED_ROUTES = new Set([
+  'ai/excel-ocr',
+  'ai/ocr-extract',
+  'ai/batch-invoice-ocr',
+  'ai/vat-invoice-scan',
+  'ai/id-extract',
+  'ai/meeting-diarize',
+]);
+
+/**
+ * Verifies the authenticated caller actually owns the storage object key prefix before signing.
+ * Prevents cross-account signed URL hijacking (e.g., u1 asking to sign users/u2/private.pdf).
+ */
+export function isAuthorizedForStorageKey(actorUid: string, rawKey: string): boolean {
+  const safeKey = sanitizeStorageKey(rawKey);
+  if (!safeKey || !actorUid) return false;
+  const uid = actorUid.trim();
+  const allowedPrefixes = [
+    `users/${uid}/`,
+    `drive/${uid}/`,
+    `vinabook/media/${uid}/`,
+  ];
+  return allowedPrefixes.some((prefix) => safeKey.startsWith(prefix));
+}
 
 function jsonResponse(body: unknown, status: number, origin: string | null, methods = 'GET, POST, OPTIONS'): Response {
   return new Response(JSON.stringify(body), {
@@ -100,11 +134,26 @@ function jsonResponse(body: unknown, status: number, origin: string | null, meth
   });
 }
 
+function collectMediaParts(body: Record<string, unknown>): MultimodalMediaPart[] {
+  const parts: MultimodalMediaPart[] = [];
+  const img = extractBase64MediaPart(body.imageBase64 || body.image, String(body.mimeType || 'image/png'), 'image');
+  if (img) parts.push(img);
+  const file = extractBase64MediaPart(body.fileBase64 || body.fileData, String(body.mimeType || 'application/pdf'), 'document');
+  if (file) parts.push(file);
+  const audio = extractBase64MediaPart(body.audioBase64 || body.audio, String(body.mimeType || 'audio/webm'), 'audio');
+  if (audio) parts.push(audio);
+  return parts;
+}
+
 function buildLocalFallbackPayload(def: AiRouteDefinition, body: Record<string, unknown>): Record<string, unknown> {
-  const inputText = String(body.prompt || body.text || body.transcript || body.content || body.question || '').trim();
+  const inputText = String(
+    body.prompt || body.query || body.text || body.transcript || body.content || body.question || body.instruction || ''
+  ).trim();
+
   const base = {
     ok: true,
     fallback: true,
+    processedByAi: false,
     mode: 'local_fallback',
     route: `/api/${def.route}`,
     message: `${def.fallbackSummaryVi} (Chưa cấu hình GEMINI_API_KEY trên máy chủ.)`,
@@ -122,6 +171,20 @@ function buildLocalFallbackPayload(def: AiRouteDefinition, body: Record<string, 
     return { ...base, formula, explanation: 'Công thức gợi ý cục bộ theo từ khóa tiếng Việt.' };
   }
 
+  if (def.route === 'ai/apex/translate') {
+    const entries = Array.isArray(body.payload) ? body.payload : Array.isArray(body.entries) ? body.entries : [];
+    return {
+      ...base,
+      ok: false,
+      code: 'CONFIG_REQUIRED',
+      mode: body.mode || 'doc',
+      targetLang: body.targetLang || 'en',
+      translations: entries,
+      translatedText: '',
+      error: 'Chưa cấu hình GEMINI_API_KEY để thực hiện dịch thuật tự động.',
+    };
+  }
+
   if (def.route === 'ai/word-proofing') {
     const issues: Array<{ original: string; suggestion: string; reason: string }> = [];
     if (/  +/.test(inputText)) {
@@ -130,7 +193,11 @@ function buildLocalFallbackPayload(def: AiRouteDefinition, body: Record<string, 
     if (/\s+[.,;:!?]/.test(inputText)) {
       issues.push({ original: ' ,', suggestion: ',', reason: 'Không đặt khoảng trắng trước dấu câu.' });
     }
-    return { ...base, issues, correctedText: inputText.replace(/  +/g, ' ').replace(/\s+([.,;:!?])/g, '$1') };
+    return {
+      ...base,
+      issues,
+      correctedText: inputText.replace(/  +/g, ' ').replace(/\s+([.,;:!?])/g, '$1'),
+    };
   }
 
   if (def.route === 'ai/legal-contract-audit') {
@@ -160,7 +227,13 @@ function buildLocalFallbackPayload(def: AiRouteDefinition, body: Record<string, 
       .filter((l) => /(cần|phải|giao|hoàn thành|gửi|deadline|hạn|todo|action)/i.test(l))
       .slice(0, 8)
       .map((title, idx) => ({ id: `local_${idx + 1}`, title, owner: '', dueDate: '', priority: 'medium' }));
-    return { ...base, summary: lines.slice(0, 4).join(' '), actionItems, decisions: [] };
+    return {
+      ...base,
+      transcript: inputText,
+      summary: lines.slice(0, 4).join(' '),
+      actionItems,
+      decisions: [],
+    };
   }
 
   if (def.route === 'ai/slides' || def.route === 'ai/doc-to-slides' || def.route === 'ai/word-to-slides' || def.route === 'ai/apex/slide-apex') {
@@ -187,6 +260,14 @@ function buildLocalFallbackPayload(def: AiRouteDefinition, body: Record<string, 
     };
   }
 
+  if (def.route === 'ai/email-draft') {
+    return {
+      ...base,
+      subject: inputText ? `Trao đổi: ${inputText.slice(0, 50)}` : 'Trao đổi công việc',
+      body: `Kính gửi Anh/Chị,\n\n${inputText || '[Nhập nội dung chính cần trao đổi]'}\n\nTrân trọng,`,
+    };
+  }
+
   return {
     ...base,
     text: inputText
@@ -205,15 +286,34 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
 
   // ---- Non-AI Serverless Endpoints ----
   if (route === 'health') {
+    const turnUrls = String(process.env.TURN_URLS || process.env.VITE_TURN_URLS || '').trim();
+    const turnConfigured = Boolean(turnUrls && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL);
+    const ai = getAiGatewayStatus();
+    const storage = getStorageReadiness();
+    const rateLimit = getDistributedLimitStatus();
+    const erp = getNexoErpStatus();
+    const commitSha = String(
+      process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || process.env.COMMIT_SHA || 'local-dev'
+    ).slice(0, 40);
+
     return jsonResponse(
       {
         ok: true,
+        version: APP_DEPLOYMENT_VERSION,
+        commitSha,
         runtime: 'vercel-serverless',
         service: 'vinaoffice-ai',
-        ai: getAiGatewayStatus(),
-        storage: getStorageReadiness(),
-        rateLimit: getDistributedLimitStatus(),
-        erp: getNexoErpStatus(),
+        serverlessFunctionCount: SERVERLESS_FUNCTION_COUNT,
+        ai,
+        storage,
+        rateLimit,
+        turn: { configured: turnConfigured },
+        erp,
+        operatingModes: {
+          local: true,
+          connected: true,
+          commercialReady: Boolean(storage.durable && rateLimit.configured && turnConfigured),
+        },
         aiRoutesTotal: ALL_AI_ROUTE_DEFINITIONS.length,
         timestamp: new Date().toISOString(),
       },
@@ -236,7 +336,8 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
     ];
-    if (turnUrls.length > 0 && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) {
+    const turnConfigured = turnUrls.length > 0 && Boolean(process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL);
+    if (turnConfigured) {
       iceServers.push({
         urls: turnUrls,
         username: process.env.TURN_USERNAME,
@@ -247,7 +348,7 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
       {
         ok: true,
         iceServers,
-        turnConfigured: turnUrls.length > 0 && Boolean(process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL),
+        turnConfigured,
         transportMode: 'firestore_signaling_mesh',
         recommendedMaxMeshParticipants: 6,
       },
@@ -262,8 +363,38 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (!token) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Cần đăng nhập để ký liên kết tệp.' }, 401, origin);
     const verified = await verifyFirebaseIdToken(token);
     if (!verified.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: `Token không hợp lệ: ${verified.reason}` }, 401, origin);
+
+    const readiness = getStorageReadiness();
+    if (!readiness.durable || !readiness.configured) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'CONFIG_REQUIRED',
+          error: 'Chưa cấu hình kho lưu trữ bền vững nên không cấp URL ký tệp riêng tư.',
+          missingEnvVars: readiness.missingEnvVars,
+        },
+        503,
+        origin
+      );
+    }
+
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const key = String(body.key || '');
+    if (!isAuthorizedForStorageKey(verified.user.uid, key)) {
+      emitSecurityAudit({
+        action: 'storage.sign',
+        actorUid: verified.user.uid,
+        resource: key.slice(0, 120),
+        outcome: 'deny',
+        reason: 'OWNERSHIP_DENIED',
+      });
+      return jsonResponse(
+        { ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền ký liên kết cho tệp của tài khoản khác.' },
+        403,
+        origin
+      );
+    }
+
     const scope = body.scope === 'upload' || body.scope === 'share' ? body.scope : 'download';
     const ttlSec = Number(body.ttlSec) || 900;
     const signed = createSignedStorageToken({ key, actorUid: verified.user.uid, scope, ttlSec });
@@ -397,17 +528,17 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Vui lòng đăng nhập để sử dụng tính năng AI này.' }, 401, origin);
   }
 
-  // Rate limiting (distributed adapter with transparent memory fallback)
+  // Rate limiting
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
   const rl = await checkDistributedRateLimit(`ai:${route}:${actorUid !== 'guest' ? actorUid : ip}`, def.rateLimitPerMin, 60);
   if (!rl.allowed) {
     return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau ít giây.' }, 429, origin);
   }
 
-  // Payload validation
+  // Payload parsing & validation
   const rawBodyText = await request.text();
-  if (rawBodyText.length > 2 * 1024 * 1024) {
-    return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'Nội dung gửi lên vượt giới hạn 2MB.' }, 413, origin);
+  if (rawBodyText.length > 8 * 1024 * 1024) {
+    return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'Nội dung gửi lên vượt giới hạn 8MB.' }, 413, origin);
   }
   let body: Record<string, unknown> = {};
   if (rawBodyText.trim()) {
@@ -417,40 +548,94 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
       return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'Dữ liệu JSON không hợp lệ.' }, 400, origin);
     }
   }
-  if (def.requiredField && !String(body[def.requiredField] || '').trim()) {
-    return jsonResponse(
-      { ok: false, code: 'VALIDATION_ERROR', error: `Thiếu trường bắt buộc "${def.requiredField}".` },
-      400,
-      origin
-    );
+  if (def.requiredAnyField && def.requiredAnyField.length > 0) {
+    const hasValue = def.requiredAnyField.some((field) => {
+      const val = body[field];
+      if (Array.isArray(val)) return val.length > 0;
+      if (typeof val === 'string') return val.trim().length > 0;
+      return val !== undefined && val !== null;
+    });
+    if (!hasValue) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'VALIDATION_ERROR',
+          error: `Thiếu một trong các trường bắt buộc: ${def.requiredAnyField.join(', ')}.`,
+        },
+        400,
+        origin
+      );
+    }
   }
 
-  // Execute via Unified AI Gateway if configured; otherwise return honest deterministic local fallback
-  if (!String(process.env.GEMINI_API_KEY || '').trim()) {
+  const mediaParts = def.multimodal ? collectMediaParts(body) : [];
+  const hasGeminiKey = Boolean(String(process.env.GEMINI_API_KEY || '').trim());
+
+  // Never fake OCR / Audio Diarization / ID extraction success when AI key is missing.
+  if (!hasGeminiKey) {
+    if (STRICT_MEDIA_CONFIG_REQUIRED_ROUTES.has(def.route) || (mediaParts.length > 0 && def.route === 'ai/meeting-minutes')) {
+      return jsonResponse(
+        {
+          ok: false,
+          processedByAi: false,
+          fallback: false,
+          code: 'CONFIG_REQUIRED',
+          route: `/api/${def.route}`,
+          error: def.fallbackSummaryVi,
+          manualAlternativeVi: 'Bạn có thể dùng công cụ OCR/ghi chép cục bộ trong trình duyệt hoặc cấu hình GEMINI_API_KEY.',
+        },
+        503,
+        origin
+      );
+    }
+    if (def.route === 'ai/apex/translate') {
+      return jsonResponse(buildLocalFallbackPayload(def, body), 503, origin);
+    }
     return jsonResponse(buildLocalFallbackPayload(def, body), 200, origin);
   }
 
-  const promptPayload = JSON.stringify(body).slice(0, 12_000);
+  // Build prompt WITHOUT truncating base64 binary strings into text!
+  const sanitizedForPrompt = stripBase64FromPayload(body);
   const prompt = [
     `Bạn là trợ lý chuyên nghiệp của VinaOffice AI thực hiện tác vụ: ${def.systemGoalVi}.`,
     'Chỉ trả về JSON hợp lệ (không kèm markdown fence). Ngôn ngữ mặc định là Tiếng Việt chuẩn.',
-    `Dữ liệu đầu vào: ${promptPayload}`,
+    `Dữ liệu yêu cầu: ${JSON.stringify(sanitizedForPrompt).slice(0, 12_000)}`,
   ].join('\n');
 
-  const result = await runStructuredAiInteraction<Record<string, unknown>>({
-    actorUid,
-    tier: def.tier,
-    prompt,
-    timeoutMs: def.timeoutMs,
-    resource: route,
-  });
+  const result =
+    mediaParts.length > 0
+      ? await runMultimodalAiInteraction<Record<string, unknown>>({
+          actorUid,
+          tier: def.tier,
+          prompt,
+          mediaParts,
+          timeoutMs: def.timeoutMs,
+          resource: route,
+        })
+      : await runStructuredAiInteraction<Record<string, unknown>>({
+          actorUid,
+          tier: def.tier,
+          prompt,
+          timeoutMs: def.timeoutMs,
+          resource: route,
+        });
 
   if (!result.ok) {
     if (result.code === 'QUOTA_EXCEEDED') {
       return jsonResponse({ ok: false, code: result.code, error: result.message }, 429, origin);
     }
-    if (result.code === 'CONFIG_REQUIRED') {
-      return jsonResponse(buildLocalFallbackPayload(def, body), 200, origin);
+    if (STRICT_MEDIA_CONFIG_REQUIRED_ROUTES.has(def.route) || result.code === 'CONFIG_REQUIRED') {
+      return jsonResponse(
+        {
+          ok: false,
+          processedByAi: false,
+          code: result.code,
+          error: result.message,
+          route: `/api/${def.route}`,
+        },
+        result.code === 'CONFIG_REQUIRED' ? 503 : 502,
+        origin
+      );
     }
     return jsonResponse(
       {
@@ -467,6 +652,7 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     {
       ok: true,
       fallback: false,
+      processedByAi: true,
       mode: 'live',
       route: `/api/${def.route}`,
       model: result.model || AI_MODEL_REGISTRY[def.tier],

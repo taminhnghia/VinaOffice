@@ -293,3 +293,128 @@ export async function runStructuredAiInteraction<T>(params: {
     message: lastErr instanceof Error ? lastErr.message : 'Lỗi kết nối dịch vụ AI.',
   };
 }
+
+export interface MultimodalMediaPart {
+  kind: 'image' | 'audio' | 'document';
+  base64Data: string; // raw base64 without data: prefix
+  mimeType: string;
+}
+
+export function extractBase64MediaPart(
+  rawInput: unknown,
+  fallbackMime: string,
+  fallbackKind: 'image' | 'audio' | 'document'
+): MultimodalMediaPart | null {
+  if (typeof rawInput !== 'string' || !rawInput.trim()) return null;
+  const trimmed = rawInput.trim();
+  const dataUrlMatch = trimmed.match(/^data:([^;]+);base64,(.+)$/i);
+  const mimeType = dataUrlMatch ? dataUrlMatch[1].toLowerCase() : fallbackMime;
+  const base64Data = dataUrlMatch ? dataUrlMatch[2].replace(/\s+/g, '') : trimmed.replace(/\s+/g, '');
+  if (base64Data.length < 16) return null;
+  const kind: MultimodalMediaPart['kind'] = mimeType.startsWith('audio/')
+    ? 'audio'
+    : mimeType.startsWith('image/')
+      ? 'image'
+      : fallbackKind;
+  return { kind, base64Data, mimeType };
+}
+
+/**
+ * Strips bulky base64 media payloads before logging or building text prompts so binary media
+ * is never truncated into text context.
+ */
+export function stripBase64FromPayload(body: Record<string, unknown>): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  const binaryKeys = new Set(['imageBase64', 'fileBase64', 'audioBase64', 'dataUrl', 'image', 'audio', 'fileData']);
+  for (const [k, v] of Object.entries(body)) {
+    if (binaryKeys.has(k) && typeof v === 'string' && v.length > 64) {
+      sanitized[k] = `[binary:${v.length}chars_attached_multimodally]`;
+    } else {
+      sanitized[k] = v;
+    }
+  }
+  return sanitized;
+}
+
+export async function runMultimodalAiInteraction<T>(params: {
+  actorUid: string;
+  tier?: AiTaskTier;
+  prompt: string;
+  mediaParts: MultimodalMediaPart[];
+  timeoutMs?: number;
+  env?: NodeJS.ProcessEnv;
+  resource?: string;
+}): Promise<
+  | { ok: true; data: T; model: string; estCostUsd: number }
+  | { ok: false; code: 'CONFIG_REQUIRED' | 'QUOTA_EXCEEDED' | 'TIMEOUT' | 'UPSTREAM_ERROR' | 'INVALID_OUTPUT'; message: string }
+> {
+  const env = params.env || process.env;
+  const tier: AiTaskTier = params.tier || 'fast';
+  const model = AI_MODEL_REGISTRY[tier];
+  const apiKey = String(env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return { ok: false, code: 'CONFIG_REQUIRED', message: 'Máy chủ chưa cấu hình GEMINI_API_KEY.' };
+  }
+
+  const dailyLimit = Number(env.AI_DAILY_QUOTA_PER_USER) || 100;
+  const quota = checkDailyQuota(`ai:${params.actorUid}`, dailyLimit);
+  if (!quota.allowed) {
+    return { ok: false, code: 'QUOTA_EXCEEDED', message: `Bạn đã dùng hết hạn mức ${dailyLimit} lượt AI trong ngày.` };
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  const timeoutMs = params.timeoutMs || 28_000;
+  const inputParts: Array<Record<string, unknown>> = [
+    ...params.mediaParts.map((m) => ({
+      type: m.kind === 'audio' ? 'audio' : m.kind === 'image' ? 'image' : 'document',
+      data: m.base64Data,
+      mime_type: m.mimeType,
+    })),
+    { type: 'text', text: params.prompt },
+  ];
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        input: inputParts as any,
+      }),
+      new Promise<never>((_, reject) =>
+        controller.signal.addEventListener('abort', () => reject(new Error('AI_GATEWAY_TIMEOUT')))
+      ),
+    ]);
+    const outputs = (interaction as { outputs?: Array<{ text?: string }> })?.outputs || [];
+    const rawText = outputs.map((o) => o?.text || '').join('').trim();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      return { ok: false, code: 'INVALID_OUTPUT', message: 'Phản hồi AI đa phương thức không đúng định dạng JSON.' };
+    }
+    const parsed = JSON.parse(jsonMatch[0]) as T;
+    const estCostUsd = 0.0005;
+    emitSecurityAudit({
+      action: 'ai.gateway.multimodal',
+      actorUid: params.actorUid,
+      resource: params.resource || tier,
+      outcome: 'allow',
+    });
+    return { ok: true, data: parsed, model, estCostUsd };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'AI_GATEWAY_TIMEOUT') {
+      return { ok: false, code: 'TIMEOUT', message: 'Yêu cầu xử lý tệp/âm thanh quá thời gian chờ.' };
+    }
+    return {
+      ok: false,
+      code: 'UPSTREAM_ERROR',
+      message: err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI đa phương thức.',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+

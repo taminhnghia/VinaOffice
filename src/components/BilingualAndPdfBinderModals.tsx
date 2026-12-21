@@ -1,3 +1,4 @@
+import { authFetch } from '../services/authApiClient';
 import React, { useMemo, useRef, useState } from 'react';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import {
@@ -211,8 +212,6 @@ export const BilingualContractModal: React.FC<{
         return;
       }
 
-      const controller = new AbortController();
-      const abortTimer = window.setTimeout(() => controller.abort(), 8500);
       let res: Response | null = null;
       let data: {
         error?: string;
@@ -220,11 +219,11 @@ export const BilingualContractModal: React.FC<{
         bilingual?: { leftTitle: string; rightTitle: string; clauses: BilingualClauseRow[] };
       } = {};
       try {
-        res = await fetch('/api/ai/bilingual-contract', {
+        res = await authFetch('/api/ai/bilingual-contract', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title, content, sourceLang, targetLang }),
-          signal: controller.signal,
+          timeoutMs: 8500,
         });
         const raw = await res.text();
         try {
@@ -234,8 +233,6 @@ export const BilingualContractModal: React.FC<{
         }
       } catch {
         res = null;
-      } finally {
-        window.clearTimeout(abortTimer);
       }
 
       if (res && res.ok && data.bilingual && Array.isArray(data.bilingual.clauses) && data.bilingual.clauses.length > 0) {

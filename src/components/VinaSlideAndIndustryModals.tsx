@@ -1,3 +1,4 @@
+import { authFetch } from '../services/authApiClient';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -391,7 +392,7 @@ export const DocToVinaSlideModal: React.FC<{
     setError(null);
     try {
       const selected = eligibleDocs.find((d) => d.id === selectedDocId);
-      const res = await fetch('/api/ai/doc-to-slides', {
+      const res = await authFetch('/api/ai/doc-to-slides', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
