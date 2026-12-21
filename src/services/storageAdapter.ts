@@ -1,4 +1,6 @@
-export type ClientStorageProvider = 'firebase_storage' | 'r2_s3' | 'ephemeral_local' | 'unconfigured';
+import { authFetch } from './authApiClient';
+
+export type ClientStorageProvider = 'firebase_storage' | 'r2_s3' | 'ephemeral_local' | 'indexeddb_local' | 'unconfigured';
 
 export interface ClientStorageStatus {
   provider: ClientStorageProvider;
@@ -21,7 +23,7 @@ export interface StorageUploadResult {
   sizeBytes?: number;
   warning?: string;
   error?: string;
-  code?: 'CONFIG_REQUIRED' | 'QUOTA_EXCEEDED' | 'SIZE_EXCEEDED' | 'CHECKSUM_MISMATCH' | 'UPLOAD_FAILED';
+  code?: 'CONFIG_REQUIRED' | 'QUOTA_EXCEEDED' | 'SIZE_EXCEEDED' | 'CHECKSUM_MISMATCH' | 'UNAUTHORIZED' | 'UPLOAD_FAILED';
 }
 
 export async function computeBlobSha256Hex(blob: Blob): Promise<string> {
@@ -42,7 +44,7 @@ export function formatStorageBytes(bytes: number): string {
 
 export async function fetchStorageStatus(): Promise<ClientStorageStatus> {
   try {
-    const resp = await fetch('/api/storage/status');
+    const resp = await authFetch('/api/storage/status', { timeoutMs: 8_000 });
     if (!resp.ok) {
       return {
         provider: 'unconfigured',
@@ -70,19 +72,42 @@ export async function fetchStorageStatus(): Promise<ClientStorageStatus> {
   }
 }
 
+export async function requestSignedStorageToken(params: {
+  key: string;
+  scope: 'download' | 'upload' | 'share';
+  ttlSec?: number;
+}): Promise<{ ok: true; token: string; expSec: number } | { ok: false; code: string; error: string }> {
+  const resp = await authFetch('/api/storage/sign', {
+    method: 'POST',
+    requireAuth: true,
+    body: JSON.stringify(params),
+  });
+  const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!resp.ok || !data.token) {
+    return {
+      ok: false,
+      code: String(data.code || (resp.status === 503 ? 'CONFIG_REQUIRED' : 'UNAUTHORIZED')),
+      error: String(data.error || 'Không thể ký liên kết truy cập tệp riêng tư.'),
+    };
+  }
+  return {
+    ok: true,
+    token: String(data.token),
+    expSec: Number(data.expSec || 0),
+  };
+}
+
 export async function uploadMediaWithIntegrity(
   dataUrl: string,
   fileName: string,
-  idToken?: string | null
+  idToken?: string | null,
+  sha256?: string
 ): Promise<StorageUploadResult> {
   try {
-    const res = await fetch('/api/social/upload-media', {
+    const res = await authFetch('/api/social/upload-media', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-      },
-      body: JSON.stringify({ dataUrl, fileName }),
+      idTokenOverride: idToken !== undefined ? idToken : undefined,
+      body: JSON.stringify({ dataUrl, fileName, sha256 }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -91,7 +116,7 @@ export async function uploadMediaWithIntegrity(
         durable: false,
         provider: data.provider || 'unconfigured',
         error: data.error || `Không thể tải lên media (HTTP ${res.status}).`,
-        code: data.code || (res.status === 503 ? 'CONFIG_REQUIRED' : 'UPLOAD_FAILED'),
+        code: data.code || (res.status === 503 ? 'CONFIG_REQUIRED' : res.status === 401 ? 'UNAUTHORIZED' : 'UPLOAD_FAILED'),
       };
     }
     return {

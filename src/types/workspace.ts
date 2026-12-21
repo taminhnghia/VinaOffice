@@ -1,4 +1,6 @@
-export type WorkspaceScope = 'personal' | 'company' | 'department' | 'project';
+export type WorkspaceScope = 'personal' | 'company' | 'department' | 'project' | 'shared';
+
+export type WorkspaceRole = 'owner' | 'admin' | 'editor' | 'viewer';
 
 export interface WorkspaceScopeMeta {
   id: WorkspaceScope;
@@ -6,7 +8,7 @@ export interface WorkspaceScopeMeta {
   labelEn: string;
   descriptionVi: string;
   descriptionEn: string;
-  defaultVisibility: 'private' | 'company' | 'department' | 'project';
+  defaultVisibility: 'private' | 'company' | 'department' | 'project' | 'shared';
 }
 
 export const WORKSPACE_SCOPES: WorkspaceScopeMeta[] = [
@@ -42,9 +44,28 @@ export const WORKSPACE_SCOPES: WorkspaceScopeMeta[] = [
     descriptionEn: 'Cross-linked docs, VinaMeet meetings, VinaTask items, and project chat',
     defaultVisibility: 'project',
   },
+  {
+    id: 'shared',
+    labelVi: 'Được chia sẻ',
+    labelEn: 'Shared',
+    descriptionVi: 'Tài liệu và thư mục do đồng nghiệp hoặc đối tác chia sẻ với bạn',
+    descriptionEn: 'Documents and folders shared with you by colleagues or partners',
+    defaultVisibility: 'shared',
+  },
 ];
 
-export type LinkedEntityKind = 'doc' | 'meeting' | 'task' | 'chat' | 'approval';
+export type LinkedEntityKind =
+  | 'doc'
+  | 'sheet'
+  | 'slide'
+  | 'pdf'
+  | 'task'
+  | 'meeting'
+  | 'chat'
+  | 'approval'
+  | 'project'
+  | 'customer'
+  | 'file';
 
 export interface CrossLinkedEntity {
   kind: LinkedEntityKind;
@@ -61,14 +82,37 @@ export interface WorkspaceFilterState {
   query: string;
 }
 
-export function resolveWorkspaceScopeForDoc(doc: {
-  shareMode?: string;
-  folder?: string;
-  department?: string;
-  projectId?: string;
-}): WorkspaceScope {
+export interface OrganizationSummary {
+  orgId: string;
+  name: string;
+  plan: 'free' | 'basic' | 'pro' | 'business' | 'enterprise';
+  memberRole: WorkspaceRole;
+  domain?: string;
+}
+
+export function resolveWorkspaceScopeForDoc(
+  doc: {
+    ownerId?: string;
+    shareMode?: string;
+    folder?: string;
+    department?: string;
+    projectId?: string;
+    collaboratorEmails?: string[];
+  },
+  currentUserId?: string
+): WorkspaceScope {
   if (doc.projectId || /dự án|project/i.test(doc.folder || '')) return 'project';
   if (doc.department || /phòng|hcns|kế toán|kinh doanh|it|dept/i.test(doc.folder || '')) return 'department';
-  if (doc.shareMode === 'team' || doc.shareMode === 'public' || doc.shareMode === 'link') return 'company';
+  if (
+    currentUserId &&
+    doc.ownerId &&
+    doc.ownerId !== currentUserId &&
+    (doc.shareMode === 'link' || doc.shareMode === 'team_view' || doc.shareMode === 'team_edit' || (doc.collaboratorEmails && doc.collaboratorEmails.length > 0))
+  ) {
+    return 'shared';
+  }
+  if (doc.shareMode === 'team' || doc.shareMode === 'team_view' || doc.shareMode === 'team_edit' || doc.shareMode === 'public' || doc.shareMode === 'link') {
+    return 'company';
+  }
   return 'personal';
 }

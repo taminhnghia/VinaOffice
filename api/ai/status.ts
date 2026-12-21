@@ -1,20 +1,14 @@
 /**
  * Vercel Serverless Function: GET /api/ai/status
- * Reports non-secret AI gateway and storage adapter readiness metadata plus deployed route parity.
+ * Reports non-secret AI gateway, storage adapter, rate-limit backend, and full 35/35 AI route parity status.
  */
-import { buildCorsHeaders } from '../_lib/auth.ts';
+import { buildCorsHeaders, getDistributedLimitStatus } from '../_lib/auth.ts';
 import { getAiGatewayStatus } from '../_lib/aiGateway.ts';
+import { ALL_AI_ROUTE_DEFINITIONS } from '../_lib/aiRouteHandlers.ts';
+import { getNexoErpStatus } from '../_lib/nexoErpGateway.ts';
 import { getStorageReadiness } from '../_lib/storageAdapter.ts';
 
-export const DEPLOYED_VERCEL_AI_ROUTES = [
-  '/api/ai/bilingual-contract',
-  '/api/ai/knowledge',
-  '/api/ai/phone-scan',
-  '/api/ai/status',
-  '/api/ai/transcribe',
-  '/api/ai/tts',
-  '/api/ai/tts-stream',
-];
+export const DEPLOYED_VERCEL_AI_ROUTES = ALL_AI_ROUTE_DEFINITIONS.map((r) => `/api/${r.route}`);
 
 export function OPTIONS(request?: Request): Response {
   return new Response(null, {
@@ -27,6 +21,8 @@ export function GET(request?: Request): Response {
   const origin = request?.headers?.get('origin') || null;
   const ai = getAiGatewayStatus();
   const storage = getStorageReadiness();
+  const dedicatedCount = ALL_AI_ROUTE_DEFINITIONS.filter((r) => r.hasDedicatedFile).length;
+  const dispatchedCount = ALL_AI_ROUTE_DEFINITIONS.length - dedicatedCount;
 
   return new Response(
     JSON.stringify({
@@ -34,8 +30,12 @@ export function GET(request?: Request): Response {
       runtime: 'vercel-serverless',
       ai,
       storage,
+      rateLimit: getDistributedLimitStatus(),
+      erp: getNexoErpStatus(),
       deployedAiRoutes: DEPLOYED_VERCEL_AI_ROUTES,
-      expressOnlyRoutesPendingMigration: 28,
+      dedicatedAiRouteFiles: dedicatedCount,
+      dispatchedAiRoutes: dispatchedCount,
+      expressOnlyRoutesPendingMigration: 0,
       timestamp: new Date().toISOString(),
     }),
     {

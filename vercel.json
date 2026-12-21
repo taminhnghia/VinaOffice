@@ -1,5 +1,42 @@
 {
   "rewrites": [
+    { "source": "/api/health", "destination": "/api/ai/dispatch?route=health" },
+    { "source": "/api/storage/status", "destination": "/api/ai/dispatch?route=storage/status" },
+    { "source": "/api/storage/sign", "destination": "/api/ai/dispatch?route=storage/sign" },
+    { "source": "/api/meet/ice-config", "destination": "/api/ai/dispatch?route=meet/ice-config" },
+    { "source": "/api/social/upload-media", "destination": "/api/ai/dispatch?route=social/upload-media" },
+    { "source": "/api/webhooks/nexo-erp", "destination": "/api/ai/dispatch?route=webhooks/nexo-erp" },
+
+    { "source": "/api/ai/apex/doc-qa", "destination": "/api/ai/dispatch?route=ai/apex/doc-qa" },
+    { "source": "/api/ai/apex/nl2formula", "destination": "/api/ai/dispatch?route=ai/apex/nl2formula" },
+    { "source": "/api/ai/apex/slide-apex", "destination": "/api/ai/dispatch?route=ai/apex/slide-apex" },
+    { "source": "/api/ai/apex/translate", "destination": "/api/ai/dispatch?route=ai/apex/translate" },
+
+    { "source": "/api/ai/batch-invoice-ocr", "destination": "/api/ai/dispatch?route=ai/batch-invoice-ocr" },
+    { "source": "/api/ai/chat-to-action", "destination": "/api/ai/dispatch?route=ai/chat-to-action" },
+    { "source": "/api/ai/doc-to-slides", "destination": "/api/ai/dispatch?route=ai/doc-to-slides" },
+    { "source": "/api/ai/email-draft", "destination": "/api/ai/dispatch?route=ai/email-draft" },
+    { "source": "/api/ai/excel", "destination": "/api/ai/dispatch?route=ai/excel" },
+    { "source": "/api/ai/excel-copilot", "destination": "/api/ai/dispatch?route=ai/excel-copilot" },
+    { "source": "/api/ai/excel-ocr", "destination": "/api/ai/dispatch?route=ai/excel-ocr" },
+    { "source": "/api/ai/excel-to-doc", "destination": "/api/ai/dispatch?route=ai/excel-to-doc" },
+    { "source": "/api/ai/id-extract", "destination": "/api/ai/dispatch?route=ai/id-extract" },
+    { "source": "/api/ai/legal-contract-audit", "destination": "/api/ai/dispatch?route=ai/legal-contract-audit" },
+    { "source": "/api/ai/meeting-diarize", "destination": "/api/ai/dispatch?route=ai/meeting-diarize" },
+    { "source": "/api/ai/meeting-minutes", "destination": "/api/ai/dispatch?route=ai/meeting-minutes" },
+    { "source": "/api/ai/ocr-extract", "destination": "/api/ai/dispatch?route=ai/ocr-extract" },
+    { "source": "/api/ai/slides", "destination": "/api/ai/dispatch?route=ai/slides" },
+    { "source": "/api/ai/study-assistant", "destination": "/api/ai/dispatch?route=ai/study-assistant" },
+    { "source": "/api/ai/support", "destination": "/api/ai/dispatch?route=ai/support" },
+    { "source": "/api/ai/vat-invoice-scan", "destination": "/api/ai/dispatch?route=ai/vat-invoice-scan" },
+    { "source": "/api/ai/voice-to-form", "destination": "/api/ai/dispatch?route=ai/voice-to-form" },
+    { "source": "/api/ai/weekly-to-monthly", "destination": "/api/ai/dispatch?route=ai/weekly-to-monthly" },
+    { "source": "/api/ai/word", "destination": "/api/ai/dispatch?route=ai/word" },
+    { "source": "/api/ai/word-copilot", "destination": "/api/ai/dispatch?route=ai/word-copilot" },
+    { "source": "/api/ai/word-proofing", "destination": "/api/ai/dispatch?route=ai/word-proofing" },
+    { "source": "/api/ai/word-redline", "destination": "/api/ai/dispatch?route=ai/word-redline" },
+    { "source": "/api/ai/word-to-slides", "destination": "/api/ai/dispatch?route=ai/word-to-slides" },
+
     {
       "source": "/api/(.*)",
       "destination": "/api/$1"
@@ -16,15 +53,23 @@
         {
           "key": "Permissions-Policy",
           "value": "microphone=(self), camera=(self), display-capture=(self), autoplay=(self)"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
         }
       ]
     },
     {
-      "source": "/api/ai/(.*)",
+      "source": "/api/(.*)",
       "headers": [
         {
-          "key": "Access-Control-Allow-Origin",
-          "value": "*"
+          "key": "Cache-Control",
+          "value": "no-store"
         }
       ]
     }

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage, WordPayload } from '../types';
 import { getActiveBrandKit } from '../utils/brandKitStore';
+import { authFetch } from '../services/authApiClient';
 
 interface VinaMeetNotesModalProps {
   lang: AppLanguage;
@@ -219,7 +220,7 @@ export const VinaMeetNotesModal: React.FC<VinaMeetNotesModalProps> = ({
     setPushedCount(0);
 
     try {
-      const res = await fetch('/api/ai/meeting-minutes', {
+      const res = await authFetch('/api/ai/meeting-minutes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

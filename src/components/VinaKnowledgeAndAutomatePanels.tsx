@@ -24,6 +24,7 @@ import type {
   PptPayload,
   WordPayload,
 } from '../types';
+import { authFetch } from '../services/authApiClient';
 
 /* ============================================================================
  * FEATURE 3: VINAKNOWLEDGE — TRỢ LÝ TRA CỨU TOÀN KHO TÀI LIỆU CÓ TRÍCH DẪN
@@ -213,7 +214,7 @@ export const VinaKnowledgePanel: React.FC<VinaKnowledgePanelProps> = ({
     const topChunks = rankChunksLocally(allChunks, q);
 
     try {
-      const resp = await fetch('/api/ai/knowledge', {
+      const resp = await authFetch('/api/ai/knowledge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: q, chunks: topChunks, lang }),

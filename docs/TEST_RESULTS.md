@@ -1,38 +1,17 @@
-# KẾT QUẢ KIỂM THỬ — VINAOFFICE AI V3.1
+# Test Results — VinaOffice AI (V4.0)
 
-Ngày cập nhật: `2026-12-21`  
-Phiên bản ứng dụng: `v3.1.0`
+**Executed:** 2026-12-21  
+**Node:** v22.24.0 | **npm:** 10.9.9
 
-## 1. Kiểm thử tự động đã chạy thực tế (`VERIFIED_WORKING`)
+## Automated Unit & Contract Suite (`npm test`)
+- **Result:** **PASS — 15/15 suites, 40/40 tests, 0 failures**
+- **Note:** Test duration (~65s) includes importing `src/firebase.ts` via `authApiClient.ts` (triggers Firestore memory cache fallback timer in Node CLI); assertions themselves execute in <1s.
+- **Suites covered:**
+  - `tests/reliability.test.ts`: VinaSheet `FORM-01` error propagation, effective-date VN PIT tax versioning, real DOCX/XLSX/PPTX roundtrips.
+  - `tests/security_storage_ai.test.ts`: Storage key traversal/checksum/quota/SigV4, RS256 Firebase ID token verification & Meet RBAC, AI Gateway non-deprecated models & citation validation.
+  - `tests/v32_v40_platform.test.ts`: `authApiClient` (401 refresh retry + error codes), 35/35 AI route parity & zero wildcard CORS, HMAC signed storage tokens & resumable chunks & IndexedDB byte storage, 5-scope workspace & org isolation & invites & access requests, connected object backlinks & workflows, 8 supervised agents & authorized diacritic-insensitive knowledge search, 12 template categories, safe PWA update guard, Basic 100GB quota & anti-self-referral & disabled paid checkout, NexoERP HMAC webhook + replay + idempotency + backoff, 75 registered tools.
 
-Lệnh thực thi: `npm test` (`tsx --test tests/*.test.ts`)
-
-| Suite | Hạng mục kiểm thử | Số test | Kết quả |
-| --- | --- | ---: | --- |
-| 1 | Tool Registry Engine (`tests/core.test.ts`) | 5 | PASS |
-| 2 | Security — `sanitizeDocumentHtml` | 1 | PASS |
-| 3 | VinaSheet Formula Engine (cơ bản) | 4 | PASS |
-| 4 | NetViet & Vietnamese Text Engines | 3 | PASS |
-| 5 | VinaSheet `FORM-01` — Strict Error Propagation (`tests/reliability.test.ts`) | 3 | PASS |
-| 6 | Financial Formulas — Version & Effective Date | 2 | PASS |
-| 7 | Office Import/Export Roundtrip (DOCX, XLSX, PPTX) | 3 | PASS |
-| 8 | Phase 1 — Production Data Storage Adapter (`tests/security_storage_ai.test.ts`) | 4 | PASS |
-| 9 | Phase 2 — Security Hardening (RS256 JWT, Revocation, RBAC, CORS, Rate Limit) | 2 | PASS |
-| 10 | Phase 4 — Unified AI Gateway & Citation Verification | 2 | PASS |
-| **Tổng** | **10 suites** | **29** | **29 PASS / 0 FAIL** |
-
-Thời lượng chạy: `~3.5s`.
-
-## 2. Biên dịch & Kiểm tra kiểu tĩnh
-
-- `tsc --noEmit` (`npm run lint`): xem kết quả xác nhận cuối lượt.
-- `vite build` (`npm run build`): xem kết quả xác nhận cuối lượt.
-
-## 3. Hạng mục chưa chạy trong container (`IMPLEMENTED_NOT_TESTED` / `CONFIG_REQUIRED`)
-
-| Hạng mục | Trạng thái | Nguyên nhân / Yêu cầu |
-| --- | --- | --- |
-| Firestore Rules Emulator (`22` ca đối kháng trong `firestore.rules.test.ts`) | `CONFIG_REQUIRED` | Chưa cài Java / Firebase Emulator CLI trong container. Chạy trên CI hoặc máy dev có `firebase emulators:exec`. |
-| Playwright E2E Smoke (`tests/e2e/smoke.spec.ts`) | `IMPLEMENTED_NOT_TESTED` | Chưa cài `@playwright/test` và Chromium trong container; cấu hình sẵn trong `playwright.config.ts` và `.github/workflows/ci.yml` (`workflow_dispatch`). |
-| Upload/download thực trên R2/S3 hoặc Firebase Storage | `CONFIG_REQUIRED` | Cần cấu hình `STORAGE_PROVIDER`, bucket và credentials thật trên môi trường staging/production. |
-| Kiểm thử quyền truy cập giữa 2 tài khoản độc lập trên staging | `CONFIG_REQUIRED` | Không tạo/xóa dữ liệu trên production; cần 2 tài khoản test trên dự án staging (`E2E_TEST_ACCOUNT_A_*`, `E2E_TEST_ACCOUNT_B_*`). |
+## Firestore Security Rules (`npm run lint:rules`)
+- **Result:** **PASS — 0 errors, 0 warnings** (`eslint firestore.rules` with `@firebase/eslint-plugin-security-rules`)
+- **Deployment:** **PASS** — `firestore.rules` deployed live to `ai-studio-applet-webapp-13c4d` / `ai-studio-c73b21d8-9a66-475c-af4f-5b3f774d00b5`.
+- **Pending manual/CI verification:** Live emulator execution of `firestore.rules.test.ts` requires Java 21 (configured via GitHub Actions `workflow_dispatch` job `firestore_rules_emulator`).

@@ -511,3 +511,206 @@ export function rollbackMigrationManifest(manifest: MigrationManifest): Migratio
     ),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Signed Private Access Tokens, Expiring Share Links & Resumable Sessions
+// ---------------------------------------------------------------------------
+
+export interface SignedAccessClaims {
+  key: string;
+  actorUid: string;
+  scope: 'download' | 'upload' | 'share';
+  expSec: number;
+  visibility?: 'private' | 'workspace' | 'public';
+}
+
+function resolveSigningSecret(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = String(env.STORAGE_SIGNING_SECRET || '').trim();
+  if (configured) return configured;
+  return '';
+}
+
+export function createSignedStorageToken(
+  claims: Omit<SignedAccessClaims, 'expSec'> & { ttlSec?: number },
+  env: NodeJS.ProcessEnv = process.env,
+  nowSec = Math.floor(Date.now() / 1000)
+): { ok: true; token: string; expSec: number } | { ok: false; code: 'CONFIG_REQUIRED'; message: string } {
+  const safeKey = sanitizeStorageKey(claims.key);
+  if (!safeKey) {
+    return { ok: false, code: 'CONFIG_REQUIRED', message: 'Khóa lưu trữ không hợp lệ.' };
+  }
+  const secret = resolveSigningSecret(env);
+  if (!secret) {
+    return {
+      ok: false,
+      code: 'CONFIG_REQUIRED',
+      message: 'Thiếu STORAGE_SIGNING_SECRET phía server để ký URL riêng tư.',
+    };
+  }
+  const ttlSec = Math.max(60, Math.min(7 * 86_400, claims.ttlSec ?? 900));
+  const payload: SignedAccessClaims = {
+    key: safeKey,
+    actorUid: String(claims.actorUid || '').slice(0, 128),
+    scope: claims.scope,
+    visibility: claims.visibility || 'private',
+    expSec: nowSec + ttlSec,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(encoded, 'utf8').digest('base64url');
+  return { ok: true, token: `${encoded}.${sig}`, expSec: payload.expSec };
+}
+
+export function verifySignedStorageToken(
+  token: string,
+  env: NodeJS.ProcessEnv = process.env,
+  nowSec = Math.floor(Date.now() / 1000)
+): { ok: true; claims: SignedAccessClaims } | { ok: false; reason: 'CONFIG_REQUIRED' | 'MALFORMED' | 'INVALID_SIGNATURE' | 'EXPIRED' } {
+  const secret = resolveSigningSecret(env);
+  if (!secret) return { ok: false, reason: 'CONFIG_REQUIRED' };
+  const parts = String(token || '').split('.');
+  if (parts.length !== 2) return { ok: false, reason: 'MALFORMED' };
+  const [encoded, providedSig] = parts;
+  const expectedSig = crypto.createHmac('sha256', secret).update(encoded, 'utf8').digest('base64url');
+  const a = Buffer.from(providedSig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, reason: 'INVALID_SIGNATURE' };
+  }
+  try {
+    const claims = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SignedAccessClaims;
+    if (!claims || typeof claims.expSec !== 'number' || claims.expSec <= nowSec) {
+      return { ok: false, reason: 'EXPIRED' };
+    }
+    if (!sanitizeStorageKey(claims.key)) return { ok: false, reason: 'MALFORMED' };
+    return { ok: true, claims };
+  } catch {
+    return { ok: false, reason: 'MALFORMED' };
+  }
+}
+
+export interface FileVersionEntry {
+  version: number;
+  sha256: string;
+  sizeBytes: number;
+  storageKey: string;
+  createdAt: number;
+  createdBy: string;
+}
+
+export interface ManagedFileRecord {
+  fileId: string;
+  name: string;
+  ownerId: string;
+  workspaceId?: string;
+  visibility: 'private' | 'workspace' | 'public';
+  currentVersion: number;
+  versions: FileVersionEntry[];
+  trashedAt?: number | null;
+  deletedBy?: string | null;
+}
+
+export function appendFileVersion(
+  record: ManagedFileRecord,
+  entry: Omit<FileVersionEntry, 'version'>
+): ManagedFileRecord {
+  const nextVersion = record.currentVersion + 1;
+  return {
+    ...record,
+    currentVersion: nextVersion,
+    versions: [...record.versions, { ...entry, version: nextVersion }],
+  };
+}
+
+export function moveFileToTrash(record: ManagedFileRecord, actorUid: string, nowMs = Date.now()): ManagedFileRecord {
+  return { ...record, trashedAt: nowMs, deletedBy: actorUid };
+}
+
+export function restoreFileFromTrash(record: ManagedFileRecord): ManagedFileRecord {
+  return { ...record, trashedAt: null, deletedBy: null };
+}
+
+const activeSessions = new Map<string, { meta: ResumableSession; chunks: Map<number, Buffer> }>();
+
+export function createResumableSession(params: {
+  key: string;
+  ownerId: string;
+  contentType: string;
+  totalBytes: number;
+  chunkSizeBytes?: number;
+  expectedSha256?: string;
+  ttlMs?: number;
+}): { ok: true; session: ResumableSession } | { ok: false; code: 'INVALID_KEY' | 'SIZE_EXCEEDED'; message: string } {
+  const safeKey = sanitizeStorageKey(params.key);
+  if (!safeKey) return { ok: false, code: 'INVALID_KEY', message: 'Đường dẫn lưu trữ không hợp lệ.' };
+  const maxBytes = Number(process.env.STORAGE_MAX_UPLOAD_BYTES) || MAX_UPLOAD_BYTES_DEFAULT;
+  if (params.totalBytes <= 0 || params.totalBytes > maxBytes) {
+    return { ok: false, code: 'SIZE_EXCEEDED', message: `Dung lượng phiên tải lên phải nằm trong khoảng 1..${maxBytes} bytes.` };
+  }
+  const now = Date.now();
+  const session: ResumableSession = {
+    sessionId: `rs_${now}_${crypto.randomBytes(6).toString('hex')}`,
+    key: safeKey,
+    ownerId: params.ownerId,
+    contentType: params.contentType,
+    totalBytes: params.totalBytes,
+    chunkSizeBytes: Math.max(64 * 1024, Math.min(5 * 1024 * 1024, params.chunkSizeBytes ?? 512 * 1024)),
+    receivedBytes: 0,
+    expectedSha256: params.expectedSha256,
+    createdAt: now,
+    expiresAt: now + (params.ttlMs ?? 30 * 60_000),
+  };
+  activeSessions.set(session.sessionId, { meta: session, chunks: new Map() });
+  return { ok: true, session };
+}
+
+export function appendResumableChunk(
+  sessionId: string,
+  actorUid: string,
+  chunkIndex: number,
+  chunk: Buffer
+): { ok: true; receivedBytes: number; totalBytes: number } | { ok: false; code: 'NOT_FOUND' | 'FORBIDDEN' | 'EXPIRED' | 'INVALID_CHUNK'; message: string } {
+  const state = activeSessions.get(sessionId);
+  if (!state) return { ok: false, code: 'NOT_FOUND', message: 'Không tìm thấy phiên tải lên.' };
+  if (state.meta.ownerId !== actorUid) return { ok: false, code: 'FORBIDDEN', message: 'Không có quyền ghi vào phiên tải lên này.' };
+  if (Date.now() > state.meta.expiresAt) {
+    activeSessions.delete(sessionId);
+    return { ok: false, code: 'EXPIRED', message: 'Phiên tải lên đã hết hạn.' };
+  }
+  if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunk.length === 0) {
+    return { ok: false, code: 'INVALID_CHUNK', message: 'Mảnh dữ liệu không hợp lệ.' };
+  }
+  const prev = state.chunks.get(chunkIndex);
+  state.chunks.set(chunkIndex, chunk);
+  state.meta.receivedBytes += chunk.length - (prev ? prev.length : 0);
+  return { ok: true, receivedBytes: state.meta.receivedBytes, totalBytes: state.meta.totalBytes };
+}
+
+export function finalizeResumableSession(
+  sessionId: string,
+  actorUid: string
+): { ok: true; buffer: Buffer; sha256: string; meta: ResumableSession } | { ok: false; code: 'NOT_FOUND' | 'FORBIDDEN' | 'CHECKSUM_MISMATCH' | 'INCOMPLETE'; message: string } {
+  const state = activeSessions.get(sessionId);
+  if (!state) return { ok: false, code: 'NOT_FOUND', message: 'Không tìm thấy phiên tải lên.' };
+  if (state.meta.ownerId !== actorUid) return { ok: false, code: 'FORBIDDEN', message: 'Không có quyền hoàn tất phiên tải lên này.' };
+  const ordered = Array.from(state.chunks.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([, buf]) => buf);
+  const combined = Buffer.concat(ordered);
+  if (combined.length !== state.meta.totalBytes) {
+    return { ok: false, code: 'INCOMPLETE', message: `Chưa đủ dữ liệu (${combined.length}/${state.meta.totalBytes} bytes).` };
+  }
+  const sha256 = computeSha256Hex(combined);
+  if (state.meta.expectedSha256 && state.meta.expectedSha256.toLowerCase() !== sha256.toLowerCase()) {
+    activeSessions.delete(sessionId);
+    return { ok: false, code: 'CHECKSUM_MISMATCH', message: 'Mã kiểm tra SHA-256 không khớp sau khi ghép mảnh.' };
+  }
+  activeSessions.delete(sessionId);
+  return { ok: true, buffer: combined, sha256, meta: state.meta };
+}
+
+export function abortResumableSession(sessionId: string, actorUid: string): boolean {
+  const state = activeSessions.get(sessionId);
+  if (!state || state.meta.ownerId !== actorUid) return false;
+  return activeSessions.delete(sessionId);
+}
+

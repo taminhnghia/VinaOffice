@@ -9,13 +9,19 @@ import {
   GitPullRequest,
   MessageSquare,
   Search,
+  Share2,
   Star,
   User,
   Video,
   CheckSquare,
   FileText,
 } from 'lucide-react';
-import { WORKSPACE_SCOPES, type LinkedEntityKind, type WorkspaceScope } from '../types/workspace';
+import {
+  WORKSPACE_SCOPES,
+  type LinkedEntityKind,
+  type OrganizationSummary,
+  type WorkspaceScope,
+} from '../types/workspace';
 
 export interface UnifiedWorkspaceBarProps {
   activeScope: WorkspaceScope;
@@ -25,6 +31,9 @@ export interface UnifiedWorkspaceBarProps {
   recentOnly: boolean;
   onToggleRecent: () => void;
   unreadNotifications?: number;
+  organizations?: OrganizationSummary[];
+  activeOrgId?: string;
+  onOrgChange?: (orgId: string) => void;
   onOpenGlobalSearch: () => void;
   onOpenActivityCenter: () => void;
   onOpenNotificationInbox: () => void;
@@ -37,6 +46,7 @@ const SCOPE_ICONS: Record<WorkspaceScope, React.ComponentType<{ className?: stri
   company: Building2,
   department: Briefcase,
   project: FolderKanban,
+  shared: Share2,
 };
 
 export const UnifiedWorkspaceBar: React.FC<UnifiedWorkspaceBarProps> = ({
@@ -47,6 +57,9 @@ export const UnifiedWorkspaceBar: React.FC<UnifiedWorkspaceBarProps> = ({
   recentOnly,
   onToggleRecent,
   unreadNotifications = 0,
+  organizations,
+  activeOrgId,
+  onOrgChange,
   onOpenGlobalSearch,
   onOpenActivityCenter,
   onOpenNotificationInbox,
@@ -58,34 +71,51 @@ export const UnifiedWorkspaceBar: React.FC<UnifiedWorkspaceBarProps> = ({
   return (
     <div className="w-full rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 px-3 py-2.5 shadow-sm flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {/* 4 Workspace Scopes */}
-        <div
-          role="tablist"
-          aria-label={isVi ? 'Không gian làm việc thống nhất' : 'Unified Workspace Scopes'}
-          className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 p-1"
-        >
-          {WORKSPACE_SCOPES.map((scope) => {
-            const Icon = SCOPE_ICONS[scope.id];
-            const active = activeScope === scope.id;
-            return (
-              <button
-                key={scope.id}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => onScopeChange(scope.id)}
-                title={isVi ? scope.descriptionVi : scope.descriptionEn}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                  active
-                    ? 'bg-white dark:bg-slate-950 text-blue-700 dark:text-blue-400 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{isVi ? scope.labelVi : scope.labelEn}</span>
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          {organizations && organizations.length > 0 && onOrgChange && (
+            <select
+              aria-label={isVi ? 'Chọn tổ chức' : 'Select organization'}
+              value={activeOrgId || organizations[0].orgId}
+              onChange={(e) => onOrgChange(e.target.value)}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
+            >
+              {organizations.map((org) => (
+                <option key={org.orgId} value={org.orgId}>
+                  {org.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* 5 Workspace Scopes */}
+          <div
+            role="tablist"
+            aria-label={isVi ? 'Không gian làm việc thống nhất' : 'Unified Workspace Scopes'}
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 p-1"
+          >
+            {WORKSPACE_SCOPES.map((scope) => {
+              const Icon = SCOPE_ICONS[scope.id];
+              const active = activeScope === scope.id;
+              return (
+                <button
+                  key={scope.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => onScopeChange(scope.id)}
+                  title={isVi ? scope.descriptionVi : scope.descriptionEn}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-white dark:bg-slate-950 text-blue-700 dark:text-blue-400 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{isVi ? scope.labelVi : scope.labelEn}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Favorites, Recent, Global Search, Activity & Notifications */}
@@ -153,7 +183,7 @@ export const UnifiedWorkspaceBar: React.FC<UnifiedWorkspaceBarProps> = ({
         </div>
       </div>
 
-      {/* Cross-Linked Ecosystem Shortcuts (Docs <-> Meetings <-> Tasks <-> Chat <-> Approvals) */}
+      {/* Cross-Linked Ecosystem Shortcuts */}
       <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[11px]">
         <span className="text-slate-400 font-medium mr-1">
           {isVi ? 'Liên kết nhanh:' : 'Linked:'}

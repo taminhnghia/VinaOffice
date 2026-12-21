@@ -2,13 +2,25 @@ name: VinaOffice AI CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
-    branches: [main]
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      run_emulator_tests:
+        description: 'Run Firestore Rules Emulator tests (requires Java 21)'
+        required: false
+        type: boolean
+        default: false
+      run_e2e_smoke:
+        description: 'Run Playwright E2E smoke tests against STAGING_BASE_URL'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   verify:
-    name: Typecheck, Unit Tests & Production Build
+    name: Typecheck, Unit Tests, Rules Lint & Production Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -20,25 +32,25 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install dependencies deterministically
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
 
-      - name: Typecheck
-        run: npm run lint
+      - name: TypeScript check
+        run: npm run typecheck
 
-      - name: Run automated unit tests
+      - name: Automated unit & contract tests
         run: npm test
+
+      - name: Lint Firestore Security Rules
+        run: npm run lint:rules
 
       - name: Production Vite build
         run: npm run build
 
-      - name: Lint Firestore Security Rules
-        run: npx eslint firestore.rules
-
-  e2e_smoke:
-    name: Playwright E2E Smoke (Optional until browsers & staging env configured)
+  firestore_rules_emulator:
+    name: Firestore Rules Emulator Tests
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_emulator_tests == 'true'
     needs: verify
     steps:
       - uses: actions/checkout@v4
@@ -46,8 +58,30 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Install emulator test tooling (isolated from app bundle)
+        run: npm install --no-save firebase-tools @firebase/rules-unit-testing vitest
+      - name: Execute Firestore Rules adversarial test suite
+        run: npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"
+
+  e2e_smoke:
+    name: Playwright E2E Smoke
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_e2e_smoke == 'true'
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Install Playwright (CI-only)
+        run: npm install --no-save @playwright/test && npx playwright install --with-deps chromium
       - name: Run Playwright smoke tests
         env:
           PLAYWRIGHT_BASE_URL: ${{ vars.STAGING_BASE_URL }}

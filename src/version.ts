@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '3.1.0';
+export const APP_VERSION = '4.0.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_DATE = '2026-12-21';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.0.0',
+    date: '21/12/2026',
+    titleVi: 'Mega Upgrade V3.2–V4.0: Đồng bộ 35/35 AI Routes, Bảo mật Rules & CORS, Storage Ký HMAC, Không gian 5 Phạm vi & NexoERP Gateway',
+    titleEn: 'Mega Upgrade V3.2–V4.0: 35/35 AI Route Parity, Hardened Rules & CORS, HMAC Signed Storage, 5-Scope Workspace & NexoERP Gateway',
+    highlightsVi: [
+      'CI/CD tất định: tạo package-lock.json, sửa .github/workflows/ci.yml (npm ci, typecheck, unit test, rules lint, build, optional emulator & Playwright qua workflow_dispatch).',
+      'Đồng bộ 35/35 API AI lên Vercel Serverless thông qua bộ điều phối đơn Hobby-safe (api/ai/dispatch.ts + vercel.json rewrites), gỡ bỏ wildcard CORS Access-Control-Allow-Origin: *.',
+      'Bảo mật & Xác thực: authApiClient tự đính kèm Firebase ID Token & refresh khi 401; bộ đếm giới hạn Upstash Redis tùy chọn; siết chặt firestore.rules cho VinaMeet (waiting room, co-host, kick) và triển khai live.',
+      'VinaDrive nâng cao: token ký HMAC cho tệp riêng tư, phiên tải resumable theo mảnh có kiểm SHA-256, quản lý phiên bản/thùng rác và bộ nhớ byte IndexedDB cục bộ kèm banner trung thực.',
+      'Không gian làm việc 5 phạm vi (Cá nhân / Công ty / Phòng ban / Dự án / Được chia sẻ) gắn trực tiếp lên Hub; Connected Work Objects; 8 Trợ lý Vina giám sát; Template Hub 12 nhóm; Subscription/Affiliate guard; và NexoERP HMAC Webhook Gateway.',
+    ],
+    highlightsEn: [
+      'Deterministic CI/CD with committed package-lock.json, rules lint, build, and workflow_dispatch emulator/Playwright jobs.',
+      '35/35 AI route parity on Vercel Serverless via single Hobby-safe dispatcher (api/ai/dispatch.ts), removing wildcard CORS.',
+      'Centralized authApiClient with ID token injection/refresh, optional Upstash Redis rate-limit adapter, hardened & deployed Firestore Rules for VinaMeet + Enterprise workspaces.',
+      'Signed HMAC private storage tokens, resumable chunk sessions with SHA-256, versioning/trash, real local IndexedDB byte storage, and honest durability banner.',
+      '5-scope UnifiedWorkspaceBar integrated into Hub, Connected Work Objects, 8 supervised Vina Agents, 12-category Template Hub, Subscription/Affiliate safety rules, and NexoERP HMAC webhook gateway.',
+    ],
+  },
   {
     version: '3.1.0',
     date: '21/12/2026',

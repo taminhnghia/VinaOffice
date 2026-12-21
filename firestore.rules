@@ -670,7 +670,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'roomId', 'title', 'hostUid', 'hostClientId', 'locked',
-          'waitingRoomEnabled', 'notes', 'stateJson', 'createdAt', 'updatedAt'
+          'waitingRoomEnabled', 'notes', 'stateJson', 'createdAt', 'updatedAt',
+          'coHostUids', 'kickedUids'
         ])
         && data.roomId == roomId
         && isValidId(data.roomId)
@@ -681,6 +682,8 @@ service cloud.firestore {
         && data.waitingRoomEnabled is bool
         && data.notes is string && data.notes.size() <= 20000
         && data.stateJson is string && data.stateJson.size() >= 2 && data.stateJson.size() <= 120000
+        && (!('coHostUids' in data) || (data.coHostUids is list && data.coHostUids.size() <= 20 && (data.coHostUids.size() == 0 || data.coHostUids[0] is string)))
+        && (!('kickedUids' in data) || (data.kickedUids is list && data.kickedUids.size() <= 100 && (data.kickedUids.size() == 0 || data.kickedUids[0] is string)))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -750,8 +753,87 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/meetRooms/$(roomId));
     }
 
+    function getMeetRoomData(roomId) {
+      return get(/databases/$(database)/documents/meetRooms/$(roomId)).data;
+    }
+
     function getMeetRoomHostUid(roomId) {
-      return get(/databases/$(database)/documents/meetRooms/$(roomId)).data.hostUid;
+      return getMeetRoomData(roomId).hostUid;
+    }
+
+    function isMeetRoomModerator(roomId) {
+      return getMeetRoomData(roomId).hostUid == request.auth.uid
+        || ('coHostUids' in getMeetRoomData(roomId) && request.auth.uid in getMeetRoomData(roomId).coHostUids);
+    }
+
+    function isNotKickedFromMeetRoom(roomId) {
+      return !('kickedUids' in getMeetRoomData(roomId)) || !(request.auth.uid in getMeetRoomData(roomId).kickedUids);
+    }
+
+    // --- V3.3-V4.0 Additive Enterprise & Unified Workspace Validators ---
+    function isValidOrganization(data, orgId) {
+      return data.keys().hasAll(['orgId', 'name', 'ownerUid', 'plan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['orgId', 'name', 'ownerUid', 'plan', 'domain', 'retentionDays', 'createdAt', 'updatedAt'])
+        && data.orgId == orgId
+        && isValidId(data.orgId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && isValidId(data.ownerUid)
+        && data.plan in ['free', 'basic', 'pro', 'business', 'enterprise']
+        && (!('domain' in data) || (data.domain is string && data.domain.size() <= 120))
+        && (!('retentionDays' in data) || (data.retentionDays is number && data.retentionDays >= 7 && data.retentionDays <= 3650))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data, workspaceId) {
+      return data.keys().hasAll(['workspaceId', 'orgId', 'name', 'scope', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceId', 'orgId', 'name', 'scope', 'ownerUid', 'departmentId', 'projectId', 'visibility', 'createdAt', 'updatedAt'])
+        && data.workspaceId == workspaceId
+        && isValidId(data.workspaceId)
+        && isValidId(data.orgId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.scope in ['personal', 'company', 'department', 'project', 'shared']
+        && isValidId(data.ownerUid)
+        && (!('departmentId' in data) || isValidId(data.departmentId))
+        && (!('projectId' in data) || isValidId(data.projectId))
+        && (!('visibility' in data) || data.visibility in ['private', 'workspace', 'org'])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMember(data, workspaceId, memberUid) {
+      return data.keys().hasAll(['workspaceId', 'uid', 'role', 'joinedAt', 'updatedAt'])
+        && data.keys().hasOnly(['workspaceId', 'uid', 'role', 'invitedBy', 'joinedAt', 'updatedAt'])
+        && data.workspaceId == workspaceId
+        && data.uid == memberUid
+        && isValidId(data.uid)
+        && data.role in ['owner', 'admin', 'editor', 'viewer']
+        && (!('invitedBy' in data) || isValidId(data.invitedBy))
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data, reqId) {
+      return data.keys().hasAll(['requestId', 'resourceId', 'resourceKind', 'requesterUid', 'ownerUid', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['requestId', 'resourceId', 'resourceKind', 'requesterUid', 'ownerUid', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.requestId == reqId
+        && isValidId(data.requestId)
+        && isValidId(data.resourceId)
+        && data.resourceKind in ['doc', 'workspace', 'file', 'meeting', 'project']
+        && isValidId(data.requesterUid)
+        && isValidId(data.ownerUid)
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 500))
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+    }
+
+    function getWorkspaceMemberRole(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)).data.role;
     }
 
     // --- Relationship Helpers ---
@@ -1658,7 +1740,7 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(logId) && (existing().authorId == request.auth.uid || isAdmin());
     }
 
-    // --- Collection: /meetRooms/{roomId} (VinaMeet Serverless Cloud Relay) ---
+    // --- Collection: /meetRooms/{roomId} (VinaMeet Serverless Cloud Relay — Hardened V3.2) ---
     match /meetRooms/{roomId} {
       allow get: if isSignedIn() && isValidId(roomId);
       allow list: if isAdmin();
@@ -1679,26 +1761,41 @@ service cloud.firestore {
           (
             (existing().hostUid == request.auth.uid || isAdmin())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'title', 'hostClientId', 'locked', 'waitingRoomEnabled', 'notes', 'stateJson', 'updatedAt'
+              'title', 'hostClientId', 'locked', 'waitingRoomEnabled',
+              'notes', 'stateJson', 'coHostUids', 'kickedUids', 'updatedAt'
+            ])
+          )
+          || (
+            'coHostUids' in existing()
+            && request.auth.uid in existing().coHostUids
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'locked', 'waitingRoomEnabled', 'notes', 'stateJson', 'kickedUids', 'updatedAt'
             ])
           )
           || (
             existing().locked == false
-            && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'stateJson', 'updatedAt'])
+            && (!('kickedUids' in existing()) || !(request.auth.uid in existing().kickedUids))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt'])
           )
         );
       allow delete: if isVerified() && isValidId(roomId) && (existing().hostUid == request.auth.uid || isAdmin());
 
       match /peers/{peerId} {
         allow get: if isSignedIn() && isValidId(roomId) && isValidId(peerId) && meetRoomExists(roomId);
-        allow list: if isSignedIn() && meetRoomExists(roomId);
+        allow list: if isSignedIn() && meetRoomExists(roomId) && isNotKickedFromMeetRoom(roomId);
         allow create: if isVerified()
           && isValidId(roomId)
           && isValidId(peerId)
           && meetRoomExists(roomId)
+          && isNotKickedFromMeetRoom(roomId)
           && isValidMeetRoomPeer(incoming(), roomId, peerId)
           && incoming().uid == request.auth.uid
-          && incoming().updatedAt == request.time;
+          && incoming().updatedAt == request.time
+          && (
+            getMeetRoomHostUid(roomId) == request.auth.uid
+            || !getMeetRoomData(roomId).waitingRoomEnabled
+            || incoming().status == 'waiting'
+          );
         allow update: if isVerified()
           && isValidId(roomId)
           && isValidId(peerId)
@@ -1711,13 +1808,15 @@ service cloud.firestore {
           && (
             (
               existing().uid == request.auth.uid
+              && existing().status != 'kicked'
+              && isNotKickedFromMeetRoom(roomId)
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'name', 'avatar', 'color', 'micMuted', 'camOff', 'screenSharing',
                 'handRaised', 'handRaisedAt', 'lastSeenAt', 'updatedAt'
               ])
             )
             || (
-              (getMeetRoomHostUid(roomId) == request.auth.uid || isAdmin())
+              (isMeetRoomModerator(roomId) || isAdmin())
               && incoming().diff(existing()).affectedKeys().hasOnly([
                 'status', 'micMuted', 'handRaised', 'handRaisedAt', 'updatedAt'
               ])
@@ -1727,16 +1826,17 @@ service cloud.firestore {
           && isValidId(roomId)
           && isValidId(peerId)
           && meetRoomExists(roomId)
-          && (existing().uid == request.auth.uid || getMeetRoomHostUid(roomId) == request.auth.uid || isAdmin());
+          && (existing().uid == request.auth.uid || isMeetRoomModerator(roomId) || isAdmin());
       }
 
       match /messages/{msgId} {
-        allow get: if isSignedIn() && isValidId(roomId) && isValidId(msgId) && meetRoomExists(roomId);
-        allow list: if isSignedIn() && meetRoomExists(roomId);
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(msgId) && meetRoomExists(roomId) && isNotKickedFromMeetRoom(roomId);
+        allow list: if isSignedIn() && meetRoomExists(roomId) && isNotKickedFromMeetRoom(roomId);
         allow create: if isVerified()
           && isValidId(roomId)
           && isValidId(msgId)
           && meetRoomExists(roomId)
+          && isNotKickedFromMeetRoom(roomId)
           && isValidMeetRoomMessage(incoming(), roomId)
           && incoming().senderUid == request.auth.uid
           && incoming().createdAt == request.time;
@@ -1745,7 +1845,7 @@ service cloud.firestore {
           && isValidId(roomId)
           && isValidId(msgId)
           && meetRoomExists(roomId)
-          && (existing().senderUid == request.auth.uid || getMeetRoomHostUid(roomId) == request.auth.uid || isAdmin());
+          && (existing().senderUid == request.auth.uid || isMeetRoomModerator(roomId) || isAdmin());
       }
 
       match /signals/{signalId} {
@@ -1761,6 +1861,7 @@ service cloud.firestore {
           && isValidId(roomId)
           && isValidId(signalId)
           && meetRoomExists(roomId)
+          && isNotKickedFromMeetRoom(roomId)
           && isValidMeetRoomSignal(incoming(), roomId)
           && incoming().fromUid == request.auth.uid
           && incoming().createdAt == request.time;
@@ -1771,6 +1872,129 @@ service cloud.firestore {
           && meetRoomExists(roomId)
           && (existing().targetUid == request.auth.uid || existing().fromUid == request.auth.uid || isAdmin());
       }
+    }
+
+    // --- Collection: /organizations/{orgId} (V3.3-V4.0 Multi-Org Enterprise) ---
+    match /organizations/{orgId} {
+      allow get: if isVerified() && isValidId(orgId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(orgId)
+        && isValidOrganization(incoming(), orgId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(orgId)
+        && isValidOrganization(incoming(), orgId)
+        && incoming().orgId == existing().orgId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'domain', 'retentionDays', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(orgId) && isAdmin();
+    }
+
+    // --- Collection: /workspaces/{workspaceId} (V3.3 Unified Workspace + Master Gate) ---
+    match /workspaces/{workspaceId} {
+      allow get: if isVerified()
+        && isValidId(workspaceId)
+        && (existing().ownerUid == request.auth.uid || isWorkspaceMember(workspaceId) || isAdmin());
+      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(workspaceId)
+        && isValidWorkspace(incoming(), workspaceId)
+        && incoming().workspaceId == existing().workspaceId
+        && incoming().orgId == existing().orgId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          existing().ownerUid == request.auth.uid
+          || (isWorkspaceMember(workspaceId) && getWorkspaceMemberRole(workspaceId) in ['owner', 'admin'])
+          || isAdmin()
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'scope', 'visibility', 'departmentId', 'projectId', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(workspaceId) && (existing().ownerUid == request.auth.uid || isAdmin());
+
+      match /members/{memberUid} {
+        allow get: if isVerified() && isValidId(workspaceId) && isValidId(memberUid) && (memberUid == request.auth.uid || isWorkspaceMember(workspaceId) || isAdmin());
+        allow list: if isVerified() && (isWorkspaceMember(workspaceId) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(memberUid)
+          && isValidWorkspaceMember(incoming(), workspaceId, memberUid)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid == request.auth.uid
+            || (isWorkspaceMember(workspaceId) && getWorkspaceMemberRole(workspaceId) in ['owner', 'admin'])
+            || isAdmin()
+          );
+        allow update: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(memberUid)
+          && isValidWorkspaceMember(incoming(), workspaceId, memberUid)
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().uid == existing().uid
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid == request.auth.uid
+            || (isWorkspaceMember(workspaceId) && getWorkspaceMemberRole(workspaceId) in ['owner', 'admin'])
+            || isAdmin()
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']);
+        allow delete: if isVerified()
+          && isValidId(workspaceId)
+          && isValidId(memberUid)
+          && (
+            memberUid == request.auth.uid
+            || get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerUid == request.auth.uid
+            || isAdmin()
+          );
+      }
+    }
+
+    // --- Collection: /accessRequests/{requestId} (V3.3 Access-Request Workflow) ---
+    match /accessRequests/{requestId} {
+      allow get: if isVerified()
+        && isValidId(requestId)
+        && (existing().requesterUid == request.auth.uid || existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified()
+        && (existing().requesterUid == request.auth.uid || existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified()
+        && isValidId(requestId)
+        && isValidAccessRequest(incoming(), requestId)
+        && incoming().requesterUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(requestId)
+        && isValidAccessRequest(incoming(), requestId)
+        && existing().status == 'pending'
+        && incoming().requesterUid == existing().requesterUid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().resourceId == existing().resourceId
+        && incoming().resourceKind == existing().resourceKind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(requestId) && (existing().requesterUid == request.auth.uid || isAdmin());
+    }
+
+    // --- Collection: /erpSyncEvents/{eventId} (V4.0 NexoERP Sync Ledger — Admin only) ---
+    match /erpSyncEvents/{eventId} {
+      allow read, write: if isAdmin();
     }
 
     // --- Connection validation sentinel (read-only) ---

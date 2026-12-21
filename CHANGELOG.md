@@ -1,5 +1,25 @@
 # CHANGELOG — VINAOFFICE AI
 
+## 2026-12-21 — V3.2–V4.0 Mega Full Upgrade
+
+### Phase A — V3.2 Production Completion (CI/CD, API Parity, Storage, Security)
+- **A1 CI/CD**: Generated `package-lock.json` (226 KB), updated `.github/workflows/ci.yml` with `workflow_dispatch`, deterministic `npm ci --legacy-peer-deps`, `typecheck`, `npm test`, `npm run lint:rules`, `npm run build`, and optional emulator/Playwright jobs. Preserved `.github/workflows/build-desktop-installers.yml`.
+- **A2 API Parity (35/35 AI Routes)**: Added `api/_lib/aiRouteHandlers.ts` + single Hobby-safe Vercel dispatcher `api/ai/dispatch.ts` + explicit `vercel.json` rewrites covering all 28 missing AI routes plus `/api/health`, `/api/storage/status`, `/api/storage/sign`, `/api/meet/ice-config`, `/api/social/upload-media`, and `/api/webhooks/nexo-erp` (total Vercel functions: 12/12). Updated `api/ai/status.ts`.
+- **A3 Storage**: Upgraded `api/_lib/storageAdapter.ts` with HMAC signed private access tokens, multi-chunk resumable sessions with SHA-256 verification, versioning, and trash/restore. Created `src/services/localIndexedDbStorage.ts` and `src/components/DriveStorageStatusBanner.tsx`.
+- **A4 Security**: Removed wildcard `Access-Control-Allow-Origin: *` from `vercel.json`. Created `src/services/authApiClient.ts` (ID token attach + 401 refresh retry + standardized error codes) and migrated `src/services/storageAdapter.ts`, `VinaKnowledgeAndAutomatePanels.tsx`, `VinaMeetNotesModal.tsx`, and `VinaBookAddToPostModal.tsx`. Added optional Upstash Redis REST distributed rate-limit adapter in `api/_lib/auth.ts`. Hardened `firestore.rules` (VinaMeet waiting room/co-host/kick + `/organizations`, `/workspaces`, `/accessRequests`, `/erpSyncEvents`), verified `npm run lint:rules` 0 errors, and deployed live.
+
+### Phase B–I — V3.3–V4.0 Modular Domain Engines
+- **Phase B (Unified Workspace)**: Expanded `src/types/workspace.ts` & `src/components/UnifiedWorkspaceBar.tsx` to 5 scopes (`personal`, `company`, `department`, `project`, `shared`) + org switcher; integrated directly into `src/App.tsx` Hub. Added `src/services/workspaceService.ts`.
+- **Phase C (Connected Objects)**: Added `src/services/connectedObjectsService.ts` with permission-aware backlinks and reusable workflow builders (Meeting→Minutes→Tasks→Approval, Customer→Quotation→Contract→Approval).
+- **Phase D (Vina Intelligence)**: Added `src/services/vinaIntelligenceService.ts` (8 supervised agents requiring explicit confirmation, preview/apply/undo Copilot contract, diacritic-insensitive authorized VinaKnowledge search).
+- **Phase F (Vietnamese Template Hub)**: Added `src/services/templateHubService.ts` (12 categories, versions, effective dates, legal-reference disclaimers). Preserved all 75 registered tools in `src/services/toolRegistry.ts`.
+- **Phase G (Commercial Safety)**: Added `src/services/subscriptionService.ts` (entitlements with Basic = 100 GB, trial/grace lifecycle, anti-self-referral commission verification, no auto payout, paid Marketplace checkout disabled until payment gateway is active).
+- **Phase H (NexoERP Gateway)**: Added `api/_lib/nexoErpGateway.ts` (HMAC-SHA256 webhook verification, 300s replay protection, idempotent queue, retry backoff, role mapping; status `BLOCKED` pending real NexoERP credentials).
+- **Phase I (Safe PWA Update)**: Added `src/utils/safePwaUpdate.ts` preventing SW reloads from interrupting unsaved editor work.
+
+### Phase J — Automated Verification
+- Added `tests/v32_v40_platform.test.ts`; full suite `npm test` passed **15/15 suites, 40/40 tests**.
+
 ## 2026-12-21 — V3.1 Digital Workplace Reliability, Security & Unified Architecture
 
 ### Phase 1 — Production Data Storage Adapter (`REL-01`)

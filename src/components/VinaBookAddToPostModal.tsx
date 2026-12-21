@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { VinaBookTaggedPerson } from './VinaBookRichHelpers';
+import { authFetch } from '../services/authApiClient';
 
 export interface VinaBookPostExtrasDraft {
   feeling: string;
@@ -188,7 +189,7 @@ export const VinaBookAddToPostModal: React.FC<VinaBookAddToPostModalProps> = ({
             reader.onerror = () => reject(new Error('Không thể đọc video vừa quay.'));
             reader.readAsDataURL(blob);
           });
-          const resp = await fetch('/api/social/upload-media', {
+          const resp = await authFetch('/api/social/upload-media', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ dataUrl, mimeType: 'video/webm', filename: `live-${Date.now()}.webm` }),

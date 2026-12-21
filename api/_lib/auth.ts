@@ -284,3 +284,69 @@ export function emitSecurityAudit(event: Omit<SecurityAuditEvent, 'id' | 'timest
 export function getRecentSecurityAudits(limit = 50): SecurityAuditEvent[] {
   return auditLogBuffer.slice(-Math.max(1, Math.min(200, limit)));
 }
+
+export interface DistributedLimitStatus {
+  backend: 'upstash_redis' | 'memory_fallback';
+  configured: boolean;
+  note: string;
+}
+
+export function getDistributedLimitStatus(env: NodeJS.ProcessEnv = process.env): DistributedLimitStatus {
+  const url = String(env.UPSTASH_REDIS_REST_URL || '').trim();
+  const token = String(env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (url && token) {
+    return {
+      backend: 'upstash_redis',
+      configured: true,
+      note: 'Sử dụng bộ đếm phân tán Upstash Redis REST cho hạn mức/rate limit.',
+    };
+  }
+  return {
+    backend: 'memory_fallback',
+    configured: false,
+    note: 'Đang dùng bộ nhớ tạm từng instance (khuyến nghị cấu hình UPSTASH_REDIS_REST_URL/TOKEN cho production đa instance).',
+  };
+}
+
+/**
+ * Checks sliding rate limit against Upstash Redis REST when configured,
+ * falling back transparently to local per-instance bucket if unavailable.
+ */
+export async function checkDistributedRateLimit(
+  key: string,
+  maxPerWindow: number,
+  windowSec = 60,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ allowed: boolean; backend: 'upstash_redis' | 'memory_fallback' }> {
+  const url = String(env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const token = String(env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (url && token) {
+    try {
+      const safeKey = `vo:rl:${key.replace(/[^a-zA-Z0-9:_-]/g, '_').slice(0, 120)}`;
+      const resp = await fetch(`${url}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['INCR', safeKey],
+          ['EXPIRE', safeKey, windowSec, 'NX'],
+        ]),
+        signal: AbortSignal.timeout(2_500),
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as Array<{ result?: number }>;
+        const count = Number(data?.[0]?.result || 0);
+        return { allowed: count <= maxPerWindow, backend: 'upstash_redis' };
+      }
+    } catch {
+      // fall through to local memory bucket
+    }
+  }
+  return {
+    allowed: checkSlidingRateLimit(key, maxPerWindow, windowSec * 1000),
+    backend: 'memory_fallback',
+  };
+}
+

@@ -198,6 +198,8 @@ import {
 } from './components/LicenseExpiryAndTourModals';
 import { TodayCommandCockpit } from './components/TodayCommandCockpit';
 import { GlobalQuickDockWidgets } from './components/GlobalQuickDockWidgets';
+import { UnifiedWorkspaceBar } from './components/UnifiedWorkspaceBar';
+import type { WorkspaceScope } from './types/workspace';
 import {
   copyToolShareUrl,
   getEffectiveLicenseStatus,
@@ -880,6 +882,9 @@ function VinaOfficeApp() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [hubAutomationModal, setHubAutomationModal] = useState<'meeting' | 'invoices' | 'profile' | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScope>('personal');
+  const [workspaceFavoritesOnly, setWorkspaceFavoritesOnly] = useState(false);
+  const [workspaceRecentOnly, setWorkspaceRecentOnly] = useState(false);
   const [proOfficeModal, setProOfficeModal] = useState<
     | 'mail_merge'
     | 'approval'
@@ -6569,6 +6574,28 @@ function VinaOfficeApp() {
                       </button>
                     </div>
                   </section>
+
+                  {/* Unified Digital Workplace Scope Bar (V3.3) */}
+                  <UnifiedWorkspaceBar
+                    activeScope={workspaceScope}
+                    onScopeChange={(scope) => setWorkspaceScope(scope)}
+                    favoritesOnly={workspaceFavoritesOnly}
+                    onToggleFavorites={() => setWorkspaceFavoritesOnly((v) => !v)}
+                    recentOnly={workspaceRecentOnly}
+                    onToggleRecent={() => setWorkspaceRecentOnly((v) => !v)}
+                    onOpenGlobalSearch={() => setShowVinaVaultSearchModal(true)}
+                    onOpenActivityCenter={() => setShowCommandPalette(true)}
+                    onOpenNotificationInbox={() => setSection('account')}
+                    onQuickJump={(target) => {
+                      if (target === 'doc' || target === 'sheet' || target === 'slide' || target === 'file') setSection('vinadrive');
+                      else if (target === 'meeting') handleLaunchUnifiedTool('vina_meet_room');
+                      else if (target === 'task') handleLaunchUnifiedTool('vina_task_hub');
+                      else if (target === 'chat') setSection('vinabook');
+                      else if (target === 'approval') handleLaunchUnifiedTool('approval');
+                      else setShowVinaVaultSearchModal(true);
+                    }}
+                    lang={lang}
+                  />
 
                   {/* Today Morning Command Cockpit */}
                   <TodayCommandCockpit
