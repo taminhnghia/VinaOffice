@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BarChart3,
   BellRing,
+  Bot,
   CalendarPlus,
   Check,
   CheckCircle2,
@@ -66,12 +67,19 @@ import type {
   MeetRemoteCursor,
   MeetRoomSnapshot,
   MeetScheduledItem,
+  MeetVideoEffectConfig,
   MeetWaitingMember,
   MeetWbItem,
 } from '../types/meet';
 import { MeetCloudRelay } from '../services/meetCloudRelay';
+import {
+  MeetVideoEffectsProcessor,
+  loadSavedVideoEffect,
+  saveVideoEffect,
+} from '../services/meetVideoEffects';
 import { VinaMeetWhiteboard } from './VinaMeetWhiteboard';
 import { VinaMeetToolsPanel } from './VinaMeetToolsPanel';
+import { VinaMeetEffectsPanel } from './VinaMeetEffectsPanel';
 import { appendExternalReminder } from './ScheduleReminderNotesModal';
 
 interface VinaMeetRoomModalProps {
@@ -432,6 +440,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const [hasTurnServer, setHasTurnServer] = useState(false);
   const [mirrorCam, setMirrorCam] = useState(true);
   const [camFilter, setCamFilter] = useState<'normal' | 'soft' | 'studio'>('normal');
+  const [videoEffect, setVideoEffect] = useState<MeetVideoEffectConfig>(() => loadSavedVideoEffect());
+  const [effectAiStatus, setEffectAiStatus] = useState<'idle' | 'loading_ai' | 'ai_ready' | 'fallback'>('idle');
+  const [showEffectsPanel, setShowEffectsPanel] = useState(false);
 
   // Room state
   const [selfClientId, setSelfClientId] = useState<string>(() => `mc_${Math.random().toString(36).slice(2, 9)}`);
@@ -484,6 +495,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const prevRaisedCountRef = useRef<number>(0);
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const processedStreamRef = useRef<MediaStream | null>(null);
+  const effectsProcessorRef = useRef<MeetVideoEffectsProcessor | null>(null);
+  const videoEffectRef = useRef<MeetVideoEffectConfig>(videoEffect);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -503,6 +517,10 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const myColorRef = useRef(PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)]);
   const autoJoinedRef = useRef(false);
+
+  useEffect(() => {
+    videoEffectRef.current = videoEffect;
+  }, [videoEffect]);
 
   useEffect(() => {
     selfClientIdRef.current = selfClientId;
@@ -621,15 +639,20 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const ensureLocalMedia = useCallback(
     async (forceRetryVideo = false) => {
       if (localStreamRef.current && !forceRetryVideo) {
-        attachVideoElement(previewVideoRef.current, localStreamRef.current);
-        attachVideoElement(localVideoRef.current, localStreamRef.current);
+        effectsProcessorRef.current?.setRawStream(localStreamRef.current);
+        const displayStream =
+          videoEffectRef.current.mode !== 'none' && processedStreamRef.current
+            ? processedStreamRef.current
+            : localStreamRef.current;
+        attachVideoElement(previewVideoRef.current, displayStream);
+        attachVideoElement(localVideoRef.current, displayStream);
         setHasVideoTrack(localStreamRef.current.getVideoTracks().some((t) => t.readyState === 'live'));
         setHasAudioTrack(localStreamRef.current.getAudioTracks().some((t) => t.readyState === 'live'));
         return localStreamRef.current;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
         setMediaError(describeMediaError(new Error('unavailable')));
-        setCamOff(true);
+        setCamOff(videoEffectRef.current.mode === 'avatar_robot' ? false : true);
         setMicMuted(true);
         setHasVideoTrack(false);
         setHasAudioTrack(false);
@@ -642,12 +665,17 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
           localStreamRef.current.getTracks().forEach((t) => t.stop());
         }
         localStreamRef.current = stream;
+        effectsProcessorRef.current?.setRawStream(stream);
         setHasVideoTrack(stream.getVideoTracks().some((t) => t.readyState === 'live'));
         setHasAudioTrack(stream.getAudioTracks().some((t) => t.readyState === 'live'));
         setCamOff(false);
         setMicMuted(false);
-        attachVideoElement(previewVideoRef.current, stream);
-        attachVideoElement(localVideoRef.current, stream);
+        const displayStream =
+          videoEffectRef.current.mode !== 'none' && processedStreamRef.current
+            ? processedStreamRef.current
+            : stream;
+        attachVideoElement(previewVideoRef.current, displayStream);
+        attachVideoElement(localVideoRef.current, displayStream);
         return stream;
       } catch (err) {
         setMediaError(describeMediaError(err));
@@ -659,7 +687,7 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
           localStreamRef.current = audioOnly;
           setHasVideoTrack(false);
           setHasAudioTrack(audioOnly.getAudioTracks().length > 0);
-          setCamOff(true);
+          setCamOff(videoEffectRef.current.mode === 'avatar_robot' ? false : true);
           return audioOnly;
         } catch {
           setHasVideoTrack(false);
@@ -717,7 +745,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
           let sum = 0;
           for (let i = 0; i < buf.length; i++) sum += buf[i];
           const avg = sum / buf.length;
-          setAudioLevel(micMutedRef.current ? 0 : Math.min(100, Math.round(avg * 2.2)));
+          const lvl = micMutedRef.current ? 0 : Math.min(100, Math.round(avg * 2.2));
+          setAudioLevel(lvl);
+          effectsProcessorRef.current?.setAudioLevel(lvl);
           rafId = requestAnimationFrame(tick);
         };
         tick();
@@ -733,16 +763,36 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     };
   }, [ensureLocalMedia]);
 
+  // Helper returning current non-screen local stream (processed effect stream if active, else raw camera)
+  const getEffectiveLocalVideoStream = useCallback((): MediaStream | null => {
+    if (videoEffectRef.current.mode !== 'none' && processedStreamRef.current) {
+      return processedStreamRef.current;
+    }
+    return localStreamRef.current;
+  }, []);
+
   // Attach local stream whenever video element mounts or layout switches
   useEffect(() => {
-    const stream = screenSharing && screenStreamRef.current ? screenStreamRef.current : localStreamRef.current;
-    if (localStreamRef.current) {
-      attachVideoElement(previewVideoRef.current, localStreamRef.current);
+    const camOrEffect = getEffectiveLocalVideoStream();
+    const stream = screenSharing && screenStreamRef.current ? screenStreamRef.current : camOrEffect;
+    if (camOrEffect) {
+      attachVideoElement(previewVideoRef.current, camOrEffect);
     }
     if (stream) {
       attachVideoElement(localVideoRef.current, stream);
     }
-  }, [phase, stageMode, screenSharing, miniMode, camOff, hasVideoTrack, videoLayout, attachVideoElement]);
+  }, [
+    phase,
+    stageMode,
+    screenSharing,
+    miniMode,
+    camOff,
+    hasVideoTrack,
+    videoLayout,
+    videoEffect.mode,
+    attachVideoElement,
+    getEffectiveLocalVideoStream,
+  ]);
 
   // Synced countdown timer ticker
   useEffect(() => {
@@ -1042,17 +1092,20 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       pcsRef.current.set(targetClientId, pc);
       setPeerConnStates((prev) => ({ ...prev, [targetClientId]: 'connecting' }));
 
-      // Attach local audio + active video (screen share if active, else cam)
+      // Attach local audio + active video (screen share if active, else processed effect / robot / cam)
       const audioTrack = localStreamRef.current?.getAudioTracks()[0];
       if (audioTrack && localStreamRef.current) {
         pc.addTrack(audioTrack, localStreamRef.current);
       }
-      const videoTrack =
-        screenStreamRef.current?.getVideoTracks()[0] || localStreamRef.current?.getVideoTracks()[0];
+      const effStream =
+        videoEffectRef.current.mode !== 'none' && processedStreamRef.current
+          ? processedStreamRef.current
+          : localStreamRef.current;
+      const effVideoTrack = effStream?.getVideoTracks().find((t) => t.readyState === 'live') || null;
+      const screenTrack = screenStreamRef.current?.getVideoTracks()[0] || null;
+      const videoTrack = screenTrack || effVideoTrack;
       if (videoTrack) {
-        const streamForTrack = screenStreamRef.current?.getVideoTracks()[0]
-          ? screenStreamRef.current!
-          : localStreamRef.current!;
+        const streamForTrack = screenTrack ? screenStreamRef.current! : effStream!;
         pc.addTrack(videoTrack, streamForTrack);
       }
 
@@ -1165,6 +1218,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       aliveRef.current = false;
       stopRecording();
       cleanupConnection(true);
+      effectsProcessorRef.current?.destroy();
+      effectsProcessorRef.current = null;
+      processedStreamRef.current = null;
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -1617,20 +1673,85 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
     if (phase === 'in_room') sendWs({ type: 'meet:media_state', micMuted: next });
   };
 
-  const replaceOrAddOutboundVideoTrack = (newTrack: MediaStreamTrack | null, ownerStream: MediaStream | null) => {
-    pcsRef.current.forEach((pc, peerId) => {
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-      if (sender) {
-        sender.replaceTrack(newTrack).catch(() => {});
-      } else if (newTrack && ownerStream) {
-        pc.addTrack(newTrack, ownerStream);
-        void renegotiatePeer(peerId, pc);
+  const replaceOrAddOutboundVideoTrack = useCallback(
+    (newTrack: MediaStreamTrack | null, ownerStream: MediaStream | null) => {
+      pcsRef.current.forEach((pc, peerId) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) {
+          sender.replaceTrack(newTrack).catch(() => {});
+        } else if (newTrack && ownerStream) {
+          pc.addTrack(newTrack, ownerStream);
+          void renegotiatePeer(peerId, pc);
+        }
+      });
+    },
+    [renegotiatePeer]
+  );
+
+  // Sync live video effects / virtual backgrounds / crop / robot avatar onto outbound WebRTC stream
+  useEffect(() => {
+    saveVideoEffect(videoEffect);
+    if (videoEffect.mode === 'none') {
+      effectsProcessorRef.current?.stop();
+      setEffectAiStatus('idle');
+      if (!screenSharing) {
+        const rawTrack = !camOffRef.current
+          ? localStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live') || null
+          : null;
+        replaceOrAddOutboundVideoTrack(rawTrack, localStreamRef.current);
+        attachVideoElement(previewVideoRef.current, localStreamRef.current);
+        attachVideoElement(localVideoRef.current, localStreamRef.current);
       }
-    });
-  };
+      return;
+    }
+
+    if (!effectsProcessorRef.current) {
+      effectsProcessorRef.current = new MeetVideoEffectsProcessor((st) => setEffectAiStatus(st));
+    }
+    const proc = effectsProcessorRef.current;
+    proc.setDisplayName(displayName);
+    proc.setConfig(videoEffect);
+    proc.setRawStream(localStreamRef.current);
+    const outStream = proc.start();
+    processedStreamRef.current = outStream;
+
+    if (videoEffect.mode === 'avatar_robot' && camOffRef.current) {
+      // Allow robot avatar to broadcast even when raw camera is turned off or unavailable
+      setCamOff(false);
+      camOffRef.current = false;
+      if (phaseRef.current === 'in_room') {
+        sendWs({ type: 'meet:media_state', camOff: false });
+      }
+    }
+
+    if (!screenSharing) {
+      const outTrack = outStream.getVideoTracks().find((t) => t.readyState === 'live') || null;
+      if (!camOffRef.current || videoEffect.mode === 'avatar_robot') {
+        replaceOrAddOutboundVideoTrack(outTrack, outStream);
+      }
+      attachVideoElement(previewVideoRef.current, outStream);
+      attachVideoElement(localVideoRef.current, outStream);
+    }
+  }, [videoEffect, displayName, screenSharing, attachVideoElement, replaceOrAddOutboundVideoTrack, sendWs]);
 
   const toggleCam = async () => {
     const next = !camOff;
+    if (videoEffectRef.current.mode === 'avatar_robot') {
+      setCamOff(next);
+      if (!next && processedStreamRef.current) {
+        const outTrack = processedStreamRef.current.getVideoTracks().find((t) => t.readyState === 'live') || null;
+        if (!screenSharing) {
+          replaceOrAddOutboundVideoTrack(outTrack, processedStreamRef.current);
+          attachVideoElement(localVideoRef.current, processedStreamRef.current);
+          attachVideoElement(previewVideoRef.current, processedStreamRef.current);
+        }
+      } else if (!screenSharing) {
+        replaceOrAddOutboundVideoTrack(null, null);
+      }
+      if (phase === 'in_room') sendWs({ type: 'meet:media_state', camOff: next });
+      return;
+    }
+
     if (!next) {
       const existingLive = localStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
       if (!existingLive) {
@@ -1644,12 +1765,15 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
             }
           });
           localStreamRef.current.addTrack(newTrack);
+          effectsProcessorRef.current?.setRawStream(localStreamRef.current);
           setHasVideoTrack(true);
           setMediaError('');
           if (!screenSharing) {
-            replaceOrAddOutboundVideoTrack(newTrack, localStreamRef.current);
-            attachVideoElement(localVideoRef.current, localStreamRef.current);
-            attachVideoElement(previewVideoRef.current, localStreamRef.current);
+            const effStream = getEffectiveLocalVideoStream() || localStreamRef.current;
+            const effTrack = effStream.getVideoTracks().find((t) => t.readyState === 'live') || newTrack;
+            replaceOrAddOutboundVideoTrack(effTrack, effStream);
+            attachVideoElement(localVideoRef.current, effStream);
+            attachVideoElement(previewVideoRef.current, effStream);
           }
         } catch (err) {
           const msg = describeMediaError(err);
@@ -1659,15 +1783,21 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
         }
       } else {
         existingLive.enabled = true;
+        effectsProcessorRef.current?.setRawStream(localStreamRef.current);
         setHasVideoTrack(true);
         if (!screenSharing) {
-          replaceOrAddOutboundVideoTrack(existingLive, localStreamRef.current);
-          attachVideoElement(localVideoRef.current, localStreamRef.current);
-          attachVideoElement(previewVideoRef.current, localStreamRef.current);
+          const effStream = getEffectiveLocalVideoStream() || localStreamRef.current;
+          const effTrack = effStream?.getVideoTracks().find((t) => t.readyState === 'live') || existingLive;
+          replaceOrAddOutboundVideoTrack(effTrack, effStream);
+          attachVideoElement(localVideoRef.current, effStream);
+          attachVideoElement(previewVideoRef.current, effStream);
         }
       }
     } else {
       localStreamRef.current?.getVideoTracks().forEach((t) => (t.enabled = false));
+      if (!screenSharing) {
+        replaceOrAddOutboundVideoTrack(null, null);
+      }
     }
     setCamOff(next);
     if (phase === 'in_room') sendWs({ type: 'meet:media_state', camOff: next });
@@ -1676,10 +1806,12 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
   const retryMediaAndSyncPeers = async () => {
     const stream = await ensureLocalMedia(true);
     if (!stream) return;
-    const vTrack = stream.getVideoTracks().find((t) => t.readyState === 'live') || null;
+    effectsProcessorRef.current?.setRawStream(stream);
+    const effStream = getEffectiveLocalVideoStream() || stream;
+    const vTrack = effStream.getVideoTracks().find((t) => t.readyState === 'live') || null;
     const aTrack = stream.getAudioTracks().find((t) => t.readyState === 'live') || null;
     if (!screenSharing && vTrack) {
-      replaceOrAddOutboundVideoTrack(vTrack, stream);
+      replaceOrAddOutboundVideoTrack(vTrack, effStream);
     }
     if (aTrack) {
       pcsRef.current.forEach((pc, peerId) => {
@@ -1702,9 +1834,10 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
       screenStreamRef.current = null;
       setScreenSharing(false);
-      const camTrack = !camOffRef.current ? localStreamRef.current?.getVideoTracks()[0] || null : null;
-      replaceOrAddOutboundVideoTrack(camTrack, localStreamRef.current);
-      attachVideoElement(localVideoRef.current, localStreamRef.current);
+      const effStream = getEffectiveLocalVideoStream();
+      const camTrack = !camOffRef.current ? effStream?.getVideoTracks()[0] || null : null;
+      replaceOrAddOutboundVideoTrack(camTrack, effStream);
+      attachVideoElement(localVideoRef.current, effStream);
       sendWs({ type: 'meet:media_state', screenSharing: false });
       return;
     }
@@ -1724,9 +1857,10 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
       screenTrack.onended = () => {
         screenStreamRef.current = null;
         setScreenSharing(false);
-        const camTrack = !camOffRef.current ? localStreamRef.current?.getVideoTracks()[0] || null : null;
-        replaceOrAddOutboundVideoTrack(camTrack, localStreamRef.current);
-        attachVideoElement(localVideoRef.current, localStreamRef.current);
+        const effStream = getEffectiveLocalVideoStream();
+        const camTrack = !camOffRef.current ? effStream?.getVideoTracks()[0] || null : null;
+        replaceOrAddOutboundVideoTrack(camTrack, effStream);
+        attachVideoElement(localVideoRef.current, effStream);
         sendWs({ type: 'meet:media_state', screenSharing: false });
       };
     } catch {
@@ -2249,9 +2383,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
             autoPlay
             muted
             playsInline
-            className={`w-full h-full object-cover ${screenSharing ? '' : 'scale-x-[-1]'} ${
-              camOff && !screenSharing ? 'hidden' : 'block'
-            }`}
+            className={`w-full h-full object-cover ${
+              !screenSharing && videoEffect.mode === 'none' && mirrorCam ? 'scale-x-[-1]' : ''
+            } ${camOff && !screenSharing ? 'hidden' : 'block'}`}
           />
           {camOff && !screenSharing && (
             <div className="text-xs text-slate-400 font-semibold">
@@ -2546,11 +2680,13 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   onLoadedMetadata={(e) => {
                     e.currentTarget.play().catch(() => {});
                   }}
-                  className={`w-full h-full object-cover ${mirrorCam ? 'scale-x-[-1]' : ''} ${camFilterClass} ${
-                    camOff || !hasVideoTrack ? 'hidden' : 'block'
+                  className={`w-full h-full object-cover ${
+                    mirrorCam && videoEffect.mode === 'none' ? 'scale-x-[-1]' : ''
+                  } ${videoEffect.mode === 'none' ? camFilterClass : ''} ${
+                    camOff || (!hasVideoTrack && videoEffect.mode !== 'avatar_robot') ? 'hidden' : 'block'
                   }`}
                 />
-                {(camOff || !hasVideoTrack) && (
+                {(camOff || (!hasVideoTrack && videoEffect.mode !== 'avatar_robot')) && (
                   <div className="flex flex-col items-center gap-3 px-4 text-center">
                     <div
                       style={{ backgroundColor: myColorRef.current }}
@@ -2631,12 +2767,32 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                     type="button"
                     onClick={() => void toggleCam()}
                     className={`p-3 rounded-full shadow-lg transition-colors ${
-                      camOff || !hasVideoTrack
+                      camOff || (!hasVideoTrack && videoEffect.mode !== 'avatar_robot')
                         ? 'bg-rose-600 hover:bg-rose-500'
                         : 'bg-slate-800/90 hover:bg-slate-700 border border-slate-600'
                     }`}
                   >
-                    {camOff || !hasVideoTrack ? <VideoOff className="w-5 h-5" /> : <Video className="w-5 h-5" />}
+                    {camOff || (!hasVideoTrack && videoEffect.mode !== 'avatar_robot') ? (
+                      <VideoOff className="w-5 h-5" />
+                    ) : (
+                      <Video className="w-5 h-5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowEffectsPanel((v) => !v)}
+                    className={`p-3 rounded-full shadow-lg transition-colors ${
+                      showEffectsPanel || videoEffect.mode !== 'none'
+                        ? 'bg-indigo-600 hover:bg-indigo-500 border border-indigo-400'
+                        : 'bg-slate-800/90 hover:bg-slate-700 border border-slate-600'
+                    }`}
+                    title={isVi ? 'Phông nền, Che cắt & Robot ảo' : 'Background, Mask & Robot'}
+                  >
+                    {videoEffect.mode === 'avatar_robot' ? (
+                      <Bot className="w-5 h-5" />
+                    ) : (
+                      <Sparkles className="w-5 h-5" />
+                    )}
                   </button>
                   <button
                     type="button"
@@ -2648,6 +2804,103 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Quick 1-click Privacy / Background / Robot Bar in Lobby */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVideoEffect((prev) => ({
+                      ...prev,
+                      mode: prev.mode === 'blur_strong' ? 'none' : 'blur_strong',
+                    }))
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors ${
+                    videoEffect.mode === 'blur_light' || videoEffect.mode === 'blur_strong'
+                      ? 'bg-sky-600/25 border-sky-400 text-sky-100'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {isVi ? 'Làm mờ nền' : 'Blur BG'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVideoEffect((prev) => ({
+                      ...prev,
+                      mode: prev.mode === 'bg_preset' ? 'none' : 'bg_preset',
+                    }))
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors ${
+                    videoEffect.mode === 'bg_preset' || videoEffect.mode === 'bg_custom'
+                      ? 'bg-indigo-600/25 border-indigo-400 text-indigo-100'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {isVi ? 'Đổi phông nền' : 'Virtual BG'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVideoEffect((prev) => ({
+                      ...prev,
+                      mode: prev.mode === 'mask_circle' ? 'none' : 'mask_circle',
+                    }))
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition-colors ${
+                    videoEffect.mode === 'mask_circle' ||
+                    videoEffect.mode === 'mask_card' ||
+                    videoEffect.mode === 'mask_blur_all' ||
+                    videoEffect.mode === 'mask_pixel'
+                      ? 'bg-amber-600/25 border-amber-400 text-amber-100'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {isVi ? 'Che cắt' : 'Mask / Crop'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVideoEffect((prev) => ({
+                      ...prev,
+                      mode: prev.mode === 'avatar_robot' ? 'none' : 'avatar_robot',
+                    }))
+                  }
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border inline-flex items-center gap-1 transition-colors ${
+                    videoEffect.mode === 'avatar_robot'
+                      ? 'bg-emerald-600/25 border-emerald-400 text-emerald-100'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  {isVi ? 'Đổi thành Robot' : 'Robot Avatar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEffectsPanel((v) => !v)}
+                  className="ml-auto px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 inline-flex items-center gap-1"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                  {showEffectsPanel
+                    ? isVi
+                      ? 'Ẩn tùy chỉnh'
+                      : 'Hide panel'
+                    : isVi
+                    ? 'Tùy chỉnh hiệu ứng'
+                    : 'More effects'}
+                </button>
+              </div>
+
+              {showEffectsPanel && (
+                <VinaMeetEffectsPanel
+                  isVi={isVi}
+                  config={videoEffect}
+                  aiStatus={effectAiStatus}
+                  onChange={setVideoEffect}
+                  onClose={() => setShowEffectsPanel(false)}
+                  compact
+                />
+              )}
 
               {mediaError && (
                 <div className="rounded-xl bg-amber-950/60 border border-amber-500/40 px-3.5 py-2.5 flex flex-wrap items-start justify-between gap-3 text-xs text-amber-100">
@@ -3213,9 +3466,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         autoPlay
                         muted
                         playsInline
-                        className={`w-full h-full object-cover ${screenSharing ? '' : 'scale-x-[-1]'} ${
-                          camOff && !screenSharing ? 'hidden' : 'block'
-                        }`}
+                        className={`w-full h-full object-cover ${
+                          !screenSharing && videoEffect.mode === 'none' && mirrorCam ? 'scale-x-[-1]' : ''
+                        } ${camOff && !screenSharing ? 'hidden' : 'block'}`}
                       />
                       {camOff && !screenSharing && (
                         <span className="text-[11px] font-bold text-slate-300">{displayName}</span>
@@ -3367,9 +3620,9 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         autoPlay
                         muted
                         playsInline
-                        className={`w-full h-full object-cover ${screenSharing ? '' : 'scale-x-[-1]'} ${
-                          camOff && !screenSharing ? 'hidden' : 'block'
-                        }`}
+                        className={`w-full h-full object-cover ${
+                          !screenSharing && videoEffect.mode === 'none' && mirrorCam ? 'scale-x-[-1]' : ''
+                        } ${camOff && !screenSharing ? 'hidden' : 'block'}`}
                       />
                       {camOff && !screenSharing && (
                         <span className="text-xs font-bold text-slate-300">{displayName}</span>
@@ -3484,10 +3737,18 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         className={`w-full h-full ${
                           screenSharing
                             ? 'object-contain bg-slate-950'
-                            : `object-cover ${mirrorCam ? 'scale-x-[-1]' : ''} ${camFilterClass}`
-                        } ${(!hasVideoTrack || camOff) && !screenSharing ? 'hidden' : 'block'}`}
+                            : `object-cover ${mirrorCam && videoEffect.mode === 'none' ? 'scale-x-[-1]' : ''} ${
+                                videoEffect.mode === 'none' ? camFilterClass : ''
+                              }`
+                        } ${
+                          (!hasVideoTrack && videoEffect.mode !== 'avatar_robot') || camOff
+                            ? !screenSharing
+                              ? 'hidden'
+                              : 'block'
+                            : 'block'
+                        }`}
                       />
-                      {((!hasVideoTrack || camOff) && !screenSharing) && (
+                      {(((!hasVideoTrack && videoEffect.mode !== 'avatar_robot') || camOff) && !screenSharing) && (
                         <div className="flex flex-col items-center gap-2">
                           <div
                             style={{ backgroundColor: myColorRef.current }}
@@ -3932,6 +4193,38 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
               >
                 {camOff ? <VideoOff className="w-4 h-4 sm:w-5 sm:h-5" /> : <Video className="w-4 h-4 sm:w-5 sm:h-5" />}
               </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowEffectsPanel((v) => !v)}
+                  title={isVi ? 'Phông nền, Che cắt & Robot ảo' : 'Background, Mask & Robot'}
+                  className={`p-2.5 rounded-full transition-colors ${
+                    showEffectsPanel || videoEffect.mode !== 'none'
+                      ? videoEffect.mode === 'avatar_robot'
+                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                        : 'bg-indigo-600 hover:bg-indigo-500'
+                      : 'bg-slate-800 hover:bg-slate-700'
+                  }`}
+                >
+                  {videoEffect.mode === 'avatar_robot' ? (
+                    <Bot className="w-4 h-4 sm:w-5 sm:h-5" />
+                  ) : (
+                    <Sparkles className="w-4 h-4 sm:w-5 sm:h-5" />
+                  )}
+                </button>
+                {showEffectsPanel && (
+                  <div className="fixed sm:absolute bottom-16 sm:bottom-14 left-2 right-2 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[460px] z-[95]">
+                    <VinaMeetEffectsPanel
+                      isVi={isVi}
+                      config={videoEffect}
+                      aiStatus={effectAiStatus}
+                      onChange={setVideoEffect}
+                      onClose={() => setShowEffectsPanel(false)}
+                    />
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"

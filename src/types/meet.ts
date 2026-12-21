@@ -149,3 +149,27 @@ export interface MeetScheduledItem {
   sentToVinaBook?: boolean;
   createdAt: number;
 }
+
+export type MeetVideoEffectMode =
+  | 'none'
+  | 'blur_light'
+  | 'blur_strong'
+  | 'bg_preset'
+  | 'bg_custom'
+  | 'mask_circle'
+  | 'mask_card'
+  | 'mask_blur_all'
+  | 'mask_pixel'
+  | 'avatar_robot';
+
+export type MeetRobotVariant = 'nova' | 'cyber' | 'cute' | 'holo';
+
+export interface MeetVideoEffectConfig {
+  mode: MeetVideoEffectMode;
+  presetId: string;
+  customBgDataUrl?: string;
+  robotVariant: MeetRobotVariant;
+  robotColor: string;
+  showNameBadge: boolean;
+}
+

@@ -108,6 +108,7 @@ import {
 import {
   ELEMENT_GRADIENTS,
   getBgPatternOverlayStyle,
+  getCropShapeStyle,
   getImageFilterStyle,
   getShapeGeometryStyle,
   IMAGE_FILTER_CATALOG,
@@ -118,6 +119,15 @@ import {
   SLIDE_TRANSITION_CATALOG,
   VinaSlideEffectsStudioModal,
 } from './VinaSlideEffectsStudioModal';
+import { VinaSlideDrawingBar } from './VinaSlideDrawingBar';
+import {
+  FindReplaceDialog,
+  FontworkPickerDialog,
+  getFontworkCss,
+  HyperlinkDialog,
+  SpellCheckDialog,
+  SymbolPickerDialog,
+} from './VinaSlideQuickDialogs';
 import type { VinaUltraTabId } from './VinaUltraSuiteView';
 
 interface PowerPointEditorProps {
@@ -353,6 +363,20 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
   const [showMasterModal, setShowMasterModal] = useState(false);
   const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
   const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
+  const [showDrawingBar, setShowDrawingBar] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vinaslide_drawing_bar') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [showCanvasGrid, setShowCanvasGrid] = useState(false);
+  const [snapToGrid, setSnapToGrid] = useState(false);
+  const [zoomPct, setZoomPct] = useState(100);
+  const [formatPainterStyle, setFormatPainterStyle] = useState<Partial<SlideElement> | null>(null);
+  const [quickDialog, setQuickDialog] = useState<
+    null | 'find' | 'spell' | 'symbols' | 'fontwork' | 'hyperlink'
+  >(null);
   const [backstageTab, setBackstageTab] = useState<BackstageTab | null>(null);
   const [activeRibbonTab, setActiveRibbonTab] = useState<
     'home' | 'insert' | 'design' | 'transitions' | 'animations' | 'slideshow' | 'view_ai'
@@ -1444,6 +1468,11 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
     let nextX = Math.max(0, Math.min(90, Math.round((dragging.origX + dxPct) * 10) / 10));
     let nextY = Math.max(0, Math.min(90, Math.round((dragging.origY + dyPct) * 10) / 10));
 
+    if (snapToGrid) {
+      nextX = Math.max(0, Math.min(92.5, Math.round(nextX / 2.5) * 2.5));
+      nextY = Math.max(0, Math.min(92.5, Math.round(nextY / 2.5) * 2.5));
+    }
+
     // Smart magnetic snap guides (canvas center + sibling alignment within 1.5%)
     const currentEl = activeSlide.elements.find((el) => el.id === dragging.id);
     let gX: number | null = null;
@@ -1964,6 +1993,13 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               return;
             }
             e.stopPropagation();
+            if (formatPainterStyle) {
+              updateElement(el.id, formatPainterStyle);
+              setFormatPainterStyle(null);
+              setSelectedElId(el.id);
+              setSelectedElIds([el.id]);
+              return;
+            }
             if (e.shiftKey) {
               setSelectedElIds((prev) => {
                 const base = prev.length > 0 ? prev : selectedElId ? [selectedElId] : [];
@@ -1988,6 +2024,24 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               origY: el.y,
               group: groupOrigins.length > 1 ? groupOrigins : undefined,
             });
+          },
+        }
+      : el.hyperlink
+      ? {
+          onClick: (e: React.MouseEvent) => {
+            e.stopPropagation();
+            const link = el.hyperlink!;
+            if (link.startsWith('#slide:')) {
+              const idx = Math.max(0, Math.min(slides.length - 1, (Number(link.replace('#slide:', '')) || 1) - 1));
+              setRevealStep(0);
+              onChange({ ...payload, activeSlideIndex: idx });
+            } else if (/^https?:\/\//i.test(link)) {
+              const a = document.createElement('a');
+              a.href = link;
+              a.target = '_blank';
+              a.rel = 'noopener noreferrer';
+              a.click();
+            }
           },
         }
       : {};
@@ -2052,6 +2106,14 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         {interactive && el.locked && (
           <span className="absolute -top-2.5 right-1 z-20 px-1 py-0.5 rounded bg-amber-500 text-white text-[9px] font-bold shadow-xs pointer-events-none flex items-center gap-0.5">
             <Lock className="w-2.5 h-2.5" />
+          </span>
+        )}
+        {interactive && el.hyperlink && (
+          <span
+            className="absolute -bottom-2.5 right-1 z-20 px-1.5 py-0.5 rounded bg-blue-600 text-white text-[9px] font-bold shadow-xs pointer-events-none"
+            title={el.hyperlink}
+          >
+            {el.hyperlink.startsWith('#slide:') ? `→ S${el.hyperlink.replace('#slide:', '')}` : '🔗'}
           </span>
         )}
         {interactive && (animEffect !== 'none' || emphasisEffect !== 'none') && (
@@ -2133,10 +2195,21 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           </>
         )}
 
-        {/* Inner Rotation + Emphasis Layer */}
+        {/* Inner Rotation / Flip / 3D Extrude + Emphasis Layer */}
         <div
-          className="w-full h-full"
-          style={el.rotation ? { transform: `rotate(${el.rotation}deg)` } : undefined}
+          className={`w-full h-full ${!interactive && el.hyperlink ? 'cursor-pointer' : ''}`}
+          style={{
+            transform: [
+              el.rotation ? `rotate(${el.rotation}deg)` : '',
+              el.flipH ? 'scaleX(-1)' : '',
+              el.flipV ? 'scaleY(-1)' : '',
+            ]
+              .filter(Boolean)
+              .join(' ') || undefined,
+            filter: el.extrude3d
+              ? 'drop-shadow(2px 2px 0px rgba(15,23,42,0.55)) drop-shadow(4px 4px 0px rgba(15,23,42,0.35)) drop-shadow(6px 8px 10px rgba(15,23,42,0.3))'
+              : undefined,
+          }}
         >
           <div className={`w-full h-full ${emphasisClass}`}>
             {el.type === 'table' && el.tableData ? (
@@ -2306,28 +2379,55 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 className={`w-full h-full object-cover ${el.shadow ? 'shadow-2xl' : 'shadow-sm'}`}
                 style={{
                   ...imgFilterStyle,
-                  border: el.borderWidth ? `${el.borderWidth}px solid ${el.borderColor || '#ffffff'}` : undefined,
+                  ...(el.cropShape && el.cropShape !== 'none'
+                    ? getCropShapeStyle(el.cropShape, el.borderRadius)
+                    : {}),
+                  border: el.borderWidth
+                    ? `${el.borderWidth}px ${el.borderStyle || 'solid'} ${el.borderColor || '#ffffff'}`
+                    : undefined,
                 }}
               />
             ) : el.type === 'shape' ? (
               <div
-                className={`w-full h-full flex items-center justify-center px-3 ${
+                className={`w-full h-full flex items-center justify-center px-3 relative ${
                   el.shadow ? 'shadow-xl' : ''
                 } ${el.glass ? 'backdrop-blur-md border border-white/25' : ''}`}
                 style={{
-                  background: el.glass
-                    ? el.bgGradient || 'rgba(255,255,255,0.14)'
-                    : el.bgGradient || el.bg || theme.accent,
+                  background:
+                    el.shapeKind === 'connector_elbow'
+                      ? 'transparent'
+                      : el.glass
+                      ? el.bgGradient || 'rgba(255,255,255,0.14)'
+                      : el.bgGradient || el.bg || theme.accent,
                   color: el.color || '#ffffff',
                   fontSize: el.fontSize ? `${el.fontSize}px` : undefined,
                   fontWeight: el.bold ? 700 : 500,
                   fontStyle: el.italic ? 'italic' : undefined,
                   textAlign: el.align || 'center',
-                  border: el.borderWidth ? `${el.borderWidth}px solid ${el.borderColor || '#ffffff'}` : undefined,
+                  border:
+                    el.shapeKind === 'connector_elbow'
+                      ? undefined
+                      : el.borderWidth
+                      ? `${el.borderWidth}px ${el.borderStyle || 'solid'} ${el.borderColor || '#ffffff'}`
+                      : undefined,
+                  borderTop:
+                    el.shapeKind === 'connector_elbow'
+                      ? `${el.borderWidth || 3}px ${el.borderStyle || 'solid'} ${el.borderColor || el.bg || theme.accent}`
+                      : undefined,
+                  borderRight:
+                    el.shapeKind === 'connector_elbow'
+                      ? `${el.borderWidth || 3}px ${el.borderStyle || 'solid'} ${el.borderColor || el.bg || theme.accent}`
+                      : undefined,
                   ...shapeGeo,
                 }}
               >
-                {interactive && isSelected ? (
+                {el.shapeKind === 'smile' ? (
+                  <svg viewBox="0 0 100 100" className="w-[72%] h-[72%] pointer-events-none">
+                    <circle cx="34" cy="38" r="7" fill="currentColor" />
+                    <circle cx="66" cy="38" r="7" fill="currentColor" />
+                    <path d="M 28 60 Q 50 82 72 60" stroke="currentColor" strokeWidth="7" fill="none" strokeLinecap="round" />
+                  </svg>
+                ) : interactive && isSelected ? (
                   <input
                     value={el.content}
                     onChange={(e) => updateElement(el.id, { content: e.target.value })}
@@ -2425,6 +2525,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   fontStyle: el.italic ? 'italic' : undefined,
                   textAlign: el.align || 'left',
                   color: el.color || (el.type === 'heading' ? theme.headingColor : theme.textColor),
+                  ...(el.fontworkStyle ? getFontworkCss(el.fontworkStyle) : {}),
                 }}
               >
                 {el.content}
@@ -2577,6 +2678,29 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
               title={lang === 'vi' ? 'Làm lại (Ctrl+Y)' : 'Redo (Ctrl+Y)'}
             >
               <Redo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setShowDrawingBar((v) => {
+                  const next = !v;
+                  try {
+                    localStorage.setItem('vinaslide_drawing_bar', next ? '1' : '0');
+                  } catch {
+                    // ignore
+                  }
+                  return next;
+                })
+              }
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap ${
+                showDrawingBar
+                  ? 'bg-orange-100 dark:bg-orange-950/60 text-[#B7472A] dark:text-orange-300'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
+              title={lang === 'vi' ? 'Hiện / Ẩn thanh vẽ & thao tác nhanh' : 'Toggle Drawing Toolbar'}
+            >
+              <Shapes className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">{lang === 'vi' ? 'Thanh vẽ' : 'Drawing'}</span>
             </button>
             <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 mx-0.5" />
             <button
@@ -3617,6 +3741,123 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
         )}
       </div>
 
+      {/* Classic Drawing & Quick Studio Toolbar */}
+      {showDrawingBar && (
+        <VinaSlideDrawingBar
+          lang={lang}
+          selectedEl={selectedEl}
+          showCanvasGrid={showCanvasGrid}
+          snapToGrid={snapToGrid}
+          formatPainterActive={Boolean(formatPainterStyle)}
+          zoomPct={zoomPct}
+          activeSlideSkipped={activeSlide?.skipped}
+          onToggleGrid={() => setShowCanvasGrid((v) => !v)}
+          onToggleSnap={() => setSnapToGrid((v) => !v)}
+          onToggleFormatPainter={() => {
+            if (formatPainterStyle) {
+              setFormatPainterStyle(null);
+              return;
+            }
+            if (!selectedEl) return;
+            setFormatPainterStyle({
+              color: selectedEl.color,
+              bg: selectedEl.bg,
+              bgGradient: selectedEl.bgGradient,
+              borderColor: selectedEl.borderColor,
+              borderWidth: selectedEl.borderWidth,
+              borderStyle: selectedEl.borderStyle,
+              borderRadius: selectedEl.borderRadius,
+              fontSize: selectedEl.fontSize,
+              bold: selectedEl.bold,
+              italic: selectedEl.italic,
+              shadow: selectedEl.shadow,
+              glass: selectedEl.glass,
+              opacity: selectedEl.opacity,
+              align: selectedEl.align,
+              extrude3d: selectedEl.extrude3d,
+              fontworkStyle: selectedEl.fontworkStyle,
+            });
+          }}
+          onZoomChange={setZoomPct}
+          onToggleSkipSlide={() =>
+            updateSlide(activeIdx, (s) => ({ ...s, skipped: !s.skipped }))
+          }
+          onStartFromCurrent={() => {
+            setRevealStep(0);
+            setPresenting(true);
+          }}
+          onExportPdf={() => setBackstageTab('export')}
+          onPrint={() => setBackstageTab('print')}
+          onOpenFindReplace={() => setQuickDialog('find')}
+          onOpenSpellCheck={() => setQuickDialog('spell')}
+          onOpenSymbols={() => setQuickDialog('symbols')}
+          onOpenFontwork={() => setQuickDialog('fontwork')}
+          onOpenHyperlink={() => {
+            if (selectedEl) setQuickDialog('hyperlink');
+          }}
+          onClearSelection={() => {
+            setSelectedElId(null);
+            setSelectedElIds([]);
+            setFormatPainterStyle(null);
+          }}
+          onInsertQuickShape={(kind) => {
+            const id = `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+            const isLine = kind === 'line' || kind === 'arrow_line' || kind === 'double_arrow';
+            const isElbow = kind === 'connector_elbow';
+            const newShape: SlideElement = {
+              id,
+              type: 'shape',
+              shapeKind: kind,
+              x: 28 + Math.random() * 14,
+              y: 28 + Math.random() * 14,
+              w: isLine ? 28 : isElbow ? 18 : kind === 'callout' ? 24 : 18,
+              h: kind === 'line' ? 2 : isLine ? 8 : isElbow ? 18 : kind === 'smile' || kind === 'heart' || kind === 'circle' ? 24 : 18,
+              content: '',
+              bg:
+                kind === 'smile'
+                  ? '#facc15'
+                  : kind === 'heart'
+                  ? '#e11d48'
+                  : kind === 'cloud'
+                  ? '#38bdf8'
+                  : isElbow
+                  ? 'transparent'
+                  : payload.master?.accentColor || theme.accent,
+              color: kind === 'smile' ? '#1e293b' : '#ffffff',
+              borderWidth: isElbow ? 3 : 0,
+              borderColor: payload.master?.accentColor || theme.accent,
+              shadow: !isLine && !isElbow,
+            };
+            updateSlide(activeIdx, (s) => ({ ...s, elements: [...s.elements, newShape] }));
+            setSelectedElId(id);
+            setSelectedElIds([id]);
+          }}
+          onUpdateSelected={(patch) => {
+            if (selectedEl) updateElement(selectedEl.id, patch);
+          }}
+          onReorderSelected={reorderSelectedElement}
+          onDistribute={distributeElements}
+          onOpenEffectsShapes={() => setEffectsStudioTab('shapes')}
+        />
+      )}
+
+      {formatPainterStyle && (
+        <div className="hidden md:flex items-center justify-between px-4 py-1 bg-amber-500 text-slate-950 text-[11px] font-bold">
+          <span>
+            {lang === 'vi'
+              ? '🎨 Đang bật Sao chép định dạng — nhấn vào đối tượng đích trên Slide để áp dụng.'
+              : '🎨 Format Painter active — click target element on slide to apply style.'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setFormatPainterStyle(null)}
+            className="px-2 py-0.5 rounded bg-slate-950/15 hover:bg-slate-950/25"
+          >
+            {lang === 'vi' ? 'Hủy' : 'Cancel'}
+          </button>
+        </div>
+      )}
+
       {/* Selected Element Property Bar */}
       {selectedEl && (
         <div className="flex flex-wrap items-center gap-2 px-4 py-1.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-xs">
@@ -4092,11 +4333,13 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                 </button>
               </div>
             )}
-            {activeSlide && (
+            {activeSlide && (() => {
+              const effectiveScale = Math.max(0.28, Math.min(1.6, stageScale * (zoomPct / 100)));
+              return (
               <div
                 style={{
-                  width: `${Math.round(920 * stageScale)}px`,
-                  height: `${Math.round(517.5 * stageScale)}px`,
+                  width: `${Math.round(920 * effectiveScale)}px`,
+                  height: `${Math.round(517.5 * effectiveScale)}px`,
                 }}
                 className="relative shrink-0"
               >
@@ -4109,7 +4352,7 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                     {
                       width: '920px',
                       height: '517.5px',
-                      transform: `scale(${stageScale})`,
+                      transform: `scale(${effectiveScale})`,
                       background: activeSlide.bgGradient || activeSlide.bgOverride || theme.bg,
                       fontFamily: payload.master?.fontFamily || undefined,
                       '--vs-trans-dur': `${transitionDurationMs}ms`,
@@ -4127,6 +4370,19 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                       <div className="absolute inset-0 pointer-events-none" style={patStyle} />
                     ) : null;
                   })()}
+
+                  {/* Precision Editor Grid Overlay (2.5% step = 23px on 920px canvas) */}
+                  {showCanvasGrid && (
+                    <div
+                      className="absolute inset-0 pointer-events-none z-10"
+                      style={{
+                        backgroundImage: isDarkSlide
+                          ? 'radial-gradient(circle, rgba(255,255,255,0.28) 1px, transparent 1px)'
+                          : 'radial-gradient(circle, rgba(15,23,42,0.24) 1px, transparent 1px)',
+                        backgroundSize: '23px 23px',
+                      }}
+                    />
+                  )}
 
                   {/* Top subtle brand bar (Slide Master accent override) */}
                   <div
@@ -4188,7 +4444,8 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Mobile Collapsible Speaker Notes + Compact Slide Stepper */}
@@ -5412,6 +5669,148 @@ export const PowerPointEditor: React.FC<PowerPointEditorProps> = ({
           }}
           onUpdatePayload={(next) => commitChange(next)}
           onClose={() => setDiagramsDualTab(null)}
+        />
+      )}
+
+      {/* Quick Studio Dialogs from Drawing Bar */}
+      {quickDialog === 'find' && (
+        <FindReplaceDialog
+          lang={lang}
+          slides={slides}
+          onJumpSlide={(idx) => {
+            onChange({ ...payload, activeSlideIndex: idx });
+            setQuickDialog(null);
+          }}
+          onReplaceAll={(findText, replaceText, caseSensitive) => {
+            let total = 0;
+            const flags = caseSensitive ? 'g' : 'gi';
+            const escaped = findText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const rx = new RegExp(escaped, flags);
+            const nextSlides = slides.map((s) => ({
+              ...s,
+              title: s.title.replace(rx, () => {
+                total++;
+                return replaceText;
+              }),
+              speakerNotes: s.speakerNotes.replace(rx, () => {
+                total++;
+                return replaceText;
+              }),
+              elements: s.elements.map((el) => ({
+                ...el,
+                content: el.content.replace(rx, () => {
+                  total++;
+                  return replaceText;
+                }),
+                subContent: el.subContent
+                  ? el.subContent.replace(rx, () => {
+                      total++;
+                      return replaceText;
+                    })
+                  : el.subContent,
+              })),
+            }));
+            commitChange({ ...payload, slides: nextSlides });
+            return total;
+          }}
+          onClose={() => setQuickDialog(null)}
+        />
+      )}
+
+      {quickDialog === 'symbols' && (
+        <SymbolPickerDialog
+          lang={lang}
+          onInsertSymbol={(sym) => {
+            if (selectedEl && (selectedEl.type === 'text' || selectedEl.type === 'heading' || selectedEl.type === 'bullets' || selectedEl.type === 'shape')) {
+              updateElement(selectedEl.id, { content: `${selectedEl.content || ''}${sym}` });
+            } else {
+              const id = `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+              const symEl: SlideElement = {
+                id,
+                type: 'text',
+                x: 42,
+                y: 38,
+                w: 16,
+                h: 14,
+                content: sym,
+                fontSize: 40,
+                align: 'center',
+                color: payload.master?.accentColor || theme.accent,
+              };
+              updateSlide(activeIdx, (s) => ({ ...s, elements: [...s.elements, symEl] }));
+              setSelectedElId(id);
+            }
+            setQuickDialog(null);
+          }}
+          onClose={() => setQuickDialog(null)}
+        />
+      )}
+
+      {quickDialog === 'fontwork' && (
+        <FontworkPickerDialog
+          lang={lang}
+          onInsertFontwork={(fwText, styleId) => {
+            const id = `el_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+            const fwEl: SlideElement = {
+              id,
+              type: 'heading',
+              x: 12,
+              y: 34,
+              w: 76,
+              h: 22,
+              content: fwText,
+              fontSize: 48,
+              bold: true,
+              align: 'center',
+              fontworkStyle: styleId,
+            };
+            updateSlide(activeIdx, (s) => ({ ...s, elements: [...s.elements, fwEl] }));
+            setSelectedElId(id);
+            setSelectedElIds([id]);
+            setQuickDialog(null);
+          }}
+          onClose={() => setQuickDialog(null)}
+        />
+      )}
+
+      {quickDialog === 'hyperlink' && selectedEl && (
+        <HyperlinkDialog
+          lang={lang}
+          slides={slides}
+          currentLink={selectedEl.hyperlink}
+          onSave={(link) => updateElement(selectedEl.id, { hyperlink: link })}
+          onClose={() => setQuickDialog(null)}
+        />
+      )}
+
+      {quickDialog === 'spell' && (
+        <SpellCheckDialog
+          lang={lang}
+          slides={slides}
+          onJumpSlide={(idx) => {
+            onChange({ ...payload, activeSlideIndex: idx });
+            setQuickDialog(null);
+          }}
+          onApplyFix={(slideIdx, elId, bad, fix) => {
+            updateSlide(slideIdx, (s) => ({
+              ...s,
+              elements: s.elements.map((el) =>
+                el.id !== elId
+                  ? el
+                  : {
+                      ...el,
+                      content:
+                        bad === '  '
+                          ? el.content.replace(/ {2,}/g, ' ')
+                          : el.content.replace(
+                              new RegExp(bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'),
+                              fix
+                            ),
+                    }
+              ),
+            }));
+          }}
+          onClose={() => setQuickDialog(null)}
         />
       )}
     </div>

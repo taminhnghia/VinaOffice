@@ -165,9 +165,55 @@ export function getShapeGeometryStyle(
     case 'callout':
       return { borderRadius: `${borderRadius ?? 14}px ${borderRadius ?? 14}px ${borderRadius ?? 14}px 2px` };
     case 'divider':
+    case 'line':
       return { borderRadius: '9999px' };
+    case 'arrow_line':
+      return { clipPath: 'polygon(0% 34%, 78% 34%, 78% 12%, 100% 50%, 78% 88%, 78% 66%, 0% 66%)' };
+    case 'double_arrow':
+      return {
+        clipPath:
+          'polygon(0% 50%, 18% 10%, 18% 34%, 82% 34%, 82% 10%, 100% 50%, 82% 90%, 82% 66%, 18% 66%, 18% 90%)',
+      };
+    case 'connector_elbow':
+      return { borderRadius: '0px 8px 0px 0px' };
+    case 'smile':
+      return { borderRadius: '9999px' };
+    case 'cloud':
+      return { borderRadius: '44% 56% 52% 48% / 60% 58% 42% 40%' };
+    case 'heart':
+      return {
+        clipPath:
+          'polygon(50% 92%, 12% 54%, 4% 34%, 14% 14%, 34% 10%, 50% 28%, 66% 10%, 86% 14%, 96% 34%, 88% 54%)',
+      };
+    case 'cylinder':
+      return { borderRadius: '50% / 14%' };
     default:
       return { borderRadius: `${borderRadius ?? 10}px` };
+  }
+}
+
+export function getCropShapeStyle(
+  cropShape: 'none' | 'circle' | 'rounded' | 'diamond' | 'hexagon' | 'arch' | 'star' | undefined,
+  borderRadius?: number
+): React.CSSProperties {
+  switch (cropShape) {
+    case 'circle':
+      return { borderRadius: '9999px' };
+    case 'rounded':
+      return { borderRadius: '26px' };
+    case 'diamond':
+      return { clipPath: 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)' };
+    case 'hexagon':
+      return { clipPath: 'polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0% 50%)' };
+    case 'arch':
+      return { borderRadius: '9999px 9999px 12px 12px' };
+    case 'star':
+      return {
+        clipPath:
+          'polygon(50% 0%, 62% 35%, 98% 35%, 69% 57%, 80% 94%, 50% 72%, 20% 94%, 31% 57%, 2% 35%, 38% 35%)',
+      };
+    default:
+      return borderRadius !== undefined ? { borderRadius: `${borderRadius}px` } : {};
   }
 }
 

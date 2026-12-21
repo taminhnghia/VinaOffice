@@ -533,7 +533,15 @@ export type SlideShapeKind =
   | 'star'
   | 'hexagon'
   | 'callout'
-  | 'divider';
+  | 'divider'
+  | 'line'
+  | 'arrow_line'
+  | 'double_arrow'
+  | 'connector_elbow'
+  | 'smile'
+  | 'cloud'
+  | 'heart'
+  | 'cylinder';
 
 export type SlideImageFilter = 'none' | 'grayscale' | 'warm' | 'vivid' | 'cinematic' | 'circle_frame';
 
@@ -575,9 +583,16 @@ export interface SlideElement {
   bgGradient?: string;
   borderColor?: string;
   borderWidth?: number;
+  borderStyle?: 'solid' | 'dashed' | 'dotted';
   borderRadius?: number;
   opacity?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  extrude3d?: boolean;
   shapeKind?: SlideShapeKind;
+  cropShape?: 'none' | 'circle' | 'rounded' | 'diamond' | 'hexagon' | 'arch' | 'star';
+  hyperlink?: string;
+  fontworkStyle?: 'sunset' | 'ocean' | 'gold' | 'neon' | 'outline' | 'shadow3d' | 'emerald' | 'crimson';
   imageUrl?: string;
   imageFilter?: SlideImageFilter;
   progressValue?: number; // 0..100 for progress bar element
