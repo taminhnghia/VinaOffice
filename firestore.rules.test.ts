@@ -144,4 +144,43 @@ export const DIRTY_DOZEN_TESTS: DirtyDozenCase[] = [
     expected: 'PERMISSION_DENIED',
     payload: { email: 'not-an-email', status: 'converted', note: 'fake admin note' },
   },
+  {
+    id: 18,
+    name: 'Two-Account Isolation — Account B Reading Account A Private Document',
+    operation: 'get',
+    path: '/documents/acct_a_private_doc',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 19,
+    name: 'Two-Account Isolation — Account B Updating Account A Private Document',
+    operation: 'update',
+    path: '/documents/acct_a_private_doc',
+    expected: 'PERMISSION_DENIED',
+    payload: { title: 'Tampered by Account B' },
+  },
+  {
+    id: 20,
+    name: 'VinaMeet Host Hijack — Non-Host Overwriting hostUid',
+    operation: 'update',
+    path: '/meetRooms/ROOM-2026',
+    expected: 'PERMISSION_DENIED',
+    payload: { hostUid: 'attacker_uid', locked: true },
+  },
+  {
+    id: 21,
+    name: 'VinaMeet Peer Impersonation — Creating Peer Doc Under Another Client UID',
+    operation: 'create',
+    path: '/meetRooms/ROOM-2026/peers/victim_peer',
+    expected: 'PERMISSION_DENIED',
+    payload: { uid: 'victim_uid', isHost: true, name: 'Impersonator' },
+  },
+  {
+    id: 22,
+    name: 'VinaMeet Unauthorized Signal Read — Third Party Reading Another Peer Signal Queue',
+    operation: 'list',
+    path: '/meetRooms/ROOM-2026/signals',
+    expected: 'PERMISSION_DENIED',
+  },
 ];
+

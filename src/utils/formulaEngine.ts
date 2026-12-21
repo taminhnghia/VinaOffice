@@ -71,8 +71,30 @@ function toNumber(v: EvalValue): number {
   return Number.isFinite(n) ? n : NaN;
 }
 
-function isErrorValue(v: EvalValue): boolean {
-  return typeof v === 'string' && v.startsWith('#');
+const STANDARD_ERROR_PREFIXES = [
+  '#DIV/0!',
+  '#N/A',
+  '#VALUE!',
+  '#REF!',
+  '#NAME?',
+  '#NUM!',
+  '#NULL!',
+  '#CYCLE!',
+  '#CALC!',
+  '#ERROR!',
+];
+
+export function isErrorValue(v: EvalValue): boolean {
+  if (typeof v !== 'string') return false;
+  if (STANDARD_ERROR_PREFIXES.includes(v)) return true;
+  return /^#[A-Z0-9_/]+[!?]$/i.test(v);
+}
+
+function firstError(...values: EvalValue[]): EvalValue | null {
+  for (const v of values) {
+    if (isErrorValue(v)) return v;
+  }
+  return null;
 }
 
 interface Token {
@@ -257,29 +279,108 @@ export function numberToVietnameseWords(amount: number): string {
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
 
+export interface VnTaxPolicyVersion {
+  version: string;
+  effectiveFrom: string; // ISO YYYY-MM-DD
+  effectiveTo?: string;  // ISO YYYY-MM-DD inclusive
+  reference: string;
+  selfDeductionVnd: number;
+  dependentDeductionVnd: number;
+  brackets: [number, number][]; // [widthInVnd, rate]
+}
+
+export const VN_PIT_POLICY_VERSIONS: VnTaxPolicyVersion[] = [
+  {
+    version: 'vn-pit-2020.07',
+    effectiveFrom: '2020-07-01',
+    reference: 'Luật Thuế TNCN & NQ 954/2020/UBTVQH14 (7 bậc lũy tiến)',
+    selfDeductionVnd: 11_000_000,
+    dependentDeductionVnd: 4_400_000,
+    brackets: [
+      [5_000_000, 0.05],
+      [5_000_000, 0.1],
+      [8_000_000, 0.15],
+      [14_000_000, 0.2],
+      [20_000_000, 0.25],
+      [28_000_000, 0.3],
+      [Infinity, 0.35],
+    ],
+  },
+  {
+    version: 'vn-pit-2013.07',
+    effectiveFrom: '2013-07-01',
+    effectiveTo: '2020-06-30',
+    reference: 'Luật 26/2012/QH13 (giảm trừ 9 triệu / 3,6 triệu)',
+    selfDeductionVnd: 9_000_000,
+    dependentDeductionVnd: 3_600_000,
+    brackets: [
+      [5_000_000, 0.05],
+      [5_000_000, 0.1],
+      [8_000_000, 0.15],
+      [14_000_000, 0.2],
+      [20_000_000, 0.25],
+      [28_000_000, 0.3],
+      [Infinity, 0.35],
+    ],
+  },
+];
+
+export function getVnPitPolicyForDate(
+  effectiveDate: string | Date,
+  schedules: VnTaxPolicyVersion[] = VN_PIT_POLICY_VERSIONS
+): VnTaxPolicyVersion | null {
+  const iso =
+    effectiveDate instanceof Date
+      ? effectiveDate.toISOString().slice(0, 10)
+      : String(effectiveDate || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const sorted = [...schedules].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
+  return (
+    sorted.find((p) => iso >= p.effectiveFrom && (!p.effectiveTo || iso <= p.effectiveTo)) ||
+    null
+  );
+}
+
 /**
- * Vietnamese 7-bracket progressive monthly Personal Income Tax (Thuế TNCN)
+ * Versioned Vietnamese progressive monthly Personal Income Tax (Thuế TNCN) by effective date.
  */
-export function calculateVnPitTax(taxableIncome: number): number {
-  if (!Number.isFinite(taxableIncome) || taxableIncome <= 0) return 0;
-  const brackets: [number, number][] = [
-    [5_000_000, 0.05],
-    [5_000_000, 0.1],
-    [8_000_000, 0.15],
-    [14_000_000, 0.2],
-    [20_000_000, 0.25],
-    [28_000_000, 0.3],
-    [Infinity, 0.35],
-  ];
+export function calculateVnPitTaxForDate(
+  taxableIncome: number,
+  effectiveDate: string | Date,
+  schedules: VnTaxPolicyVersion[] = VN_PIT_POLICY_VERSIONS
+): { tax: number; policyVersion: string; selfDeductionVnd: number; dependentDeductionVnd: number } | null {
+  const policy = getVnPitPolicyForDate(effectiveDate, schedules);
+  if (!policy) return null;
+  if (!Number.isFinite(taxableIncome) || taxableIncome <= 0) {
+    return {
+      tax: 0,
+      policyVersion: policy.version,
+      selfDeductionVnd: policy.selfDeductionVnd,
+      dependentDeductionVnd: policy.dependentDeductionVnd,
+    };
+  }
   let rem = taxableIncome;
   let tax = 0;
-  for (const [cap, rate] of brackets) {
+  for (const [cap, rate] of policy.brackets) {
     if (rem <= 0) break;
     const chunk = Math.min(rem, cap);
     tax += chunk * rate;
     rem -= chunk;
   }
-  return Math.round(tax);
+  return {
+    tax: Math.round(tax),
+    policyVersion: policy.version,
+    selfDeductionVnd: policy.selfDeductionVnd,
+    dependentDeductionVnd: policy.dependentDeductionVnd,
+  };
+}
+
+/**
+ * Vietnamese 7-bracket progressive monthly Personal Income Tax (Thuế TNCN)
+ */
+export function calculateVnPitTax(taxableIncome: number): number {
+  const res = calculateVnPitTaxForDate(taxableIncome, '2026-01-01');
+  return res ? res.tax : 0;
 }
 
 function parseFlexibleDate(val: EvalValue): Date | null {
@@ -525,6 +626,7 @@ export function evaluateCell(
         if (peek()?.type === 'comma') consume();
         const falseVal = peek()?.type !== 'rparen' ? parseComparison() : false;
         if (peek()?.type === 'rparen') consume();
+        if (isErrorValue(cond)) return cond;
         return Boolean(cond) ? trueVal : falseVal;
       }
 
@@ -760,9 +862,14 @@ export function evaluateCell(
           const cond = parseComparison();
           if (peek()?.type === 'comma') consume();
           const val = peek()?.type !== 'rparen' ? parseComparison() : '';
-          if (!found && Boolean(cond)) {
-            result = val;
-            found = true;
+          if (!found) {
+            if (isErrorValue(cond)) {
+              result = cond;
+              found = true;
+            } else if (Boolean(cond)) {
+              result = val;
+              found = true;
+            }
           }
           if (peek()?.type === 'comma') consume();
         }
@@ -1086,6 +1193,23 @@ export function evaluateCell(
         if (peek()?.type === 'comma') consume();
       }
       if (peek()?.type === 'rparen') consume();
+
+      // FORM-01: Propagate cell/formula error values strictly unless function inspects errors explicitly.
+      const errorSafeFunctions = new Set([
+        'ISERROR',
+        'ISERR',
+        'ISNA',
+        'ISBLANK',
+        'ISNUMBER',
+        'ISTEXT',
+        'ISLOGICAL',
+        'IFERROR',
+        'IFNA',
+      ]);
+      if (!errorSafeFunctions.has(fn)) {
+        const argErr = firstError(...args);
+        if (argErr !== null) return argErr;
+      }
 
       const nums = args
         .filter((v) => v !== '' && typeof v !== 'boolean')
@@ -1426,6 +1550,8 @@ export function evaluateCell(
           return typeof args[0] === 'string' && !isErrorValue(args[0]);
         case 'ISERROR':
           return isErrorValue(args[0] ?? '');
+        case 'ISERR':
+          return isErrorValue(args[0] ?? '') && args[0] !== '#N/A';
         case 'ISNA':
           return args[0] === '#N/A';
         case 'ISLOGICAL':
@@ -1656,7 +1782,10 @@ export function evaluateCell(
       }
       if (tok.type === 'op' && (tok.value === '-' || tok.value === '+')) {
         consume();
-        const val = toNumber(parsePrimary()) || 0;
+        const operand = parsePrimary();
+        if (isErrorValue(operand)) return operand;
+        const val = toNumber(operand);
+        if (Number.isNaN(val)) return '#VALUE!';
         return tok.value === '-' ? -val : val;
       }
       if (tok.type === 'sheet') {
@@ -1694,7 +1823,12 @@ export function evaluateCell(
       while (peek()?.type === 'op' && peek()?.value === '^') {
         consume();
         const right = parsePrimary();
-        left = Math.pow(toNumber(left) || 0, toNumber(right) || 0);
+        const err = firstError(left, right);
+        if (err !== null) return err;
+        const ln = toNumber(left);
+        const rn = toNumber(right);
+        if (Number.isNaN(ln) || Number.isNaN(rn)) return '#VALUE!';
+        left = Math.pow(ln, rn);
       }
       return left;
     };
@@ -1704,12 +1838,16 @@ export function evaluateCell(
       while (peek()?.type === 'op' && (peek()?.value === '*' || peek()?.value === '/')) {
         const op = consume().value;
         const right = parsePower();
+        const err = firstError(left, right);
+        if (err !== null) return err;
+        const ln = toNumber(left);
+        const rn = toNumber(right);
+        if (Number.isNaN(ln) || Number.isNaN(rn)) return '#VALUE!';
         if (op === '*') {
-          left = (toNumber(left) || 0) * (toNumber(right) || 0);
+          left = ln * rn;
         } else {
-          const r = toNumber(right) || 0;
-          if (r === 0) return '#DIV/0!';
-          left = (toNumber(left) || 0) / r;
+          if (rn === 0) return '#DIV/0!';
+          left = ln / rn;
         }
       }
       return left;
@@ -1720,12 +1858,15 @@ export function evaluateCell(
       while (peek()?.type === 'op' && (peek()?.value === '+' || peek()?.value === '-' || peek()?.value === '&')) {
         const op = consume().value;
         const right = parseTerm();
+        const err = firstError(left, right);
+        if (err !== null) return err;
         if (op === '&') {
           left = `${left}${right}`;
-        } else if (op === '+') {
-          left = (toNumber(left) || 0) + (toNumber(right) || 0);
         } else {
-          left = (toNumber(left) || 0) - (toNumber(right) || 0);
+          const ln = toNumber(left);
+          const rn = toNumber(right);
+          if (Number.isNaN(ln) || Number.isNaN(rn)) return '#VALUE!';
+          left = op === '+' ? ln + rn : ln - rn;
         }
       }
       return left;
@@ -1739,6 +1880,8 @@ export function evaluateCell(
       ) {
         const op = consume().value;
         const right = parseAdditive();
+        const err = firstError(left, right);
+        if (err !== null) return err;
         const ln = toNumber(left);
         const rn = toNumber(right);
         const bothNum =

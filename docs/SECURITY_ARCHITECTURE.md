@@ -30,6 +30,20 @@
 - Chống leo thang đặc quyền: cấm tự sửa role/quyền quản trị; kiểm tra `hasAdminPerm(...)` tách theo từng chức năng.
 - Ràng buộc schema bằng `hasAll` / `hasOnly` và kiểm tra server timestamp `request.time`.
 
-## 2. Giới hạn đã biết
-- Rate limiter in-memory chỉ có hiệu lực trên 1 instance Node.js (khi mở rộng horizontal scaling cần Redis/Cloud Armor).
-- Media VinaBook hiện lưu tạm trong `os.tmpdir()` (xem backlog `REL-01`).
+## 2. Bổ sung V3.1 (2026-12-21)
+- **Zero-IAM Firebase ID Token Verification (`api/_lib/auth.ts`):** Xác thực chữ ký `RS256` qua Google public certs (`iss`, `aud`, `exp`, `iat`, `sub`), hoạt động trên cả Express, Vercel Serverless và dự án Starter Tier mà không cần quyền IAM Admin SDK.
+- **VinaMeet Server-Side Authorization (`server.ts`):**
+  - Không tin tưởng `msg.userId` hoặc cờ `isHost` do client gửi; `meet:join` chờ xác thực `idToken` trước khi cấp định danh.
+  - Phân tách rõ 4 vai trò: `host`, `co_host`, `participant`, `guest`. Chỉ `host` được cấp/thu hồi `co_host`; `host` và `co_host` được duyệt phòng chờ, khóa phòng, tắt tiếng, đuổi khỏi phòng.
+  - Thu hồi quyền (`revokedUserIds`) chặn tái gia nhập sau khi bị đuổi khỏi phòng họp.
+- **CORS Allowlist & Daily AI Quota:** Thay thế `*` trên `/api/ai/knowledge` và `/api/ai/status` bằng allowlist origin (`https://vinaoffice.asia`, `ALLOWED_ORIGINS`, preview/localhost); giới hạn hạn mức AI theo ngày/người dùng và ghi sự kiện audit không chứa secrets/PII.
+- **Citation Verification (`api/_lib/aiGateway.ts`):** `verifyCitationsAgainstCorpus` lọc bỏ mọi `docId` AI trả về nếu không nằm trong danh sách tài liệu người dùng thực sự được cấp quyền gửi vào.
+- **Storage Adapter Transparency (`api/_lib/storageAdapter.ts`):** Chặn path traversal, xác minh SHA-256 checksum, kiểm tra quota phía server và trả `503 CONFIG_REQUIRED` trung thực thay vì giả lập upload bền vững thành công.
+- **Firestore Rules Adversarial Suite (`firestore.rules.test.ts`):** Mở rộng lên 22 ca kiểm thử (bao gồm cô lập 2 tài khoản độc lập và chống chiếm quyền VinaMeet).
+
+## 3. Giới hạn đã biết & bước tiếp theo
+- Rate limiter, quota ledger, session revocation và audit buffer hiện chạy in-memory (cần Redis/DB bền vững khi mở rộng multi-instance).
+- Chế độ bắt buộc auth (`REQUIRE_AUTH_FOR_PROTECTED_APIS=true`, `WS_REQUIRE_AUTH=true`) mặc định `false` để không làm gián đoạn website hiện hữu trong giai đoạn chuyển đổi client.
+- Media VinaBook cần cấu hình `STORAGE_PROVIDER=r2_s3` (hoặc Firebase Storage server credentials) để chuyển khỏi `os.tmpdir()`.
+- Firestore Rules Emulator và Playwright E2E 2 tài khoản chưa chạy trong container này (xem `docs/TEST_RESULTS.md`).
+

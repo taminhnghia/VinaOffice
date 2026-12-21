@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '1.9.0';
+export const APP_VERSION = '3.1.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
-export const APP_BUILD_DATE = '2026-12-18';
+export const APP_BUILD_DATE = '2026-12-21';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '3.1.0',
+    date: '21/12/2026',
+    titleVi: 'Nâng cấp V3.1: Storage Adapter, Bảo mật JWT/RBAC, Sửa lỗi FORM-01, AI Gateway & Không gian Làm việc Thống nhất',
+    titleEn: 'V3.1 Upgrade: Storage Adapter, JWT/RBAC Hardening, FORM-01 Fix, Unified AI Gateway & Workspace Scopes',
+    highlightsVi: [
+      'Storage Adapter (R2/S3 SigV4 & kiểm tra sẵn sàng Firebase Storage) kèm SHA-256 checksum, hạn mức quota, báo cáo trung thực CONFIG_REQUIRED/ephemeral và lộ trình di chuyển media VinaBook có rollback.',
+      'Bảo mật phía server: xác thực Firebase ID Token không cần IAM, phân quyền VinaMeet Host/Co-host/Participant/Guest chống giả mạo userId, thu hồi quyền phòng họp, CORS allowlist và audit log.',
+      'Sửa lỗi FORM-01 trên VinaSheet: lan truyền chặt chẽ mã lỗi (#CYCLE!, #DIV/0!, #REF!, #VALUE!, #N/A) xuyên suốt phép tính, so sánh, hàm tổng hợp & liên sheet; bổ sung hàm thuế TNCN theo phiên bản & ngày hiệu lực.',
+      'Unified AI Gateway (api/_lib/aiGateway.ts) tập trung model, timeout/retry, quota ngày, ước tính chi phí, local fallback & kiểm chứng trích dẫn VinaKnowledge theo tài liệu được phép đọc.',
+      'Không gian làm việc thống nhất (Cá nhân / Công ty / Phòng ban / Dự án), đồng bộ số tiện ích 75 từ Tool Registry lên website thương mại và bổ sung GitHub Actions CI + Playwright smoke spec.',
+    ],
+    highlightsEn: [
+      'Production storage adapter (R2/S3 SigV4 & Firebase Storage readiness) with SHA-256 checksums, server quota, honest unconfigured reporting, and rollback-capable VinaBook migration manifest.',
+      'Zero-IAM Firebase ID token verification, server-derived VinaMeet Host/Co-host/Participant/Guest RBAC, revocation list, strict CORS allowlist, and audit event buffer.',
+      'Fixed VinaSheet FORM-01 error propagation across arithmetic, comparisons, conditionals, aggregates, and cross-sheet refs; added effective-date versioned VN PIT tax helpers.',
+      'Unified AI Gateway centralizing model registry, timeout/retry, daily quota, cost estimation, local fallback, and VinaKnowledge citation verification.',
+      'Unified Workspace scope bar (Personal/Company/Department/Project), synced 75 Tool Registry count on commercial landing page, plus GitHub Actions CI & Playwright smoke spec.',
+    ],
+  },
   {
     version: '1.9.0',
     date: '18/12/2026',

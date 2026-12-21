@@ -11,6 +11,24 @@ import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  canManageMeetRoles,
+  canModerateMeet,
+  emitSecurityAudit,
+  getRecentSecurityAudits,
+  parseBearerToken,
+  verifyFirebaseIdToken,
+  type MeetRole,
+} from './api/_lib/auth.ts';
+import {
+  getAiGatewayStatus,
+  getRecentAiCostSummary,
+} from './api/_lib/aiGateway.ts';
+import {
+  getStorageReadiness,
+  planLegacyMediaMigration,
+  putObjectViaAdapter,
+} from './api/_lib/storageAdapter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -186,6 +204,8 @@ async function startServer() {
     handRaised: boolean;
     handRaisedAt?: number;
     isHost: boolean;
+    role: MeetRole;
+    authenticated: boolean;
     joinedAt: number;
   }
   interface MeetWaitingState {
@@ -255,6 +275,8 @@ async function startServer() {
     title: string;
     hostClientId: string;
     hostUserId: string;
+    coHostClientIds: Set<string>;
+    revokedUserIds: Set<string>;
     locked: boolean;
     waitingRoomEnabled: boolean;
     participants: Map<string, { state: MeetParticipantState; ws: WebSocket }>;
@@ -696,92 +718,160 @@ async function startServer() {
             }
             leaveMeetRoom(ws);
             const clientId = String(msg.clientId || `m_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).slice(0, 64);
-            const userId = String(msg.userId || clientId).slice(0, 80);
-            const name = String(msg.name || 'Thành viên').trim().slice(0, 80) || 'Thành viên';
-            const avatar = typeof msg.avatar === 'string' ? msg.avatar.slice(0, 500) : '';
-            const color = /^#[0-9a-fA-F]{3,8}$/.test(String(msg.color || '')) ? String(msg.color) : '#2563EB';
-            registerUserSocket(userId, ws);
+            const rawToken = typeof msg.idToken === 'string' ? msg.idToken.trim() : '';
+            const requireWsAuth = String(process.env.WS_REQUIRE_AUTH || '').toLowerCase() === 'true';
 
-            let room = meetRooms.get(roomId);
-            if (!room) {
-              room = {
-                roomId,
-                title: String(msg.title || `Phòng họp ${roomId}`).trim().slice(0, 120) || `Phòng họp ${roomId}`,
-                hostClientId: clientId,
-                hostUserId: userId,
-                locked: false,
-                waitingRoomEnabled: false,
-                participants: new Map(),
-                waiting: new Map(),
-                chat: [],
-                pinnedChatId: null,
-                polls: [],
-                qa: [],
-                agenda: [],
-                timerEndsAt: null,
-                timerLabel: '',
-                whiteboard: [],
-                notes: '',
-                pinnedDoc: null,
-                createdAt: Date.now(),
-              };
-              meetRooms.set(roomId, room);
-            } else if (room.participants.size === 0) {
-              room.hostClientId = clientId;
-              room.hostUserId = userId;
-            }
+            void (async () => {
+              // Never trust client-supplied userId/role for host privileges.
+              let verifiedUid: string | null = null;
+              let verifiedName: string | undefined;
 
-            const isHost = room.hostClientId === clientId || room.hostUserId === userId;
-            socketToMeetInfo.set(ws, { roomId, clientId });
-
-            if (!isHost && (room.locked || room.waitingRoomEnabled)) {
-              if (room.locked && !room.waitingRoomEnabled) {
-                socketToMeetInfo.delete(ws);
-                ws.send(JSON.stringify({ type: 'meet:locked', roomId, message: 'Phòng họp đang bị khóa bởi chủ trì.' }));
+              if (rawToken) {
+                const v = await verifyFirebaseIdToken(rawToken);
+                if (!v.ok) {
+                  emitSecurityAudit({
+                    action: 'meet.ws.auth',
+                    actorUid: 'invalid_token',
+                    resource: `meet:${roomId}`,
+                    outcome: 'deny',
+                    reason: v.reason,
+                  });
+                  if (ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ type: 'meet:error', message: 'Phiên đăng nhập không hợp lệ cho phòng họp.' }));
+                    ws.close();
+                  }
+                  return;
+                }
+                verifiedUid = v.user.uid;
+                verifiedName = v.user.name;
+              } else if (requireWsAuth) {
+                emitSecurityAudit({
+                  action: 'meet.ws.auth',
+                  actorUid: 'anonymous',
+                  resource: `meet:${roomId}`,
+                  outcome: 'deny',
+                  reason: 'MISSING_TOKEN',
+                });
+                if (ws.readyState === WebSocket.OPEN) {
+                  ws.send(JSON.stringify({ type: 'meet:error', message: 'Vui lòng đăng nhập để tham gia phòng họp này.' }));
+                }
                 return;
               }
-              const waitState: MeetWaitingState = {
+
+              if (ws.readyState !== WebSocket.OPEN) return;
+
+              // Server-derived session identity (falls back to clientId-scoped guest ID when unauthenticated)
+              const userId = verifiedUid || `guest_${crypto.createHash('sha256').update(clientId).digest('hex').slice(0, 16)}`;
+              const name = String(verifiedName || msg.name || 'Thành viên').trim().slice(0, 80) || 'Thành viên';
+              const avatar = typeof msg.avatar === 'string' ? msg.avatar.slice(0, 500) : '';
+              const color = /^#[0-9a-fA-F]{3,8}$/.test(String(msg.color || '')) ? String(msg.color) : '#2563EB';
+              registerUserSocket(userId, ws);
+
+              let room = meetRooms.get(roomId);
+              if (!room) {
+                room = {
+                  roomId,
+                  title: String(msg.title || `Phòng họp ${roomId}`).trim().slice(0, 120) || `Phòng họp ${roomId}`,
+                  hostClientId: clientId,
+                  hostUserId: userId,
+                  coHostClientIds: new Set(),
+                  revokedUserIds: new Set(),
+                  locked: false,
+                  waitingRoomEnabled: false,
+                  participants: new Map(),
+                  waiting: new Map(),
+                  chat: [],
+                  pinnedChatId: null,
+                  polls: [],
+                  qa: [],
+                  agenda: [],
+                  timerEndsAt: null,
+                  timerLabel: '',
+                  whiteboard: [],
+                  notes: '',
+                  pinnedDoc: null,
+                  createdAt: Date.now(),
+                };
+                meetRooms.set(roomId, room);
+              } else if (room.participants.size === 0) {
+                room.hostClientId = clientId;
+                room.hostUserId = userId;
+              }
+
+              if (room.revokedUserIds.has(userId) || room.revokedUserIds.has(clientId)) {
+                emitSecurityAudit({
+                  action: 'meet.ws.join',
+                  actorUid: userId,
+                  resource: `meet:${roomId}`,
+                  outcome: 'deny',
+                  reason: 'REVOKED_FROM_ROOM',
+                });
+                ws.send(JSON.stringify({ type: 'meet:denied', roomId, message: 'Bạn đã bị thu hồi quyền truy cập phòng họp này.' }));
+                return;
+              }
+
+              // Host role is strictly server-derived by socket clientId OR verified token UID
+              const isHost = room.hostClientId === clientId || (Boolean(verifiedUid) && room.hostUserId === verifiedUid);
+              const role: MeetRole = isHost
+                ? 'host'
+                : room.coHostClientIds.has(clientId)
+                ? 'co_host'
+                : verifiedUid
+                ? 'participant'
+                : 'guest';
+              socketToMeetInfo.set(ws, { roomId, clientId });
+
+              if (!isHost && (room.locked || room.waitingRoomEnabled)) {
+                if (room.locked && !room.waitingRoomEnabled) {
+                  socketToMeetInfo.delete(ws);
+                  ws.send(JSON.stringify({ type: 'meet:locked', roomId, message: 'Phòng họp đang bị khóa bởi chủ trì.' }));
+                  return;
+                }
+                const waitState: MeetWaitingState = {
+                  clientId,
+                  userId,
+                  name,
+                  avatar,
+                  color,
+                  requestedAt: Date.now(),
+                };
+                room.waiting.set(clientId, { state: waitState, ws });
+                ws.send(JSON.stringify({ type: 'meet:waiting_ack', roomId, title: room.title }));
+                broadcastMeet(room, {
+                  type: 'meet:waiting_update',
+                  waiting: Array.from(room.waiting.values()).map((w) => w.state),
+                });
+                return;
+              }
+
+              const pState: MeetParticipantState = {
                 clientId,
                 userId,
                 name,
                 avatar,
                 color,
-                requestedAt: Date.now(),
+                micMuted: Boolean(msg.micMuted),
+                camOff: Boolean(msg.camOff),
+                screenSharing: false,
+                handRaised: false,
+                isHost,
+                role,
+                authenticated: Boolean(verifiedUid),
+                joinedAt: Date.now(),
               };
-              room.waiting.set(clientId, { state: waitState, ws });
-              ws.send(JSON.stringify({ type: 'meet:waiting_ack', roomId, title: room.title }));
-              broadcastMeet(room, {
-                type: 'meet:waiting_update',
-                waiting: Array.from(room.waiting.values()).map((w) => w.state),
-              });
-              return;
-            }
-
-            const pState: MeetParticipantState = {
-              clientId,
-              userId,
-              name,
-              avatar,
-              color,
-              micMuted: Boolean(msg.micMuted),
-              camOff: Boolean(msg.camOff),
-              screenSharing: false,
-              handRaised: false,
-              isHost,
-              joinedAt: Date.now(),
-            };
-            if (isHost) room.hostClientId = clientId;
-            room.participants.set(clientId, { state: pState, ws });
-            ws.send(JSON.stringify({ type: 'meet:state', snapshot: buildMeetSnapshot(room), selfClientId: clientId }));
-            broadcastMeet(
-              room,
-              {
-                type: 'meet:peer_joined',
-                participant: pState,
-                participants: Array.from(room.participants.values()).map((p) => p.state),
-              },
-              ws
-            );
+              if (isHost) room.hostClientId = clientId;
+              room.participants.set(clientId, { state: pState, ws });
+              ws.send(JSON.stringify({ type: 'meet:state', snapshot: buildMeetSnapshot(room), selfClientId: clientId }));
+              broadcastMeet(
+                room,
+                {
+                  type: 'meet:peer_joined',
+                  participant: pState,
+                  participants: Array.from(room.participants.values()).map((p) => p.state),
+                },
+                ws
+              );
+            })();
           } else if (mType === 'meet:leave') {
             leaveMeetRoom(ws);
           } else {
@@ -1031,13 +1121,47 @@ async function startServer() {
                 ws
               );
             } else if (mType === 'meet:host_action') {
-              // Strictly enforce host privileges on the server
-              if (room.hostClientId !== info.clientId) {
-                ws.send(JSON.stringify({ type: 'meet:error', message: 'Chỉ chủ trì phòng họp mới có quyền thực hiện thao tác này.' }));
+              // Strictly enforce server-derived Host / Co-host RBAC
+              const actorRole: MeetRole =
+                room.hostClientId === info.clientId
+                  ? 'host'
+                  : room.coHostClientIds.has(info.clientId)
+                  ? 'co_host'
+                  : selfEntry.state.role || 'participant';
+              if (!canModerateMeet(actorRole)) {
+                emitSecurityAudit({
+                  action: 'meet.host_action',
+                  actorUid: selfEntry.state.userId,
+                  resource: `meet:${room.roomId}:${String(msg.action || '')}`,
+                  outcome: 'deny',
+                  reason: `ROLE_${actorRole.toUpperCase()}`,
+                });
+                ws.send(JSON.stringify({ type: 'meet:error', message: 'Chỉ chủ trì hoặc đồng chủ trì mới có quyền thực hiện thao tác này.' }));
                 return;
               }
               const action = String(msg.action || '');
               const targetClientId = String(msg.targetClientId || '').slice(0, 64);
+              if ((action === 'promote_cohost' || action === 'demote_cohost') && targetClientId) {
+                if (!canManageMeetRoles(actorRole)) {
+                  ws.send(JSON.stringify({ type: 'meet:error', message: 'Chỉ Chủ trì chính mới có quyền thay đổi vai trò Đồng chủ trì.' }));
+                  return;
+                }
+                const tEntry = room.participants.get(targetClientId);
+                if (!tEntry || targetClientId === room.hostClientId) return;
+                if (action === 'promote_cohost') {
+                  room.coHostClientIds.add(targetClientId);
+                  tEntry.state.role = 'co_host';
+                } else {
+                  room.coHostClientIds.delete(targetClientId);
+                  tEntry.state.role = tEntry.state.authenticated ? 'participant' : 'guest';
+                }
+                broadcastMeet(room, {
+                  type: 'meet:participants_update',
+                  participants: Array.from(room.participants.values()).map((p) => p.state),
+                  hostClientId: room.hostClientId,
+                });
+                return;
+              }
               if (action === 'lock') {
                 room.locked = Boolean(msg.value);
                 broadcastMeet(room, { type: 'meet:room_flags', locked: room.locked, waitingRoomEnabled: room.waitingRoomEnabled });
@@ -1059,6 +1183,8 @@ async function startServer() {
                   screenSharing: false,
                   handRaised: false,
                   isHost: false,
+                  role: 'participant',
+                  authenticated: false,
                   joinedAt: Date.now(),
                 };
                 room.participants.set(targetClientId, { state: admittedState, ws: wEntry.ws });
@@ -1136,11 +1262,20 @@ async function startServer() {
                   participants: Array.from(room.participants.values()).map((p) => p.state),
                   hostClientId: room.hostClientId,
                 });
-              } else if (action === 'kick' && targetClientId && targetClientId !== info.clientId) {
+              } else if (action === 'kick' && targetClientId && targetClientId !== info.clientId && targetClientId !== room.hostClientId) {
                 const tEntry = room.participants.get(targetClientId);
                 if (!tEntry) return;
+                room.revokedUserIds.add(tEntry.state.userId);
+                room.revokedUserIds.add(targetClientId);
+                room.coHostClientIds.delete(targetClientId);
                 room.participants.delete(targetClientId);
                 socketToMeetInfo.delete(tEntry.ws);
+                emitSecurityAudit({
+                  action: 'meet.kick_revoke',
+                  actorUid: selfEntry.state.userId,
+                  resource: `meet:${room.roomId}:${targetClientId}`,
+                  outcome: 'allow',
+                });
                 if (tEntry.ws.readyState === WebSocket.OPEN) {
                   tEntry.ws.send(JSON.stringify({ type: 'meet:kicked', roomId: room.roomId }));
                 }
@@ -1248,9 +1383,9 @@ async function startServer() {
     next();
   });
 
-  app.post('/api/social/upload-media', (req, res) => {
+  app.post('/api/social/upload-media', async (req, res) => {
     try {
-      const { dataUrl, fileName } = req.body ?? {};
+      const { dataUrl, fileName, expectedSha256 } = req.body ?? {};
       if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) {
         return res.status(400).json({ error: 'Dữ liệu media không hợp lệ.' });
       }
@@ -1264,19 +1399,63 @@ async function startServer() {
       if (!ext) {
         return res.status(400).json({ error: `Định dạng ${mimeType} chưa được hỗ trợ. Hãy chọn MP4, WebM, MOV hoặc Audio.` });
       }
-      const buffer = Buffer.from(base64Payload, 'base64');
-      const MAX_BYTES = 28 * 1024 * 1024;
-      if (buffer.length > MAX_BYTES) {
-        return res.status(413).json({ error: 'Tệp media vượt quá giới hạn 28MB. Vui lòng chọn clip ngắn hơn.' });
+
+      // Optional/enforced Firebase ID Token check for uploads
+      let ownerId = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'anon').split(',')[0].trim();
+      const bearer = parseBearerToken(String(req.headers.authorization || ''));
+      if (bearer) {
+        const verified = await verifyFirebaseIdToken(bearer);
+        if (!verified.ok) {
+          return res.status(401).json({ error: 'Phiên đăng nhập không hợp lệ.', code: 'UNAUTHORIZED' });
+        }
+        ownerId = verified.user.uid;
+      } else if (String(process.env.REQUIRE_AUTH_FOR_PROTECTED_APIS || '').toLowerCase() === 'true') {
+        return res.status(401).json({ error: 'Vui lòng đăng nhập để tải lên media.', code: 'UNAUTHORIZED' });
       }
+
+      const buffer = Buffer.from(base64Payload, 'base64');
       const id = `vb_${Date.now()}_${crypto.randomBytes(6).toString('hex')}`;
       const safeFile = `${id}.${ext}`;
-      const fullPath = path.join(socialMediaDir, safeFile);
-      fs.writeFileSync(fullPath, buffer);
+      const result = await putObjectViaAdapter({
+        key: `vinabook/media/${safeFile}`,
+        buffer,
+        contentType: mimeType,
+        ownerId,
+        visibility: 'public',
+        expectedSha256: typeof expectedSha256 === 'string' ? expectedSha256 : undefined,
+        ephemeralDir: socialMediaDir,
+      });
+
+      if (!result.ok) {
+        const status =
+          result.code === 'CONFIG_REQUIRED'
+            ? 503
+            : result.code === 'SIZE_EXCEEDED' || result.code === 'QUOTA_EXCEEDED'
+            ? 413
+            : result.code === 'CHECKSUM_MISMATCH' || result.code === 'INVALID_KEY'
+            ? 400
+            : 500;
+        return res.status(status).json({
+          error: result.message,
+          code: result.code,
+          durable: false,
+          missingEnvVars: result.missingEnvVars,
+        });
+      }
+
+      res.setHeader('X-VinaOffice-Storage-Durable', String(result.metadata.durable));
+      res.setHeader('X-VinaOffice-Storage-Provider', result.metadata.provider);
       return res.json({
-        url: `/api/social/media/${safeFile}`,
-        size: buffer.length,
+        url: result.metadata.url,
+        key: result.metadata.key,
+        sha256: result.metadata.sha256,
+        size: result.metadata.sizeBytes,
         mimeType,
+        durable: result.metadata.durable,
+        storageProvider: result.metadata.provider,
+        warning: result.metadata.durable
+          ? undefined
+          : 'Tệp đang lưu tạm ở bộ nhớ container (ephemeral_local), chưa được lưu trữ bền vững trên R2/S3/Firebase Storage.',
         originalName: typeof fileName === 'string' ? fileName.slice(0, 120) : safeFile,
       });
     } catch (err) {
@@ -1335,16 +1514,41 @@ async function startServer() {
 
   // Health endpoint (non-sensitive readiness metadata only)
   app.get('/api/health', (_req, res) => {
+    const storage = getStorageReadiness();
+    const ai = getAiGatewayStatus();
     res.json({
       ok: true,
       status: 'healthy',
       service: 'vinaoffice-ai',
-      version: '2027.3.0-audit',
+      version: '3.1.0',
       timestamp: Date.now(),
       uptimeSec: Math.round(process.uptime()),
-      aiConfigured: Boolean((process.env.GEMINI_API_KEY || process.env.API_KEY || '').trim()),
+      aiConfigured: ai.configured,
+      storageProvider: storage.provider,
+      storageDurable: storage.durable,
       activeMeetRooms: meetRooms.size,
       activeWsClients: wss.clients.size,
+    });
+  });
+
+  app.get('/api/storage/status', (_req, res) => {
+    const readiness = getStorageReadiness();
+    const dryRunPlan = planLegacyMediaMigration(socialMediaDir);
+    res.json({
+      ...readiness,
+      legacyMediaPendingCount: dryRunPlan.entries.length,
+    });
+  });
+
+  app.get('/api/ai/status', (_req, res) => {
+    res.json({
+      ok: true,
+      runtime: 'express-node',
+      ai: getAiGatewayStatus(),
+      storage: getStorageReadiness(),
+      costSummary: getRecentAiCostSummary(),
+      recentAuditEventsCount: getRecentSecurityAudits(100).length,
+      timestamp: new Date().toISOString(),
     });
   });
 

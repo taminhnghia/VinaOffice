@@ -340,13 +340,13 @@ export const PlansAndSupportView: React.FC<PlansAndSupportViewProps> = ({
       features:
         lang === 'vi'
           ? [
-              'Toàn bộ tính năng Gói HS - SV + không giới hạn tệp Cloud',
+              'Toàn bộ tính năng Gói HS - SV + quản lý tệp trong hạn mức 100 GB',
               'Full mẫu hành chính NĐ 30, Báo giá, Hợp đồng & VietQR',
               'KM 3 tháng 51k (-10%) · 6 tháng 93k (-18%) · 1 năm 164k (-28%)',
               'Lịch sử phiên bản 30 ngày & cộng tác 10 người',
             ]
           : [
-              'Everything in Student Free + unlimited cloud docs',
+              'Everything in Student Free + cloud docs up to 100 GB quota',
               'VN official templates, Invoices & VietQR Studio',
               'Promo bundles: 3m 51k (-10%) · 6m 93k (-18%) · 1yr 164k (-28%)',
               '30-day version history & 10 collaborators',

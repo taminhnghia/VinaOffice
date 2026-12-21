@@ -1,19 +1,12 @@
 {
   "project": "VinaOffice AI",
   "website": "https://vinaoffice.asia",
+  "repository": "https://github.com/taminhnghia/VinaOffice.git",
   "erpLink": "https://nexoerp.asia",
-  "upgradePromptVersion": "V3.0",
-  "updatedAt": "2026-12-20",
+  "appVersion": "3.1.0",
+  "upgradePromptVersion": "V3.1",
+  "updatedAt": "2026-12-21",
   "verifiedInventory": {
-    "totalFiles": 316,
-    "components": 161,
-    "utils": 22,
-    "dataFiles": 6,
-    "hooks": 3,
-    "services": 2,
-    "apiModules": 10,
-    "expressRoutes": 44,
-    "aiRoutes": 34,
     "utilities": 75,
     "uniqueUtilityIds": 75,
     "utilityCategories": {
@@ -28,76 +21,117 @@
       "0đ+AI": 9,
       "AI": 3
     },
-    "firestoreRootCollections": 21,
-    "firestoreSubcollections": 6,
-    "largeFilesOver2000Lines": 15
+    "expressAiRoutes": 35,
+    "vercelServerlessAiRoutes": 7,
+    "expressOnlyAiRoutesPendingMigration": 28,
+    "firestoreRulesAdversarialCases": 22
   },
   "verification": {
-    "unitTests": { "command": "npm test", "suites": 4, "total": 13, "passed": 13, "failed": 0 },
-    "build": "PASSED",
-    "typeCheck": "PASSED (tsc --noEmit)",
-    "firestoreRulesEmulator": "NOT_RUN (no emulator configured in container)",
-    "e2ePlaywright": "NOT_RUN (not installed)"
+    "unitTests": {
+      "command": "npm test",
+      "suites": 10,
+      "total": 29,
+      "passed": 29,
+      "failed": 0,
+      "status": "VERIFIED_WORKING"
+    },
+    "build": "VERIFIED_WORKING",
+    "typeCheck": "VERIFIED_WORKING",
+    "firestoreRulesEslint": "NOT_RUN_THIS_TURN",
+    "firestoreRulesEmulator": "CONFIG_REQUIRED (no Firebase Emulator runtime installed in container)",
+    "e2ePlaywright": "IMPLEMENTED_NOT_TESTED (Playwright browsers not installed in container)",
+    "twoAccountProductionTest": "CONFIG_REQUIRED (requires isolated staging Firebase project & two test accounts)"
   },
   "phases": {
-    "phase0_discovery_audit": {
+    "phase1_production_data_storage": {
+      "status": "IMPLEMENTED_NOT_TESTED",
+      "substatus": {
+        "storageAdapterAndChecksumQuota": "VERIFIED_WORKING",
+        "liveR2OrFirebaseStorageCredentials": "CONFIG_REQUIRED",
+        "legacyVinaBookMediaMigrationDryRun": "VERIFIED_WORKING",
+        "liveResumableMultipartUpload": "PLANNED"
+      },
+      "deliverables": [
+        "api/_lib/storageAdapter.ts",
+        "src/services/storageAdapter.ts",
+        "GET /api/storage/status",
+        "POST /api/social/upload-media (honest CONFIG_REQUIRED / durable flag)"
+      ]
+    },
+    "phase2_security_hardening": {
+      "status": "VERIFIED_WORKING",
+      "substatus": {
+        "jwtVerificationUnitTested": "VERIFIED_WORKING",
+        "meetServerRbacAndRevocation": "VERIFIED_WORKING",
+        "corsAllowlistAndRateLimit": "VERIFIED_WORKING",
+        "enforceAuthFlagsOnProduction": "CONFIG_REQUIRED",
+        "firestoreRulesEmulatorRun": "CONFIG_REQUIRED"
+      },
+      "deliverables": [
+        "api/_lib/auth.ts",
+        "server.ts (async meet:join verification, co_host/host/participant/guest RBAC, room revocation, audit events)",
+        "firestore.rules.test.ts (22 adversarial cases)"
+      ]
+    },
+    "phase3_vinasheet_reliability": {
       "status": "VERIFIED_WORKING",
       "deliverables": [
-        "docs/audit/VINAOFFICE_FEATURE_INVENTORY.json",
-        "docs/audit/VINAOFFICE_FEATURE_INVENTORY.md",
-        "docs/audit/VINAOFFICE_TECHNICAL_AUDIT.md",
-        "docs/audit/VINAOFFICE_UPGRADE_BACKLOG.md",
-        "docs/PRODUCT_REGISTRY.md",
-        "docs/TOOL_REGISTRY.md"
+        "src/utils/formulaEngine.ts (FORM-01 strict error propagation + effective-date VN PIT versions)",
+        "tests/reliability.test.ts (error propagation, versioned tax, DOCX/XLSX/PPTX roundtrips)"
       ]
     },
-    "phase1_stability_security": {
-      "status": "VERIFIED_WORKING",
-      "completed": [
-        "Added iframe-safe security headers (X-Content-Type-Options, Referrer-Policy)",
-        "Capped WebSocketServer maxPayload to 2MB on /ws/collab",
-        "Added route-specific per-IP rate limits for /api/ai/* (45/min) and /api/social/upload-media (20/min)",
-        "Added path.resolve boundary check and strict Range bounds validation on /api/social/media/:filename",
-        "Enriched GET /api/health with non-secret readiness fields",
-        "Documented docs/SECURITY_ARCHITECTURE.md and added automated XSS sanitizer test"
-      ],
-      "backlog": [
-        "REL-01: Move VinaBook video/audio uploads from os.tmpdir() to durable Object/Cloud Storage",
-        "FORM-01: Propagate #CYCLE! through arithmetic expressions in formulaEngine.ts"
-      ]
-    },
-    "phase2_tool_registry_foundation": {
-      "status": "VERIFIED_WORKING",
-      "completed": [
-        "Created src/data/toolRegistryData.ts synced 1:1 with all 75 utilities",
-        "Created pure src/services/toolRegistry.ts (ecosystem products, smart tool chains, diacritic-insensitive VN search, related tools, deep links)",
-        "Confirmed existing ?tool=ID deep-link handling in src/utils/licenseTrialEngine.ts and src/App.tsx",
-        "Added npm test script and 13 passing automated unit tests in tests/core.test.ts"
-      ]
-    },
-    "phase3_large_module_refactoring": {
-      "status": "PLANNED",
-      "note": "15 TypeScript/TSX files >= 2,000 lines identified in backlog (largest: WordEditor.tsx at 13,620 lines)"
-    },
-    "phase4_ai_gateway_unification": {
-      "status": "PLANNED",
-      "note": "34 /api/ai/* endpoints inventoried; unified gateway helper planned"
-    },
-    "phase5_vinameet_turn_sfu": {
+    "phase4_unified_ai_gateway": {
       "status": "IMPLEMENTED_NOT_TESTED",
-      "note": "VinaMeet WebRTC mesh + live whiteboard + host controls + optional TURN env vars live; SFU & production TURN credentials pending"
+      "substatus": {
+        "gatewayHelperAndCitationVerification": "VERIFIED_WORKING",
+        "knowledgeEndpointUpgraded": "VERIFIED_WORKING",
+        "statusEndpointBothRuntimes": "VERIFIED_WORKING",
+        "expressOnly28RoutesServerlessParity": "PLANNED",
+        "liveGeminiApiKeyOnProduction": "CONFIG_REQUIRED"
+      },
+      "deliverables": [
+        "api/_lib/aiGateway.ts",
+        "api/ai/knowledge.ts",
+        "api/ai/status.ts",
+        "GET /api/ai/status (Express + Vercel)"
+      ]
     },
-    "phase6_vinapdf_web_worker": {
-      "status": "PLANNED",
-      "note": "Word -> PDF Studio & VinaDoc pagination fixes complete; Web Worker offloading for 50+ page raster PDFs pending"
+    "phase5_unified_workspace": {
+      "status": "IMPLEMENTED_NOT_TESTED",
+      "note": "Scope types and reusable UnifiedWorkspaceBar created without duplicating existing CommandPalette/NotificationBell/VaultSearch modules. Full App.tsx scope-filtering integration queued for next iteration.",
+      "deliverables": [
+        "src/types/workspace.ts",
+        "src/components/UnifiedWorkspaceBar.tsx"
+      ]
     },
-    "phase7_nexo_erp_connector": {
-      "status": "BLOCKED",
-      "note": "Requires real API contract and HMAC signing specs from nexoerp.asia"
+    "phase6_commercial_website": {
+      "status": "VERIFIED_WORKING",
+      "deliverables": [
+        "src/components/SalesLandingPage.tsx (dynamic 75 Tool Registry count, Local/Cloud/AI clarity, VinaMeet/VinaSnap/VinaMood/Nét Việt copy, softened claims)",
+        "src/components/EnterpriseViews.tsx (Basic 100 GB quota consistency)"
+      ]
     },
-    "phase8_e2e_and_rules_emulator": {
-      "status": "PLANNED",
-      "note": "Playwright E2E and Firestore Rules Emulator suites not yet installed in this container"
+    "phase7_testing_and_release": {
+      "status": "IMPLEMENTED_NOT_TESTED",
+      "substatus": {
+        "unitTests29Passing": "VERIFIED_WORKING",
+        "githubActionsCiWorkflow": "IMPLEMENTED_NOT_TESTED",
+        "playwrightSmokeSpec": "IMPLEMENTED_NOT_TESTED",
+        "firestoreRulesEmulator": "CONFIG_REQUIRED"
+      },
+      "deliverables": [
+        ".github/workflows/ci.yml",
+        "playwright.config.ts",
+        "tests/e2e/smoke.spec.ts",
+        "CHANGELOG.md",
+        "src/version.ts",
+        "docs/UPGRADE_PROGRESS.json",
+        "docs/TEST_RESULTS.md",
+        "docs/SECURITY_ARCHITECTURE.md",
+        "docs/PRODUCT_REGISTRY.md",
+        "docs/PRODUCTION_READINESS.md",
+        "docs/NEXO_ERP_INTEGRATION_CONTRACT.md"
+      ]
     }
   }
 }

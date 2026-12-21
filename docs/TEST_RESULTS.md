@@ -1,23 +1,38 @@
-# TEST RESULTS — VINAOFFICE AI
+# KẾT QUẢ KIỂM THỬ — VINAOFFICE AI V3.1
 
-- **Date:** 2026-12-20
-- **Command:** `npm test` (`tsx --test tests/*.test.ts`)
-- **Total Suites:** 4
-- **Total Tests:** 13
-- **Passed:** 13
-- **Failed:** 0
-- **Build Check:** `compile_applet` — **Build succeeded**
-- **Type Check:** `tsc --noEmit` — **Passed (exit code 0)**
+Ngày cập nhật: `2026-12-21`  
+Phiên bản ứng dụng: `v3.1.0`
 
-## Suites Covered
-1. **Tool Registry Engine** (5/5 passed): 1:1 parity with `ALL_UTILITIES` (75 unique IDs), stats consistency, Vietnamese diacritic-insensitive search (`đ`/`Đ`), Admin CMS `disabledToolIds` filtering, smart tool chains & deep links.
-2. **Security — `sanitizeDocumentHtml`** (1/1 passed): strips `<script>`, `<iframe>`, `on*` handlers, `javascript:`, `data:text/html`, preserves safe formatting.
-3. **VinaSheet Formula Engine** (4/4 passed): column conversion, `parseCellRef`, `expandRange`, `SUM`/`IF`/direct `#CYCLE!`, Vietnamese 7-bracket PIT tax, number-to-Vietnamese words.
-4. **NetViet & Vietnamese Text Engines** (3/3 passed): diacritic stripping, case transforms, Telex keystrokes (`modern`), Unicode ↔ TCVN3 round-trip, Vietnamese typography normalization.
+## 1. Kiểm thử tự động đã chạy thực tế (`VERIFIED_WORKING`)
 
-## Real Issues Discovered During Testing
-- **`FORM-01` (Medium — Backlog):** `evaluateCell` detects direct circular references (`=C2` ↔ `=C1` → `#CYCLE!`), whereas arithmetic expressions containing circular references (`=C2+1` ↔ `=C1+1`) currently coerce `#CYCLE!` to `0` via `toNumber()`. Documented in `docs/audit/VINAOFFICE_TECHNICAL_AUDIT.md`.
+Lệnh thực thi: `npm test` (`tsx --test tests/*.test.ts`)
 
-## Not Yet Automated
-- Browser E2E flows (Playwright) for VinaDoc/VinaSheet/VinaMeet 2-tab calls.
-- Firebase Firestore Rules Emulator unit tests (`@firebase/rules-unit-testing`).
+| Suite | Hạng mục kiểm thử | Số test | Kết quả |
+| --- | --- | ---: | --- |
+| 1 | Tool Registry Engine (`tests/core.test.ts`) | 5 | PASS |
+| 2 | Security — `sanitizeDocumentHtml` | 1 | PASS |
+| 3 | VinaSheet Formula Engine (cơ bản) | 4 | PASS |
+| 4 | NetViet & Vietnamese Text Engines | 3 | PASS |
+| 5 | VinaSheet `FORM-01` — Strict Error Propagation (`tests/reliability.test.ts`) | 3 | PASS |
+| 6 | Financial Formulas — Version & Effective Date | 2 | PASS |
+| 7 | Office Import/Export Roundtrip (DOCX, XLSX, PPTX) | 3 | PASS |
+| 8 | Phase 1 — Production Data Storage Adapter (`tests/security_storage_ai.test.ts`) | 4 | PASS |
+| 9 | Phase 2 — Security Hardening (RS256 JWT, Revocation, RBAC, CORS, Rate Limit) | 2 | PASS |
+| 10 | Phase 4 — Unified AI Gateway & Citation Verification | 2 | PASS |
+| **Tổng** | **10 suites** | **29** | **29 PASS / 0 FAIL** |
+
+Thời lượng chạy: `~3.5s`.
+
+## 2. Biên dịch & Kiểm tra kiểu tĩnh
+
+- `tsc --noEmit` (`npm run lint`): xem kết quả xác nhận cuối lượt.
+- `vite build` (`npm run build`): xem kết quả xác nhận cuối lượt.
+
+## 3. Hạng mục chưa chạy trong container (`IMPLEMENTED_NOT_TESTED` / `CONFIG_REQUIRED`)
+
+| Hạng mục | Trạng thái | Nguyên nhân / Yêu cầu |
+| --- | --- | --- |
+| Firestore Rules Emulator (`22` ca đối kháng trong `firestore.rules.test.ts`) | `CONFIG_REQUIRED` | Chưa cài Java / Firebase Emulator CLI trong container. Chạy trên CI hoặc máy dev có `firebase emulators:exec`. |
+| Playwright E2E Smoke (`tests/e2e/smoke.spec.ts`) | `IMPLEMENTED_NOT_TESTED` | Chưa cài `@playwright/test` và Chromium trong container; cấu hình sẵn trong `playwright.config.ts` và `.github/workflows/ci.yml` (`workflow_dispatch`). |
+| Upload/download thực trên R2/S3 hoặc Firebase Storage | `CONFIG_REQUIRED` | Cần cấu hình `STORAGE_PROVIDER`, bucket và credentials thật trên môi trường staging/production. |
+| Kiểm thử quyền truy cập giữa 2 tài khoản độc lập trên staging | `CONFIG_REQUIRED` | Không tạo/xóa dữ liệu trên production; cần 2 tài khoản test trên dự án staging (`E2E_TEST_ACCOUNT_A_*`, `E2E_TEST_ACCOUNT_B_*`). |

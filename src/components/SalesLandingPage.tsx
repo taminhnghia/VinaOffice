@@ -43,6 +43,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
+import { getRegistryStats } from '../services/toolRegistry';
 import type { AppLanguage, CmsConfigData } from '../types';
 import { BRAND_LOGO_URL } from '../constants/branding';
 import { PWAInstallButton } from './PwaWidgets';
@@ -840,22 +841,24 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     },
     drive: {
       id: 'drive',
-      shortName: 'VinaDrive & 65+ Tools',
-      eyebrow: isEn ? '09 · PRIVATE CLOUD DRIVE & 65+ FREE UTILITIES' : '09 · Ổ ĐĨA ĐÁM MÂY VINADRIVE & 65+ TIỆN ÍCH 0Đ',
+      shortName: `VinaDrive & ${getRegistryStats().total} Tools`,
+      eyebrow: isEn
+        ? `09 · PRIVATE CLOUD DRIVE & ${getRegistryStats().total} REGISTERED UTILITIES`
+        : `09 · VINADRIVE & KHO ${getRegistryStats().total} TIỆN ÍCH VĂN PHÒNG`,
       title: isEn
-        ? 'Private per-account Cloud Drive, Google Backup & 65+ everyday Vietnamese office tools'
-        : 'Ổ đĩa đám mây riêng tư, Sao lưu Google cá nhân & Kho 65+ tiện ích văn phòng miễn phí',
+        ? `Cloud Drive, Local Backup & ${getRegistryStats().total} Vietnamese office tools (Local · Cloud · AI)`
+        : `VinaDrive, Sao lưu linh hoạt & ${getRegistryStats().total} tiện ích phân tách rõ Local · Cloud · AI`,
       summary: isEn
-        ? 'Store and organize files securely in VinaDrive with PIN-protected share links, back up your entire workspace to your personal account anytime, and access 65+ built-in utilities: VietQR invoice generator, live Vietcombank exchange rates, PIT/SI/Loan calculators, and format converters.'
-        : 'Lưu trữ tài liệu gọn gàng trên VinaDrive có chia sẻ mã PIN an toàn, sao lưu toàn bộ dữ liệu theo tài khoản Google cá nhân, đi kèm hơn 65 tiện ích dùng hàng ngày hoàn toàn 0đ: tạo mã chuyển khoản VietQR, xem tỷ giá Vietcombank trực tiếp, tính thuế TNCN – BHXH – lãi vay và chuyển đổi định dạng.',
+        ? `Organize files in VinaDrive with PIN-protected share links, back up your workspace anytime, and access ${getRegistryStats().total} registered utilities (${getRegistryStats().byProcessingMode.local} Local, ${getRegistryStats().byProcessingMode.hybrid} Hybrid/AI, ${getRegistryStats().byProcessingMode.cloud} Cloud) alongside VinaMeet, VinaSnap, VinaMood, and Nét Việt.`
+        : `Quản lý tài liệu trong VinaDrive có chia sẻ mã PIN, sao lưu theo tài khoản Google và sử dụng ${getRegistryStats().total} tiện ích đồng bộ từ Tool Registry (${getRegistryStats().byProcessingMode.local} Local tại máy, ${getRegistryStats().byProcessingMode.hybrid} Kết hợp AI, ${getRegistryStats().byProcessingMode.cloud} Cloud), đi kèm VinaMeet, VinaSnap, VinaMood và Nét Việt.`,
       icon: Cloud,
       image: salesMobileImg,
       imageCaption: isEn
-        ? 'Desktop & mobile PWA ready: access VinaDrive, backups, and 65+ Vietnamese office utilities anywhere.'
-        : 'Cài đặt như ứng dụng di động PWA: mở VinaDrive, sao lưu và 65+ tiện ích mọi lúc mọi nơi.',
+        ? `Desktop & mobile PWA ready: access VinaMeet, VinaSnap, VinaMood, Nét Việt, and ${getRegistryStats().total} utilities anywhere.`
+        : `Hỗ trợ PWA máy tính & di động: mở VinaMeet, VinaSnap, VinaMood, Nét Việt và ${getRegistryStats().total} tiện ích mọi nơi.`,
       metrics: [
-        { label: isEn ? 'Built-in utilities' : 'Kho tiện ích văn phòng', value: '65+ công cụ 0đ' },
-        { label: isEn ? 'Cloud sharing' : 'Chia sẻ VinaDrive', value: 'Mã PIN bảo vệ' },
+        { label: isEn ? 'Tool Registry count' : 'Tiện ích trong Registry', value: `${getRegistryStats().total} công cụ` },
+        { label: isEn ? 'Local vs Cloud/AI' : 'Phân tách xử lý', value: `${getRegistryStats().byProcessingMode.local} Local` },
         { label: isEn ? 'Offline PWA' : 'Cài đặt App', value: 'PC · iOS · Android' },
       ],
       features: [
@@ -884,7 +887,9 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             : 'Tính lương Gross-Net chuẩn quy định mới nhất, bảng trả góp ngân hàng, đổi ngày âm dương và xử lý ảnh/QR.',
         },
       ],
-      ctaLabel: isEn ? 'Explore VinaDrive & 65+ Tools' : 'Khám phá VinaDrive & 65+ Tiện ích',
+      ctaLabel: isEn
+        ? `Explore VinaDrive & ${getRegistryStats().total} Tools`
+        : `Khám phá VinaDrive & ${getRegistryStats().total} Tiện ích`,
     },
   };
 
@@ -1124,8 +1129,8 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
           ? 'AI Speaker Coach helps rehearse defense timing and speaking pace.'
           : 'AI Speaker Coach chấm tốc độ nói và canh giờ từng slide trước buổi bảo vệ.',
         isEn
-          ? 'Zero-cost PDF merge, split, compress, QR tools & personal cloud backup.'
-          : 'Miễn phí trọn bộ gộp/tách/nén PDF tại máy, 65+ tiện ích và sao lưu về tài khoản cá nhân.',
+          ? `Core local PDF merge, split, compress, ${getRegistryStats().total} registered tools & backup export.`
+          : `Gộp/tách/nén PDF cục bộ tại máy, ${getRegistryStats().total} tiện ích trong Registry và sao lưu cá nhân.`,
       ],
       image: tplStrategyImg,
       templateId: 'ws_ppt_thesis',
@@ -1155,9 +1160,11 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       cta: isEn ? 'Start Free Now' : 'Dùng miễn phí ngay',
       highlights: [
         isEn ? 'VinaDoc, VinaSheet & VinaSlide standard export' : 'Soạn VinaDoc, VinaSheet & VinaSlide xuất chuẩn',
-        isEn ? '100% local VinaPDF (merge, split, fill, compress <2MB)' : 'VinaPDF 100% tại máy (gộp, tách, điền form, nén <2MB)',
-        isEn ? 'All 65+ Vietnamese utilities 0 VND' : 'Toàn bộ 65+ tiện ích văn phòng 0đ',
-        isEn ? 'VinaBook, VinaChat 1-1 & Private Archive Vault' : 'VinaBook, VinaChat 1-1 & Kho lưu trữ bài viết',
+        isEn ? 'Local VinaPDF (merge, split, fill, compress)' : 'VinaPDF xử lý tại máy (gộp, tách, điền form, nén)',
+        isEn
+          ? `${getRegistryStats().byProcessingMode.local} Local utilities + VinaSnap, VinaMood & Nét Việt`
+          : `${getRegistryStats().byProcessingMode.local} tiện ích Local + VinaSnap, VinaMood & Nét Việt`,
+        isEn ? 'VinaBook, VinaChat 1-1 & VinaMeet rooms (mesh)' : 'VinaBook, VinaChat 1-1 & Phòng họp VinaMeet',
       ],
     },
     {
@@ -1214,19 +1221,27 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
     () => [
       {
         q: isEn
-          ? 'Are VinaDoc, VinaSheet, and VinaSlide files 100% compatible with Microsoft Office?'
-          : 'File làm trên VinaDoc, VinaSheet, VinaSlide có mở chuẩn trên Microsoft Office không?',
+          ? 'Are VinaDoc, VinaSheet, and VinaSlide files compatible with standard Office formats?'
+          : 'File làm trên VinaDoc, VinaSheet, VinaSlide có mở được bằng định dạng Office phổ biến không?',
         a: isEn
-          ? 'Yes. You can import and export standard .DOCX, .XLSX, .PPTX, and .PDF files directly. Formulas, tables, Decree 30 margins, and slide layouts remain clean when sent to clients, banks, or government agencies.'
-          : 'Hoàn toàn chuẩn. Bạn có thể mở trực tiếp và xuất ra file .DOCX, .XLSX, .PPTX và .PDF tiêu chuẩn quốc tế. Công thức bảng tính, lề chuẩn Nghị định 30 và bố cục slide đều được bảo toàn khi gửi đối tác hoặc cơ quan nhà nước.',
+          ? 'Yes. You can import and export standard .DOCX, .XLSX, .PPTX, and .PDF files directly. Complex third-party macros or proprietary layouts should be verified after export.'
+          : 'Có. Bạn có thể mở và xuất trực tiếp .DOCX, .XLSX, .PPTX và .PDF chuẩn mở rộng. Với tài liệu chứa macro phức tạp hoặc bố cục đặc thù, khuyến nghị kiểm tra lại sau khi xuất.',
       },
       {
         q: isEn
-          ? 'Is VinaPDF truly processed locally without uploading confidential contracts?'
-          : 'VinaPDF có thật sự xử lý 100% tại máy mà không tải hợp đồng mật lên mạng không?',
+          ? 'How does VinaPDF handle confidential contracts locally?'
+          : 'VinaPDF xử lý tài liệu mật cục bộ tại trình duyệt như thế nào?',
         a: isEn
-          ? 'Yes. All VinaPDF operations—filling forms, stamping 3.6cm red seals, adding recipient watermarks, merging, splitting, comparing, and compressing under 2MB—run directly inside your browser memory. Zero files leave your device.'
-          : 'Đúng vậy. Mọi thao tác trong VinaPDF như điền Form, đóng mộc đỏ 3.6cm, đóng dấu giáp lai, gắn Watermark chống rò rỉ, gộp/tách trang, so sánh và nén dưới 2MB đều chạy trực tiếp trên trình duyệt máy bạn — tuyệt đối không tải file mật lên máy chủ trung gian.',
+          ? 'Core VinaPDF operations—filling forms, stamping seals, adding watermarks, merging, splitting, and compressing—run locally in browser memory. Cloud/AI OCR is only invoked when you explicitly choose an AI tool.'
+          : 'Các thao tác cốt lõi của VinaPDF (điền Form, đóng dấu, gắn Watermark, gộp/tách trang, nén file) chạy trực tiếp trong bộ nhớ trình duyệt. Tính năng AI/OCR đám mây chỉ chạy khi bạn chủ động bấm sử dụng.',
+      },
+      {
+        q: isEn
+          ? 'What are VinaMeet, VinaSnap, VinaMood, and Nét Việt?'
+          : 'VinaMeet, VinaSnap, VinaMood và Nét Việt là gì?',
+        a: isEn
+          ? 'VinaMeet is the integrated video meeting room (background blur, masks, robot avatars, whiteboard, polls, quick scheduler). VinaSnap captures annotated screenshots, VinaMood tracks team pulse & wellness, and Nét Việt is the built-in Vietnamese Telex/VNI typing engine.'
+          : 'VinaMeet là phòng họp video tích hợp (làm mờ/đổi nền, mặt nạ che cắt, avatar robot, bảng trắng, bình chọn, tạo lịch nhanh). VinaSnap chụp ảnh màn hình nhanh, VinaMood ghi nhận cảm xúc đội ngũ, và Nét Việt là bộ gõ tiếng Việt Telex/VNI tích hợp sẵn.',
       },
       {
         q: isEn
@@ -1239,26 +1254,26 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
       {
         q: isEn
           ? 'What makes VinaSlide Studio Pro stand out from traditional presentation tools?'
-          : 'VinaSlide Studio Pro có gì vượt trội hơn phần mềm làm slide thông thường?',
+          : 'VinaSlide Studio Pro có gì nổi bật?',
         a: isEn
-          ? 'Beyond standard slide editing and .PPTX export, VinaSlide includes 1-click SmartArt diagramming, Agency Auto-Layout, a full Presenter Studio (laser pointer, live annotation, screen+webcam recording), AI Speaker Coach pace analysis, live audience QR Q&A, and phone remote control.'
-          : 'Ngoài soạn slide và xuất .PPTX, VinaSlide tích hợp sẵn tạo sơ đồ SmartArt tự động, Auto-Layout chuẩn Agency, Phòng Diễn giả có tia laser/bút vẽ/ghi hình webcam kèm màn hình, AI Speaker Coach chấm tốc độ nói, QR Hỏi đáp khán giả trực tiếp và điều khiển chuyển slide bằng điện thoại.',
+          ? 'Beyond standard slide editing and .PPTX export, VinaSlide includes a classic drawing bar, Fontwork, Find/Replace, VN/EN spell check, SmartArt diagramming, Presenter Studio (laser pointer, annotation, recording), AI Speaker Coach, and live QR Q&A.'
+          : 'Ngoài soạn slide và xuất .PPTX, VinaSlide bổ sung thanh vẽ Classic, Fontwork, Tìm/Thay thế, Kiểm tra chính tả Việt/Anh, SmartArt, Phòng Diễn giả (laser, bút vẽ, ghi hình), AI Speaker Coach và QR Hỏi đáp khán giả.',
       },
       {
         q: isEn
           ? 'How does 1-click Live Sync between VinaSheet, VinaDoc, and VinaSlide work?'
-          : 'Cơ chế Đồng bộ số liệu sống 1-chạm giữa VinaSheet, VinaDoc và VinaSlide hoạt động ra sao?',
+          : 'Cơ chế Đồng bộ số liệu sống giữa VinaSheet, VinaDoc và VinaSlide hoạt động ra sao?',
         a: isEn
-          ? 'Inside VinaHub, you link key cells or tables from your financial spreadsheet into your Word report and Slide deck. Whenever numbers change in VinaSheet, one click updates every linked figure simultaneously—eliminating manual copy-paste mismatches.'
-          : 'Trong VinaHub, bạn gắn các ô số liệu hoặc bảng tổng hợp từ VinaSheet vào báo cáo VinaDoc và trang KPI trên VinaSlide. Khi số liệu kế toán thay đổi, chỉ cần bấm 1 nút là mọi con số trên văn bản và slide tự động cập nhật đồng bộ.',
+          ? 'Inside VinaHub, you link key cells or tables from your financial spreadsheet into your Word report and Slide deck. Whenever numbers change in VinaSheet, one click updates every linked figure simultaneously.'
+          : 'Trong VinaHub, bạn gắn các ô số liệu hoặc bảng tổng hợp từ VinaSheet vào báo cáo VinaDoc và trang KPI trên VinaSlide. Khi số liệu kế toán thay đổi, chỉ cần bấm cập nhật để đồng bộ toàn bộ.',
       },
       {
         q: isEn
           ? 'Can we use VinaOffice on phones and tablets, or install it as an app?'
           : 'Có thể dùng VinaOffice trên điện thoại, máy tính bảng và cài như ứng dụng riêng không?',
         a: isEn
-          ? 'Yes. VinaOffice AI is a full Progressive Web App (PWA) with responsive mobile navigation. Tap "Install App" on Windows, macOS, Android, or iOS to pin it to your home screen and open documents, VinaChat, VinaCall, and 65+ utilities instantly.'
-          : 'Có. VinaOffice AI hỗ trợ cài đặt chuẩn PWA trên Windows, macOS, iOS và Android với giao diện tối ưu cảm ứng. Bạn chỉ cần bấm nút "Cài ứng dụng" để đưa biểu tượng ra màn hình chính, mở tài liệu, VinaChat, VinaCall và 65+ tiện ích nhanh như app gốc.',
+          ? `Yes. VinaOffice AI supports PWA installation with responsive mobile navigation. Pin it to your home screen to access documents, VinaChat, VinaMeet, and ${getRegistryStats().total} utilities quickly.`
+          : `Có. VinaOffice AI hỗ trợ cài đặt chuẩn PWA với giao diện đáp ứng di động. Bạn có thể ghim ra màn hình chính để mở tài liệu, VinaChat, VinaMeet và ${getRegistryStats().total} tiện ích nhanh chóng.`,
       },
       {
         q: isEn
@@ -1760,24 +1775,32 @@ export const SalesLandingPage: React.FC<SalesLandingPageProps> = ({
             <div className="mt-7 pt-5 border-t border-slate-200/80 dark:border-slate-800/80 grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
               {[
                 {
-                  value: '09',
-                  label: isEn ? 'Unified Office & Team Modules' : 'Phân hệ Văn phòng & Giao tiếp',
-                  sub: isEn ? 'Doc, Sheet, Slide, Social, PDF, Flow, Hub, Data, Drive' : 'Doc, Sheet, Slide, Book/Chat/Call, PDF, Flow, Hub, Data, Drive',
+                  value: '19+',
+                  label: isEn ? 'Integrated Workspace Apps' : 'Ứng dụng trong Hệ sinh thái',
+                  sub: isEn
+                    ? 'Doc, Sheet, Slide, PDF, Drive, Book, Chat, Meet, Snap, Mood, Nét Việt'
+                    : 'Doc, Sheet, Slide, PDF, Drive, Book, Chat, Meet, Snap, Mood, Nét Việt',
                 },
                 {
-                  value: '65+',
-                  label: isEn ? 'Free Built-in Utilities' : 'Tiện ích văn phòng 0đ',
-                  sub: isEn ? 'VietQR, VCB rates, PIT/SI, PDF local, OCR & converters' : 'VietQR, tỷ giá VCB, thuế TNCN/BHXH, PDF tại máy & đổi định dạng',
+                  value: String(getRegistryStats().total),
+                  label: isEn ? 'Registered Office Utilities' : 'Tiện ích đồng bộ từ Registry',
+                  sub: isEn
+                    ? `${getRegistryStats().byProcessingMode.local} Local · ${getRegistryStats().byProcessingMode.hybrid} Hybrid/AI · ${getRegistryStats().byProcessingMode.cloud} Cloud`
+                    : `${getRegistryStats().byProcessingMode.local} Local · ${getRegistryStats().byProcessingMode.hybrid} AI/Hybrid · ${getRegistryStats().byProcessingMode.cloud} Cloud`,
                 },
                 {
-                  value: '100%',
-                  label: isEn ? 'Standard Office & Local PDF' : 'Tương thích Office & PDF tại máy',
-                  sub: isEn ? 'Read/export .DOCX/.XLSX/.PPTX · Zero server PDF upload' : 'Đọc/xuất .DOCX/.XLSX/.PPTX · Không đẩy file mật lên server',
+                  value: 'Local',
+                  label: isEn ? 'Core PDF & Format Engine' : 'Xử lý PDF & định dạng tại máy',
+                  sub: isEn
+                    ? 'Read/export .DOCX/.XLSX/.PPTX · AI runs only when invoked'
+                    : 'Đọc/xuất .DOCX/.XLSX/.PPTX · Chỉ gọi AI khi bạn chủ động chọn',
                 },
                 {
-                  value: `${roiMetrics.savingsPct}%`,
-                  label: isEn ? 'Average License Cost Saved' : 'Tiết kiệm chi phí bản quyền',
-                  sub: isEn ? 'Compared to paying 4–5 separate SaaS office tools' : 'So với mua rời bộ văn phòng, PDF, ký số và phần mềm chat',
+                  value: `~${roiMetrics.savingsPct}%`,
+                  label: isEn ? 'Estimated Consolidation Saving' : 'Ước tính tối ưu chi phí gói gộp',
+                  sub: isEn
+                    ? 'Indicative estimate vs. multiple separate tools (varies by usage)'
+                    : 'Mức tham khảo so với dùng rời nhiều công cụ (tùy quy mô đội ngũ)',
                 },
               ].map((stat) => (
                 <div key={stat.label} className="space-y-1">
