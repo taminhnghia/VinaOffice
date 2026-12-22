@@ -7,11 +7,33 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.1.0';
+export const APP_VERSION = '4.2.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_DATE = '2026-12-22';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.2.0',
+    date: '22/12/2026',
+    titleVi: 'V4.2 Public Beta Candidate: Hợp nhất Điều hướng 6 Nhóm, VinaDrive Vault V3, Mở rộng Kiểm tra Kích hoạt 10 Dịch vụ & Hồ sơ Phát hành Trung thực',
+    titleEn: 'V4.2 Public Beta Candidate: 6-Group Unified Shell, VinaDrive Vault V3, 10-Service Activation Center & Honest Release Readiness',
+    highlightsVi: [
+      'Cập nhật định danh phát hành package.json (vinaoffice-ai@4.2.0) và /api/health đồng bộ 4.2.0 trên cả Express & Vercel Serverless (giữ nguyên ngân sách 12/12 functions, react-is@^19.0.0 và esbuild@^0.28.0).',
+      'Unified Application Shell 6 nhóm điều hướng (Productivity, Workspace, Connect, AI Studio, Utilities, Business) kèm ứng dụng ghim/yêu thích, công cụ dùng gần đây và checklist hướng dẫn người mới.',
+      'VinaDrive Local-First Vault V3: nâng cấp schema cộng thêm tương thích ngược V2 (tags, favorite, tìm kiếm toàn văn không dấu, phát hiện tệp trùng SHA-256, nhắc sao lưu, yêu cầu Persistent Storage, khôi phục JSON có kiểm SHA-256 và xử lý xung đột skip/overwrite/keep_both).',
+      'Trung tâm Kích hoạt Sản xuất mở rộng đủ 10 dịch vụ thương mại (Gemini AI, Object Storage, Redis, TURN/SFU, Email, SMS, Thanh toán, Hóa đơn điện tử, Enterprise SSO, NEXO ERP) kèm checklist kích hoạt từng dịch vụ, giữ nguyên khóa an toàn.',
+      'Kiểm chứng mở rộng: bổ sung suite kiểm thử tự động V4.2 (navigation, Vault V3, connected workflow isolation, 75 utilities, 12 template categories, commercial locks) và mở rộng Playwright smoke spec.',
+      'Hoàn thiện đầy đủ 20 tài liệu phát hành & kiểm chứng theo chuẩn 8 nhãn trạng thái trung thực (IMPLEMENTED, UNIT_TEST_VERIFIED, INTEGRATION_TEST_VERIFIED, E2E_VERIFIED, LIVE_VERIFIED, CONFIG_REQUIRED, BLOCKED, PLANNED).',
+    ],
+    highlightsEn: [
+      'Fixed package.json metadata (vinaoffice-ai@4.2.0) and aligned /api/health to 4.2.0 across Express and Vercel Serverless (preserving 12/12 function budget, react-is@^19.0.0, and esbuild@^0.28.0).',
+      'Unified 6-group Application Shell navigation (Productivity, Workspace, Connect, AI Studio, Utilities, Business) with pinned favorites, recent tools, and beginner onboarding checklist.',
+      'VinaDrive Local-First Vault V3 with additive V2-compatible schema: tags, favorites, diacritic-insensitive search, SHA-256 duplicate detection, backup reminder, persistent storage request, and verified JSON restore with conflict strategies.',
+      'Expanded read-only Production Activation Center covering all 10 commercial services with per-service checklists while keeping paid services safely locked.',
+      'Added V4.2 automated platform test suites and expanded Playwright smoke spec covering mobile viewport and commercial locks.',
+      'Updated/created all 20 release documentation files using the 8 honest verification statuses.',
+    ],
+  },
   {
     version: '4.1.0',
     date: '22/12/2026',

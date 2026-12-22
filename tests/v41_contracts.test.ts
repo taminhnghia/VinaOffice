@@ -61,7 +61,7 @@ describe('V4.1 Runtime Capabilities & Operating Modes', () => {
     assert.equal(summary.activeMode, 'connected');
     assert.equal(summary.commercialReady, 0);
 
-    const payment = capsConnected.find((c) => c.id === 'payment_and_billing');
+    const payment = capsConnected.find((c) => c.id === 'payment_gateway');
     assert.equal(payment?.enabled, false);
     assert.equal(payment?.status, 'CONFIG_REQUIRED');
 
@@ -76,8 +76,8 @@ describe('V4.1 Runtime Capabilities & Operating Modes', () => {
 });
 
 describe('V4.1 Health Endpoint & Deployment Metadata', () => {
-  it('exposes version 4.1.0, commitSha, serverlessFunctionCount=12, turn and operatingModes', async () => {
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.1.0');
+  it('exposes version 4.2.0, commitSha, serverlessFunctionCount=12, turn and operatingModes', async () => {
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.2.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
 
     const req = new Request('https://www.vinaoffice.asia/api/health', { method: 'GET' });
@@ -92,7 +92,7 @@ describe('V4.1 Health Endpoint & Deployment Metadata', () => {
       operatingModes?: { local?: boolean; connected?: boolean; commercial?: boolean };
     };
     assert.equal(data.ok, true);
-    assert.equal(data.version, '4.1.0');
+    assert.equal(data.version, '4.2.0');
     assert.equal(typeof data.commitSha, 'string');
     assert.equal(data.serverlessFunctionCount, 12);
     assert.equal(typeof data.turn?.configured, 'boolean');

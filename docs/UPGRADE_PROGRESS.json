@@ -1,19 +1,27 @@
 {
-  "version": "4.1.0",
-  "updatedAt": "2026-12-22T08:45:00Z",
-  "baselineCommit": "bd7801ac949f706f393063bda208b980bf8cd9d7",
+  "version": "4.2.0",
+  "updatedAt": "2026-12-22T09:58:00Z",
+  "baselineCommit": "444558f",
   "summary": {
-    "unitSuitesPassed": 19,
-    "unitTestsPassed": 46,
+    "unitSuitesPassed": 23,
+    "unitTestsPassed": 53,
     "unitTestsFailed": 0,
     "registeredTools": 75,
+    "templateCategories": 12,
+    "navigationGroups": 6,
+    "commercialServicesTracked": 10,
     "aiRoutesTotal": 35,
     "aiRoutesVercelParity": 35,
     "serverlessFunctionsCount": 12,
     "firestoreRulesLintErrors": 0,
     "firestoreRulesDeployed": true,
     "cleanNpmCiDryRunExitCode": 0,
-    "freshNpmInstallDryRunExitCode": 0
+    "viteBuildSeconds": 6.14,
+    "pwaPrecacheEntries": 153,
+    "npmAuditProdTotal": 9,
+    "npmAuditProdCritical": 0,
+    "npmAuditProdHigh": 5,
+    "npmAuditProdModerate": 4
   },
   "matrix": [
     {
@@ -140,13 +148,46 @@
     {
       "featureId": "I1-SAFE-PWA",
       "module": "Safe PWA Update Guard",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["src/utils/safePwaUpdate.ts"],
+      "status": "UNIT_TEST_VERIFIED",
+      "changedFiles": ["src/utils/safePwaUpdate.ts", "src/components/SafePwaUpdateBanner.tsx"],
       "testEvidence": "Reload blocking on dirty editors verified in tests/v32_v40_platform.test.ts.",
-      "deploymentStatus": "module_ready",
+      "deploymentStatus": "wired_prompt_mode",
       "requiredEnvVars": [],
       "knownLimitations": "Connect editor dirty state hooks progressively across VinaDoc/VinaSheet/VinaSlide.",
       "nextAction": "Call setUnsavedWorkFlag() inside editor dirty effects."
+    },
+    {
+      "featureId": "V42-SHELL-6G",
+      "module": "Unified 6-Group Application Shell",
+      "status": "UNIT_TEST_VERIFIED",
+      "changedFiles": ["src/config/appNavigationGroups.ts", "src/components/UnifiedAppShellNav.tsx", "src/App.tsx"],
+      "testEvidence": "6 groups, pinned/recent helpers, and onboarding checklist verified in tests/v42_platform.test.ts.",
+      "deploymentStatus": "integrated_in_hub",
+      "requiredEnvVars": [],
+      "knownLimitations": "Mobile browser overflow Playwright spec is IMPLEMENTED (not yet run against live URL).",
+      "nextAction": "Run Playwright smoke spec on staging/production URL."
+    },
+    {
+      "featureId": "V42-VAULT-V3",
+      "module": "VinaDrive Local-First Vault V3",
+      "status": "UNIT_TEST_VERIFIED",
+      "changedFiles": ["src/services/localIndexedDbStorage.ts", "src/components/VinaDriveCloudView.tsx"],
+      "testEvidence": "Additive V2->V3 migration, tags, favorites, diacritic-insensitive search, SHA-256 duplicates, and verified backup restore (skip/keep_both/overwrite + tamper rejection) PASS in tests/v42_platform.test.ts.",
+      "deploymentStatus": "active_local_mode",
+      "requiredEnvVars": ["STORAGE_PROVIDER (optional for Cloud durability)"],
+      "knownLimitations": "Browser IndexedDB can still be evicted if disk is full unless persistent storage is granted.",
+      "nextAction": "Enable R2/S3/Firebase Storage when moving to commercial tier."
+    },
+    {
+      "featureId": "V42-COMMERCIAL-10",
+      "module": "Production Activation Center (10 Explicit Commercial Services)",
+      "status": "CONFIG_REQUIRED",
+      "changedFiles": ["src/config/runtimeCapabilities.ts", "src/components/ProductionActivationCenterModal.tsx"],
+      "testEvidence": "All 10 services explicitly locked with activation checklists verified in tests/v42_platform.test.ts.",
+      "deploymentStatus": "locked_safely",
+      "requiredEnvVars": ["GEMINI_API_KEY", "STORAGE_PROVIDER", "UPSTASH_REDIS_REST_URL", "TURN_URLS", "SMTP_OR_RESEND_API_KEY", "SMS_GATEWAY_API_KEY", "PAYMENT_GATEWAY_PROVIDER", "EINVOICE_API_URL", "SSO_ISSUER_URL", "NEXO_ERP_API_URL"],
+      "knownLimitations": "Zero paid services auto-activated.",
+      "nextAction": "Configure credentials incrementally per docs/COMMERCIAL_ACTIVATION_BACKLOG.md."
     }
   ]
 }

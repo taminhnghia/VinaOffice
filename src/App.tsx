@@ -201,6 +201,7 @@ import { GlobalQuickDockWidgets } from './components/GlobalQuickDockWidgets';
 import { UnifiedWorkspaceBar } from './components/UnifiedWorkspaceBar';
 import { SafePwaUpdateBanner } from './components/SafePwaUpdateBanner';
 import { ProductionActivationCenterModal } from './components/ProductionActivationCenterModal';
+import { UnifiedAppShellNav } from './components/UnifiedAppShellNav';
 import type { WorkspaceScope } from './types/workspace';
 import {
   copyToolShareUrl,
@@ -6617,6 +6618,19 @@ function VinaOfficeApp() {
                       else setShowVinaVaultSearchModal(true);
                     }}
                     lang={lang}
+                  />
+
+                  {/* V4.2 Unified 6-Group Application Shell */}
+                  <UnifiedAppShellNav
+                    lang={lang}
+                    onOpenSection={(sectionId) => setSection(sectionId as MainSection)}
+                    onLaunchTool={(toolId) => handleLaunchUnifiedTool(toolId as UnifiedOfficeToolId)}
+                    onOpenModal={(modalId) => {
+                      if (modalId === 'vault_search') setShowVinaVaultSearchModal(true);
+                      else if (modalId === 'command_palette') setShowCommandPalette(true);
+                      else if (isAdmin) setShowActivationCenter(true);
+                      else setSection('admin');
+                    }}
                   />
 
                   {/* Today Morning Command Cockpit */}

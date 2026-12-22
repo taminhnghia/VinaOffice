@@ -65,14 +65,23 @@ import {
   deleteLocalDriveFile,
   estimateBrowserStorageQuota,
   exportLocalDriveBackupJson,
+  findDuplicateLocalFiles,
+  getBackupReminderStatus,
   getLocalDriveFile,
   getSyncStateLabelVi,
   listLocalDriveFiles,
   moveLocalDriveFile,
+  recordBackupCompletedAt,
   renameLocalDriveFile,
+  requestPersistentStorage,
+  restoreLocalDriveBackupJson,
   saveLocalDriveFile,
+  toggleLocalDriveFavorite,
   trashLocalDriveFile,
+  updateLocalDriveTags,
   verifyLocalDriveFileIntegrity,
+  type BackupConflictStrategy,
+  type DuplicateFileGroup,
   type LocalStoredFileEntry,
 } from '../services/localIndexedDbStorage';
 
@@ -347,6 +356,11 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
 }) => {
   const isVi = lang === 'vi';
   const [localVaultEntries, setLocalVaultEntries] = useState<LocalStoredFileEntry[]>([]);
+  const [localDuplicates, setLocalDuplicates] = useState<DuplicateFileGroup[]>([]);
+  const [localFavOnly, setLocalFavOnly] = useState(false);
+  const [restoreStrategy, setRestoreStrategy] = useState<BackupConflictStrategy>('skip');
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupReminder, setBackupReminder] = useState(() => getBackupReminderStatus(user?.uid || 'local_guest'));
   const [browserQuota, setBrowserQuota] = useState<{ supported: boolean; usageBytes: number; quotaBytes: number }>({
     supported: false,
     usageBytes: 0,
@@ -355,12 +369,15 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
 
   const refreshLocalVault = async () => {
     const owner = user?.uid || 'local_guest';
-    const [entries, quota] = await Promise.all([
+    const [entries, quota, dups] = await Promise.all([
       listLocalDriveFiles({ ownerUid: owner, includeTrashed: true }),
       estimateBrowserStorageQuota(),
+      findDuplicateLocalFiles(owner),
     ]);
     setLocalVaultEntries(entries);
     setBrowserQuota(quota);
+    setLocalDuplicates(dups);
+    setBackupReminder(getBackupReminderStatus(owner));
   };
 
   useEffect(() => {
@@ -970,10 +987,57 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
   };
 
   const handleExportLocalBackup = async () => {
-    const json = await exportLocalDriveBackupJson(user?.uid || 'local_guest');
+    const owner = user?.uid || 'local_guest';
+    const json = await exportLocalDriveBackupJson(owner);
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    downloadBlob(blob, `vinaoffice-local-drive-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    notify(isVi ? 'Đã xuất bản sao lưu dữ liệu cục bộ (kèm SHA-256).' : 'Exported local Drive backup JSON.');
+    downloadBlob(blob, `vinaoffice-local-drive-backup-v3-${new Date().toISOString().slice(0, 10)}.json`);
+    recordBackupCompletedAt(owner);
+    setBackupReminder(getBackupReminderStatus(owner));
+    notify(isVi ? 'Đã xuất bản sao lưu Vault V3 (kèm SHA-256).' : 'Exported Vault V3 backup JSON.');
+  };
+
+  const handleRestoreLocalBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const res = await restoreLocalDriveBackupJson(text, {
+        ownerUid: user?.uid || 'local_guest',
+        conflictStrategy: restoreStrategy,
+      });
+      await refreshLocalVault();
+      notify(
+        isVi
+          ? `Khôi phục ${res.schemaDetected}: thành công ${res.restoredCount}, bỏ qua ${res.skippedCount}, đổi tên ${res.renamedCount}, lỗi checksum ${res.failedChecksumCount}.`
+          : `Restored ${res.restoredCount}, skipped ${res.skippedCount}, renamed ${res.renamedCount}, checksum errors ${res.failedChecksumCount}.`
+      );
+    } catch {
+      notify(isVi ? 'Không đọc được tệp sao lưu JSON.' : 'Unable to read backup JSON file.');
+    }
+  };
+
+  const handleRequestPersist = async () => {
+    const res = await requestPersistentStorage();
+    notify(
+      !res.supported
+        ? isVi ? 'Trình duyệt không hỗ trợ Persistent Storage API.' : 'Browser does not support Persistent Storage.'
+        : res.persisted
+          ? isVi ? 'Đã cấp quyền lưu trữ bền vững hơn trên trình duyệt này.' : 'Persistent storage granted.'
+          : isVi ? 'Trình duyệt chưa cấp quyền persistent — hãy sao lưu JSON định kỳ.' : 'Browser denied persistent storage; keep exporting backups.'
+    );
+  };
+
+  const handleEditLocalTags = async (entry: LocalStoredFileEntry) => {
+    const next = window.prompt(
+      isVi ? 'Nhập nhãn (ngăn cách bằng dấu phẩy):' : 'Enter tags (comma separated):',
+      (entry.tags || []).join(', ')
+    );
+    if (next === null) return;
+    const tags = next.split(',').map((t) => t.trim()).filter(Boolean);
+    await updateLocalDriveTags(entry.id, tags, user?.uid || 'local_guest');
+    await refreshLocalVault();
+    notify(isVi ? 'Đã cập nhật nhãn tệp.' : 'Updated file tags.');
   };
 
   const handleRenameLocalEntry = async (entry: LocalStoredFileEntry) => {
@@ -1717,29 +1781,95 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
       {localVaultEntries.length > 0 && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+            <div className="text-xs font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
               <HardDrive className="w-4 h-4 text-blue-600" />
               <span>
                 {isVi
-                  ? `Tệp lưu trực tiếp trên thiết bị (${localVaultEntries.filter((e) => !e.trashedAt).length} hoạt động · ${localVaultEntries.filter((e) => e.trashedAt).length} thùng rác)`
-                  : `Device Local-First Files (${localVaultEntries.filter((e) => !e.trashedAt).length} active)`}
+                  ? `Vault V3 cục bộ (${localVaultEntries.filter((e) => !e.trashedAt).length} hoạt động · ${localVaultEntries.filter((e) => e.trashedAt).length} thùng rác)`
+                  : `Local Vault V3 (${localVaultEntries.filter((e) => !e.trashedAt).length} active)`}
               </span>
+              {localDuplicates.length > 0 && (
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+                  {isVi ? `${localDuplicates.length} nhóm trùng SHA-256` : `${localDuplicates.length} duplicate groups`}
+                </span>
+              )}
+              {backupReminder.needsBackupReminder && (
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800">
+                  {isVi ? 'Nên sao lưu JSON' : 'Backup recommended'}
+                </span>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => void handleExportLocalBackup()}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{isVi ? 'Xuất sao lưu JSON' : 'Export Backup'}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLocalFavOnly((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                  localFavOnly
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300'
+                    : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Star className="w-3 h-3" />
+                <span>{isVi ? 'Yêu thích' : 'Starred'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleRequestPersist()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                <span>{isVi ? 'Lưu bền vững' : 'Persist'}</span>
+              </button>
+              <select
+                aria-label={isVi ? 'Chiến lược xử lý trùng khi khôi phục' : 'Restore conflict strategy'}
+                value={restoreStrategy}
+                onChange={(e) => setRestoreStrategy(e.target.value as BackupConflictStrategy)}
+                className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-1.5 py-1 text-[11px] text-slate-700 dark:text-slate-200"
+              >
+                <option value="skip">{isVi ? 'Trùng: Bỏ qua' : 'Conflict: Skip'}</option>
+                <option value="keep_both">{isVi ? 'Trùng: Giữ cả hai' : 'Conflict: Keep both'}</option>
+                <option value="overwrite">{isVi ? 'Trùng: Ghi đè' : 'Conflict: Overwrite'}</option>
+              </select>
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => void handleRestoreLocalBackup(e)}
+              />
+              <button
+                type="button"
+                onClick={() => restoreInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Khôi phục JSON' : 'Restore JSON'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportLocalBackup()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{isVi ? 'Xuất sao lưu V3' : 'Export Backup'}</span>
+              </button>
+            </div>
           </div>
-          <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
-            {localVaultEntries.slice(0, 12).map((entry) => (
+          <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {localVaultEntries
+              .filter((e) => !localFavOnly || Boolean(e.favorite))
+              .slice(0, 12)
+              .map((entry) => (
               <div key={entry.id} className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                 <div className="min-w-0 flex-1">
-                  <div className={`font-semibold truncate ${entry.trashedAt ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}>
-                    {entry.name}
+                  <div className={`font-semibold truncate flex items-center gap-1 ${entry.trashedAt ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-100'}`}>
+                    {entry.favorite && <Star className="w-3 h-3 text-amber-500 fill-amber-500 shrink-0" />}
+                    <span className="truncate">{entry.name}</span>
+                    {(entry.tags || []).map((t) => (
+                      <span key={t} className="text-[9px] px-1 py-0.2 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0">
+                        #{t}
+                      </span>
+                    ))}
                   </div>
                   <div className="text-slate-500 flex flex-wrap items-center gap-2">
                     <span>{entry.folder}</span>
@@ -1754,6 +1884,25 @@ export const VinaDriveCloudView: React.FC<VinaDriveCloudViewProps> = ({
                 <div className="flex items-center gap-1 shrink-0">
                   {!entry.trashedAt && (
                     <>
+                      <button
+                        type="button"
+                        title={isVi ? 'Đánh dấu yêu thích' : 'Toggle star'}
+                        onClick={async () => {
+                          await toggleLocalDriveFavorite(entry.id, user?.uid || 'local_guest');
+                          await refreshLocalVault();
+                        }}
+                        className={`p-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 ${entry.favorite ? 'text-amber-500' : 'text-slate-400'}`}
+                      >
+                        <Star className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        title={isVi ? 'Gắn nhãn' : 'Edit tags'}
+                        onClick={() => void handleEditLocalTags(entry)}
+                        className="p-1 rounded border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        <Tag className="w-3 h-3" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => void handleRenameLocalEntry(entry)}

@@ -1,27 +1,28 @@
 /**
- * Playwright E2E Smoke Specification for VinaOffice AI (V3.1)
- * Covers: Landing/Brand, VinaDoc, VinaSheet, VinaSlide, VinaDrive, VinaBook, VinaChat, VinaMeet.
+ * Playwright E2E Smoke Specification for VinaOffice AI (V4.2.0 Public Beta Candidate)
+ * Covers: Landing/Brand, 6-group Shell, VinaDoc/Sheet/Slide/Drive/Book/Chat/Meet,
+ *         Mobile viewport (390×844), honest /api/health & commercial locks.
  *
  * SAFETY: Never run write/delete tests against production data.
  * Point PLAYWRIGHT_BASE_URL at a local preview or isolated staging project.
  */
 import { test, expect } from '@playwright/test';
 
-test.describe('VinaOffice AI — Core Module Smoke (Non-destructive)', () => {
-  test('loads homepage with synchronized 75 utility count and VinaMeet/VinaSnap/VinaMood/Nét Việt copy', async ({ page }) => {
+test.describe('VinaOffice AI V4.2 — Core Module Smoke (Non-destructive)', () => {
+  test('loads homepage with synchronized 75 utility count and core brand modules', async ({ page }) => {
     await page.goto('/');
     await expect(page).toHaveTitle(/VinaOffice/i);
     await expect(page.getByText(/75/)).toBeVisible();
     await expect(page.getByText(/VinaMeet/i).first()).toBeVisible();
   });
 
-  test('verifies /api/health returns version 3.1.0 without exposing secrets', async ({ request }) => {
+  test('verifies /api/health returns version 4.2.0 without exposing secrets', async ({ request }) => {
     const resp = await request.get('/api/health');
     expect(resp.ok()).toBeTruthy();
     const json = await resp.json();
     expect(json.ok).toBe(true);
-    expect(json.version).toBe('3.1.0');
-    expect(JSON.stringify(json)).not.toMatch(/GEMINI_API_KEY|SECRET_ACCESS_KEY|TURN_CREDENTIAL/);
+    expect(json.version).toBe('4.2.0');
+    expect(JSON.stringify(json)).not.toMatch(/GEMINI_API_KEY|SECRET_ACCESS_KEY|TURN_CREDENTIAL|WEBHOOK_SECRET/);
   });
 
   test('verifies /api/storage/status and /api/ai/status report honest readiness metadata', async ({ request }) => {
@@ -42,6 +43,16 @@ test.describe('VinaOffice AI — Core Module Smoke (Non-destructive)', () => {
     for (const label of modules) {
       await expect(page.getByText(new RegExp(label, 'i')).first()).toBeVisible();
     }
+  });
+
+  test('renders cleanly on mobile viewport (390×844) without horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await expect(page).toHaveTitle(/VinaOffice/i);
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 2
+    );
+    expect(hasOverflow).toBe(false);
   });
 });
 

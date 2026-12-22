@@ -88,6 +88,28 @@ export function getAuthorizedBacklinks(params: {
   return Array.from(result.values());
 }
 
+/**
+ * Validates that both endpoints of every relation are visible to the requesting actor
+ * before surfacing connected workflow graphs across modules.
+ */
+export function filterAuthorizedRelations(params: {
+  relations: readonly ObjectRelation[];
+  catalog: readonly WorkObjectRef[];
+  actorUid: string;
+  actorOrgId?: string;
+}): ObjectRelation[] {
+  const byKey = new Map(params.catalog.map((o) => [`${o.kind}:${o.id}`, o]));
+  return params.relations.filter((rel) => {
+    const fromObj = byKey.get(`${rel.from.kind}:${rel.from.id}`);
+    const toObj = byKey.get(`${rel.to.kind}:${rel.to.id}`);
+    if (!fromObj || !toObj) return false;
+    return (
+      canUserSeeObject(fromObj, params.actorUid, params.actorOrgId) &&
+      canUserSeeObject(toObj, params.actorUid, params.actorOrgId)
+    );
+  });
+}
+
 export function buildMeetingToActionWorkflow(params: {
   meeting: WorkObjectRef;
   minutesDoc: WorkObjectRef;

@@ -1,24 +1,28 @@
-# Deployment Guide — VinaOffice AI (V4.1 Stable Pilot)
+# VINAOFFICE AI — DEPLOYMENT GUIDE (V4.2.0)
 
-## 1. Web / Vercel Production (`https://www.vinaoffice.asia/`)
-1. Ensure `package.json` and `package-lock.json` are committed together (`react-is@^19.0.0` + `esbuild@^0.28.0` resolve cleanly under strict `npm install` and `npm ci` with zero `ERESOLVE` errors).
-2. Vercel runs `vite build` outputting `dist/` and deploys **12 serverless functions** (`api/ai/*`, `api/utils/*`, `api/vn/*`).
-3. `vercel.json` routes all 28 dispatched AI endpoints + 6 platform endpoints cleanly through `/api/ai/dispatch` while serving SPA fallback for client routes.
-4. After deploy, verify `https://www.vinaoffice.asia/api/health` returns `"version": "4.1.0"`, `commitSha`, `serverlessFunctionCount: 12`, and `operatingModes`.
-5. Note: Express `server.ts` WebSocket (`/ws/collab`) is **not** required on Vercel; VinaMeet uses Firestore Cloud Relay signaling + STUN mesh.
+## 1. Canonical Package Manager
+- Sử dụng **`npm`** và **`package-lock.json`** làm lockfile chuẩn trên cả local, GitHub Actions và Vercel.
+- Không chỉnh sửa thủ công `react-is@^19.0.0` hay `esbuild@^0.28.0`.
 
-## 2. Firebase Firestore Rules
-```bash
-npm run lint:rules
-npx firebase deploy --only firestore:rules
-```
-(Already linted with 0 errors and deployed live.)
+## 2. Quy trình Triển khai Vercel (Hobby Plan — `12 / 12` Functions)
+1. Kiểm tra local trước khi push:
+   ```bash
+   npm ci
+   npm run typecheck
+   npm test
+   npm run lint:rules
+   npm run build
+   ```
+2. Push lên nhánh `main` của `https://github.com/taminhnghia/VinaOffice.git`.
+3. Xác nhận Vercel build hoàn tất (không thêm tệp mới trong `api/` ngoài `api/_lib/` để giữ ngân sách `12/12`).
+4. Sau khi deploy, kiểm tra trực tiếp:
+   - `GET https://www.vinaoffice.asia/api/health` → xác nhận `"version": "4.2.0"`, `"serverlessFunctionCount": 12`, không lộ secret.
+   - `GET https://www.vinaoffice.asia/api/storage/status`
+   - `GET https://www.vinaoffice.asia/api/ai/status`
+5. Tùy chọn: chạy smoke E2E chỉ đọc:
+   ```bash
+   PLAYWRIGHT_BASE_URL=https://www.vinaoffice.asia npx playwright test tests/e2e/smoke.spec.ts
+   ```
 
-## 3. CI/CD Workflows
-- `.github/workflows/ci.yml`: Runs on `push`/`pull_request` (`npm ci`, `typecheck`, `npm test`, `npm run lint:rules`, `npm run build`). Includes optional `workflow_dispatch` jobs for Firestore Rules Emulator (Java 21) and Playwright E2E smoke.
-- `.github/workflows/build-desktop-installers.yml`: Preserved unchanged for Windows (`.exe`), macOS (`.dmg`/`.zip`), and iOS (`.mobileconfig`) auto-releases.
-
-## 4. Node.js & Package Manager Note
-- Package manager standardized on **npm** (`package-lock.json`).
-- Both strict `npm ci --dry-run` (817 packages) and fresh `npm install --dry-run` without lockfile (915 packages) exit **0** on Node `v22.24.0`.
-- `@firebase/*` v0.16/v4.20 emit non-blocking `EBADENGINE` warnings for `node >=24.12.0`. Plan Node 24 LTS runner evaluation in a future maintenance cycle.
+## 3. Desktop Installers
+Workflow `.github/workflows/build-desktop-installers.yml` tự động đóng gói Windows `.exe` và macOS `.dmg`/`.zip` khi push lên `main` hoặc tạo tag `v*` (iOS chỉ phát hành profile web-clip `.mobileconfig`).

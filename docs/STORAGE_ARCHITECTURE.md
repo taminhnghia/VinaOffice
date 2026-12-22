@@ -1,26 +1,20 @@
-# Storage Architecture — VinaDrive & VinaBook Media (V4.1 Stable Pilot)
+# VINAOFFICE AI — STORAGE ARCHITECTURE (V4.2.0)
 
-## Adapters Supported
-1. **Cloudflare R2 / S3-Compatible (`r2_s3`)**: AWS SigV4 PUT uploads, SHA-256 integrity, server-side quota reserve/release (locked until commercial activation).
-2. **Firebase Storage (`firebase_storage`)**: Readiness checks & explicit missing-credential reporting.
-3. **Local Dev Ephemeral (`ephemeral_local`)**: Opt-in only (`STORAGE_ALLOW_EPHEMERAL_FALLBACK=true`), marked `durable: false`.
-4. **Browser IndexedDB Local-First Vault V2 (`vinaoffice_local_drive_v2` in `src/services/localIndexedDbStorage.ts`)**:
-   - Full byte-for-byte storage (removed legacy `>380KB` index-only fake upload & `_info.txt` download fallback).
-   - **Strict `ownerUid` + `workspaceScope` isolation**: signed-in accounts cannot read, rename, move, trash, delete, or export another account's local private files.
-   - Supports `renameLocalDriveFile`, `moveLocalDriveFile`, `versionHistory` (up to 10 snapshots), trash/restore, `verifyLocalDriveFileIntegrity` (SHA-256), `estimateBrowserStorageQuota`, and `exportLocalDriveBackupJson`.
-   - Honest sync state badges: `local_only`, `synced_cloud`, `pending_sync`, `memory_temp`, `config_required`, `upload_failed`.
-   - Explicit warning that browser storage may be evicted if device storage runs low; memory fallback is never labeled persistent.
+## 1. Kiến trúc Local-First Vault V3 (`src/services/localIndexedDbStorage.ts`)
 
-## Security & Integrity Controls
-- **Prefix Ownership Verification on Signing**: `isAuthorizedForStorageKey(actorUid, rawKey)` in `POST /api/storage/sign` restricts signed tokens strictly to `users/${uid}/`, `drive/${uid}/`, and `vinabook/media/${uid}/` (`403 FORBIDDEN` on cross-account/traversal attempts).
-- **No public URLs for private files**: `createSignedStorageToken` / `verifySignedStorageToken` issue HMAC-SHA256 expiring tokens (`STORAGE_SIGNING_SECRET`, timing-safe comparison).
-- **Resumable chunk uploads**: `createResumableSession`, `appendResumableChunk`, `finalizeResumableSession`, `abortResumableSession` enforce owner binding, expiration, out-of-order reassembly, and final SHA-256 validation.
-- **Key traversal protection**: `sanitizeStorageKey` rejects `..`, backslashes, control chars, and invalid characters.
-- **Honest UI status**: `src/components/DriveStorageStatusBanner.tsx` displays `Durable Cloud` vs `CONFIG_REQUIRED / Local Only` and real quota usage without advertising unverified cloud capacity.
-- **Legacy migration**: `planLegacyMediaMigration` & `rollbackMigrationManifest` provide dry-run checksummed manifests with rollback state tracking.
+- **Database name:** giữ nguyên `vinaoffice_local_drive_v2` để **bảo toàn 100% dữ liệu V2** không cần chuyển đổi phá hủy.
+- **Trường V3 cộng thêm (optional):** `tags?: string[]`, `favorite?: boolean`, `searchText?: string`, `schemaVersion?: 2 | 3`.
+- **Cô lập tài khoản:** mọi thao tác đọc/ghi/đổi tên/di chuyển/xóa/khôi phục đều kiểm tra `ownerUid` nghiêm ngặt.
+- **Tính năng Vault V3 đã kiểm thử (`UNIT_TEST_VERIFIED`):**
+  - Gắn nhãn (`updateLocalDriveTags`), yêu thích (`toggleLocalDriveFavorite`).
+  - Tìm kiếm tiếng Việt không dấu (`searchLocalDriveFiles`).
+  - Phát hiện tệp trùng lặp theo SHA-256 & dung lượng có thể thu hồi (`findDuplicateLocalFiles`).
+  - Yêu cầu quyền Persistent Storage (`requestPersistentStorage`).
+  - Nhắc sao lưu định kỳ (`getBackupReminderStatus`, `recordBackupCompletedAt`).
+  - Xuất sao lưu JSON schema `vinaoffice.local_drive_backup.v3` và khôi phục kiểm chứng SHA-256 hỗ trợ cả `v2` & `v3` với 3 chiến lược xung đột: `skip` | `keep_both` | `overwrite`.
+- **6 nhãn trạng thái đồng bộ trung thực:** `local_only`, `synced_cloud`, `pending_sync`, `memory_temp`, `config_required`, `upload_failed`.
 
-## Required Production Env Vars
-- `STORAGE_PROVIDER` (`r2_s3` or `firebase_storage`)
-- `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`
-- `STORAGE_SIGNING_SECRET` (required for private signed URLs)
-- `STORAGE_MAX_UPLOAD_BYTES`, `STORAGE_USER_QUOTA_BYTES`
+## 2. Cloud Object Storage Adapter (`api/_lib/storageAdapter.ts`)
+
+- Trạng thái hiện tại: `CONFIG_REQUIRED` (chưa cấp biến môi trường R2/S3/Firebase Storage).
+- `POST /api/storage/sign` xác thực quyền sở hữu prefix (`users/${uid}/`, `drive/${uid}/`, `vinabook/media/${uid}/`) và chặn traversal.

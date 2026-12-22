@@ -29,6 +29,11 @@ export interface LocalStoredFileEntry {
   createdAt: number;
   updatedAt: number;
   storageTier: 'indexeddb_local' | 'memory_fallback';
+  /** V3 additive fields (optional so all V2 records stay 100% readable) */
+  tags?: string[];
+  favorite?: boolean;
+  searchText?: string;
+  schemaVersion?: 2 | 3;
 }
 
 interface StoredRecord extends LocalStoredFileEntry {
@@ -191,6 +196,10 @@ export async function saveLocalDriveFile(params: {
     createdAt: existing ? existing.meta.createdAt : now,
     updatedAt: now,
     storageTier: tierDefault,
+    tags: existing?.meta.tags || [],
+    favorite: existing?.meta.favorite || false,
+    searchText: normalizeLocalSearchText(`${params.name} ${params.folder || existing?.meta.folder || 'Tài liệu chung'} ${(existing?.meta.tags || []).join(' ')}`),
+    schemaVersion: 3,
     bytes: params.bytes.slice(),
   };
 
@@ -380,7 +389,7 @@ export async function exportLocalDriveBackupJson(ownerUid?: string | null): Prom
 
   return JSON.stringify(
     {
-      schema: 'vinaoffice.local_drive_backup.v2',
+      schema: 'vinaoffice.local_drive_backup.v3',
       exportedAt: new Date().toISOString(),
       ownerUid: caller,
       fileCount: exported.length,
@@ -390,3 +399,290 @@ export async function exportLocalDriveBackupJson(ownerUid?: string | null): Prom
     2
   );
 }
+
+// ============================================================
+// V4.2 Vault V3 Additive Helpers (100% V2-Compatible)
+// ============================================================
+
+export type BackupConflictStrategy = 'skip' | 'overwrite' | 'keep_both';
+
+export interface DuplicateFileGroup {
+  sha256: string;
+  sizeBytes: number;
+  reclaimableBytes: number;
+  files: LocalStoredFileEntry[];
+}
+
+export interface RestoreBackupResult {
+  ok: boolean;
+  schemaDetected: string;
+  restoredCount: number;
+  skippedCount: number;
+  renamedCount: number;
+  failedChecksumCount: number;
+  errors: string[];
+}
+
+const BACKUP_META_KEY_PREFIX = 'vinaoffice_vault_last_backup_';
+
+function normalizeLocalSearchText(input: string): string {
+  return String(input || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export async function toggleLocalDriveFavorite(
+  id: string,
+  ownerUid?: string | null
+): Promise<boolean> {
+  const found = await getLocalDriveFile(id, ownerUid);
+  if (!found) return false;
+  const nextFav = !Boolean(found.meta.favorite);
+  await putRecord({
+    ...found.meta,
+    favorite: nextFav,
+    schemaVersion: 3,
+    updatedAt: Date.now(),
+    bytes: found.bytes,
+  });
+  return nextFav;
+}
+
+export async function updateLocalDriveTags(
+  id: string,
+  tags: string[],
+  ownerUid?: string | null
+): Promise<boolean> {
+  const found = await getLocalDriveFile(id, ownerUid);
+  if (!found) return false;
+  const cleaned = Array.from(
+    new Set(
+      tags
+        .map((t) => String(t || '').trim().slice(0, 32))
+        .filter(Boolean)
+    )
+  ).slice(0, 12);
+  await putRecord({
+    ...found.meta,
+    tags: cleaned,
+    searchText: normalizeLocalSearchText(`${found.meta.name} ${found.meta.folder} ${cleaned.join(' ')}`),
+    schemaVersion: 3,
+    updatedAt: Date.now(),
+    bytes: found.bytes,
+  });
+  return true;
+}
+
+export async function searchLocalDriveFiles(
+  query: string,
+  options: {
+    ownerUid?: string | null;
+    workspaceScope?: LocalStoredFileEntry['workspaceScope'] | 'all';
+    includeTrashed?: boolean;
+    favoritesOnly?: boolean;
+    tag?: string;
+  } = {}
+): Promise<LocalStoredFileEntry[]> {
+  const list = await listLocalDriveFiles({
+    ownerUid: options.ownerUid,
+    workspaceScope: options.workspaceScope,
+    includeTrashed: options.includeTrashed,
+  });
+  const tokens = normalizeLocalSearchText(query).split(' ').filter(Boolean);
+  const tagFilter = options.tag ? options.tag.trim().toLowerCase() : '';
+
+  return list.filter((entry) => {
+    if (options.favoritesOnly && !entry.favorite) return false;
+    if (tagFilter && !(entry.tags || []).some((t) => t.toLowerCase() === tagFilter)) return false;
+    if (tokens.length === 0) return true;
+    const haystack = entry.searchText || normalizeLocalSearchText(`${entry.name} ${entry.folder} ${(entry.tags || []).join(' ')}`);
+    return tokens.every((tok) => haystack.includes(tok));
+  });
+}
+
+export async function findDuplicateLocalFiles(
+  ownerUid?: string | null
+): Promise<DuplicateFileGroup[]> {
+  const list = await listLocalDriveFiles({ ownerUid, includeTrashed: false });
+  const byHash = new Map<string, LocalStoredFileEntry[]>();
+  for (const item of list) {
+    if (!item.sha256) continue;
+    const group = byHash.get(item.sha256) || [];
+    group.push(item);
+    byHash.set(item.sha256, group);
+  }
+  const duplicates: DuplicateFileGroup[] = [];
+  for (const [sha256, files] of byHash.entries()) {
+    if (files.length < 2) continue;
+    const sizeBytes = files[0].sizeBytes;
+    duplicates.push({
+      sha256,
+      sizeBytes,
+      reclaimableBytes: sizeBytes * (files.length - 1),
+      files: files.sort((a, b) => a.createdAt - b.createdAt),
+    });
+  }
+  return duplicates.sort((a, b) => b.reclaimableBytes - a.reclaimableBytes);
+}
+
+export async function requestPersistentStorage(): Promise<{
+  supported: boolean;
+  persisted: boolean;
+}> {
+  if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+    try {
+      const persisted = await navigator.storage.persist();
+      return { supported: true, persisted: Boolean(persisted) };
+    } catch {
+      return { supported: true, persisted: false };
+    }
+  }
+  return { supported: false, persisted: false };
+}
+
+export function recordBackupCompletedAt(ownerUid?: string | null, timestampMs = Date.now()): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(`${BACKUP_META_KEY_PREFIX}${normalizeOwnerUid(ownerUid)}`, String(timestampMs));
+  } catch {
+    // ignore quota error
+  }
+}
+
+export function getBackupReminderStatus(
+  ownerUid?: string | null,
+  thresholdDays = 7,
+  nowMs = Date.now()
+): { lastBackupAt: number | null; daysSinceBackup: number | null; needsBackupReminder: boolean } {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { lastBackupAt: null, daysSinceBackup: null, needsBackupReminder: true };
+  }
+  try {
+    const raw = window.localStorage.getItem(`${BACKUP_META_KEY_PREFIX}${normalizeOwnerUid(ownerUid)}`);
+    const ts = raw ? Number(raw) : NaN;
+    if (!Number.isFinite(ts) || ts <= 0) {
+      return { lastBackupAt: null, daysSinceBackup: null, needsBackupReminder: true };
+    }
+    const days = Math.max(0, Math.floor((nowMs - ts) / 86_400_000));
+    return {
+      lastBackupAt: ts,
+      daysSinceBackup: days,
+      needsBackupReminder: days >= thresholdDays,
+    };
+  } catch {
+    return { lastBackupAt: null, daysSinceBackup: null, needsBackupReminder: true };
+  }
+}
+
+export async function restoreLocalDriveBackupJson(
+  rawJson: string,
+  options: {
+    ownerUid?: string | null;
+    conflictStrategy?: BackupConflictStrategy;
+  } = {}
+): Promise<RestoreBackupResult> {
+  const caller = normalizeOwnerUid(options.ownerUid);
+  const strategy: BackupConflictStrategy = options.conflictStrategy || 'skip';
+  const result: RestoreBackupResult = {
+    ok: false,
+    schemaDetected: 'unknown',
+    restoredCount: 0,
+    skippedCount: 0,
+    renamedCount: 0,
+    failedChecksumCount: 0,
+    errors: [],
+  };
+
+  let parsed: { schema?: string; files?: Array<Partial<LocalStoredFileEntry> & { base64?: string }> };
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    result.errors.push('INVALID_JSON');
+    return result;
+  }
+
+  const schema = String(parsed?.schema || '');
+  if (schema !== 'vinaoffice.local_drive_backup.v2' && schema !== 'vinaoffice.local_drive_backup.v3') {
+    result.errors.push(`UNSUPPORTED_SCHEMA:${schema || 'empty'}`);
+    return result;
+  }
+  result.schemaDetected = schema;
+
+  const files = Array.isArray(parsed.files) ? parsed.files : [];
+  for (const item of files) {
+    if (!item || !item.id || !item.name || typeof item.base64 !== 'string') {
+      result.errors.push(`INVALID_ENTRY:${item?.id || 'unknown'}`);
+      continue;
+    }
+
+    let bytes: Uint8Array;
+    try {
+      bytes = base64ToBytes(item.base64);
+    } catch {
+      result.errors.push(`INVALID_BASE64:${item.id}`);
+      continue;
+    }
+
+    const actualSha = await computeBytesSha256Hex(bytes);
+    if (item.sha256 && actualSha !== item.sha256) {
+      result.failedChecksumCount += 1;
+      result.errors.push(`CHECKSUM_MISMATCH:${item.id}`);
+      continue;
+    }
+
+    const existing = await getLocalDriveFile(item.id, caller);
+    let targetId = item.id;
+    let targetName = item.name;
+
+    if (existing) {
+      if (strategy === 'skip') {
+        result.skippedCount += 1;
+        continue;
+      }
+      if (strategy === 'keep_both') {
+        targetId = `${item.id}_restored_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        targetName = `${item.name} (khôi phục)`;
+        result.renamedCount += 1;
+      }
+    }
+
+    await saveLocalDriveFile({
+      id: targetId,
+      name: targetName,
+      bytes,
+      ownerUid: caller,
+      folder: item.folder || 'Tài liệu chung',
+      contentType: item.contentType || 'application/octet-stream',
+      workspaceScope: item.workspaceScope || 'personal',
+      syncState: 'local_only',
+    });
+
+    if (Array.isArray(item.tags) && item.tags.length > 0) {
+      await updateLocalDriveTags(targetId, item.tags, caller);
+    }
+    if (item.favorite) {
+      const current = await getLocalDriveFile(targetId, caller);
+      if (current && !current.meta.favorite) {
+        await toggleLocalDriveFavorite(targetId, caller);
+      }
+    }
+    result.restoredCount += 1;
+  }
+
+  result.ok = result.failedChecksumCount === 0 && result.errors.length === 0;
+  return result;
+}
+

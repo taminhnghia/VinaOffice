@@ -1,5 +1,22 @@
 # CHANGELOG — VINAOFFICE AI
 
+## 2026-12-22 — V4.2.0 Public Beta Candidate (Unified Productivity Experience)
+
+### Release Baseline & Shell Unification
+- Updated `package.json` metadata from `react-example@0.0.0` to `vinaoffice-ai@4.2.0`; synced `src/version.ts` and `/api/health` (`APP_DEPLOYMENT_VERSION = '4.2.0'`). Preserved `react-is@^19.0.0`, `esbuild@^0.28.0`, and `12 / 12` Vercel serverless function budget.
+- Added root `README.md` documenting the 6 navigation groups, canonical `npm` workflow, and honest operating modes.
+- Added `src/config/appNavigationGroups.ts` and `src/components/UnifiedAppShellNav.tsx` (6 groups: Productivity, Workspace, Connect, AI Studio, Utilities, Business; pinned favorites, recent tools, and beginner onboarding checklist) mounted in `src/App.tsx`.
+
+### VinaDrive Vault V3 & Connected Workflow Security
+- Extended `src/services/localIndexedDbStorage.ts` additively (100% V2-compatible): `tags`, `favorite`, `searchText`, `schemaVersion: 3`, diacritic-insensitive search, SHA-256 duplicate detection, persistent storage request, backup reminder tracking, and verified JSON backup restore (`skip` / `keep_both` / `overwrite`) with checksum enforcement.
+- Surfaced Vault V3 controls directly inside `src/components/VinaDriveCloudView.tsx`.
+- Added `filterAuthorizedRelations` to `src/services/connectedObjectsService.ts` so both endpoints of every relation are access-checked.
+
+### Commercial Activation Center, Tests & Documentation
+- Expanded `src/config/runtimeCapabilities.ts` and `src/components/ProductionActivationCenterModal.tsx` to cover all 10 explicit commercial services (`Gemini AI`, `Object Storage`, `Redis`, `TURN/SFU`, `Email`, `SMS`, `Payments`, `E-invoices`, `Enterprise SSO`, `NEXO ERP`) with per-service activation checklists while keeping paid services locked.
+- Added `tests/v42_platform.test.ts` and updated `tests/v41_contracts.test.ts` + `tests/e2e/smoke.spec.ts` (mobile `390×844` overflow check). Verified **23/23 suites, 53/53 tests PASS**, `lint:rules` 0 errors, `npm ci --dry-run` exit 0, `vite build` 6.14s.
+- Created/updated all 20 V4.2 release documents using the 8 honest status labels (`IMPLEMENTED`, `UNIT_TEST_VERIFIED`, `INTEGRATION_TEST_VERIFIED`, `E2E_VERIFIED`, `LIVE_VERIFIED`, `CONFIG_REQUIRED`, `BLOCKED`, `PLANNED`).
+
 ## 2026-12-22 — V4.1.0 Stable Pilot (Vercel First — Commercial Ready Later)
 
 ### P0 Build & Vercel Stability

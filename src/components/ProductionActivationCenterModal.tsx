@@ -108,13 +108,17 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 p-3">
               <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">LOCAL MODE</div>
-              <div className="text-lg font-bold text-emerald-900 dark:text-emerald-100 mt-0.5">{summary.localReady}/2 Ready</div>
-              <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">Doc, Sheet, Slide, PDF, IndexedDB</div>
+              <div className="text-lg font-bold text-emerald-900 dark:text-emerald-100 mt-0.5">
+                {summary.localReady}/{capabilities.filter((c) => c.mode === 'local').length} Ready
+              </div>
+              <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">Doc, Sheet, Slide, PDF, Vault V3</div>
             </div>
             <div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 p-3">
               <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">CONNECTED MODE</div>
-              <div className="text-lg font-bold text-blue-900 dark:text-blue-100 mt-0.5">{summary.connectedReady}/3 Active</div>
-              <div className="text-[11px] text-blue-800/80 dark:text-blue-300/80">Auth, Firestore, VinaMeet STUN</div>
+              <div className="text-lg font-bold text-blue-900 dark:text-blue-100 mt-0.5">
+                {summary.connectedReady}/{capabilities.filter((c) => c.mode === 'connected').length} Active
+              </div>
+              <div className="text-[11px] text-blue-800/80 dark:text-blue-300/80">Auth, Firestore, VinaMeet STUN, AI</div>
             </div>
             <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-3">
               <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
@@ -157,6 +161,13 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
                     <div className="text-[10px] font-mono text-amber-800 dark:text-amber-300">
                       {isVi ? 'Cần biến môi trường:' : 'Required env:'} {cap.missingEnvVars.join(', ')}
                     </div>
+                  )}
+                  {cap.activationChecklistVi && cap.activationChecklistVi.length > 0 && (
+                    <ul className="mt-1 space-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 list-disc list-inside">
+                      {cap.activationChecklistVi.map((step, i) => (
+                        <li key={i}>{step}</li>
+                      ))}
+                    </ul>
                   )}
                 </div>
                 <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold shrink-0 ${STATUS_STYLE[cap.status]}`}>

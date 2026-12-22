@@ -31,7 +31,7 @@ import {
   type ErpEventType,
 } from './nexoErpGateway.ts';
 
-export const APP_DEPLOYMENT_VERSION = '4.1.0';
+export const APP_DEPLOYMENT_VERSION = '4.2.0';
 export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
