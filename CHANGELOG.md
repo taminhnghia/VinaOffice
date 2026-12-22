@@ -1,5 +1,29 @@
 # CHANGELOG — VINAOFFICE AI
 
+## 2026-12-22 — V4.1.0 Stable Pilot (Vercel First — Commercial Ready Later)
+
+### P0 Build & Vercel Stability
+- **Fixed Rolldown `react-is` error** (CI run `50783102981`): added `react-is@^19.0.0` (resolved `19.3.1` matching React 19 / Recharts 3.11.3).
+- **Fixed Vercel `npm install` `ERESOLVE` error** (commit `2be9e16`): upgraded `esbuild` from `^0.25.0` to `^0.28.0` to satisfy `vite@8.4.2` (`peerOptional esbuild@"^0.27.0 || ^0.28.0"`) and `tsx@4.21.0`. Regenerated `package-lock.json` (`npm ci --dry-run` and fresh `npm install --dry-run` both exit 0).
+- **Health endpoint & deployment metadata**: `/api/health` (both Vercel dispatcher and Express `server.ts`) now returns `version: "4.1.0"`, `commitSha`, `serverlessFunctionCount: 12`, `turn.configured`, and `operatingModes`.
+
+### Operating Modes, Commercial Lock & Safe PWA
+- Added `src/config/runtimeCapabilities.ts` (`LOCAL` / `CONNECTED` / `COMMERCIAL LOCK`) and `src/components/ProductionActivationCenterModal.tsx` wired into Admin CMS.
+- Wired `src/components/SafePwaUpdateBanner.tsx` into `src/main.tsx` (`registerSW({ immediate: false })`) and `vite.config.ts` (`registerType: 'prompt'`, `cleanupOutdatedCaches: true`, `/api/*` excluded from navigation fallback).
+
+### VinaDrive Local-First Vault V2
+- Upgraded `src/services/localIndexedDbStorage.ts` (`vinaoffice_local_drive_v2`) with strict `ownerUid` + `workspaceScope` isolation, `renameLocalDriveFile`, `moveLocalDriveFile`, `versionHistory`, `verifyLocalDriveFileIntegrity`, `estimateBrowserStorageQuota`, `exportLocalDriveBackupJson`, and honest Vietnamese sync labels.
+- Updated `src/components/VinaDriveCloudView.tsx` to remove the misleading `>380KB` index-only fake upload and `_info.txt` fallback download.
+
+### AI API Contracts, Multimodal & Security
+- Added `extractBase64MediaPart`, `stripBase64FromPayload`, and `runMultimodalAiInteraction` in `api/_lib/aiGateway.ts`.
+- Fixed `ai/apex/translate` (`payload` / `entries` schema) and `ai/apex/nl2formula` (`query` schema); enforced strict `503 CONFIG_REQUIRED` (`processedByAi: false`) on unconfigured media/OCR/translate/diarize/audio routes.
+- Added `isAuthorizedForStorageKey(actorUid, rawKey)` ownership verification on `POST /api/storage/sign`.
+- Migrated 26 additional protected `fetch('/api/ai/...')` calls across 18 components to `authFetch`.
+
+### VinaSlide Classic Mode
+- Added `src/components/VinaSlideClassicToolbar.tsx` and `src/components/VinaSlideClassicSidebar.tsx` (LibreOffice Impress-style Classic Menu bar, Standard toolbar, collapsible `Slides` pane, docked `Properties` sidebar with vertical icon rail & Layout wireframes, Status Bar with Zoom slider, and `Ribbon ↔ Cổ điển` toggle matching VinaSheet).
+
 ## 2026-12-21 — V3.2–V4.0 Mega Full Upgrade
 
 ### Phase A — V3.2 Production Completion (CI/CD, API Parity, Storage, Security)

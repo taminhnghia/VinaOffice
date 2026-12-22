@@ -7,11 +7,32 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.0.0';
+export const APP_VERSION = '4.1.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
-export const APP_BUILD_DATE = '2026-12-21';
+export const APP_BUILD_DATE = '2026-12-22';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.1.0',
+    date: '22/12/2026',
+    titleVi: 'V4.1 Stable Pilot (Vercel First): Sửa lỗi Build Vercel/CI, Operating Modes, VinaDrive Local-First Vault, Hợp đồng AI & VinaSlide Cổ điển',
+    titleEn: 'V4.1 Stable Pilot (Vercel First): Build Fixes, Operating Modes, Local-First Vault, AI Contracts & Classic VinaSlide',
+    highlightsVi: [
+      'Khắc phục triệt để lỗi Build CI & Vercel: bổ sung react-is@^19.0.0 (lỗi Rolldown Recharts) và nâng esbuild lên ^0.28.0 (khắc phục lỗi ERESOLVE của Vite 8 trên Vercel npm install); đồng bộ package-lock.json.',
+      'Chế độ vận hành tập trung (LOCAL / CONNECTED / COMMERCIAL LOCK) trong src/config/runtimeCapabilities.ts và Trung tâm Kích hoạt Sản xuất (read-only) trong Admin CMS.',
+      'VinaDrive Local-First IndexedDB V2: cô lập tuyệt đối theo tài khoản (ownerUid) & workspace, bỏ hành vi chỉ đánh chỉ mục giả >380KB, tải lên/tải về nguyên byte kèm kiểm tra SHA-256, đổi tên, di chuyển thư mục, lịch sử phiên bản, thùng rác, sao lưu JSON và banner trung thực.',
+      'Hoàn thiện hợp đồng AI 35/35 routes (sửa apex/translate, apex/nl2formula, tách base64 khỏi text prompt, trả 503 CONFIG_REQUIRED trung thực khi thiếu GEMINI_API_KEY) và kiểm tra quyền sở hữu prefix trên /api/storage/sign.',
+      'Bổ sung SafePwaUpdateBanner kết nối luồng cập nhật Service Worker an toàn (không tự tải lại khi tài liệu đang sửa) và di chuyển thêm 26 lời gọi AI sang authFetch.',
+      'Bổ sung Menu cổ điển & màn hình làm việc theo phong cách LibreOffice Impress cho VinaSlide (kèm nút chuyển đổi Ribbon ↔ Cổ điển giống VinaSheet).',
+    ],
+    highlightsEn: [
+      'Fixed CI & Vercel production builds: installed react-is@^19.0.0 (Rolldown/Recharts) and upgraded esbuild to ^0.28.0 (Vite 8 ERESOLVE on Vercel); synced package-lock.json.',
+      'Centralized LOCAL / CONNECTED / COMMERCIAL LOCK runtime capabilities registry and read-only Admin Production Activation Center.',
+      'VinaDrive Local-First IndexedDB V2 with strict ownerUid/workspace isolation, real full-byte storage (removed >380KB index-only fake path), SHA-256 integrity checks, rename/move/versioning/trash/JSON backup.',
+      'Aligned AI API contracts (fixed apex/translate & apex/nl2formula, stripped base64 from text prompts, strict 503 CONFIG_REQUIRED on unconfigured media routes) and added prefix ownership checks on /api/storage/sign.',
+      'Connected SafePwaUpdateBanner to prompt-based SW updates, migrated 26 additional AI callers to authFetch, and added LibreOffice Impress-style Classic Menu & Workspace toggle for VinaSlide.',
+    ],
+  },
   {
     version: '4.0.0',
     date: '21/12/2026',

@@ -1,16 +1,19 @@
 {
-  "version": "4.0.0",
-  "updatedAt": "2026-12-21T10:20:00Z",
-  "baselineCommit": "ac555ace2428bbdbdc5f0064c6b74a46dcc293e6",
+  "version": "4.1.0",
+  "updatedAt": "2026-12-22T08:45:00Z",
+  "baselineCommit": "bd7801ac949f706f393063bda208b980bf8cd9d7",
   "summary": {
-    "unitSuitesPassed": 15,
-    "unitTestsPassed": 40,
+    "unitSuitesPassed": 19,
+    "unitTestsPassed": 46,
     "unitTestsFailed": 0,
     "registeredTools": 75,
     "aiRoutesTotal": 35,
     "aiRoutesVercelParity": 35,
+    "serverlessFunctionsCount": 12,
     "firestoreRulesLintErrors": 0,
-    "firestoreRulesDeployed": true
+    "firestoreRulesDeployed": true,
+    "cleanNpmCiDryRunExitCode": 0,
+    "freshNpmInstallDryRunExitCode": 0
   },
   "matrix": [
     {

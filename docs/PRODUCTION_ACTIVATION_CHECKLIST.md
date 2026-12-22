@@ -1,9 +1,9 @@
-# Production Activation Checklist — VinaOffice AI (V4.0)
+# Production Activation Checklist — VinaOffice AI (V4.1 Stable Pilot)
 
-External services are **intentionally not auto-activated**. Enable each item by setting the corresponding server-side environment variables in Vercel / hosting settings:
+External services are **intentionally not auto-activated**. Review status live inside **Admin CMS → Production Activation Center** (read-only, zero secrets displayed).
 
 ## 1. Live AI Gateway
-- [ ] `GEMINI_API_KEY` (required for live AI across all 35 routes; without it app runs honest `local_fallback`)
+- [ ] `GEMINI_API_KEY` (required for live AI, OCR, audio diarization & translation across all 35 routes; without it strict media routes return honest `503 CONFIG_REQUIRED` with `processedByAi: false`)
 - [ ] `AI_DAILY_QUOTA_PER_USER` (default: `100`)
 - [ ] `AI_GATEWAY_DEFAULT_TIMEOUT_MS` (default: `20000`)
 
@@ -19,8 +19,10 @@ External services are **intentionally not auto-activated**. Enable each item by 
 - [ ] `ALLOWED_ORIGINS` (comma-separated extra origins if hosting staging previews)
 
 ## 4. VinaMeet TURN / SFU Scaling
-- [ ] `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` (improves NAT traversal beyond STUN)
+- [ ] `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` (improves NAT traversal beyond STUN mesh)
 
-## 5. Payments & NexoERP (Currently Safely Disabled / Blocked)
-- [ ] `PAYMENT_GATEWAY_PROVIDER` & `PAYMENT_WEBHOOK_SECRET` (enable only with server-side webhook verification)
-- [ ] `NEXO_ERP_API_URL`, `NEXO_ERP_API_KEY`, `NEXO_ERP_WEBHOOK_SECRET` (obtain from NexoERP team)
+## 5. Commercial, Notifications, SSO & NexoERP (Safely Locked)
+- [ ] `PAYMENT_GATEWAY_PROVIDER`, `PAYMENT_WEBHOOK_SECRET`, `EINVOICE_API_URL` (enable only with server-side webhook verification)
+- [ ] `SMTP_OR_RESEND_API_KEY`, `SMS_GATEWAY_API_KEY` (transactional Email/SMS)
+- [ ] `SSO_ISSUER_URL`, `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET` (Enterprise SAML/OIDC — `PLANNED`)
+- [ ] `NEXO_ERP_API_URL`, `NEXO_ERP_API_KEY`, `NEXO_ERP_WEBHOOK_SECRET` (obtain from NexoERP team — `BLOCKED`)
