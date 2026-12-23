@@ -22,7 +22,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { buildXlsxBufferFromAoaSheets, parseSpreadsheetBufferSafe } from '../utils/safeXlsxAdapter';
 import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -719,9 +719,8 @@ function guessCol(headers: string[], keywords: string[]): string {
 
 async function parseExcelOrCsv(file: File): Promise<ParsedSheetTable> {
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array' });
-  const ws = wb.Sheets[wb.SheetNames[0]];
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
+  const parsed = await parseSpreadsheetBufferSafe(file.name, buf, { maxRows: 2000, maxCols: 60 });
+  const matrix = parsed.rawSheets[0]?.matrix || [];
   const nonEmpty = matrix.filter(
     (r) => Array.isArray(r) && r.some((cell) => String(cell ?? '').trim() !== '')
   );
@@ -1425,7 +1424,7 @@ export const VinaExcelSplitterModal: React.FC<{
     });
   }, [table, groupCol, namePattern]);
 
-  const buildWorkbookBytes = (headers: string[], rows: Record<string, string>[], sheetName: string) => {
+  const buildWorkbookBytes = async (headers: string[], rows: Record<string, string>[], sheetName: string) => {
     const aoa: (string | number)[][] = [headers];
     rows.forEach((r) => {
       aoa.push(
@@ -1452,10 +1451,7 @@ export const VinaExcelSplitterModal: React.FC<{
       aoa.push(totalRow);
     }
 
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 30) || 'Data');
-    return XLSX.write(wb, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer;
+    return await buildXlsxBufferFromAoaSheets([{ name: sheetName.slice(0, 30) || 'Data', rows: aoa }]);
   };
 
   const handleDownloadZip = async () => {
@@ -1463,10 +1459,10 @@ export const VinaExcelSplitterModal: React.FC<{
     setBusy(true);
     try {
       const zip = new JSZip();
-      groups.forEach((g) => {
-        const bytes = buildWorkbookBytes(table.headers, g.rows, g.groupName);
+      for (const g of groups) {
+        const bytes = await buildWorkbookBytes(table.headers, g.rows, g.groupName);
         zip.file(g.fileName, bytes);
-      });
+      }
       const blob = await zip.generateAsync({ type: 'blob' });
       downloadBlob(blob, `TachExcel_${groups.length}_File_${new Date().toISOString().slice(0, 10)}.zip`);
       setStatusMsg(
@@ -1479,9 +1475,9 @@ export const VinaExcelSplitterModal: React.FC<{
     }
   };
 
-  const handleDownloadSingle = (g: { groupName: string; rows: Record<string, string>[]; fileName: string }) => {
+  const handleDownloadSingle = async (g: { groupName: string; rows: Record<string, string>[]; fileName: string }) => {
     if (!table) return;
-    const bytes = buildWorkbookBytes(table.headers, g.rows, g.groupName);
+    const bytes = await buildWorkbookBytes(table.headers, g.rows, g.groupName);
     downloadBlob(
       new Blob([bytes], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

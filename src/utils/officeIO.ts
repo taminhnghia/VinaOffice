@@ -18,7 +18,8 @@ import {
   WidthType,
 } from 'docx';
 import mammoth from 'mammoth';
-import * as XLSX from 'xlsx';
+import { buildXlsxBufferFromPayload } from './safeXlsxAdapter';
+import { parseSpreadsheetWithWorkerGuard } from '../workers/spreadsheetWorker';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
@@ -706,86 +707,8 @@ export async function importDocxToHtml(file: File): Promise<string> {
  * Exports all sheets of an ExcelPayload into a real multi-sheet .xlsx workbook
  * preserving formulas (=SUM, =IF, =VLOOKUP...), column widths, and merged cells.
  */
-export function exportExcelToXlsx(title: string, payload: ExcelPayload): void {
-  const wb = XLSX.utils.book_new();
-
-  for (const sheet of payload.sheets) {
-    const ws: XLSX.WorkSheet = {};
-    let maxR = 0;
-    let maxC = 0;
-
-    for (const [key, rawVal] of Object.entries(sheet.cells)) {
-      const m = key.match(/^([A-Z]+)(\d+)$/);
-      if (!m) continue;
-      const colIdx = XLSX.utils.decode_col(m[1]);
-      const rowIdx = parseInt(m[2], 10) - 1;
-      maxR = Math.max(maxR, rowIdx);
-      maxC = Math.max(maxC, colIdx);
-
-      const evaluated = evaluateCell(key, sheet.cells);
-      const cellStyle = sheet.styles?.[key];
-      const numFmt =
-        cellStyle?.format === 'vnd'
-          ? '#,##0 "₫"'
-          : cellStyle?.format === 'percent'
-          ? '0.0%'
-          : cellStyle?.format === 'number'
-          ? '#,##0.##'
-          : undefined;
-      let cellObj: XLSX.CellObject;
-      if (rawVal.startsWith('=')) {
-        cellObj = {
-          t: typeof evaluated === 'number' ? 'n' : 's',
-          f: rawVal.slice(1),
-          v: evaluated,
-          ...(numFmt && typeof evaluated === 'number' ? { z: numFmt } : {}),
-        };
-      } else if (rawVal !== '' && !Number.isNaN(Number(rawVal))) {
-        cellObj = {
-          t: 'n',
-          v: Number(rawVal),
-          ...(numFmt ? { z: numFmt } : {}),
-        };
-      } else {
-        cellObj = { t: 's', v: rawVal };
-      }
-      const noteText = sheet.notes?.[key];
-      if (noteText) {
-        cellObj.c = [{ a: 'VinaSheet', t: noteText }];
-      }
-      ws[key] = cellObj;
-    }
-
-    ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, maxR), c: Math.max(1, maxC) } });
-
-    if (sheet.colWidths) {
-      const cols: XLSX.ColInfo[] = [];
-      for (let c = 0; c <= Math.max(13, maxC); c++) {
-        const letter = colIndexToLetter(c);
-        const px = sheet.colWidths[letter];
-        cols.push(px ? { wpx: px } : { wch: 16 });
-      }
-      ws['!cols'] = cols;
-    }
-
-    if (sheet.rowHeights) {
-      const rows: XLSX.RowInfo[] = [];
-      for (let r = 0; r <= Math.max(1, maxR); r++) {
-        const hpx = sheet.rowHeights[r + 1];
-        rows.push(hpx ? { hpx } : {});
-      }
-      ws['!rows'] = rows;
-    }
-
-    if (sheet.merges && sheet.merges.length > 0) {
-      ws['!merges'] = sheet.merges.map((mg) => XLSX.utils.decode_range(`${mg.start}:${mg.end}`));
-    }
-
-    const safeSheetName = (sheet.name || 'Sheet').replace(/[\\/?*[\]:]/g, '').slice(0, 31) || 'Sheet';
-    XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
-  }
-
-  const arrayBuf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+export async function exportExcelToXlsx(title: string, payload: ExcelPayload): Promise<void> {
+  const arrayBuf = await buildXlsxBufferFromPayload(payload, evaluateCell);
   const blob = new Blob([arrayBuf], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
@@ -793,59 +716,17 @@ export function exportExcelToXlsx(title: string, payload: ExcelPayload): void {
 }
 
 /**
- * Imports a real .xlsx / .xls / .csv file into VinaOffice ExcelSheet[] preserving formulas & merges.
+ * Imports a real .xlsx / .csv / .tsv file into VinaOffice ExcelSheet[] preserving formulas, styles, notes & merges.
+ * Legacy binary .xls (BIFF8) is explicitly rejected for security.
  */
 export async function importXlsxFile(file: File): Promise<ExcelSheet[]> {
   assertSafeImportFileSize(file, MAX_SPREADSHEET_FILE_BYTES);
   const buf = await file.arrayBuffer();
-  const wb = XLSX.read(buf, { type: 'array', cellFormula: true });
-  const sheets: ExcelSheet[] = [];
-
-  wb.SheetNames.forEach((name, idx) => {
-    const ws = wb.Sheets[name];
-    if (!ws) return;
-    const cells: Record<string, string> = {};
-    const styles: Record<string, CellStyle> = {};
-    const ref = ws['!ref'];
-    if (ref) {
-      const range = XLSX.utils.decode_range(ref);
-      const maxR = Math.min(range.e.r, 79);
-      const maxC = Math.min(range.e.c, 13);
-      for (let r = range.s.r; r <= maxR; r++) {
-        for (let c = range.s.c; c <= maxC; c++) {
-          const addr = XLSX.utils.encode_cell({ r, c });
-          const cell = ws[addr];
-          if (!cell) continue;
-          if (cell.f) {
-            cells[addr] = `=${cell.f}`;
-          } else if (cell.v !== undefined && cell.v !== null) {
-            cells[addr] = String(cell.v);
-          }
-          if (r === 0) {
-            styles[addr] = { bold: true, bg: '#f1f5f9' };
-          } else if (typeof cell.v === 'number') {
-            styles[addr] = { align: 'right', format: Math.abs(cell.v) >= 10000 ? 'vnd' : 'number' };
-          }
-        }
-      }
-    }
-
-    const merges = (ws['!merges'] || []).map((m) => ({
-      start: XLSX.utils.encode_cell(m.s),
-      end: XLSX.utils.encode_cell(m.e),
-    }));
-
-    sheets.push({
-      id: `sheet_imp_${Date.now()}_${idx}`,
-      name: name.slice(0, 28),
-      cells,
-      styles,
-      merges: merges.length ? merges : undefined,
-      freezeRow1: true,
-    });
+  const parsed = await parseSpreadsheetWithWorkerGuard(file.name, buf, {
+    maxRows: 80,
+    maxCols: 14,
   });
-
-  return sheets;
+  return parsed.sheets;
 }
 
 /**

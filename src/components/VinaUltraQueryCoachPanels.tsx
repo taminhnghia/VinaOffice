@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import { parseSpreadsheetBufferSafe } from '../utils/safeXlsxAdapter';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -139,10 +139,10 @@ export const VinaQueryEtlPanel: React.FC<VinaQueryEtlPanelProps> = ({
     for (const file of Array.from(fileList)) {
       try {
         const buf = await file.arrayBuffer();
-        const wb = XLSX.read(buf, { type: 'array' });
-        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const parsed = await parseSpreadsheetBufferSafe(file.name, buf, { maxRows: 2000, maxCols: 60 });
+        const firstSheet = parsed.rawSheets[0];
         if (!firstSheet) continue;
-        const jsonRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: '' });
+        const jsonRows = firstSheet.rowsAsObjects;
         const normalized = jsonRows.map((r) => {
           const out: Record<string, string> = {};
           Object.entries(r).forEach(([k, v]) => {

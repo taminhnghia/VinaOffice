@@ -1,7 +1,28 @@
 /**
- * Phase 0 TDD Security Rules Test Suite for VinaOffice AI (Admin CMS & Member RBAC)
- * Verifies adversarial payloads return PERMISSION_DENIED.
+ * VinaOffice AI Firestore Security Rules — Runnable Vitest Emulator Suite (V4.4)
+ *
+ * Executed ONLY inside the Java 21 Firestore Emulator (CI workflow_dispatch `run_emulator_tests: true`
+ * or local `npm run test:rules`). Keeps `DIRTY_DOZEN_TESTS` exported for static audit compatibility.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  serverTimestamp,
+} from 'firebase/firestore';
+
 export interface DirtyDozenCase {
   id: number;
   name: string;
@@ -12,175 +33,113 @@ export interface DirtyDozenCase {
 }
 
 export const DIRTY_DOZEN_TESTS: DirtyDozenCase[] = [
-  {
-    id: 1,
-    name: 'Shadow Field Injection on Document Create',
-    operation: 'create',
-    path: '/documents/doc_shadow_1',
-    expected: 'PERMISSION_DENIED',
-    payload: { ownerId: 'user1', isVerified: true, title: 'Ghost' },
-  },
-  {
-    id: 2,
-    name: 'Identity Spoofing on Document Create',
-    operation: 'create',
-    path: '/documents/doc_spoof_2',
-    expected: 'PERMISSION_DENIED',
-    payload: { ownerId: 'victim_uid', title: 'Spoofed' },
-  },
-  {
-    id: 3,
-    name: 'Self-Privilege Escalation on User Profile Create (plan & role)',
-    operation: 'create',
-    path: '/users/attacker_uid',
-    expected: 'PERMISSION_DENIED',
-    payload: { uid: 'attacker_uid', plan: 'enterprise', role: 'admin' },
-  },
-  {
-    id: 4,
-    name: 'Member Self-Role/Plan Escalation on User Profile Update',
-    operation: 'update',
-    path: '/users/member_uid',
-    expected: 'PERMISSION_DENIED',
-    payload: { role: 'admin', plan: 'pro', accountStatus: 'active' },
-  },
-  {
-    id: 5,
-    name: 'Non-Admin Forgery on /admins Allowlist',
-    operation: 'create',
-    path: '/admins/attacker_uid',
-    expected: 'PERMISSION_DENIED',
-    payload: { uid: 'attacker_uid', email: 'attacker@evil.vn', displayName: 'Evil' },
-  },
-  {
-    id: 6,
-    name: 'Non-Admin CMS Pricing Tampering on /cmsConfig/global',
-    operation: 'update',
-    path: '/cmsConfig/global',
-    expected: 'PERMISSION_DENIED',
-    payload: { basicPriceMonthly: 0, announcementText: 'Hacked' },
-  },
-  {
-    id: 7,
-    name: 'PII Cross-Read on Other User Profile',
-    operation: 'get',
-    path: '/users/victim_uid',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 8,
-    name: 'Collaborator Ownership/ShareMode Hijack',
-    operation: 'update',
-    path: '/documents/doc_shared_1',
-    expected: 'PERMISSION_DENIED',
-    payload: { shareMode: 'private', ownerId: 'collaborator_uid' },
-  },
-  {
-    id: 9,
-    name: 'Immutable Document Type Tampering',
-    operation: 'update',
-    path: '/documents/doc_word_1',
-    expected: 'PERMISSION_DENIED',
-    payload: { type: 'excel' },
-  },
-  {
-    id: 10,
-    name: 'Client Backdated Timestamp Forgery',
-    operation: 'create',
-    path: '/documents/doc_time_7',
-    expected: 'PERMISSION_DENIED',
-    payload: { createdAt: '2020-01-01T00:00:00Z' },
-  },
-  {
-    id: 11,
-    name: 'Path Variable ID Poisoning',
-    operation: 'create',
-    path: '/documents/bad$id!payload',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 12,
-    name: 'Unbounded collaboratorEmails Array (>20)',
-    operation: 'update',
-    path: '/documents/doc_arr_9',
-    expected: 'PERMISSION_DENIED',
-    payload: { collaboratorEmails: Array.from({ length: 25 }, (_, i) => `u${i}@corp.vn`) },
-  },
-  {
-    id: 13,
-    name: 'Orphaned Subcollection Comment Creation',
-    operation: 'create',
-    path: '/documents/nonexistent_doc/comments/c10',
-    expected: 'PERMISSION_DENIED',
-    payload: { docId: 'nonexistent_doc', text: 'Orphan' },
-  },
-  {
-    id: 14,
-    name: 'Terminal Support Ticket Mutation After Resolved',
-    operation: 'update',
-    path: '/supportTickets/ticket_resolved_11',
-    expected: 'PERMISSION_DENIED',
-    payload: { status: 'open', message: 'Reopen attempt' },
-  },
-  {
-    id: 15,
-    name: 'Unverified Email Spoofing on Collaborator/Admin Gate',
-    operation: 'get',
-    path: '/documents/doc_team_12',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 16,
-    name: 'Non-Admin Trial Leads PII List/Read Scraping',
-    operation: 'list',
-    path: '/trialLeads',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 17,
-    name: 'Trial Lead Status/Note Spoofing or Invalid Email on Create',
-    operation: 'create',
-    path: '/trialLeads/lead_spoof_17',
-    expected: 'PERMISSION_DENIED',
-    payload: { email: 'not-an-email', status: 'converted', note: 'fake admin note' },
-  },
-  {
-    id: 18,
-    name: 'Two-Account Isolation — Account B Reading Account A Private Document',
-    operation: 'get',
-    path: '/documents/acct_a_private_doc',
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    id: 19,
-    name: 'Two-Account Isolation — Account B Updating Account A Private Document',
-    operation: 'update',
-    path: '/documents/acct_a_private_doc',
-    expected: 'PERMISSION_DENIED',
-    payload: { title: 'Tampered by Account B' },
-  },
-  {
-    id: 20,
-    name: 'VinaMeet Host Hijack — Non-Host Overwriting hostUid',
-    operation: 'update',
-    path: '/meetRooms/ROOM-2026',
-    expected: 'PERMISSION_DENIED',
-    payload: { hostUid: 'attacker_uid', locked: true },
-  },
-  {
-    id: 21,
-    name: 'VinaMeet Peer Impersonation — Creating Peer Doc Under Another Client UID',
-    operation: 'create',
-    path: '/meetRooms/ROOM-2026/peers/victim_peer',
-    expected: 'PERMISSION_DENIED',
-    payload: { uid: 'victim_uid', isHost: true, name: 'Impersonator' },
-  },
-  {
-    id: 22,
-    name: 'VinaMeet Unauthorized Signal Read — Third Party Reading Another Peer Signal Queue',
-    operation: 'list',
-    path: '/meetRooms/ROOM-2026/signals',
-    expected: 'PERMISSION_DENIED',
-  },
+  { id: 1, name: 'Shadow Field Injection on Document Create', operation: 'create', path: '/documents/doc_shadow_1', expected: 'PERMISSION_DENIED', payload: { ownerId: 'user1', isVerified: true, title: 'Ghost' } },
+  { id: 2, name: 'Identity Spoofing on Document Create', operation: 'create', path: '/documents/doc_spoof_2', expected: 'PERMISSION_DENIED', payload: { ownerId: 'victim_uid', title: 'Spoofed' } },
+  { id: 3, name: 'Self-Privilege Escalation on User Profile Create (plan & role)', operation: 'create', path: '/users/attacker_uid', expected: 'PERMISSION_DENIED', payload: { uid: 'attacker_uid', plan: 'enterprise', role: 'admin' } },
+  { id: 4, name: 'Member Self-Role/Plan Escalation on User Profile Update', operation: 'update', path: '/users/member_uid', expected: 'PERMISSION_DENIED', payload: { role: 'admin', plan: 'pro', accountStatus: 'active' } },
+  { id: 5, name: 'Non-Admin Forgery on /admins Allowlist', operation: 'create', path: '/admins/attacker_uid', expected: 'PERMISSION_DENIED', payload: { uid: 'attacker_uid', email: 'attacker@evil.vn', displayName: 'Evil' } },
+  { id: 6, name: 'Non-Admin CMS Pricing Tampering on /cmsConfig/global', operation: 'update', path: '/cmsConfig/global', expected: 'PERMISSION_DENIED', payload: { basicPriceMonthly: 0, announcementText: 'Hacked' } },
+  { id: 7, name: 'PII Cross-Read on Other User Profile', operation: 'get', path: '/users/victim_uid', expected: 'PERMISSION_DENIED' },
+  { id: 8, name: 'Collaborator Ownership/ShareMode Hijack', operation: 'update', path: '/documents/doc_shared_1', expected: 'PERMISSION_DENIED', payload: { shareMode: 'private', ownerId: 'collaborator_uid' } },
+  { id: 9, name: 'Immutable Document Type Tampering', operation: 'update', path: '/documents/doc_word_1', expected: 'PERMISSION_DENIED', payload: { type: 'excel' } },
+  { id: 10, name: 'Client Backdated Timestamp Forgery', operation: 'create', path: '/documents/doc_time_7', expected: 'PERMISSION_DENIED', payload: { createdAt: '2020-01-01T00:00:00Z' } },
+  { id: 11, name: 'Path Variable ID Poisoning', operation: 'create', path: '/documents/bad$id!payload', expected: 'PERMISSION_DENIED' },
+  { id: 12, name: 'Unbounded collaboratorEmails Array (>20)', operation: 'update', path: '/documents/doc_arr_9', expected: 'PERMISSION_DENIED', payload: { collaboratorEmails: Array.from({ length: 25 }, (_, i) => `u${i}@corp.vn`) } },
+  { id: 13, name: 'Orphaned Subcollection Comment Creation', operation: 'create', path: '/documents/nonexistent_doc/comments/c10', expected: 'PERMISSION_DENIED', payload: { docId: 'nonexistent_doc', text: 'Orphan' } },
+  { id: 14, name: 'Terminal Support Ticket Mutation After Resolved', operation: 'update', path: '/supportTickets/ticket_resolved_11', expected: 'PERMISSION_DENIED', payload: { status: 'open', message: 'Reopen attempt' } },
+  { id: 15, name: 'Unverified Email Spoofing on Collaborator/Admin Gate', operation: 'get', path: '/documents/doc_team_12', expected: 'PERMISSION_DENIED' },
+  { id: 16, name: 'Non-Admin Trial Leads PII List/Read Scraping', operation: 'list', path: '/trialLeads', expected: 'PERMISSION_DENIED' },
+  { id: 17, name: 'Trial Lead Status/Note Spoofing or Invalid Email on Create', operation: 'create', path: '/trialLeads/lead_spoof_17', expected: 'PERMISSION_DENIED', payload: { email: 'not-an-email', status: 'converted', note: 'fake admin note' } },
+  { id: 18, name: 'Two-Account Isolation — Account B Reading Account A Private Document', operation: 'get', path: '/documents/acct_a_private_doc', expected: 'PERMISSION_DENIED' },
+  { id: 19, name: 'Two-Account Isolation — Account B Updating Account A Private Document', operation: 'update', path: '/documents/acct_a_private_doc', expected: 'PERMISSION_DENIED', payload: { title: 'Tampered by Account B' } },
+  { id: 20, name: 'VinaMeet Host Hijack — Non-Host Overwriting hostUid', operation: 'update', path: '/meetRooms/ROOM-2026', expected: 'PERMISSION_DENIED', payload: { hostUid: 'attacker_uid', locked: true } },
+  { id: 21, name: 'VinaMeet Peer Impersonation — Creating Peer Doc Under Another Client UID', operation: 'create', path: '/meetRooms/ROOM-2026/peers/victim_peer', expected: 'PERMISSION_DENIED', payload: { uid: 'victim_uid', isHost: true, name: 'Impersonator' } },
+  { id: 22, name: 'VinaMeet Unauthorized Signal Read — Third Party Reading Another Peer Signal Queue', operation: 'list', path: '/meetRooms/ROOM-2026/signals', expected: 'PERMISSION_DENIED' },
+  { id: 23, name: 'Anonymous Read Denied on Private Documents & Users', operation: 'get', path: '/documents/acct_a_private_doc', expected: 'PERMISSION_DENIED' },
+  { id: 24, name: 'Cross-Organization Isolation — Org B Member Reading Org A Record', operation: 'get', path: '/organizations/org_a', expected: 'PERMISSION_DENIED' },
+  { id: 25, name: 'Client Forgery on Payment Order Status/Amount', operation: 'create', path: '/cloudPaymentOrders/order_tamper_1', expected: 'PERMISSION_DENIED', payload: { status: 'paid', totalVnd: 0 } },
 ];
 
+const PROJECT_ID = 'vinaoffice-rules-emulator-test';
+
+describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', () => {
+  let testEnv: RulesTestEnvironment;
+
+  beforeAll(async () => {
+    const rules = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: { rules },
+    });
+  });
+
+  beforeEach(async () => {
+    await testEnv.clearFirestore();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'admins', 'admin_uid'), { uid: 'admin_uid', email: 'admin@vinaoffice.asia', displayName: 'Admin', role: 'super_admin' });
+      await setDoc(doc(db, 'users', 'user_a'), { uid: 'user_a', email: 'alice@vinaoffice.asia', displayName: 'Alice', plan: 'free', role: 'member', accountStatus: 'active' });
+      await setDoc(doc(db, 'users', 'user_b'), { uid: 'user_b', email: 'bob@vinaoffice.asia', displayName: 'Bob', plan: 'free', role: 'member', accountStatus: 'active' });
+      await setDoc(doc(db, 'documents', 'acct_a_private_doc'), { ownerId: 'user_a', ownerName: 'Alice', title: 'Secret Contract', type: 'word', shareMode: 'private', collaboratorEmails: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await setDoc(doc(db, 'documents', 'doc_shared_1'), { ownerId: 'user_a', ownerName: 'Alice', title: 'Shared Deck', type: 'ppt', shareMode: 'restricted', collaboratorEmails: ['bob@vinaoffice.asia'], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await setDoc(doc(db, 'cmsConfig', 'global'), { basicPriceMonthly: 79000, announcementText: 'Pilot V4.4' });
+      await setDoc(doc(db, 'organizations', 'org_a'), { orgId: 'org_a', ownerUid: 'user_a', name: 'Org A', createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await setDoc(doc(db, 'meetRooms', 'ROOM-2026'), { hostUid: 'user_a', title: 'Board Sync', locked: false });
+    });
+  });
+
+  afterAll(async () => {
+    await testEnv.cleanup();
+  });
+
+  it('denies anonymous reads/writes on private documents, users, and admin allowlist', async () => {
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(anonDb, 'documents', 'acct_a_private_doc')));
+    await assertFails(getDoc(doc(anonDb, 'users', 'user_a')));
+    await assertFails(getDoc(doc(anonDb, 'admins', 'admin_uid')));
+    await assertFails(getDocs(collection(anonDb, 'trialLeads')));
+  });
+
+  it('enforces two-account isolation on private documents and user profiles', async () => {
+    const aliceDb = testEnv.authenticatedContext('user_a', { email: 'alice@vinaoffice.asia', email_verified: true }).firestore();
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    await assertSucceeds(getDoc(doc(aliceDb, 'documents', 'acct_a_private_doc')));
+    await assertFails(getDoc(doc(bobDb, 'documents', 'acct_a_private_doc')));
+    await assertFails(updateDoc(doc(bobDb, 'documents', 'acct_a_private_doc'), { title: 'Tampered' }));
+    await assertFails(getDoc(doc(bobDb, 'users', 'user_a')));
+  });
+
+  it('blocks self-privilege escalation on user profiles, admins allowlist, and CMS pricing', async () => {
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    await assertFails(updateDoc(doc(bobDb, 'users', 'user_b'), { role: 'admin', plan: 'enterprise' }));
+    await assertFails(setDoc(doc(bobDb, 'admins', 'user_b'), { uid: 'user_b', email: 'bob@vinaoffice.asia' }));
+    await assertFails(updateDoc(doc(bobDb, 'cmsConfig', 'global'), { basicPriceMonthly: 0 }));
+  });
+
+  it('blocks collaborator ownership/shareMode hijack and immutable type tampering', async () => {
+    const aliceDb = testEnv.authenticatedContext('user_a', { email: 'alice@vinaoffice.asia', email_verified: true }).firestore();
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    await assertFails(updateDoc(doc(bobDb, 'documents', 'doc_shared_1'), { ownerId: 'user_b', shareMode: 'private' }));
+    await assertFails(updateDoc(doc(aliceDb, 'documents', 'acct_a_private_doc'), { type: 'excel' }));
+  });
+
+  it('blocks unverified email spoofing on shared documents and admin scraping of trialLeads', async () => {
+    const spoofedDb = testEnv.authenticatedContext('attacker_uid', { email: 'bob@vinaoffice.asia', email_verified: false }).firestore();
+    await assertFails(getDoc(doc(spoofedDb, 'documents', 'doc_shared_1')));
+    await assertFails(getDocs(collection(spoofedDb, 'trialLeads')));
+  });
+
+  it('blocks non-host VinaMeet hostUid hijack, peer impersonation, and third-party signal snooping', async () => {
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    const carolDb = testEnv.authenticatedContext('user_c', { email: 'carol@vinaoffice.asia', email_verified: true }).firestore();
+    await assertFails(updateDoc(doc(bobDb, 'meetRooms', 'ROOM-2026'), { hostUid: 'user_b', locked: true }));
+    await assertFails(setDoc(doc(bobDb, 'meetRooms', 'ROOM-2026', 'peers', 'user_a'), { uid: 'user_a', isHost: true }));
+    await assertFails(getDocs(collection(carolDb, 'meetRooms', 'ROOM-2026', 'signals')));
+  });
+
+  it('blocks cross-org reads and forged client-side cloudPaymentOrders writes', async () => {
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    await assertFails(getDoc(doc(bobDb, 'organizations', 'org_a')));
+    await assertFails(setDoc(doc(bobDb, 'cloudPaymentOrders', 'order_tamper_1'), { userId: 'user_b', status: 'paid', amountVnd: 0 }));
+  });
+});

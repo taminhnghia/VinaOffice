@@ -1,11 +1,26 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Lock, RefreshCw, Server, ShieldAlert, X } from 'lucide-react';
+import {
+  Activity,
+  CheckCircle2,
+  CreditCard,
+  HardDrive,
+  Lock,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+  Users,
+  X,
+} from 'lucide-react';
 import {
   buildRuntimeCapabilities,
   getOperatingModeSummary,
   type CapabilityDescriptor,
   type RuntimeHealthSnapshot,
 } from '../config/runtimeCapabilities';
+import {
+  PAYMENT_PROVIDER_ADAPTERS,
+  SERVER_AUTHORITATIVE_PLAN_PRICES,
+} from '../services/paymentFoundationService';
 import { authFetch } from '../services/authApiClient';
 import { APP_VERSION } from '../version';
 
@@ -13,6 +28,8 @@ export interface ProductionActivationCenterModalProps {
   onClose: () => void;
   lang?: 'vi' | 'en';
 }
+
+type AdminCenterTab = 'infra' | 'users_orgs' | 'billing' | 'storage_ai' | 'audit';
 
 const STATUS_STYLE: Record<CapabilityDescriptor['status'], string> = {
   VERIFIED_WORKING: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
@@ -22,15 +39,20 @@ const STATUS_STYLE: Record<CapabilityDescriptor['status'], string> = {
   BLOCKED: 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
 };
 
-/**
- * Read-only Administrative Production Activation Center.
- * Never displays secret values and never allows fake activation of unconfigured paid providers.
- */
+const TABS: Array<{ id: AdminCenterTab; labelVi: string; labelEn: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'infra', labelVi: 'Hạ tầng (10 dịch vụ)', labelEn: 'Infrastructure', icon: Server },
+  { id: 'users_orgs', labelVi: 'Người dùng & Tổ chức', labelEn: 'Users & Orgs', icon: Users },
+  { id: 'billing', labelVi: 'Gói & Thanh toán', labelEn: 'Plans & Billing', icon: CreditCard },
+  { id: 'storage_ai', labelVi: 'Lưu trữ & AI', labelEn: 'Storage & AI', icon: HardDrive },
+  { id: 'audit', labelVi: 'Sự cố & Audit', labelEn: 'Incidents & Audit', icon: Activity },
+];
+
 export const ProductionActivationCenterModal: React.FC<ProductionActivationCenterModalProps> = ({
   onClose,
   lang = 'vi',
 }) => {
   const isVi = lang === 'vi';
+  const [activeTab, setActiveTab] = useState<AdminCenterTab>('infra');
   const [health, setHealth] = useState<RuntimeHealthSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -74,7 +96,7 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
-                {isVi ? 'Trung tâm Kích hoạt Sản xuất (Commercial Lock)' : 'Production Activation Center'}
+                {isVi ? 'Trung tâm Kích hoạt Sản xuất & Vận hành (Read-Only)' : 'Production Activation & Operations Center'}
               </h2>
               <p className="text-[11px] text-slate-500 truncate">
                 v{health?.version || APP_VERSION} · SHA: {health?.commitSha || 'unknown'} ·{' '}
@@ -83,56 +105,30 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void loadHealth()}
-              disabled={loading}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
+            <button type="button" onClick={() => void loadHealth()} disabled={loading} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800">
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
               <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
+            <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-4">
-          {/* Operating Mode Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 p-3">
-              <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">LOCAL MODE</div>
-              <div className="text-lg font-bold text-emerald-900 dark:text-emerald-100 mt-0.5">
-                {summary.localReady}/{capabilities.filter((c) => c.mode === 'local').length} Ready
-              </div>
-              <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">Doc, Sheet, Slide, PDF, Vault V3</div>
-            </div>
-            <div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 p-3">
-              <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">CONNECTED MODE</div>
-              <div className="text-lg font-bold text-blue-900 dark:text-blue-100 mt-0.5">
-                {summary.connectedReady}/{capabilities.filter((c) => c.mode === 'connected').length} Active
-              </div>
-              <div className="text-[11px] text-blue-800/80 dark:text-blue-300/80">Auth, Firestore, VinaMeet STUN, AI</div>
-            </div>
-            <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-3">
-              <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1">
-                <Lock className="w-3 h-3" /> COMMERCIAL LOCK
-              </div>
-              <div className="text-lg font-bold text-amber-900 dark:text-amber-100 mt-0.5">
-                {summary.commercialReady}/{summary.commercialTotal} Enabled
-              </div>
-              <div className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
-                {isVi ? 'Không tự kích hoạt dịch vụ trả phí' : 'Paid services remain locked'}
-              </div>
-            </div>
-          </div>
+        <div className="px-5 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-slate-50/70 dark:bg-slate-900/80">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${active ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800'}`}>
+                <Icon className="w-3.5 h-3.5" />
+                <span>{isVi ? tab.labelVi : tab.labelEn}</span>
+              </button>
+            );
+          })}
+        </div>
 
+        <div className="p-5 overflow-y-auto space-y-4">
           {error && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-800 dark:text-rose-200 flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -140,47 +136,135 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
             </div>
           )}
 
-          {/* Capability Cards */}
-          <div className="space-y-2">
-            {capabilities.map((cap) => (
-              <div
-                key={cap.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      {isVi ? cap.labelVi : cap.labelEn}
-                    </span>
-                    <span className="text-[10px] uppercase tracking-wider font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      {cap.mode}
+          {activeTab === 'infra' && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 p-3">
+                  <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">LOCAL MODE</div>
+                  <div className="text-lg font-bold text-emerald-900 dark:text-emerald-100 mt-0.5">{summary.localReady}/{capabilities.filter((c) => c.mode === 'local').length} Ready</div>
+                  <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">Doc, Sheet, Slide, PDF, Vault V3</div>
+                </div>
+                <div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 p-3">
+                  <div className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">CONNECTED MODE</div>
+                  <div className="text-lg font-bold text-blue-900 dark:text-blue-100 mt-0.5">{summary.connectedReady}/{capabilities.filter((c) => c.mode === 'connected').length} Active</div>
+                  <div className="text-[11px] text-blue-800/80 dark:text-blue-300/80">Auth, Firestore, VinaMeet STUN, AI</div>
+                </div>
+                <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50/70 dark:bg-amber-950/30 p-3">
+                  <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 flex items-center gap-1"><Lock className="w-3 h-3" /> COMMERCIAL LOCK</div>
+                  <div className="text-lg font-bold text-amber-900 dark:text-amber-100 mt-0.5">{summary.commercialReady}/{summary.commercialTotal} Enabled</div>
+                  <div className="text-[11px] text-amber-800/80 dark:text-amber-300/80">{isVi ? 'Không tự kích hoạt dịch vụ trả phí' : 'Paid services remain locked'}</div>
+                </div>
+              </div>
+              <div className="space-y-2">
+                {capabilities.map((cap) => (
+                  <div key={cap.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">{isVi ? cap.labelVi : cap.labelEn}</span>
+                        <span className="text-[10px] uppercase tracking-wider font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{cap.mode}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">{cap.noteVi}</p>
+                      {cap.missingEnvVars.length > 0 && (
+                        <div className="text-[10px] font-mono text-amber-800 dark:text-amber-300">{isVi ? 'Cần biến môi trường:' : 'Required env:'} {cap.missingEnvVars.join(', ')}</div>
+                      )}
+                      {cap.activationChecklistVi && cap.activationChecklistVi.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 list-disc list-inside">
+                          {cap.activationChecklistVi.map((step, i) => <li key={i}>{step}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                    <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold shrink-0 ${STATUS_STYLE[cap.status]}`}>
+                      {cap.status === 'VERIFIED_WORKING' ? <CheckCircle2 className="w-3 h-3" /> : cap.mode === 'commercial' ? <Lock className="w-3 h-3" /> : null}
+                      {cap.status}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-300">{cap.noteVi}</p>
-                  {cap.missingEnvVars.length > 0 && (
-                    <div className="text-[10px] font-mono text-amber-800 dark:text-amber-300">
-                      {isVi ? 'Cần biến môi trường:' : 'Required env:'} {cap.missingEnvVars.join(', ')}
-                    </div>
-                  )}
-                  {cap.activationChecklistVi && cap.activationChecklistVi.length > 0 && (
-                    <ul className="mt-1 space-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 list-disc list-inside">
-                      {cap.activationChecklistVi.map((step, i) => (
-                        <li key={i}>{step}</li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold shrink-0 ${STATUS_STYLE[cap.status]}`}>
-                  {cap.status === 'VERIFIED_WORKING' ? (
-                    <CheckCircle2 className="w-3 h-3" />
-                  ) : cap.mode === 'commercial' ? (
-                    <Lock className="w-3 h-3" />
-                  ) : null}
-                  {cap.status}
-                </span>
+                ))}
               </div>
-            ))}
-          </div>
+            </>
+          )}
+
+          {activeTab === 'users_orgs' && (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white">{isVi ? 'Quản trị Người dùng, Tổ chức & Ghế (Seat Management)' : 'Users, Organizations & Seats'}</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300">{isVi ? 'Chưa kết nối dữ liệu đơn hàng/khách hàng thực từ backend quản trị. Không hiển thị số liệu giả lập.' : 'Not connected to live administrative customer/org directory. No fabricated metrics shown.'}</p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                {[
+                  { label: isVi ? 'Tài khoản đăng ký' : 'Registered Users', val: isVi ? 'Quản lý qua Admin CMS / Firebase Auth' : 'Managed via Admin CMS / Firebase Auth' },
+                  { label: isVi ? 'Tổ chức & Phòng ban' : 'Organizations', val: isVi ? 'Cô lập theo ownerUid' : 'Isolated by ownerUid' },
+                  { label: isVi ? 'Hạn mức ghế (Seats)' : 'Seat Caps', val: isVi ? 'Free 1 · Basic 3 · Pro 10 · Biz 50' : 'Free 1 · Basic 3 · Pro 10 · Biz 50' },
+                ].map((item) => (
+                  <div key={item.label} className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3">
+                    <div className="text-[11px] font-semibold text-slate-500">{item.label}</div>
+                    <div className="text-xs font-medium text-slate-800 dark:text-slate-200 mt-1">{item.val}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'billing' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{isVi ? 'Cổng thanh toán đang ở trạng thái CONFIG_REQUIRED. Không tạo giao dịch giả, không tự kích hoạt gói từ callback client. Doanh thu thực: chưa kết nối.' : 'Payment gateways are CONFIG_REQUIRED. No simulated transactions or client-side entitlement grants.'}</span>
+              </div>
+              <div>
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white mb-2">{isVi ? 'Bảng giá chuẩn máy chủ (Server-Authoritative Pricing — chỉ đọc)' : 'Server-Authoritative Plan Pricing (Read-Only)'}</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                  {Object.values(SERVER_AUTHORITATIVE_PLAN_PRICES).map((plan) => (
+                    <div key={plan.planId} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 text-[11px] space-y-1">
+                      <div className="font-bold uppercase text-slate-900 dark:text-white">{plan.planId}</div>
+                      <div className="text-slate-700 dark:text-slate-200">{plan.monthlyVnd.toLocaleString('vi-VN')} đ/tháng</div>
+                      <div className="text-slate-500">{plan.annualVnd.toLocaleString('vi-VN')} đ/năm</div>
+                      <div className="text-[10px] text-slate-500">{plan.maxSeats} ghế · {plan.storageQuotaGb} GB · {plan.monthlyAiCredits} AI</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white">{isVi ? 'Adapter nhà cung cấp thanh toán' : 'Payment Provider Adapters'}</h3>
+                {PAYMENT_PROVIDER_ADAPTERS.map((p) => (
+                  <div key={p.provider} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">{p.labelVi}</div>
+                      <div className="text-[10px] font-mono text-amber-800 dark:text-amber-300">Env: {p.requiredEnvVars.join(', ')}</div>
+                    </div>
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 px-2 py-1 text-[10px] font-bold text-amber-800 dark:text-amber-300 shrink-0"><Lock className="w-3 h-3" /> CONFIG_REQUIRED</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'storage_ai' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                <div className="font-bold text-slate-900 dark:text-white">{isVi ? 'Object Storage bền vững' : 'Durable Object Storage'}</div>
+                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Nhà cung cấp:' : 'Provider:'} <span className="font-mono">{health?.storage?.provider || 'unconfigured'}</span></div>
+                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Lưu trữ bền vững:' : 'Durable:'} <strong>{health?.storage?.durable ? 'YES' : 'NO (Local IndexedDB active)'}</strong></div>
+                <p className="text-[11px] text-slate-500">{isVi ? 'Dữ liệu thực hiện lưu trên IndexedDB của từng thiết bị (cô lập theo ownerUid).' : 'Active files reside in per-account local IndexedDB.'}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                <div className="font-bold text-slate-900 dark:text-white">Gemini AI Gateway</div>
+                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Trạng thái:' : 'Status:'} <strong>{health?.ai?.configured ? 'CONFIGURED' : 'CONFIG_REQUIRED'}</strong></div>
+                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Chế độ:' : 'Mode:'} <span className="font-mono">{health?.ai?.mode || 'fallback_or_503'}</span></div>
+                <p className="text-[11px] text-slate-500">{isVi ? 'Không tự giả lập phản hồi AI trả phí khi thiếu GEMINI_API_KEY.' : 'Never fabricates paid AI responses without GEMINI_API_KEY.'}</p>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'audit' && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                <div className="font-bold text-slate-900 dark:text-white">{isVi ? 'Giám sát lỗi & Audit Log (Không lộ bí mật)' : 'Error Monitoring & Audit Readiness'}</div>
+                <div className="text-slate-600 dark:text-slate-300">Sentry DSN: <strong>{health?.sentry?.configured ? 'CONFIGURED' : 'CONFIG_REQUIRED'}</strong></div>
+                <div className="text-slate-600 dark:text-slate-300">Upstash Redis Rate Limit: <strong>{health?.rateLimit?.configured ? 'CONFIGURED' : 'IN_MEMORY_INSTANCE_ONLY'}</strong></div>
+                <p className="text-[11px] text-slate-500">{isVi ? 'Chưa kết nối kho nhật ký sự cố tập trung (Sentry/Datadog). Bản xuất chẩn đoán cục bộ đã tự động ẩn trường token, cookie, mật khẩu và khóa API.' : 'Centralized incident feed not connected yet. Local diagnostic exports automatically redact tokens, cookies, and API keys.'}</p>
+              </div>
+            </div>
+          )}
 
           <p className="text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800 pt-3">
             {isVi

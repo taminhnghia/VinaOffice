@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import { downloadBlob } from '../utils/fileHelpers';
+import { buildXlsxBufferFromObjectSheets, parseSpreadsheetBufferSafe } from '../utils/safeXlsxAdapter';
 import {
   BookOpen,
   CheckCircle2,
@@ -179,9 +180,8 @@ export const SheetSplitMergePanel: React.FC<SheetSplitMergePanelProps> = ({
     if (!file) return;
     try {
       const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' }).map((r) => {
+      const parsed = await parseSpreadsheetBufferSafe(file.name, buf, { maxRows: 2000, maxCols: 60 });
+      const rows = (parsed.rawSheets[0]?.rowsAsObjects || []).map((r) => {
         const o: SplitMergeRow = {};
         Object.entries(r).forEach(([k, v]) => {
           o[String(k).trim()] = String(v ?? '');
@@ -193,19 +193,22 @@ export const SheetSplitMergePanel: React.FC<SheetSplitMergePanelProps> = ({
         setSourceLabel(file.name);
         notify(isVi ? `Đã đọc ${rows.length} dòng từ ${file.name}` : `Loaded ${rows.length} rows from ${file.name}`);
       }
-    } catch {
-      notify(isVi ? 'Không đọc được tệp bảng tính.' : 'Failed to parse workbook.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : isVi ? 'Không đọc được tệp bảng tính.' : 'Failed to parse workbook.');
     }
   };
 
-  const handleExportSplitWorkbook = () => {
-    const wb = XLSX.utils.book_new();
-    groupedByCol.forEach(([groupName, rows]) => {
-      const safeName = groupName.replace(/[\\/?*[\]:]/g, '_').slice(0, 28) || 'Sheet';
-      const ws = XLSX.utils.json_to_sheet(rows);
-      XLSX.utils.book_append_sheet(wb, ws, safeName);
-    });
-    XLSX.writeFile(wb, `TachSheet_${effectiveSplitCol}_${Date.now()}.xlsx`);
+  const handleExportSplitWorkbook = async () => {
+    const out = await buildXlsxBufferFromObjectSheets(
+      groupedByCol.map(([groupName, rows]) => ({
+        name: groupName.replace(/[\\/?*[\]:]/g, '_').slice(0, 28) || 'Sheet',
+        rows,
+      }))
+    );
+    downloadBlob(
+      new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      `TachSheet_${effectiveSplitCol}_${Date.now()}.xlsx`
+    );
     notify(
       isVi
         ? `Đã tải file Excel gồm ${groupedByCol.length} sheet tách riêng theo "${effectiveSplitCol}"!`
@@ -256,9 +259,8 @@ export const SheetSplitMergePanel: React.FC<SheetSplitMergePanelProps> = ({
     for (const file of Array.from(fileList)) {
       try {
         const buf = await file.arrayBuffer();
-        const wb = XLSX.read(buf, { type: 'array' });
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' }).map((r) => {
+        const parsed = await parseSpreadsheetBufferSafe(file.name, buf, { maxRows: 2000, maxCols: 60 });
+        const rows = (parsed.rawSheets[0]?.rowsAsObjects || []).map((r) => {
           const o: SplitMergeRow = {};
           Object.entries(r).forEach(([k, v]) => {
             o[String(k).trim()] = String(v ?? '');

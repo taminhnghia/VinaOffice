@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.3.0';
+export const APP_VERSION = '4.4.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_DATE = '2026-12-23';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.4.0',
+    date: '23/12/2026',
+    titleVi: 'V4.4 Stable Release Candidate: Vá lỗ hổng phụ thuộc (0 High/Critical), Chuyển sang ExcelJS an toàn, Nền tảng thanh toán độc lập & Lazy-load Kho mẫu',
+    titleEn: 'V4.4 Stable Release Candidate: 0 High/Critical Prod Deps, Safe ExcelJS Migration, Payment Foundation & Lazy Template Catalog',
+    highlightsVi: [
+      'Bảo mật phụ thuộc: nâng firebase 13.4.0 → 13.5.1, gỡ bỏ hoàn toàn xlsx@0.18.5, chuyển sang exceljs@4.4.0 kèm overrides (unzipper@^0.12.5, uuid@^11.1.1); npm audit --omit=dev giảm từ 9 (5 High) xuống 4 (0 Critical, 0 High, chỉ còn 4 Moderate build-time PWA).',
+      'Xử lý bảng tính an toàn (src/utils/safeXlsxAdapter.ts + Web Worker guard): kiểm tra dung lượng & ZIP bomb, phân tích CSV/TSV chuẩn RFC-4180 tiếng Việt UTF-8, bảo toàn công thức/định dạng VND/gộp ô/ghi chú, từ chối rõ ràng tệp .xls nhị phân cũ.',
+      'Hiệu năng khởi động: tách src/data/workspaceTemplateMeta.ts và lazy-load src/data/workspaceTemplates.ts để gỡ gói data-templates (464 kB) khỏi luồng tải ban đầu; đồng bộ Smart PWA Cache V4.4 (không chạm IndexedDB).',
+      'Nền tảng thương mại hóa (chưa kích hoạt trả phí): thêm src/services/paymentFoundationService.ts (payOS/Stripe/chuyển khoản, giá server-authoritative, mã giảm giá, chữ ký HMAC webhook chống replay & idempotency, chặn kích hoạt gói từ callback client).',
+      'Mở rộng Trung tâm Kích hoạt Sản xuất với các tab quản trị chỉ đọc trung thực (không dữ liệu giả), đồng bộ /api/health Express & Vercel lên 4.4.0 (giữ nguyên 12/12 serverless functions) và bổ sung bộ test Vitest Firestore Rules chạy trên Emulator CI.',
+    ],
+    highlightsEn: [
+      'Dependency security: upgraded firebase 13.4.0 → 13.5.1, removed vulnerable xlsx@0.18.5, migrated to exceljs@4.4.0 with overrides (unzipper@^0.12.5, uuid@^11.1.1); production audit dropped from 9 (5 High) to 4 (0 Critical, 0 High, build-time PWA only).',
+      'Hardened spreadsheet adapter & Web Worker guard: size/ZIP-bomb checks, RFC-4180 Vietnamese UTF-8 CSV/TSV parser, formula/VND/merge/note preservation, and explicit legacy binary .xls rejection.',
+      'Startup performance: extracted src/data/workspaceTemplateMeta.ts and lazy-loaded workspaceTemplates.ts to remove 464 kB data-templates from startup modulepreload; bumped Smart PWA Cache to v44.',
+      'Provider-independent payment foundation (locked, zero paid auto-activation): payOS/Stripe/manual transfer contracts, server-authoritative pricing, coupons, HMAC webhook replay/idempotency guard, and client-callback rejection.',
+      'Expanded read-only Production Activation Center operational tabs (zero fake data), aligned both Express and Vercel /api/health to 4.4.0 (12/12 functions), and added runnable Vitest Firestore Rules suite for CI Emulator.',
+    ],
+  },
   {
     version: '4.3.0',
     date: '23/12/2026',

@@ -1525,7 +1525,7 @@ async function startServer() {
       ok: true,
       status: 'healthy',
       service: 'vinaoffice-ai',
-      version: '4.1.0',
+      version: '4.4.0',
       commitSha,
       runtime: 'express-node',
       timestamp: Date.now(),
@@ -1536,6 +1536,14 @@ async function startServer() {
       storageDurable: storage.durable,
       storage,
       turn: { configured: turnConfigured },
+      payment: {
+        configured: false,
+        mode: 'config_required',
+        providers: ['payos', 'stripe', 'manual_bank_transfer'],
+      },
+      sentry: {
+        configured: Boolean(String(process.env.SENTRY_DSN || '').trim()),
+      },
       operatingModes: {
         local: true,
         connected: true,

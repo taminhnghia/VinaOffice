@@ -1,230 +1,30 @@
 {
-  "version": "4.3.0",
-  "updatedAt": "2026-12-23T01:55:00Z",
-  "baselineCommit": "18133419188985bb7191d4c17392399e21670f90",
-  "summary": {
-    "unitSuitesPassed": 29,
-    "unitTestsPassed": 61,
-    "unitTestsFailed": 0,
-    "registeredTools": 75,
-    "templateCategories": 12,
-    "navigationGroups": 6,
-    "commercialServicesTracked": 10,
-    "aiRoutesTotal": 35,
-    "aiRoutesVercelParity": 35,
-    "serverlessFunctionsCount": 12,
-    "firestoreRulesLintErrors": 0,
-    "firestoreRulesDeployed": true,
-    "cleanNpmCiDryRunExitCode": 0,
-    "viteBuildSeconds": 5.61,
-    "pwaPrecacheEntries": 23,
-    "pwaPrecacheKiB": 2415.52,
-    "entryIndexKb": 862.44,
-    "entryIndexGzipKb": 224.07,
-    "ineffectiveDynamicImportWarnings": 0,
-    "npmAuditProdTotal": 9,
-    "npmAuditProdCritical": 0,
-    "npmAuditProdHigh": 5,
-    "npmAuditProdModerate": 4
+  "project": "VinaOffice AI",
+  "version": "4.4.0",
+  "baselineVersion": "4.3.0",
+  "baselineCommit": "f396e0814876fd73db585c0eea401eafb1e2eb58",
+  "releaseClassification": "STABLE_RELEASE_CANDIDATE",
+  "strategy": "VERCEL_FIRST_COMMERCIAL_READY_NO_AUTO_PAID_ACTIVATION",
+  "updatedAt": "2026-12-23",
+  "serverlessFunctionBudget": "12/12",
+  "dependencyAuditOmitDev": {
+    "beforeV43": { "critical": 0, "high": 5, "moderate": 4, "low": 0, "total": 9 },
+    "afterV44": { "critical": 0, "high": 0, "moderate": 4, "low": 0, "total": 4 },
+    "remainingNote": "Build-time PWA packages only (glob, minimatch, vite-plugin-pwa, workbox-build)."
   },
-  "matrix": [
-    {
-      "featureId": "A1-CICD",
-      "module": "CI/CD Workflows & Lockfile",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["package-lock.json", "package.json", ".github/workflows/ci.yml"],
-      "testEvidence": "Lockfile generated (226KB); local npm run lint:rules, npm test (40/40), typecheck & build verified. Note: GitHub Actions run itself pending push.",
-      "deploymentStatus": "committed_ready",
-      "requiredEnvVars": ["STAGING_BASE_URL (optional for E2E)"],
-      "knownLimitations": "@firebase/* v0.16/v4.20 declare node >=24; CI runs Node 22 with --legacy-peer-deps.",
-      "nextAction": "Push branch to trigger GitHub Actions verify job and confirm green badge."
-    },
-    {
-      "featureId": "A2-API-PARITY",
-      "module": "Express & Vercel Serverless AI Parity (35/35)",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["api/_lib/aiRouteHandlers.ts", "api/ai/dispatch.ts", "api/ai/status.ts", "vercel.json"],
-      "testEvidence": "tests/v32_v40_platform.test.ts verifies 35/35 routes, vercel.json rewrites, validation, and local_fallback.",
-      "deploymentStatus": "ready_for_vercel_deploy",
-      "requiredEnvVars": ["GEMINI_API_KEY (optional for live AI; local_fallback works without it)"],
-      "knownLimitations": "28 dispatched routes currently run unified prompt + local heuristics; migrate domain-specific server.ts prompts progressively if needed.",
-      "nextAction": "Deploy to Vercel and configure GEMINI_API_KEY for live mode."
-    },
-    {
-      "featureId": "A3-STORAGE",
-      "module": "VinaDrive Storage Adapter, Signed URLs & IndexedDB",
-      "status": "CONFIG_REQUIRED",
-      "changedFiles": ["api/_lib/storageAdapter.ts", "src/services/storageAdapter.ts", "src/services/localIndexedDbStorage.ts", "src/components/DriveStorageStatusBanner.tsx"],
-      "testEvidence": "HMAC tokens, resumable chunks, SHA-256, versioning/trash, and local byte storage verified in tests/v32_v40_platform.test.ts.",
-      "deploymentStatus": "local_only_until_cloud_env_set",
-      "requiredEnvVars": ["STORAGE_PROVIDER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "STORAGE_SIGNING_SECRET"],
-      "knownLimitations": "No durable cloud bucket credentials provisioned in environment; UI transparently reports CONFIG_REQUIRED / Local Only.",
-      "nextAction": "Provision Cloudflare R2/S3 or Firebase Storage service account and set env vars."
-    },
-    {
-      "featureId": "A4-SECURITY",
-      "module": "CORS, authApiClient, Rate Limit & Firestore Rules",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["vercel.json", "src/services/authApiClient.ts", "api/_lib/auth.ts", "firestore.rules"],
-      "testEvidence": "Wildcard CORS removed; authFetch 401 refresh test PASS; npm run lint:rules 0 errors; Firestore rules deployed live.",
-      "deploymentStatus": "firestore_rules_deployed_live",
-      "requiredEnvVars": ["UPSTASH_REDIS_REST_URL (optional)", "UPSTASH_REDIS_REST_TOKEN (optional)"],
-      "knownLimitations": "Firestore Rules Emulator execution requires Java 21 in CI workflow_dispatch. Remaining legacy modal fetch() calls can be migrated incrementally to authFetch.",
-      "nextAction": "Run firestore_rules_emulator CI job via workflow_dispatch and configure Upstash Redis for multi-instance rate limiting."
-    },
-    {
-      "featureId": "B1-WORKSPACE",
-      "module": "Unified Workspace (5 Scopes) & Hub Integration",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["src/types/workspace.ts", "src/components/UnifiedWorkspaceBar.tsx", "src/services/workspaceService.ts", "src/App.tsx"],
-      "testEvidence": "5-scope filtering, org isolation, RBAC, invite expiry, access requests tested in tests/v32_v40_platform.test.ts.",
-      "deploymentStatus": "integrated_in_hub",
-      "requiredEnvVars": [],
-      "knownLimitations": "Multi-org directory CRUD UI uses backend rules ready in /organizations and /workspaces.",
-      "nextAction": "Add organization admin management drawer UI in next sprint."
-    },
-    {
-      "featureId": "C1-CONNECTED-OBJECTS",
-      "module": "Connected Work Objects & Workflow Builders",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["src/services/connectedObjectsService.ts"],
-      "testEvidence": "Permission-aware backlinks and Meeting->Task / CRM->Contract workflows PASS unit tests.",
-      "deploymentStatus": "module_ready",
-      "requiredEnvVars": [],
-      "knownLimitations": "Service layer ready; cross-link backlink panel UI integration planned.",
-      "nextAction": "Surface backlinks inside VinaDoc/VinaMeet sidebars."
-    },
-    {
-      "featureId": "D1-INTELLIGENCE",
-      "module": "Unified AI Gateway, Supervised Agents & VinaKnowledge",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["api/_lib/aiGateway.ts", "src/services/vinaIntelligenceService.ts", "src/components/VinaKnowledgeAndAutomatePanels.tsx"],
-      "testEvidence": "8 supervised agents confirmation/undo + authorized diacritic-insensitive search PASS unit tests.",
-      "deploymentStatus": "local_fallback_active",
-      "requiredEnvVars": ["GEMINI_API_KEY"],
-      "knownLimitations": "Semantic vector embeddings adapter is planned for future cloud phase.",
-      "nextAction": "Configure GEMINI_API_KEY and evaluate embedding store."
-    },
-    {
-      "featureId": "E1-SOCIAL-COMM",
-      "module": "VinaBook, VinaChat, VinaMeet, VinaSnap, VinaMood",
-      "status": "CONFIG_REQUIRED",
-      "changedFiles": ["src/components/VinaBookAddToPostModal.tsx", "src/components/VinaMeetNotesModal.tsx", "firestore.rules"],
-      "testEvidence": "VinaMeet waiting-room/kick/co-host rules deployed; ICE config serverless endpoint verified.",
-      "deploymentStatus": "firestore_signaling_live",
-      "requiredEnvVars": ["TURN_URLS", "TURN_USERNAME", "TURN_CREDENTIAL"],
-      "knownLimitations": "WebRTC mesh recommended up to ~6 active video peers without SFU; Express WS unavailable on Vercel serverless.",
-      "nextAction": "Configure managed TURN/SFU credentials for large enterprise meetings."
-    },
-    {
-      "featureId": "F1-VN-PRODUCTIVITY",
-      "module": "Nét Việt, Vietnamese Template Hub (12 Categories) & 75 Utilities",
-      "status": "VERIFIED_WORKING",
-      "changedFiles": ["src/services/templateHubService.ts", "src/services/toolRegistry.ts"],
-      "testEvidence": "12 template categories with disclaimers + exact 75 tools verified in tests/v32_v40_platform.test.ts.",
-      "deploymentStatus": "active",
-      "requiredEnvVars": [],
-      "knownLimitations": "System-wide OS IME requires desktop wrapper; web/PWA operates in-app.",
-      "nextAction": "Keep legal disclaimers synced when adding regulatory templates."
-    },
-    {
-      "featureId": "G1-COMMERCIAL",
-      "module": "Subscriptions, Affiliate Guard & Marketplace Safety",
-      "status": "CONFIG_REQUIRED",
-      "changedFiles": ["src/services/subscriptionService.ts"],
-      "testEvidence": "Basic 100GB quota, trial/grace expiry, self-referral block, and disabled paid checkout PASS tests.",
-      "deploymentStatus": "payment_disabled_safely",
-      "requiredEnvVars": ["PAYMENT_GATEWAY_PROVIDER", "PAYMENT_WEBHOOK_SECRET"],
-      "knownLimitations": "Paid checkout & automated affiliate payouts intentionally disabled until live payment provider is verified.",
-      "nextAction": "Integrate VNPay/SePay/Stripe webhook verification before enabling paid checkout."
-    },
-    {
-      "featureId": "H1-NEXO-ERP",
-      "module": "NexoERP Integration Gateway",
-      "status": "BLOCKED",
-      "changedFiles": ["api/_lib/nexoErpGateway.ts", "api/_lib/aiRouteHandlers.ts"],
-      "testEvidence": "HMAC-SHA256 signature, 300s replay window, idempotency, retry backoff, and role mapping PASS tests.",
-      "deploymentStatus": "sandbox_contract_only",
-      "requiredEnvVars": ["NEXO_ERP_API_URL", "NEXO_ERP_API_KEY", "NEXO_ERP_WEBHOOK_SECRET"],
-      "knownLimitations": "Blocked pending official NexoERP API specification, SSO metadata, and sandbox credentials.",
-      "nextAction": "Obtain NexoERP credentials and enable live webhook ingestion."
-    },
-    {
-      "featureId": "I1-SAFE-PWA",
-      "module": "Safe PWA Update Guard",
-      "status": "UNIT_TEST_VERIFIED",
-      "changedFiles": ["src/utils/safePwaUpdate.ts", "src/components/SafePwaUpdateBanner.tsx"],
-      "testEvidence": "Reload blocking on dirty editors verified in tests/v32_v40_platform.test.ts.",
-      "deploymentStatus": "wired_prompt_mode",
-      "requiredEnvVars": [],
-      "knownLimitations": "Connect editor dirty state hooks progressively across VinaDoc/VinaSheet/VinaSlide.",
-      "nextAction": "Call setUnsavedWorkFlag() inside editor dirty effects."
-    },
-    {
-      "featureId": "V42-SHELL-6G",
-      "module": "Unified 6-Group Application Shell",
-      "status": "UNIT_TEST_VERIFIED",
-      "changedFiles": ["src/config/appNavigationGroups.ts", "src/components/UnifiedAppShellNav.tsx", "src/App.tsx"],
-      "testEvidence": "6 groups, pinned/recent helpers, and onboarding checklist verified in tests/v42_platform.test.ts.",
-      "deploymentStatus": "integrated_in_hub",
-      "requiredEnvVars": [],
-      "knownLimitations": "Mobile browser overflow Playwright spec is IMPLEMENTED (not yet run against live URL).",
-      "nextAction": "Run Playwright smoke spec on staging/production URL."
-    },
-    {
-      "featureId": "V42-VAULT-V3",
-      "module": "VinaDrive Local-First Vault V3",
-      "status": "UNIT_TEST_VERIFIED",
-      "changedFiles": ["src/services/localIndexedDbStorage.ts", "src/components/VinaDriveCloudView.tsx"],
-      "testEvidence": "Additive V2->V3 migration, tags, favorites, diacritic-insensitive search, SHA-256 duplicates, and verified backup restore (skip/keep_both/overwrite + tamper rejection) PASS in tests/v42_platform.test.ts.",
-      "deploymentStatus": "active_local_mode",
-      "requiredEnvVars": ["STORAGE_PROVIDER (optional for Cloud durability)"],
-      "knownLimitations": "Browser IndexedDB can still be evicted if disk is full unless persistent storage is granted.",
-      "nextAction": "Enable R2/S3/Firebase Storage when moving to commercial tier."
-    },
-    {
-      "featureId": "V42-COMMERCIAL-10",
-      "module": "Production Activation Center (10 Explicit Commercial Services)",
-      "status": "CONFIG_REQUIRED",
-      "changedFiles": ["src/config/runtimeCapabilities.ts", "src/components/ProductionActivationCenterModal.tsx"],
-      "testEvidence": "All 10 services explicitly locked with activation checklists verified in tests/v42_platform.test.ts.",
-      "deploymentStatus": "locked_safely",
-      "requiredEnvVars": ["GEMINI_API_KEY", "STORAGE_PROVIDER", "UPSTASH_REDIS_REST_URL", "TURN_URLS", "SMTP_OR_RESEND_API_KEY", "SMS_GATEWAY_API_KEY", "PAYMENT_GATEWAY_PROVIDER", "EINVOICE_API_URL", "SSO_ISSUER_URL", "NEXO_ERP_API_URL"],
-      "knownLimitations": "Zero paid services auto-activated.",
-      "nextAction": "Configure credentials incrementally per docs/COMMERCIAL_ACTIVATION_BACKLOG.md."
-    },
-    {
-      "featureId": "V43-PERF-PWA",
-      "module": "Bundle Splitting, fileHelpers Extraction & Smart PWA Cache V4.3",
-      "status": "UNIT_TEST_VERIFIED",
-      "changedFiles": ["src/utils/fileHelpers.ts", "src/utils/officeIO.ts", "vite.config.ts", "src/utils/safePwaUpdate.ts", "src/App.tsx"],
-      "testEvidence": "Build 5.61s (from 6.14s); precache 23 entries / 2,415.52 KiB (from 153 / 22,978.34 KiB, -89.5%); entry index 862.44 kB / gzip 224.07 kB; 0 INEFFECTIVE_DYNAMIC_IMPORT warnings; -3,229.47 kB eager modulepreload JS.",
-      "deploymentStatus": "ready_for_vercel_deploy",
-      "requiredEnvVars": [],
-      "knownLimitations": "data-templates (464 kB) and vendor-firebase (637 kB) remain in startup modulepreload; real Core Web Vitals not yet measured.",
-      "nextAction": "Measure LCP/INP/CLS after live Vercel deploy."
-    },
-    {
-      "featureId": "V43-IMPORT-GUARDS",
-      "module": "Untrusted Document Parsing Safeguards (Size, ZIP Bomb & Traversal)",
-      "status": "UNIT_TEST_VERIFIED",
-      "changedFiles": ["src/utils/fileHelpers.ts", "src/utils/officeIO.ts", "tests/v43_workspace_perf_security.test.ts"],
-      "testEvidence": "25MB doc / 15MB spreadsheet / 1,500 ZIP entries / 80MB decompressed / path traversal checks PASS in tests/v43_workspace_perf_security.test.ts.",
-      "deploymentStatus": "active_client_side",
-      "requiredEnvVars": [],
-      "knownLimitations": "xlsx@0.18.5 still carries upstream high advisory with no npm patch; mitigated by client-only execution and strict limits.",
-      "nextAction": "Evaluate migrating from xlsx to exceljs in V4.4."
-    },
-    {
-      "featureId": "V43-SMART-WORKSPACE",
-      "module": "Smart Workspace Shell, Universal Search, Smart Clipboard, Workflow Lifecycle & Privacy Diagnostics",
-      "status": "UNIT_TEST_VERIFIED",
-      "changedFiles": ["src/config/appNavigationGroups.ts", "src/components/UnifiedAppShellNav.tsx", "src/services/universalSearchService.ts", "src/services/smartClipboardService.ts", "src/services/connectedObjectsService.ts", "src/utils/privacyDiagnostics.ts"],
-      "testEvidence": "All V4.3 suites PASS in tests/v43_workspace_perf_security.test.ts (61/61 total tests passing).",
-      "deploymentStatus": "ready_for_vercel_deploy",
-      "requiredEnvVars": [],
-      "knownLimitations": "Pending live Vercel deploy verification, Playwright E2E execution against staging/live, and Java 21 Firestore Emulator run.",
-      "nextAction": "Push V4.3 to main, verify /api/health returns 4.3.0, and execute CI smoke/emulator jobs."
-    }
-  ]
+  "verification": {
+    "typecheck": "PASS (0 errors)",
+    "lintRules": "PASS (0 errors)",
+    "npmCiDryRun": "PASS (exit 0 with --legacy-peer-deps)",
+    "unitTests": "PASS (32/32 suites, 70/70 tests, 0 fail, 0 skip)",
+    "viteBuild": "PASS (4.58s, precache 23 entries / 2,419.50 KiB, data-templates removed from startup modulepreload)",
+    "firestoreEmulator": "BLOCKED (Java 21 not installed in container; runnable Vitest suite added in firestore.rules.test.ts)",
+    "playwrightE2E": "BLOCKED (@playwright/test & STAGING_BASE_URL not configured in container)",
+    "liveVercelDeploy": "PENDING (check https://www.vinaoffice.asia/api/health after push)",
+    "desktopInstallers": "PENDING (built via GitHub Actions workflow)"
+  },
+  "commercialServices": {
+    "autoActivatedPaidServices": 0,
+    "status": "CONFIG_REQUIRED_LOCKED"
+  }
 }

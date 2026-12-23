@@ -1,46 +1,34 @@
-# VinaOffice AI (`v4.3.0` Public Beta Candidate)
+# VinaOffice AI — V4.4.0 Stable Release Candidate
 
-Nền tảng Không gian Làm việc Số & Năng suất AI dành cho cá nhân, sinh viên, freelancer, SME và doanh nghiệp Việt Nam.
+Vietnamese Digital Workplace & AI Productivity Platform (`https://www.vinaoffice.asia/`).
 
-- **Website:** https://www.vinaoffice.asia/
-- **Repository:** https://github.com/taminhnghia/VinaOffice.git
-- **Chiến lược triển khai:** `VERCEL FIRST – COMMERCIAL LATER` (vận hành ngay trên Vercel Hobby + Firebase hiện hữu, **không tự động kích hoạt dịch vụ trả phí mới**).
+## Current Status (Honest Classification)
+- **Version:** `4.4.0` (**Stable Release Candidate**)
+- **Strategy:** Vercel First — Commercial Ready — **No Automatic Paid Service Activation**
+- **Serverless Budget:** `12/12` preserved
+- **Preserved Scope:** 75 utilities, 35 AI routes, 8 AI agents, 12 template categories, 6 application groups, VinaSlide Ribbon ↔ Classic mode
+- **Production Dependency Audit (`npm audit --omit=dev`):** **0 critical, 0 high, 4 moderate** (build-time PWA only)
+- **Tests:** **32/32 suites, 70/70 tests PASS** (`npm run typecheck`: 0 errors, `npm run lint:rules`: 0 errors)
 
-## 6 Nhóm Sản phẩm Hợp nhất (Unified Application Shell — V4.3 Smart Workspace)
+## Quick Commands
+- `npm ci --legacy-peer-deps --no-audit --no-fund` — deterministic install
+- `npm run typecheck` — TypeScript check
+- `npm test` — run automated unit & contract suites
+- `npm run lint:rules` — lint `firestore.rules`
+- `npm run build` — production Vite build + Smart PWA Cache `v44`
+- `npm run test:rules` — run Firestore Rules Emulator suite (requires Java 21)
 
-1. **VinaOffice Productivity:** VinaDoc, VinaSheet, VinaSlide (Ribbon ↔ Cổ điển kiểu Impress), VinaPDF, Kho mẫu 12 nhóm.
-2. **VinaOffice Workspace:** VinaDrive Vault V3 (Local-First IndexedDB + SHA-256), VinaVault, VinaTask, VinaBoard, VinaFlow, Universal Search (`Ctrl+K`), Smart Clipboard.
-3. **VinaOffice Connect:** VinaBook, VinaChat, VinaCall, VinaMeet, VinaSnap, VinaMood.
-4. **VinaOffice AI Studio:** 8 Trợ lý AI giám sát, VinaKnowledge (trích dẫn tài liệu được phép đọc), OCR/Dịch/Bóc băng họp (khi cấu hình `GEMINI_API_KEY`).
-5. **VinaOffice Utilities:** 75 tiện ích đăng ký chuẩn (PDF, chuyển mã Nét Việt, làm sạch dữ liệu, OCR cục bộ...).
-6. **VinaOffice Business:** VinaCRM Mini, Sổ Quỹ SME, Bảng Lương Net/Gross, Báo cáo thuế & cổng tích hợp NexoERP (contract-ready).
-
-## Cài đặt & Kiểm tra (Canonical: `npm`)
-
-> Lưu ý: Repository sử dụng **`package-lock.json` (npm)** làm lockfile chuẩn cho CI và Vercel. Tệp `bun.lock` nếu có trong môi trường dev cục bộ không phải lockfile triển khai chính thức.
-
-```bash
-npm ci
-npm run typecheck
-npm test
-npm run lint:rules
-npm run build
-```
-
-## Chế độ Vận hành Trung thực
-
-- **LOCAL MODE:** VinaDoc, VinaSheet, VinaSlide, VinaPDF, Nét Việt, 75 tiện ích, Template Hub 12 nhóm, VinaDrive IndexedDB Vault V3.
-- **CONNECTED MODE:** Firebase Authentication, Firestore metadata sync, VinaBook/VinaChat, VinaMeet Firestore STUN mesh, AI Gateway (khi có `GEMINI_API_KEY`).
-- **COMMERCIAL LOCK (`CONFIG_REQUIRED` / `BLOCKED` / `PLANNED`):** Object Storage (R2/S3/Firebase Storage), Upstash Redis, TURN/SFU, Email, SMS, Thanh toán, Hóa đơn điện tử, Enterprise SSO, NexoERP live.
-
-Xem thêm chi tiết tại:
-- [`docs/V43_RELEASE_REPORT.md`](./docs/V43_RELEASE_REPORT.md)
-- [`docs/PERFORMANCE_COMPARISON_V42_V43.md`](./docs/PERFORMANCE_COMPARISON_V42_V43.md)
-- [`docs/DEPENDENCY_SECURITY_REPORT.md`](./docs/DEPENDENCY_SECURITY_REPORT.md)
-- [`docs/SMART_WORKSPACE_ARCHITECTURE.md`](./docs/SMART_WORKSPACE_ARCHITECTURE.md)
-- [`docs/OFFICE_COMPATIBILITY_MATRIX.md`](./docs/OFFICE_COMPATIBILITY_MATRIX.md)
-- [`docs/VAULT_MIGRATION_TEST_REPORT.md`](./docs/VAULT_MIGRATION_TEST_REPORT.md)
-- [`docs/FIRESTORE_EMULATOR_REPORT.md`](./docs/FIRESTORE_EMULATOR_REPORT.md)
-- [`docs/PUBLIC_BETA_READINESS.md`](./docs/PUBLIC_BETA_READINESS.md)
-- [`docs/VERCEL_DEPLOYMENT_VERIFICATION.md`](./docs/VERCEL_DEPLOYMENT_VERIFICATION.md)
-- [`docs/ROLLBACK_GUIDE.md`](./docs/ROLLBACK_GUIDE.md)
+## Key V4.4 Documentation
+- [docs/V44_RELEASE_REPORT.md](docs/V44_RELEASE_REPORT.md)
+- [docs/DEPENDENCY_SECURITY_REPORT.md](docs/DEPENDENCY_SECURITY_REPORT.md)
+- [docs/PERFORMANCE_COMPARISON_V43_V44.md](docs/PERFORMANCE_COMPARISON_V43_V44.md)
+- [docs/FIRESTORE_EMULATOR_REPORT.md](docs/FIRESTORE_EMULATOR_REPORT.md)
+- [docs/E2E_TEST_REPORT.md](docs/E2E_TEST_REPORT.md)
+- [docs/OFFICE_COMPATIBILITY_MATRIX.md](docs/OFFICE_COMPATIBILITY_MATRIX.md)
+- [docs/STORAGE_CONFIGURATION_GUIDE.md](docs/STORAGE_CONFIGURATION_GUIDE.md)
+- [docs/PAYMENT_INTEGRATION_GUIDE.md](docs/PAYMENT_INTEGRATION_GUIDE.md)
+- [docs/COMMERCIAL_INFRASTRUCTURE_GUIDE.md](docs/COMMERCIAL_INFRASTRUCTURE_GUIDE.md)
+- [docs/DESKTOP_RELEASE_VERIFICATION.md](docs/DESKTOP_RELEASE_VERIFICATION.md)
+- [docs/VERCEL_DEPLOYMENT_VERIFICATION.md](docs/VERCEL_DEPLOYMENT_VERIFICATION.md)
+- [docs/PRODUCTION_ACTIVATION_CHECKLIST.md](docs/PRODUCTION_ACTIVATION_CHECKLIST.md)
+- [docs/ROLLBACK_GUIDE.md](docs/ROLLBACK_GUIDE.md)

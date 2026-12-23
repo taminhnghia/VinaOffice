@@ -31,7 +31,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { buildXlsxBufferFromObjectSheets, parseSpreadsheetBufferSafe } from '../utils/safeXlsxAdapter';
 import mammoth from 'mammoth';
 import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -349,9 +349,8 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
   const handleSpreadsheetConvert = async (file: File, target: 'json' | 'md' | 'sql') => {
     try {
       const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' });
+      const parsed = await parseSpreadsheetBufferSafe(file.name, buf, { maxRows: 2000, maxCols: 60 });
+      const rows = parsed.rawSheets[0]?.rowsAsObjects || [];
       if (rows.length === 0) {
         setDataOutputText('// File không có dữ liệu bảng.');
         return;
@@ -377,19 +376,16 @@ export const AdvancedConverterHubView: React.FC<AdvancedConverterHubViewProps> =
         setDataOutputText(stmts.join('\n'));
       }
       flash(`Đã chuyển "${file.name}" (${rows.length} dòng) sang ${target.toUpperCase()}!`);
-    } catch {
-      flash('Lỗi đọc tệp Excel/CSV.');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Lỗi đọc tệp Excel/CSV.');
     }
   };
 
-  const handleJsonToXlsxDownload = () => {
+  const handleJsonToXlsxDownload = async () => {
     try {
       const parsed = JSON.parse(dataOutputText);
-      const arr = Array.isArray(parsed) ? parsed : [parsed];
-      const ws = XLSX.utils.json_to_sheet(arr);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Data');
-      const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const arr = (Array.isArray(parsed) ? parsed : [parsed]) as Record<string, unknown>[];
+      const out = await buildXlsxBufferFromObjectSheets([{ name: 'Data', rows: arr }]);
       downloadBlob(
         new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
         'VinaOffice_Converted.xlsx'

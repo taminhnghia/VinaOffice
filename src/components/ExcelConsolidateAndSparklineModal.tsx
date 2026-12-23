@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import * as XLSX from 'xlsx';
+import { parseSpreadsheetBufferSafe } from '../utils/safeXlsxAdapter';
 import { BarChart3, Layers, Sparkles, Upload, X } from 'lucide-react';
 import type { AppLanguage, ExcelSheet, ExcelSparklineConfig } from '../types';
 import { colIndexToLetter } from '../utils/formulaEngine';
@@ -67,15 +67,13 @@ export const ExcelConsolidateAndSparklineModal: React.FC<{
     const loaded: { name: string; rows: string[][] }[] = [];
     for (const file of files) {
       const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: 'array' });
-      wb.SheetNames.forEach((sn) => {
-        const ws = wb.Sheets[sn];
-        const rawRows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: false }) as unknown[][];
-        const strRows = rawRows
+      const parsed = await parseSpreadsheetBufferSafe(file.name, buf, { maxRows: 2000, maxCols: 60 });
+      parsed.rawSheets.forEach((s) => {
+        const strRows = s.matrix
           .map((r) => (Array.isArray(r) ? r.map((v) => String(v ?? '')) : []))
           .filter((r) => r.some((cell) => cell.trim() !== ''));
         if (strRows.length > 0) {
-          loaded.push({ name: `${file.name.replace(/\.[^.]+$/, '')} · ${sn}`, rows: strRows });
+          loaded.push({ name: `${file.name.replace(/\.[^.]+$/, '')} · ${s.name}`, rows: strRows });
         }
       });
     }

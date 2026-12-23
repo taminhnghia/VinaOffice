@@ -1,14 +1,16 @@
-# VINAOFFICE AI — PRODUCTION ACTIVATION CHECKLIST (V4.2.0)
+# Production Activation Checklist (V4.4.0)
 
-Đồng bộ 100% với **10 dịch vụ** trong `src/config/runtimeCapabilities.ts` và `docs/COMMERCIAL_ACTIVATION_BACKLOG.md`.
+Use this exact sequence when moving from **V4.4.0 Stable Release Candidate** to full **Commercial Production**:
 
-- [ ] **1. Gemini AI Gateway (`CONFIG_REQUIRED`):** Cấp `GEMINI_API_KEY`, xác nhận `/api/ai/status`, kiểm tra hạn mức chi phí ngày.
-- [ ] **2. Object Storage (`CONFIG_REQUIRED`):** Cấu hình R2/S3/Firebase Storage, CORS chặt, `STORAGE_SIGNING_SECRET`, test upload/download cô lập 2 tài khoản.
-- [ ] **3. Upstash Redis (`CONFIG_REQUIRED`):** Gắn `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`, test giới hạn `429`.
-- [ ] **4. TURN / SFU (`CONFIG_REQUIRED`):** Gắn `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`, test cuộc gọi 2 mạng NAT khác nhau.
-- [ ] **5. Email giao dịch (`CONFIG_REQUIRED`):** Xác minh SPF/DKIM/DMARC cho `vinaoffice.asia`, gắn `SMTP_OR_RESEND_API_KEY`.
-- [ ] **6. SMS / OTP (`CONFIG_REQUIRED`):** Đăng ký Brandname VN, gắn `SMS_GATEWAY_API_KEY` & chống spam OTP.
-- [ ] **7. Thanh toán & Hoa hồng (`CONFIG_REQUIRED`):** Hoàn tất merchant, verify HMAC webhook & idempotency trên sandbox.
-- [ ] **8. Hóa đơn điện tử (`CONFIG_REQUIRED`):** Kết nối nhà cung cấp HĐĐT hợp chuẩn, test phát hành/điều chỉnh sandbox.
-- [ ] **9. Enterprise SSO (`PLANNED`):** Thiết lập SAML/OIDC IdP, ánh xạ vai trò tenant & thu hồi phiên.
-- [ ] **10. NexoERP Live (`BLOCKED`):** Nhận API spec + credentials chính thức, verify HMAC replay window 300s & idempotency.
+- [x] Dependency remediation completed (`0 critical, 0 high` prod advisories; `xlsx` removed, `firebase@13.5.1`, `exceljs@4.4.0` + `overrides`).
+- [x] Express & Vercel `/api/health` aligned to `4.4.0` (`12/12` serverless budget preserved).
+- [x] Safe spreadsheet import/export hardened (`src/utils/safeXlsxAdapter.ts` + Web Worker guard + `.xls` rejection).
+- [x] Startup `data-templates` (`464.34 kB`) removed from initial HTML `modulepreload`.
+- [x] Runnable Vitest Firestore Rules suite added (`firestore.rules.test.ts`).
+- [x] Payment foundation & read-only Admin operational tabs added (zero auto-activation, zero fake data).
+- [ ] Run `.github/workflows/ci.yml` with `run_emulator_tests: true` (Java 21 Firestore Emulator) and verify 100% pass.
+- [ ] Set `STAGING_BASE_URL` and run `.github/workflows/ci.yml` with `run_e2e_smoke: true`.
+- [ ] Push to GitHub, verify Vercel live `GET /api/health` returns `version: "4.4.0"` and matching `commitSha`.
+- [ ] *(Optional — when ready to spend)* Configure `GEMINI_API_KEY` and test AI routes.
+- [ ] *(Optional — commercial)* Configure R2/S3 storage, Upstash Redis, TURN/SFU, Resend email, Sentry DSN, and payOS/Stripe webhooks per their guides.
+- [ ] Receive NexoERP live API specifications and complete HMAC staging sync test.

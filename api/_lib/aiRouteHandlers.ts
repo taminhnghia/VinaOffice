@@ -31,7 +31,7 @@ import {
   type ErpEventType,
 } from './nexoErpGateway.ts';
 
-export const APP_DEPLOYMENT_VERSION = '4.3.0';
+export const APP_DEPLOYMENT_VERSION = '4.4.0';
 export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
@@ -309,6 +309,14 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
         rateLimit,
         turn: { configured: turnConfigured },
         erp,
+        payment: {
+          configured: false,
+          mode: 'config_required',
+          providers: ['payos', 'stripe', 'manual_bank_transfer'],
+        },
+        sentry: {
+          configured: Boolean(String(process.env.SENTRY_DSN || '').trim()),
+        },
         operatingModes: {
           local: true,
           connected: true,

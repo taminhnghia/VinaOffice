@@ -1,14 +1,10 @@
-# MA TRẬN TƯƠNG THÍCH OFFICE & GIỚI HẠN KỸ THUẬT — V4.3.0
+# Office Compatibility Matrix (V4.4.0)
 
-Tài liệu mô tả trung thực năng lực hiện có và giới hạn khi xử lý tệp Office phía client.
-
-| Phân hệ | Định dạng hỗ trợ | Giới hạn bảo vệ V4.3 | Khả năng đã xác minh | Hạn chế trung thực |
-|---|---|---|---|---|
-| **VinaDoc** | `.docx` nhập/xuất, in/PDF (`wordToPdfEngine`), HTML sạch | Tối đa `25 MB`, ZIP `1,500` entries / `80 MB` giải nén | Roundtrip `.docx` cơ bản (`docx`, `mammoth`), sanitize HTML, phân trang PDF | Macro VBA, SmartArt phức tạp, và Track Changes đa lớp không bảo toàn 100% như MS Word desktop |
-| **VinaSheet** | `.xlsx`, `.csv`, `.tsv` nhập/xuất | Tối đa **`15 MB`** bảng tính, ZIP safety guard | `formulaEngine` truyền lỗi nghiêm ngặt (`#DIV/0!`, `#CYCLE!`, `#REF!`, `#VALUE!`, `#N/A`), thuế TNCN theo ngày hiệu lực | Chưa hỗ trợ PivotTable/PowerQuery gốc của Excel; gói `xlsx@0.18.5` có advisory `high` chưa có bản vá npm (giảm thiểu phía client + cap 15 MB) |
-| **VinaSlide** | `.pptx` nhập/xuất, Ribbon ↔ Cổ điển kiểu Impress | Tối đa `25 MB`, ZIP safety guard | Chỉnh sửa slide, layout wireframe, sidebar thuộc tính, chế độ Cổ điển (`VinaSlideClassicToolbar`/`Sidebar`) | Hiệu ứng chuyển cảnh 3D / Morph phức tạp và font nhúng bản quyền của PowerPoint bị rút gọn khi nhập |
-| **VinaPDF** | Xem, chú thích cơ bản, ghép/tách, chuyển Word→PDF | Phân tích trong bộ nhớ trình duyệt | Chữ ký hiển thị được gắn nhãn trung thực `visual_stamp_only` khi không có chứng thư X.509 | **Chưa tích hợp HSM/CA ký số mật mã hợp pháp tại VN** (sẽ gắn `cryptographic_digital_signature` khi kiểm chứng X.509 thực tế) |
-
-## Phân biệt Chữ ký số (`classifySignatureKind`)
-- `visual_stamp_only`: Ảnh chữ ký / con dấu chèn trực quan — không mang giá trị xác thực mật mã.
-- `cryptographic_digital_signature`: Chỉ trả về khi có chứng thư X.509 hợp lệ và đã xác minh mật mã (`hasX509Certificate: true && verifiedCryptographically: true`).
+| Format | Import | Export | Verified Status | Security & Fidelity Notes |
+| --- | :---: | :---: | --- | --- |
+| `.xlsx` (OpenXML Spreadsheet) | Yes | Yes | `UNIT_TEST_VERIFIED` | Migrated from `xlsx@0.18.5` to `exceljs@4.4.0` via `src/utils/safeXlsxAdapter.ts` + `src/workers/spreadsheetWorker.ts`. Pre-validates 15 MB cap, ZIP bomb & path traversal via JSZip. Preserves multi-sheet formulas (`=SUM`, cross-sheet refs), VND/percent/number `numFmt`, bold/italic/color/bg/align, dates, notes, column widths, row heights, merges, and Vietnamese Unicode. |
+| `.xls` (Legacy BIFF8 Binary) | **Rejected** | No | `UNIT_TEST_VERIFIED` | Explicitly rejected with clear Vietnamese guidance (`save as .xlsx or .csv`) for security. |
+| `.csv` / `.tsv` (UTF-8) | Yes | Yes | `UNIT_TEST_VERIFIED` | Pure RFC-4180 parser in `safeXlsxAdapter.ts` preserving Vietnamese UTF-8, stripping BOM, and handling escaped quotes. |
+| `.docx` (Word OpenXML) | Yes | Yes | `UNIT_TEST_VERIFIED` | `docx` + `mammoth` roundtrip verified (`tests/reliability.test.ts`); 25 MB + ZIP bomb/traversal guard preserved. |
+| `.pptx` (PowerPoint OpenXML) | Yes | Yes | `UNIT_TEST_VERIFIED` | `JSZip` slide XML ordering + Vietnamese text verified; VinaSlide supports Ribbon ↔ Classic LibreOffice Impress layout toggle. |
+| `.pdf` | Yes | Yes | `IMPLEMENTED_NOT_TESTED` (browser) | `pdfjs-dist` + `pdf-lib` + `jspdf` lazy-loaded in `vendor-pdf`. |

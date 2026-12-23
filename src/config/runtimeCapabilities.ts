@@ -28,6 +28,8 @@ export interface RuntimeHealthSnapshot {
   rateLimit?: { configured?: boolean; backend?: string };
   erp?: { configured?: boolean; mode?: string; missingEnvVars?: string[] };
   turn?: { configured?: boolean };
+  payment?: { configured?: boolean; mode?: string; providers?: string[] };
+  sentry?: { configured?: boolean };
   checkedAt?: string;
 }
 
@@ -211,11 +213,11 @@ export function buildRuntimeCapabilities(
       mode: 'commercial',
       enabled: false,
       status: 'CONFIG_REQUIRED',
-      missingEnvVars: ['PAYMENT_GATEWAY_PROVIDER', 'PAYMENT_WEBHOOK_SECRET'],
-      noteVi: 'Tắt an toàn cho bản Public Beta. Không tạo giao dịch giả hoặc tự chi trả hoa hồng.',
+      missingEnvVars: ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'],
+      noteVi: 'Tắt an toàn cho bản Release Candidate. Không tạo giao dịch giả, không tự kích hoạt gói từ callback frontend.',
       activationChecklistVi: [
-        'Hoàn tất hồ sơ merchant & ký kết đối tác thanh toán (VietQR/VNPay/MoMo/Stripe)',
-        'Xác minh chữ ký HMAC webhook, idempotency và hoàn tiền trên sandbox',
+        'Hoàn tất hồ sơ merchant & ký kết đối tác thanh toán (payOS/VietQR hoặc Stripe)',
+        'Xác minh chữ ký HMAC webhook (chống replay 300s), idempotency và hoàn tiền trên sandbox',
         'Kiểm tra đối soát sổ cái giao dịch trước khi mở thương mại',
       ],
     },

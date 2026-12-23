@@ -120,7 +120,15 @@ import {
   createBlankWordPayload,
   getStarterDocuments,
 } from './data/defaultDocs';
-import { WORKSPACE_TEMPLATES, type WorkspaceTemplateItem } from './data/workspaceTemplates';
+import type { WorkspaceTemplateItem } from './data/workspaceTemplates';
+import { WORKSPACE_TEMPLATE_COUNTS, WORKSPACE_TEMPLATE_FEATURED } from './data/workspaceTemplateMeta';
+import tplExecutiveReportImg from './assets/images/tpl_executive_report_1796908543847.jpg';
+import tplTechRoadmapImg from './assets/images/tpl_tech_roadmap_1796908540004.jpg';
+
+const FEATURED_TEMPLATE_IMAGES = {
+  executiveReport: tplExecutiveReportImg,
+  techRoadmap: tplTechRoadmapImg,
+} as const;
 import { BRAND_LOGO_URL, DEFAULT_AVATAR_URL, OG_THUMBNAIL_URL } from './constants/branding';
 import {
   addCloudComment,
@@ -562,6 +570,8 @@ function VinaOfficeApp() {
   const [templateCategoryFilter, setTemplateCategoryFilter] = useState<'all' | WorkspaceTemplateItem['category']>('all');
   const [templateSearch, setTemplateSearch] = useState('');
   const [previewTemplate, setPreviewTemplate] = useState<WorkspaceTemplateItem | null>(null);
+  const [loadedTemplates, setLoadedTemplates] = useState<WorkspaceTemplateItem[] | null>(null);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [customTemplates, setCustomTemplates] = useState<SavedCustomTemplate[]>(() =>
     loadJson<SavedCustomTemplate[]>(LOCAL_CUSTOM_TEMPLATES_KEY, [])
   );
@@ -1711,6 +1721,24 @@ function VinaOfficeApp() {
     };
     await persistNewDocument(newDoc, lang === 'vi' ? 'Tạo bảng Excel tính điểm GPA' : 'Created GPA Excel Sheet');
   };
+
+  const ensureWorkspaceTemplates = async (): Promise<WorkspaceTemplateItem[]> => {
+    if (loadedTemplates && loadedTemplates.length > 0) return loadedTemplates;
+    setLoadingTemplates(true);
+    try {
+      const mod = await import('./data/workspaceTemplates');
+      setLoadedTemplates(mod.WORKSPACE_TEMPLATES);
+      return mod.WORKSPACE_TEMPLATES;
+    } finally {
+      setLoadingTemplates(false);
+    }
+  };
+
+  useEffect(() => {
+    if (section === 'templates' && !loadedTemplates) {
+      void ensureWorkspaceTemplates();
+    }
+  }, [section, loadedTemplates]);
 
   const handleCreateFromTemplate = async (tpl: WorkspaceTemplateItem) => {
     const id = `doc_${tpl.docType}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -4915,11 +4943,13 @@ function VinaOfficeApp() {
         // ignore history error
       }
       if (templateId) {
-        const found =
-          WORKSPACE_TEMPLATES.find((item) => item.id === templateId) || WORKSPACE_TEMPLATES[0];
-        if (found) {
-          void handleCreateFromTemplate(found);
-        }
+        void (async () => {
+          const all = await ensureWorkspaceTemplates();
+          const found = all.find((item) => item.id === templateId) || all[0];
+          if (found) {
+            await handleCreateFromTemplate(found);
+          }
+        })();
       }
     };
 
@@ -6067,10 +6097,10 @@ function VinaOfficeApp() {
                 <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-xl max-w-full overflow-x-auto">
                   {(
                     [
-                      { id: 'all', label: `${lang === 'vi' ? 'Tất cả' : 'All'} (${WORKSPACE_TEMPLATES.length})` },
-                      { id: 'word', label: `VinaDoc (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'word').length})` },
-                      { id: 'excel', label: `VinaSheet (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'excel').length})` },
-                      { id: 'ppt', label: `VinaSlide (${WORKSPACE_TEMPLATES.filter((x) => x.docType === 'ppt').length})` },
+                      { id: 'all', label: `${lang === 'vi' ? 'Tất cả' : 'All'} (${loadedTemplates?.length ?? WORKSPACE_TEMPLATE_COUNTS.total})` },
+                      { id: 'word', label: `VinaDoc (${loadedTemplates ? loadedTemplates.filter((x) => x.docType === 'word').length : WORKSPACE_TEMPLATE_COUNTS.word})` },
+                      { id: 'excel', label: `VinaSheet (${loadedTemplates ? loadedTemplates.filter((x) => x.docType === 'excel').length : WORKSPACE_TEMPLATE_COUNTS.excel})` },
+                      { id: 'ppt', label: `VinaSlide (${loadedTemplates ? loadedTemplates.filter((x) => x.docType === 'ppt').length : WORKSPACE_TEMPLATE_COUNTS.ppt})` },
                       { id: 'mine', label: `${lang === 'vi' ? 'Mẫu của tôi' : 'My Templates'} (${customTemplates.length})` },
                     ] as const
                   ).map((ft) => (
@@ -6198,9 +6228,13 @@ function VinaOfficeApp() {
                       })}
                   </div>
                 )
+              ) : loadingTemplates && !loadedTemplates ? (
+                <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-10 text-center text-xs text-slate-500">
+                  {lang === 'vi' ? 'Đang tải kho mẫu VinaOffice...' : 'Loading template library...'}
+                </div>
               ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
-                {WORKSPACE_TEMPLATES.filter((tpl) => {
+                {(loadedTemplates || []).filter((tpl) => {
                   if (templateTypeFilter !== 'all' && tpl.docType !== templateTypeFilter) return false;
                   if (templateCategoryFilter !== 'all' && tpl.category !== templateCategoryFilter) return false;
                   const q = templateSearch.trim().toLowerCase();
@@ -6905,8 +6939,8 @@ function VinaOfficeApp() {
                           icon: Sparkles,
                           title: lang === 'vi' ? 'Kho mẫu nổi bật' : 'Visual Templates',
                           shortTitle: lang === 'vi' ? 'Kho mẫu' : 'Templates',
-                          metric: `${WORKSPACE_TEMPLATES.length}+ ${lang === 'vi' ? 'mẫu' : 'templates'}`,
-                          shortMetric: `${WORKSPACE_TEMPLATES.length}+`,
+                          metric: `${WORKSPACE_TEMPLATE_COUNTS.total}+ ${lang === 'vi' ? 'mẫu' : 'templates'}`,
+                          shortMetric: `${WORKSPACE_TEMPLATE_COUNTS.total}+`,
                           desc: lang === 'vi' ? 'Báo cáo, P&L, Pitch Deck' : 'Reports, P&L & Pitch Decks',
                           accent: 'text-amber-600 dark:text-amber-400',
                           iconBg: 'bg-amber-50 dark:bg-amber-950/60',
@@ -7071,31 +7105,31 @@ function VinaOfficeApp() {
                       onClick={() => setSection('templates')}
                       className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap"
                     >
-                      {lang === 'vi' ? `Xem toàn bộ (${WORKSPACE_TEMPLATES.length})` : 'Browse all'}
+                      {lang === 'vi' ? `Xem toàn bộ (${WORKSPACE_TEMPLATE_COUNTS.total})` : 'Browse all'}
                     </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {[
-                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_word_exec_quarterly') || WORKSPACE_TEMPLATES[0],
-                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_word_tech_proposal') || WORKSPACE_TEMPLATES[1],
-                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_excel_cashflow') || WORKSPACE_TEMPLATES[11],
-                      WORKSPACE_TEMPLATES.find((x) => x.id === 'ws_ppt_pitch') || WORKSPACE_TEMPLATES[16],
-                    ]
-                      .filter(Boolean)
-                      .map((tpl) => {
+                    {WORKSPACE_TEMPLATE_FEATURED.map((tpl) => {
                         const meta = docAccent(tpl.docType);
                         const IconComp = meta.icon;
+                        const previewSrc = FEATURED_TEMPLATE_IMAGES[tpl.imageKey];
                         return (
                           <button
                             key={tpl.id}
                             type="button"
-                            onClick={() => handleCreateFromTemplate(tpl)}
+                            onClick={() => {
+                              void (async () => {
+                                const all = await ensureWorkspaceTemplates();
+                                const found = all.find((x) => x.id === tpl.id) || all[0];
+                                if (found) await handleCreateFromTemplate(found);
+                              })();
+                            }}
                             className="group text-left rounded-xl overflow-hidden bg-slate-50/60 dark:bg-slate-800/40 border border-slate-200/90 dark:border-slate-800 hover:border-blue-400 transition-all flex flex-col"
                           >
-                            {tpl.previewImage && (
+                            {previewSrc && (
                               <div className="h-[92px] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 border-b border-slate-200/70 dark:border-slate-800">
                                 <img
-                                  src={tpl.previewImage}
+                                  src={previewSrc}
                                   alt={tpl.title}
                                   referrerPolicy="no-referrer"
                                   className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"

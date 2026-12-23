@@ -2,7 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun } from 'docx';
 import mammoth from 'mammoth';
-import * as XLSX from 'xlsx';
+import {
+  buildXlsxBufferFromPayload,
+  parseSpreadsheetBufferSafe,
+} from '../src/utils/safeXlsxAdapter';
 import JSZip from 'jszip';
 
 import {
@@ -199,32 +202,56 @@ describe('Office Import/Export Roundtrip (DOCX, XLSX, PPTX)', () => {
     assert.ok(result.value.includes('1.500.000.000 ₫'));
   });
 
-  it('round-trips a multi-sheet XLSX workbook preserving formulas, values, and merges', () => {
-    const wb = XLSX.utils.book_new();
-    const ws1: XLSX.WorkSheet = {
-      A1: { t: 's', v: 'Tổng hợp' },
-      A2: { t: 'n', v: 100 },
-      A3: { t: 'n', v: 250 },
-      A4: { t: 'n', f: 'SUM(A2:A3)', v: 350 },
-      '!ref': 'A1:B4',
-      '!merges': [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }],
-    };
-    const ws2: XLSX.WorkSheet = {
-      A1: { t: 's', v: 'Tham chiếu' },
-      A2: { t: 'n', f: 'Sheet1!A4*2', v: 700 },
-      '!ref': 'A1:A2',
-    };
-    XLSX.utils.book_append_sheet(wb, ws1, 'Sheet1');
-    XLSX.utils.book_append_sheet(wb, ws2, 'Sheet2');
+  it('round-trips a multi-sheet XLSX workbook via ExcelJS preserving formulas, VND format, styles, notes, merges, Unicode & rejecting legacy .xls', async () => {
+    const outBuf = await buildXlsxBufferFromPayload({
+      activeSheetId: 's1',
+      sheets: [
+        {
+          id: 's1',
+          name: 'TổngHợp',
+          cells: {
+            A1: 'Báo cáo Quý IV — VinaOffice',
+            A2: '1000000',
+            A3: '2500000',
+            A4: '=SUM(A2:A3)',
+            B2: '2026-12-23',
+          },
+          styles: {
+            A1: { bold: true, bg: '#eff6ff', color: '#1d4ed8' },
+            A4: { bold: true, format: 'vnd', align: 'right' },
+          },
+          notes: {
+            A4: 'Tổng doanh thu thực thu',
+          },
+          colWidths: { A: 210 },
+          rowHeights: { 1: 30 },
+          merges: [{ start: 'A1', end: 'B1' }],
+        },
+        {
+          id: 's2',
+          name: 'ThamChiếu',
+          cells: {
+            A1: 'Nhân đôi',
+            A2: '=TổngHợp!A4*2',
+          },
+          styles: {},
+        },
+      ],
+    });
 
-    const bin = XLSX.write(wb, { bookType: 'xlsx', type: 'buffer' });
-    const parsed = XLSX.read(bin, { type: 'buffer', cellFormula: true });
+    const parsed = await parseSpreadsheetBufferSafe('baocao.xlsx', outBuf);
+    assert.deepEqual(parsed.sheets.map((s) => s.name), ['TổngHợp', 'ThamChiếu']);
+    assert.equal(parsed.sheets[0].cells.A1, 'Báo cáo Quý IV — VinaOffice');
+    assert.equal(parsed.sheets[0].cells.A4, '=SUM(A2:A3)');
+    assert.equal(parsed.sheets[0].cells.B2, '2026-12-23');
+    assert.equal(parsed.sheets[0].styles.A1?.bold, true);
+    assert.equal(parsed.sheets[0].styles.A4?.format, 'vnd');
+    assert.equal(parsed.sheets[0].notes?.A4, 'Tổng doanh thu thực thu');
+    assert.equal(parsed.sheets[0].merges?.length, 1);
+    assert.equal(parsed.sheets[1].cells.A2, '=TổngHợp!A4*2');
 
-    assert.deepEqual(parsed.SheetNames, ['Sheet1', 'Sheet2']);
-    assert.equal(parsed.Sheets.Sheet1.A4.f, 'SUM(A2:A3)');
-    assert.equal(parsed.Sheets.Sheet1.A4.v, 350);
-    assert.equal(parsed.Sheets.Sheet1['!merges']?.length, 1);
-    assert.equal(parsed.Sheets.Sheet2.A2.f, 'Sheet1!A4*2');
+    const fakeOle2 = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).buffer;
+    await assert.rejects(() => parseSpreadsheetBufferSafe('legacy.xls', fakeOle2), /\.xls/i);
   });
 
   it('round-trips a minimal PPTX zip archive preserving slide XML order and Vietnamese text', async () => {
