@@ -46,7 +46,7 @@ import {
   type OfflineCachedDocRecord,
   type OfflineSyncQueueItem,
 } from '../utils/offlineVaultEngine';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 
 function escHtml(v: string): string {
   return v

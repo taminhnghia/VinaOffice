@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.2.0';
+export const APP_VERSION = '4.3.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
-export const APP_BUILD_DATE = '2026-12-22';
+export const APP_BUILD_DATE = '2026-12-23';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.3.0',
+    date: '23/12/2026',
+    titleVi: 'V4.3 Public Beta Candidate: Tối ưu Tải & Smart PWA Cache (-89,5% Precache), Smart Workspace, Universal Search & Gia cố Bảo mật File',
+    titleEn: 'V4.3 Public Beta Candidate: Smart PWA Cache (-89.5% Precache), Smart Workspace, Universal Search & File Parsing Safety',
+    highlightsVi: [
+      'Hiệu năng thực đo: tách src/utils/fileHelpers.ts khỏi officeIO.ts (17 component nhẹ hết phụ thuộc Office/PDF), xóa cảnh báo INEFFECTIVE_DYNAMIC_IMPORT, gỡ vendor-pdf/vendor-office-io/vendor-charts khỏi modulepreload khởi đầu HTML (-3,23 MB eager JS), lazy-load ProductionActivationCenterModal.',
+      'Smart PWA Cache V4.3: chỉ precache shell thiết yếu, tách cache động riêng có giới hạn cho trình soạn thảo/vendor; giảm precache từ 153 mục (22.978 KiB) xuống 23 mục (2.405 KiB, -89,5%) và bổ sung dọn cache an toàn không chạm IndexedDB.',
+      'Smart Workspace V4.3: nâng cấp trực tiếp UnifiedAppShellNav với chế độ Cơ bản/Chuyên sâu, sắp xếp/ẩn/khôi phục widget, nút Tìm nhanh (Ctrl+K) và dọn cache PWA an toàn.',
+      'Universal Search không dấu phân quyền (local vs connected), Smart Clipboard không tự gửi AI ra ngoài, lịch sử thực thi workflow + phân biệt chữ ký số CA và dấu ảnh minh họa.',
+      'Gia cố bảo mật nhập tệp DOCX/XLSX/PPTX: giới hạn dung lượng tệp (25MB/15MB), kiểm tra ZIP bomb (số entry, dung lượng giải nén dự kiến & path traversal) và bộ xuất chẩn đoán ẩn trường nhạy cảm.',
+    ],
+    highlightsEn: [
+      'Measured performance: extracted zero-dep src/utils/fileHelpers.ts (17 callers decoupled from Office/PDF), eliminated INEFFECTIVE_DYNAMIC_IMPORT, removed vendor-pdf/office-io/charts from startup HTML modulepreload (-3.23 MB eager JS), and lazy-loaded ProductionActivationCenterModal.',
+      'Smart PWA Cache V4.3: precache essential shell only, bounded runtime caches for editors/vendors; reduced precache from 153 entries (22,978 KiB) to 23 entries (2,405 KiB, -89.5%) with safe cache cleanup preserving IndexedDB.',
+      'Upgraded UnifiedAppShellNav with Simple/Advanced UI mode, widget reorder/hide/restore, Ctrl+K quick search trigger, and safe PWA cache cleanup button.',
+      'Added permission-aware diacritic-insensitive Universal Search, consent-first Smart Clipboard cross-app actions, workflow execution lifecycle + signature honesty classifier, and privacy-safe diagnostic report redaction.',
+      'Hardened DOCX/XLSX/PPTX import parsing with file size caps, ZIP entry/decompression-bomb guards, and path-traversal checks.',
+    ],
+  },
   {
     version: '4.2.0',
     date: '22/12/2026',

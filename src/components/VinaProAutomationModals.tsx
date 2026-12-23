@@ -22,7 +22,7 @@ import type {
   PptPayload,
   WordPayload,
 } from '../types';
-import { printDocumentReliable } from '../utils/officeIO';
+import { printDocumentReliable } from '../utils/fileHelpers';
 import { WORD_PAGE_BREAK_HTML } from '../utils/automationEngine';
 
 // ============================================================================

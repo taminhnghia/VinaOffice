@@ -37,7 +37,7 @@ import { PDFDocument } from 'pdf-lib';
 import * as pdfjsLib from 'pdfjs-dist';
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx';
 import type { AppLanguage, ExcelPayload } from '../types';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 import {
   BatchImageConverterPanel,
   DataEncodeDevLabPanel,

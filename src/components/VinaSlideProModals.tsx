@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLanguage, PptPayload, SlideElement, SlideItem, WordPayload } from '../types';
-import { printDocumentReliable } from '../utils/officeIO';
+import { printDocumentReliable } from '../utils/fileHelpers';
 import { WORD_PAGE_BREAK_HTML } from '../utils/automationEngine';
 
 export function convertSlidesToWordPayload(title: string, payload: PptPayload): WordPayload {

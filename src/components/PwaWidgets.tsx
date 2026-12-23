@@ -18,7 +18,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import type { AppLanguage } from '../types';
 import { t } from '../i18n';
 import { BRAND_LOGO_URL } from '../constants/branding';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 import {
   DEFAULT_APP_URL,
   generateMacInstallerZip,

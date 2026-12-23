@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 import { buildVietQrPayload, renderQrPngDataUrl, VN_BANKS } from '../utils/vietQrAndBarcode';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 
 interface ExtraToolProps {
   lang: AppLanguage;

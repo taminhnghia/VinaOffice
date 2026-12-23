@@ -1,10 +1,10 @@
 {
-  "version": "4.2.0",
-  "updatedAt": "2026-12-22T09:58:00Z",
-  "baselineCommit": "444558f",
+  "version": "4.3.0",
+  "updatedAt": "2026-12-23T01:55:00Z",
+  "baselineCommit": "18133419188985bb7191d4c17392399e21670f90",
   "summary": {
-    "unitSuitesPassed": 23,
-    "unitTestsPassed": 53,
+    "unitSuitesPassed": 29,
+    "unitTestsPassed": 61,
     "unitTestsFailed": 0,
     "registeredTools": 75,
     "templateCategories": 12,
@@ -16,8 +16,12 @@
     "firestoreRulesLintErrors": 0,
     "firestoreRulesDeployed": true,
     "cleanNpmCiDryRunExitCode": 0,
-    "viteBuildSeconds": 6.14,
-    "pwaPrecacheEntries": 153,
+    "viteBuildSeconds": 5.61,
+    "pwaPrecacheEntries": 23,
+    "pwaPrecacheKiB": 2415.52,
+    "entryIndexKb": 862.44,
+    "entryIndexGzipKb": 224.07,
+    "ineffectiveDynamicImportWarnings": 0,
     "npmAuditProdTotal": 9,
     "npmAuditProdCritical": 0,
     "npmAuditProdHigh": 5,
@@ -188,6 +192,39 @@
       "requiredEnvVars": ["GEMINI_API_KEY", "STORAGE_PROVIDER", "UPSTASH_REDIS_REST_URL", "TURN_URLS", "SMTP_OR_RESEND_API_KEY", "SMS_GATEWAY_API_KEY", "PAYMENT_GATEWAY_PROVIDER", "EINVOICE_API_URL", "SSO_ISSUER_URL", "NEXO_ERP_API_URL"],
       "knownLimitations": "Zero paid services auto-activated.",
       "nextAction": "Configure credentials incrementally per docs/COMMERCIAL_ACTIVATION_BACKLOG.md."
+    },
+    {
+      "featureId": "V43-PERF-PWA",
+      "module": "Bundle Splitting, fileHelpers Extraction & Smart PWA Cache V4.3",
+      "status": "UNIT_TEST_VERIFIED",
+      "changedFiles": ["src/utils/fileHelpers.ts", "src/utils/officeIO.ts", "vite.config.ts", "src/utils/safePwaUpdate.ts", "src/App.tsx"],
+      "testEvidence": "Build 5.61s (from 6.14s); precache 23 entries / 2,415.52 KiB (from 153 / 22,978.34 KiB, -89.5%); entry index 862.44 kB / gzip 224.07 kB; 0 INEFFECTIVE_DYNAMIC_IMPORT warnings; -3,229.47 kB eager modulepreload JS.",
+      "deploymentStatus": "ready_for_vercel_deploy",
+      "requiredEnvVars": [],
+      "knownLimitations": "data-templates (464 kB) and vendor-firebase (637 kB) remain in startup modulepreload; real Core Web Vitals not yet measured.",
+      "nextAction": "Measure LCP/INP/CLS after live Vercel deploy."
+    },
+    {
+      "featureId": "V43-IMPORT-GUARDS",
+      "module": "Untrusted Document Parsing Safeguards (Size, ZIP Bomb & Traversal)",
+      "status": "UNIT_TEST_VERIFIED",
+      "changedFiles": ["src/utils/fileHelpers.ts", "src/utils/officeIO.ts", "tests/v43_workspace_perf_security.test.ts"],
+      "testEvidence": "25MB doc / 15MB spreadsheet / 1,500 ZIP entries / 80MB decompressed / path traversal checks PASS in tests/v43_workspace_perf_security.test.ts.",
+      "deploymentStatus": "active_client_side",
+      "requiredEnvVars": [],
+      "knownLimitations": "xlsx@0.18.5 still carries upstream high advisory with no npm patch; mitigated by client-only execution and strict limits.",
+      "nextAction": "Evaluate migrating from xlsx to exceljs in V4.4."
+    },
+    {
+      "featureId": "V43-SMART-WORKSPACE",
+      "module": "Smart Workspace Shell, Universal Search, Smart Clipboard, Workflow Lifecycle & Privacy Diagnostics",
+      "status": "UNIT_TEST_VERIFIED",
+      "changedFiles": ["src/config/appNavigationGroups.ts", "src/components/UnifiedAppShellNav.tsx", "src/services/universalSearchService.ts", "src/services/smartClipboardService.ts", "src/services/connectedObjectsService.ts", "src/utils/privacyDiagnostics.ts"],
+      "testEvidence": "All V4.3 suites PASS in tests/v43_workspace_perf_security.test.ts (61/61 total tests passing).",
+      "deploymentStatus": "ready_for_vercel_deploy",
+      "requiredEnvVars": [],
+      "knownLimitations": "Pending live Vercel deploy verification, Playwright E2E execution against staging/live, and Java 21 Firestore Emulator run.",
+      "nextAction": "Push V4.3 to main, verify /api/health returns 4.3.0, and execute CI smoke/emulator jobs."
     }
   ]
 }

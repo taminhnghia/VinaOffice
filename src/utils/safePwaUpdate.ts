@@ -63,3 +63,66 @@ export function applyPwaUpdateSafely(
   reloadFn();
   return { applied: true, reason: 'ok' };
 }
+
+export const SAFE_RUNTIME_CACHE_NAMES = [
+  'vinaoffice-editors-v43',
+  'vinaoffice-vendors-v43',
+  'google-fonts-cache',
+  'gstatic-fonts-cache',
+] as const;
+
+export interface SmartPwaCacheSummary {
+  supported: boolean;
+  cacheNames: string[];
+  totalEntries: number;
+  preservesIndexedDb: true;
+}
+
+export async function getSmartPwaCacheSummary(): Promise<SmartPwaCacheSummary> {
+  if (typeof caches === 'undefined' || !caches) {
+    return { supported: false, cacheNames: [], totalEntries: 0, preservesIndexedDb: true };
+  }
+  try {
+    const names = await caches.keys();
+    let totalEntries = 0;
+    for (const name of names) {
+      const c = await caches.open(name);
+      const keys = await c.keys();
+      totalEntries += keys.length;
+    }
+    return { supported: true, cacheNames: names, totalEntries, preservesIndexedDb: true };
+  } catch {
+    return { supported: false, cacheNames: [], totalEntries: 0, preservesIndexedDb: true };
+  }
+}
+
+/**
+ * Deletes only stale/runtime CacheStorage assets (editors/vendors/old versions).
+ * Never touches IndexedDB (`vinaoffice_local_drive_v2`) or localStorage user data.
+ */
+export async function clearSafeRuntimeCaches(
+  options: { includeOutdatedOnly?: boolean } = {}
+): Promise<{ deletedCount: number; preservedIndexedDb: true }> {
+  if (typeof caches === 'undefined' || !caches) {
+    return { deletedCount: 0, preservedIndexedDb: true };
+  }
+  let deletedCount = 0;
+  try {
+    const names = await caches.keys();
+    for (const name of names) {
+      const isCurrentShell = name.includes('vinaoffice-shell-v43');
+      const isCurrentRuntime = (SAFE_RUNTIME_CACHE_NAMES as readonly string[]).includes(name);
+      const shouldDelete = options.includeOutdatedOnly
+        ? !isCurrentShell && !isCurrentRuntime
+        : !isCurrentShell;
+      if (shouldDelete) {
+        const ok = await caches.delete(name);
+        if (ok) deletedCount += 1;
+      }
+    }
+  } catch {
+    // ignore CacheStorage access restrictions
+  }
+  return { deletedCount, preservedIndexedDb: true };
+}
+

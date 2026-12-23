@@ -1,6 +1,6 @@
-# VINAOFFICE AI — COMMERCIAL ACTIVATION BACKLOG (V4.2.0)
+# VINAOFFICE AI — COMMERCIAL ACTIVATION BACKLOG (V4.3.0)
 
-Toàn bộ 10 dịch vụ thương mại dưới đây được khóa an toàn trong `src/config/runtimeCapabilities.ts` và hiển thị read-only tại **Trung tâm Kích hoạt Sản xuất (`ProductionActivationCenterModal`)**. **Không tự động mua hoặc bật bất kỳ dịch vụ trả phí nào.**
+Toàn bộ 10 dịch vụ thương mại dưới đây được khóa an toàn trong `src/config/runtimeCapabilities.ts` và hiển thị read-only tại **Trung tâm Kích hoạt Sản xuất (`ProductionActivationCenterModal`, lazy-loaded từ V4.3.0)**. **Không tự động mua hoặc bật bất kỳ dịch vụ trả phí nào.**
 
 | # | Dịch vụ | Biến môi trường cần cấu hình | Trạng thái | Bước mở khóa đầu tiên |
 |---:|---|---|---|---|

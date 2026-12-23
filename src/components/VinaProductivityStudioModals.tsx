@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import type { AppLanguage, CellStyle, ExcelPayload, WordPayload } from '../types';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 
 function escapeHtml(raw: string): string {
   return String(raw || '')

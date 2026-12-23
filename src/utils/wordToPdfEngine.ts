@@ -1,7 +1,7 @@
 import mammoth from 'mammoth';
 import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
-import { downloadBlob, sanitizeFilename } from './officeIO';
+import { downloadBlob, sanitizeFilename } from './fileHelpers';
 import type { WordFloatingObject, WordPayload } from '../types';
 
 export type WordToPdfPaperSize = 'A4' | 'Letter' | 'A5';

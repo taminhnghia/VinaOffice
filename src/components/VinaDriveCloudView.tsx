@@ -59,7 +59,7 @@ import {
 } from '../services/officeStore';
 import { formatFriendlyCloudError } from '../firebase';
 import { buildVietQrPayload, renderQrPngDataUrl } from '../utils/vietQrAndBarcode';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 import { DriveStorageStatusBanner } from './DriveStorageStatusBanner';
 import {
   deleteLocalDriveFile,

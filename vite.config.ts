@@ -47,10 +47,65 @@ export default defineConfig(() => {
         },
         workbox: {
           cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 20 * 1024 * 1024,
+          cacheId: 'vinaoffice-shell-v43',
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/installers\//],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          // Smart PWA Cache V4.3: precache ONLY essential app shell + core icons/styles.
+          // Heavy editors, PDF/Office parsers, ML vision bundles & template catalogs cache on demand.
+          globPatterns: [
+            '**/*.{html,css,ico,png,svg,woff,woff2}',
+            'assets/index-*.js',
+            'assets/vendor-react-*.js',
+            'assets/vendor-icons-*.js',
+          ],
+          globIgnores: [
+            '**/node_modules/**/*',
+            'assets/aistudio/**/*',
+            'src/assets/images/**/*',
+            'assets/tpl_*.jpg',
+            'assets/slide_*.jpg',
+            'assets/vina_template_*.jpg',
+            'assets/vendor-pdf-*.js',
+            'assets/vendor-office-io-*.js',
+            'assets/vendor-charts-*.js',
+            'assets/vendor-firebase-*.js',
+            'assets/WordEditor-*.js',
+            'assets/ExcelEditor-*.js',
+            'assets/PowerPointEditor-*.js',
+            'assets/VinaBookChatView-*.js',
+            'assets/data-templates-*.js',
+            'assets/vision_bundle-*.js',
+            'assets/pdf.worker*.mjs',
+          ],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/(WordEditor|ExcelEditor|PowerPointEditor|VinaPdfModuleView|VinaDriveCloudView|VinaBookChatView|VinaMeetRoomModal|AdminCmsView|SalesLandingPage)-.*\.js$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'vinaoffice-editors-v43',
+                expiration: {
+                  maxEntries: 24,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/assets\/(vendor-pdf|vendor-office-io|vendor-charts|vendor-firebase|data-templates|vision_bundle)-.*\.js$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'vinaoffice-vendors-v43',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -109,19 +164,31 @@ export default defineConfig(() => {
       target: 'es2020',
       cssCodeSplit: true,
       chunkSizeWarningLimit: 1200,
+      modulePreload: {
+        resolveDependencies(_filename, deps) {
+          return deps.filter(
+            (dep) =>
+              !dep.includes('vendor-pdf') &&
+              !dep.includes('vendor-office-io') &&
+              !dep.includes('vendor-charts') &&
+              !dep.includes('vision_bundle')
+          );
+        },
+      },
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules')) {
-              if (id.includes('firebase') || id.includes('@firebase')) return 'vendor-firebase';
-              if (id.includes('lucide-react')) return 'vendor-icons';
-              if (id.includes('recharts') || id.includes('d3-') || id.includes('victory-vendor')) return 'vendor-charts';
-              if (id.includes('pdfjs-dist') || id.includes('pdf-lib') || id.includes('jspdf') || id.includes('html2canvas')) return 'vendor-pdf';
-              if (id.includes('xlsx') || id.includes('docx') || id.includes('mammoth') || id.includes('jszip')) return 'vendor-office-io';
-              if (id.includes('motion') || id.includes('framer-motion')) return 'vendor-motion';
-              if (id.includes('react-dom') || id.includes('/react/') || id.includes('scheduler')) return 'vendor-react';
+            const norm = id.replace(/\\/g, '/');
+            if (norm.includes('/node_modules/')) {
+              if (norm.includes('/node_modules/firebase/') || norm.includes('/node_modules/@firebase/')) return 'vendor-firebase';
+              if (norm.includes('/node_modules/lucide-react/')) return 'vendor-icons';
+              if (norm.includes('/node_modules/recharts/') || norm.includes('/node_modules/d3-') || norm.includes('/node_modules/victory-vendor/')) return 'vendor-charts';
+              if (norm.includes('/node_modules/pdfjs-dist/') || norm.includes('/node_modules/pdf-lib/') || norm.includes('/node_modules/jspdf/') || norm.includes('/node_modules/html2canvas-pro/')) return 'vendor-pdf';
+              if (norm.includes('/node_modules/xlsx/') || norm.includes('/node_modules/docx/') || norm.includes('/node_modules/mammoth/') || norm.includes('/node_modules/jszip/')) return 'vendor-office-io';
+              if (norm.includes('/node_modules/motion/') || norm.includes('/node_modules/framer-motion/')) return 'vendor-motion';
+              if (norm.includes('/node_modules/react-dom/') || norm.includes('/node_modules/react/') || norm.includes('/node_modules/scheduler/') || norm.includes('/node_modules/react-is/')) return 'vendor-react';
             }
-            if (id.includes('src/data/richVietnameseTemplates') || id.includes('src/data/workspaceTemplates')) {
+            if (norm.includes('/src/data/richVietnameseTemplates') || norm.includes('/src/data/workspaceTemplates')) {
               return 'data-templates';
             }
             return undefined;

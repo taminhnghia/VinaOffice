@@ -29,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 
 interface LivePanelProps {
   lang: AppLanguage;

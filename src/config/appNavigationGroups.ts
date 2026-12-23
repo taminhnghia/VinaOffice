@@ -38,12 +38,30 @@ export interface OnboardingChecklistItem {
   actionId: string;
 }
 
+export type DashboardWidgetId =
+  | 'pinned_apps'
+  | 'recent_apps'
+  | 'onboarding_checklist'
+  | 'quick_search_clipboard'
+  | 'group_directory';
+
+export const DEFAULT_DASHBOARD_WIDGET_ORDER: readonly DashboardWidgetId[] = [
+  'pinned_apps',
+  'recent_apps',
+  'onboarding_checklist',
+  'quick_search_clipboard',
+  'group_directory',
+];
+
 export interface UnifiedShellPrefs {
   pinnedIds: string[];
   recentIds: string[];
   completedOnboardingIds: string[];
   collapsed: boolean;
   hideOnboardingChecklist: boolean;
+  uiMode: 'simple' | 'advanced';
+  widgetOrder: DashboardWidgetId[];
+  hiddenWidgets: DashboardWidgetId[];
 }
 
 export const SHELL_PREFS_STORAGE_KEY = 'vinaoffice_unified_shell_prefs_v42';
@@ -190,6 +208,9 @@ export const DEFAULT_SHELL_PREFS: UnifiedShellPrefs = {
   completedOnboardingIds: [],
   collapsed: true,
   hideOnboardingChecklist: false,
+  uiMode: 'simple',
+  widgetOrder: [...DEFAULT_DASHBOARD_WIDGET_ORDER],
+  hiddenWidgets: [],
 };
 
 export function getAllShellNavItems(): AppNavItem[] {
@@ -228,6 +249,16 @@ export function loadUnifiedShellPrefs(): UnifiedShellPrefs {
         : [],
       collapsed: typeof parsed.collapsed === 'boolean' ? parsed.collapsed : true,
       hideOnboardingChecklist: Boolean(parsed.hideOnboardingChecklist),
+      uiMode: parsed.uiMode === 'advanced' ? 'advanced' : 'simple',
+      widgetOrder: Array.isArray(parsed.widgetOrder) && parsed.widgetOrder.length > 0
+        ? Array.from(new Set([
+            ...parsed.widgetOrder.filter((id): id is DashboardWidgetId => DEFAULT_DASHBOARD_WIDGET_ORDER.includes(id as DashboardWidgetId)),
+            ...DEFAULT_DASHBOARD_WIDGET_ORDER,
+          ]))
+        : [...DEFAULT_DASHBOARD_WIDGET_ORDER],
+      hiddenWidgets: Array.isArray(parsed.hiddenWidgets)
+        ? parsed.hiddenWidgets.filter((id): id is DashboardWidgetId => DEFAULT_DASHBOARD_WIDGET_ORDER.includes(id as DashboardWidgetId))
+        : [],
     };
   } catch {
     return { ...DEFAULT_SHELL_PREFS, pinnedIds: [...DEFAULT_SHELL_PREFS.pinnedIds], recentIds: [], completedOnboardingIds: [] };
@@ -264,4 +295,39 @@ export function toggleOnboardingItem(prefs: UnifiedShellPrefs, stepId: string): 
     ? prefs.completedOnboardingIds.filter((id) => id !== stepId)
     : [...prefs.completedOnboardingIds, stepId];
   return { ...prefs, completedOnboardingIds };
+}
+
+export function moveDashboardWidget(
+  prefs: UnifiedShellPrefs,
+  widgetId: DashboardWidgetId,
+  direction: 'up' | 'down'
+): UnifiedShellPrefs {
+  const list = [...prefs.widgetOrder];
+  const idx = list.indexOf(widgetId);
+  if (idx === -1) return prefs;
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= list.length) return prefs;
+  [list[idx], list[swapIdx]] = [list[swapIdx], list[idx]];
+  return { ...prefs, widgetOrder: list };
+}
+
+export function toggleDashboardWidgetVisibility(
+  prefs: UnifiedShellPrefs,
+  widgetId: DashboardWidgetId
+): UnifiedShellPrefs {
+  const isHidden = prefs.hiddenWidgets.includes(widgetId);
+  return {
+    ...prefs,
+    hiddenWidgets: isHidden
+      ? prefs.hiddenWidgets.filter((id) => id !== widgetId)
+      : [...prefs.hiddenWidgets, widgetId],
+  };
+}
+
+export function restoreDefaultDashboardWidgets(prefs: UnifiedShellPrefs): UnifiedShellPrefs {
+  return {
+    ...prefs,
+    widgetOrder: [...DEFAULT_DASHBOARD_WIDGET_ORDER],
+    hiddenWidgets: [],
+  };
 }

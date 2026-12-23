@@ -41,7 +41,7 @@ import {
   encodePcmChunksToWavBuffer,
   transcodeBlobToCleanWav,
 } from '../utils/audioWavEncoder';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 
 function escHtml(v: string): string {
   return v

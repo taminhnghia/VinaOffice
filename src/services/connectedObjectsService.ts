@@ -162,3 +162,133 @@ export function buildCustomerToContractWorkflow(params: {
     ],
   };
 }
+
+// ============================================================
+// V4.3 Phase 11 — Workflow Execution History, Retry & Signature Honesty
+// ============================================================
+
+export type WorkflowExecutionStatus = 'pending_approval' | 'running' | 'completed' | 'failed' | 'cancelled';
+
+export interface WorkflowExecutionRecord {
+  executionId: string;
+  workflowId: ConnectedWorkflowPlan['id'] | 'doc_to_signed_pdf' | 'ocr_to_ledger' | 'task_to_doc' | 'doc_to_approval';
+  actorUid: string;
+  status: WorkflowExecutionStatus;
+  currentStepOrder: number;
+  totalSteps: number;
+  requiresUserApproval: boolean;
+  attempts: number;
+  lastError?: string;
+  history: Array<{ at: number; event: string }>;
+}
+
+export function createWorkflowExecution(params: {
+  workflowId: WorkflowExecutionRecord['workflowId'];
+  actorUid: string;
+  totalSteps: number;
+  requiresUserApproval?: boolean;
+  nowMs?: number;
+}): WorkflowExecutionRecord {
+  const nowMs = params.nowMs ?? Date.now();
+  const requiresApproval = Boolean(params.requiresUserApproval);
+  return {
+    executionId: `wfx_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
+    workflowId: params.workflowId,
+    actorUid: params.actorUid,
+    status: requiresApproval ? 'pending_approval' : 'running',
+    currentStepOrder: requiresApproval ? 0 : 1,
+    totalSteps: Math.max(1, params.totalSteps),
+    requiresUserApproval: requiresApproval,
+    attempts: 1,
+    history: [{ at: nowMs, event: requiresApproval ? 'awaiting_user_approval' : 'started' }],
+  };
+}
+
+export function approveAndStartWorkflow(
+  exec: WorkflowExecutionRecord,
+  userApproved: boolean,
+  nowMs = Date.now()
+): { ok: true; record: WorkflowExecutionRecord } | { ok: false; reason: 'APPROVAL_REQUIRED' } {
+  if (exec.requiresUserApproval && !userApproved) {
+    return { ok: false, reason: 'APPROVAL_REQUIRED' };
+  }
+  return {
+    ok: true,
+    record: {
+      ...exec,
+      status: 'running',
+      currentStepOrder: Math.max(1, exec.currentStepOrder),
+      history: [...exec.history, { at: nowMs, event: 'approved_and_started' }],
+    },
+  };
+}
+
+export function advanceWorkflowStep(
+  exec: WorkflowExecutionRecord,
+  nowMs = Date.now()
+): WorkflowExecutionRecord {
+  if (exec.status !== 'running') return exec;
+  const nextStep = exec.currentStepOrder + 1;
+  if (nextStep > exec.totalSteps) {
+    return {
+      ...exec,
+      status: 'completed',
+      currentStepOrder: exec.totalSteps,
+      history: [...exec.history, { at: nowMs, event: 'completed' }],
+    };
+  }
+  return {
+    ...exec,
+    currentStepOrder: nextStep,
+    history: [...exec.history, { at: nowMs, event: `step_${nextStep}_started` }],
+  };
+}
+
+export function retryWorkflowExecution(
+  exec: WorkflowExecutionRecord,
+  nowMs = Date.now()
+): WorkflowExecutionRecord {
+  if (exec.status !== 'failed') return exec;
+  return {
+    ...exec,
+    status: 'running',
+    attempts: exec.attempts + 1,
+    lastError: undefined,
+    history: [...exec.history, { at: nowMs, event: `retry_attempt_${exec.attempts + 1}` }],
+  };
+}
+
+export function cancelWorkflowExecution(
+  exec: WorkflowExecutionRecord,
+  nowMs = Date.now()
+): WorkflowExecutionRecord {
+  if (exec.status === 'completed' || exec.status === 'cancelled') return exec;
+  return {
+    ...exec,
+    status: 'cancelled',
+    history: [...exec.history, { at: nowMs, event: 'cancelled_by_user' }],
+  };
+}
+
+/**
+ * Clearly distinguishes real cryptographic digital signatures (PKCS#7/X.509/USB Token)
+ * from visual image/stamp overlays so legal validity is never overstated.
+ */
+export function classifySignatureKind(meta: {
+  hasX509Certificate?: boolean;
+  verifiedCryptographically?: boolean;
+}): {
+  kind: 'cryptographic_digital_signature' | 'visual_stamp_only';
+  labelVi: string;
+} {
+  if (meta.hasX509Certificate && meta.verifiedCryptographically) {
+    return {
+      kind: 'cryptographic_digital_signature',
+      labelVi: 'Chữ ký số mật mã học (đã kiểm chứng chứng thư số)',
+    };
+  }
+  return {
+    kind: 'visual_stamp_only',
+    labelVi: 'Con dấu / chữ ký hình ảnh minh họa (chưa có chứng thư số CA)',
+  };
+}

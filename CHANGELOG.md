@@ -1,5 +1,28 @@
 # CHANGELOG — VINAOFFICE AI
 
+## 2026-12-23 — V4.3.0 Public Beta Candidate (Smart Workspace – Performance – Public Beta Readiness)
+
+### Performance Engineering & Smart PWA Cache
+- Extracted zero-dependency `src/utils/fileHelpers.ts` and repointed 17 lightweight modules away from `src/utils/officeIO.ts`, eliminating the `INEFFECTIVE_DYNAMIC_IMPORT` warning completely.
+- Lazy-loaded `ProductionActivationCenterModal` in `src/App.tsx`.
+- Upgraded `vite.config.ts` with selective PWA precaching (`vinaoffice-shell-v43`), bounded `runtimeCaching` (`vinaoffice-editors-v43` max 24, `vinaoffice-vendors-v43` max 20), tighter `manualChunks`, and `build.modulePreload.resolveDependencies` removing `vendor-pdf`, `vendor-office-io`, and `vendor-charts` from startup HTML (**`-3,229.47 kB`** eager JS).
+- **Measured V4.2 → V4.3 build:** `vite build` `6.14s` → **`5.61s`** (`-8.6%`); PWA precache `153 entries (22,978.34 KiB)` → **`23 entries (2,415.52 KiB)`** (`-89.5%`); entry `index-*.js` `905.52 kB` (`237.61 kB` gzip) → **`862.44 kB`** (**`224.07 kB` gzip**).
+- Added `getSmartPwaCacheSummary()` and `clearSafeRuntimeCaches()` in `src/utils/safePwaUpdate.ts` guaranteeing `preservedIndexedDb: true`.
+
+### Security Guardrails & Privacy Diagnostics
+- Added untrusted file import protections in `src/utils/fileHelpers.ts` and enforced them in `src/utils/officeIO.ts`: `25 MB` document limit, `15 MB` spreadsheet limit, `1,500` ZIP entries cap, `80 MB` decompressed cap, and path traversal (`..`) rejection.
+- Added `src/utils/privacyDiagnostics.ts` (`schema: 'vinaoffice.diagnostics.v43'`) with recursive secret/content redaction (`includesDocumentContent: false`, `includesCredentials: false`).
+
+### Smart Workspace, Universal Search, Smart Clipboard & Connected Workflows
+- Extended `src/config/appNavigationGroups.ts` and `src/components/UnifiedAppShellNav.tsx` with `uiMode` (`Cơ bản`/`Chuyên sâu`), dashboard widget reorder/hide/restore, `Tìm nhanh Ctrl+K` trigger, `V4.3` badge, and safe PWA cache cleanup button.
+- Created `src/services/universalSearchService.ts` (Vietnamese accent-insensitive global search across apps, 75 utilities, 12 template categories, `ownerUid`-isolated local drive files, and authorized work objects).
+- Created `src/services/smartClipboardService.ts` (TSV/CSV parsing and explicit consent requirement before external AI uploads).
+- Extended `src/services/connectedObjectsService.ts` with `WorkflowExecutionRecord` lifecycle helpers and honest `classifySignatureKind` (`cryptographic_digital_signature` vs `visual_stamp_only`).
+
+### Tests & Documentation
+- Added `tests/v43_workspace_perf_security.test.ts` and synced `tests/v41_contracts.test.ts`, `tests/v42_platform.test.ts`, and `tests/e2e/smoke.spec.ts` (`360×740` & `390×844` mobile overflow). Verified **29/29 suites, 61/61 tests PASS**, `typecheck` exit `0`, `lint:rules` `0` errors, `npm ci --dry-run` exit `0`.
+- Created/updated all 15 V4.3 release documents in `docs/`, `CHANGELOG.md`, and `README.md`.
+
 ## 2026-12-22 — V4.2.0 Public Beta Candidate (Unified Productivity Experience)
 
 ### Release Baseline & Shell Unification

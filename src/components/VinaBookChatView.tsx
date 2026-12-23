@@ -117,7 +117,7 @@ import {
 } from '../services/officeStore';
 import { formatFriendlyCloudError } from '../firebase';
 import { buildToolShareUrl, copyToolShareUrl } from '../utils/licenseTrialEngine';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 import {
   applyInlineColorFormat,
   applySmartMarkdownFormat,

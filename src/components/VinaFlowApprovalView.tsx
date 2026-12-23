@@ -21,7 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { AppLanguage, OfficeDocument, WordPayload } from '../types';
-import { printDocumentReliable } from '../utils/officeIO';
+import { printDocumentReliable } from '../utils/fileHelpers';
 import { loadCompanyProfile } from '../utils/automationEngine';
 import {
   deleteApprovalDossierCloud,

@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLanguage, WordPayload } from '../types';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 import { sanitizeDocumentHtml } from '../utils/sanitizeHtml';
 
 interface FeatureGuideModalProps {

@@ -20,7 +20,7 @@ import type { AppLanguage, CmsConfigData, OfficeDocument } from '../types';
 import type { EffectiveLicenseStatus } from '../utils/licenseTrialEngine';
 import { createCloudPaymentOrder } from '../services/officeStore';
 import { buildVietQrPayload, renderQrPngDataUrl } from '../utils/vietQrAndBarcode';
-import { downloadBlob } from '../utils/officeIO';
+import { downloadBlob } from '../utils/fileHelpers';
 
 // ============================================================================
 // 1. EXPIRY REMINDER BANNER (Shown when <= 7 days left on Local Trial or Plan)

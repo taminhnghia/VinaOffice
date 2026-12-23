@@ -200,7 +200,9 @@ import { TodayCommandCockpit } from './components/TodayCommandCockpit';
 import { GlobalQuickDockWidgets } from './components/GlobalQuickDockWidgets';
 import { UnifiedWorkspaceBar } from './components/UnifiedWorkspaceBar';
 import { SafePwaUpdateBanner } from './components/SafePwaUpdateBanner';
-import { ProductionActivationCenterModal } from './components/ProductionActivationCenterModal';
+const ProductionActivationCenterModal = lazy(() =>
+  import('./components/ProductionActivationCenterModal').then((m) => ({ default: m.ProductionActivationCenterModal }))
+);
 import { UnifiedAppShellNav } from './components/UnifiedAppShellNav';
 import type { WorkspaceScope } from './types/workspace';
 import {
@@ -7895,10 +7897,12 @@ function VinaOfficeApp() {
       )}
 
       {showActivationCenter && isAdmin && (
-        <ProductionActivationCenterModal
-          lang={lang}
-          onClose={() => setShowActivationCenter(false)}
-        />
+        <Suspense fallback={null}>
+          <ProductionActivationCenterModal
+            lang={lang}
+            onClose={() => setShowActivationCenter(false)}
+          />
+        </Suspense>
       )}
 
       <SafePwaUpdateBanner lang={lang} />

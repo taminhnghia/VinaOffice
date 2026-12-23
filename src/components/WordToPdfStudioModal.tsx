@@ -46,7 +46,7 @@ import {
   type WordToPdfPresetId,
   type WordToPdfQuality,
 } from '../utils/wordToPdfEngine';
-import { resolveWordMarginsCm } from '../utils/officeIO';
+import { resolveWordMarginsCm } from '../utils/fileHelpers';
 import { resolveFontCss } from '../data/fonts';
 
 interface WordToPdfStudioModalProps {

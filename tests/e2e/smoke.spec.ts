@@ -16,12 +16,12 @@ test.describe('VinaOffice AI V4.2 — Core Module Smoke (Non-destructive)', () =
     await expect(page.getByText(/VinaMeet/i).first()).toBeVisible();
   });
 
-  test('verifies /api/health returns version 4.2.0 without exposing secrets', async ({ request }) => {
+  test('verifies /api/health returns version 4.3.0 without exposing secrets', async ({ request }) => {
     const resp = await request.get('/api/health');
     expect(resp.ok()).toBeTruthy();
     const json = await resp.json();
     expect(json.ok).toBe(true);
-    expect(json.version).toBe('4.2.0');
+    expect(json.version).toBe('4.3.0');
     expect(JSON.stringify(json)).not.toMatch(/GEMINI_API_KEY|SECRET_ACCESS_KEY|TURN_CREDENTIAL|WEBHOOK_SECRET/);
   });
 
@@ -45,14 +45,16 @@ test.describe('VinaOffice AI V4.2 — Core Module Smoke (Non-destructive)', () =
     }
   });
 
-  test('renders cleanly on mobile viewport (390×844) without horizontal overflow', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/');
-    await expect(page).toHaveTitle(/VinaOffice/i);
-    const hasOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth + 2
-    );
-    expect(hasOverflow).toBe(false);
+  test('renders cleanly on mobile viewports (360px & 390×844) without horizontal overflow', async ({ page }) => {
+    for (const vp of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(vp);
+      await page.goto('/');
+      await expect(page).toHaveTitle(/VinaOffice/i);
+      const hasOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 2
+      );
+      expect(hasOverflow).toBe(false);
+    }
   });
 });
 
