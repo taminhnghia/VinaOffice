@@ -77,14 +77,99 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     await testEnv.clearFirestore();
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();
-      await setDoc(doc(db, 'admins', 'admin_uid'), { uid: 'admin_uid', email: 'admin@vinaoffice.asia', displayName: 'Admin', role: 'super_admin' });
-      await setDoc(doc(db, 'users', 'user_a'), { uid: 'user_a', email: 'alice@vinaoffice.asia', displayName: 'Alice', plan: 'free', role: 'member', accountStatus: 'active' });
-      await setDoc(doc(db, 'users', 'user_b'), { uid: 'user_b', email: 'bob@vinaoffice.asia', displayName: 'Bob', plan: 'free', role: 'member', accountStatus: 'active' });
-      await setDoc(doc(db, 'documents', 'acct_a_private_doc'), { ownerId: 'user_a', ownerName: 'Alice', title: 'Secret Contract', type: 'word', shareMode: 'private', collaboratorEmails: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      await setDoc(doc(db, 'documents', 'doc_shared_1'), { ownerId: 'user_a', ownerName: 'Alice', title: 'Shared Deck', type: 'ppt', shareMode: 'restricted', collaboratorEmails: ['bob@vinaoffice.asia'], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      await setDoc(doc(db, 'cmsConfig', 'global'), { basicPriceMonthly: 79000, announcementText: 'Pilot V4.4' });
-      await setDoc(doc(db, 'organizations', 'org_a'), { orgId: 'org_a', ownerUid: 'user_a', name: 'Org A', createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      await setDoc(doc(db, 'meetRooms', 'ROOM-2026'), { hostUid: 'user_a', title: 'Board Sync', locked: false });
+      await setDoc(doc(db, 'admins', 'admin_uid'), {
+        uid: 'admin_uid',
+        email: 'admin@vinaoffice.asia',
+        displayName: 'Admin',
+        grantedBy: 'system',
+        adminTier: 'super_admin',
+        createdAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'users', 'user_a'), {
+        uid: 'user_a',
+        email: 'alice@vinaoffice.asia',
+        displayName: 'Alice',
+        preferredLang: 'vi',
+        plan: 'free',
+        role: 'member',
+        accountStatus: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'users', 'user_b'), {
+        uid: 'user_b',
+        email: 'bob@vinaoffice.asia',
+        displayName: 'Bob',
+        preferredLang: 'vi',
+        plan: 'free',
+        role: 'member',
+        accountStatus: 'active',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'documents', 'acct_a_private_doc'), {
+        ownerId: 'user_a',
+        ownerName: 'Alice',
+        title: 'Secret Contract',
+        type: 'word',
+        folder: '',
+        starred: false,
+        confidential: true,
+        shareMode: 'private',
+        collaboratorEmails: [],
+        payload: {},
+        lastEditedBy: 'Alice',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'documents', 'doc_shared_1'), {
+        ownerId: 'user_a',
+        ownerName: 'Alice',
+        title: 'Shared Deck',
+        type: 'ppt',
+        folder: '',
+        starred: false,
+        confidential: false,
+        shareMode: 'team_edit',
+        collaboratorEmails: ['bob@vinaoffice.asia'],
+        payload: {},
+        lastEditedBy: 'Alice',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'cmsConfig', 'global'), {
+        announcementEnabled: false,
+        announcementText: 'RC V4.5',
+        announcementType: 'info',
+        studentPriceMonthly: 0,
+        basicPriceMonthly: 79000,
+        proPriceMonthly: 199000,
+        enterprisePriceMonthly: 2490000,
+        annualDiscountPct: 17,
+        supportHotline: 'support@vinaoffice.asia',
+        updatedBy: 'admin_uid',
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'organizations', 'org_a'), {
+        orgId: 'org_a',
+        ownerUid: 'user_a',
+        name: 'Org A',
+        plan: 'free',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'meetRooms', 'ROOM-2026'), {
+        roomId: 'ROOM-2026',
+        hostUid: 'user_a',
+        hostClientId: 'client_a',
+        title: 'Board Sync',
+        locked: false,
+        waitingRoomEnabled: false,
+        notes: '',
+        stateJson: '{}',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
   });
 

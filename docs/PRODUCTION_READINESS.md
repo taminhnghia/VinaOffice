@@ -1,24 +1,20 @@
-# VINAOFFICE AI — PRODUCTION READINESS (V4.2.0)
+# Production Readiness Matrix — VinaOffice AI V4.5.0
 
-- **Phiên bản:** `4.2.0` Public Beta Candidate
-- **Chiến lược:** `VERCEL FIRST – COMMERCIAL LATER`
-- **Đánh giá phát hành Public Beta trên Vercel + Firebase hiện hữu:** **SẴN SÀNG (`UNIT_TEST_VERIFIED`)**
-- **Đánh giá mở bán thương mại tự động (thanh toán/HĐĐT/SMS/NexoERP):** **KHÓA AN TOÀN (`CONFIG_REQUIRED` / `BLOCKED`)**
+Classification: **V4.5.0 Stable Release Candidate**
 
-## Checklist Gate Phát hành V4.2.0
-
-| Gate | Kết quả | Trạng thái |
+| Area | Status | Evidence / Remaining Action |
 |---|---|---|
-| `package.json` (`vinaoffice-ai@4.2.0`) & `/api/health` (`4.2.0`) | Khớp tuyệt đối | `UNIT_TEST_VERIFIED` |
-| `react-is@^19.0.0` & `esbuild@^0.28.0` bảo toàn | Khớp tuyệt đối | `UNIT_TEST_VERIFIED` |
-| `npm ci --dry-run` (canonical `npm` / `package-lock.json`) | Exit code 0 | `UNIT_TEST_VERIFIED` |
-| `npm test` | 23/23 suites, 53/53 tests PASS | `UNIT_TEST_VERIFIED` |
-| `npm run lint:rules` | 0 errors, 0 warnings | `UNIT_TEST_VERIFIED` |
-| `npm run build` | PASS (`6.14s`, 153 precache entries) | `UNIT_TEST_VERIFIED` |
-| Vercel Serverless Budget | `12 / 12` functions | `UNIT_TEST_VERIFIED` |
-| Live check `https://www.vinaoffice.asia/api/health` | Chờ push GitHub & Vercel deploy V4.2 | `CONFIG_REQUIRED` |
-| Playwright E2E live | Spec sẵn sàng, chưa chạy URL live | `IMPLEMENTED` |
-
-Chi tiết bảo mật: xem `docs/SECURITY_VERIFICATION_REPORT.md`.  
-Chi tiết hiệu suất: xem `docs/PERFORMANCE_BASELINE.md`.  
-Danh mục mở khóa 10 dịch vụ: xem `docs/COMMERCIAL_ACTIVATION_BACKLOG.md`.
+| Local Office Suite (Doc, Sheet, Slide, PDF, 75 utilities) | `UNIT_TEST_VERIFIED` | Build PASS, 77/77 tests PASS |
+| ExcelJS Migration & Dedicated Web Worker | `UNIT_TEST_VERIFIED` | `spreadsheetWorkerRuntime` chunk emitted, 1,050-row & corrupt ZIP tests PASS |
+| Dependency Security (`npm audit --omit=dev`) | `UNIT_TEST_VERIFIED` | 0 Critical, 0 High, 3 Moderate (build-time `glob` only) |
+| Firestore Rules Static Lint | `UNIT_TEST_VERIFIED` | `eslint firestore.rules` 0 errors |
+| Firestore Rules Runtime Authorization | `BLOCKED` | Requires Java 21 Emulator (`run_emulator_tests: true` in CI) |
+| Live Playwright E2E (desktop + mobile) | `BLOCKED` | Requires Playwright browser binary against staging URL |
+| Vercel Serverless Budget (12/12) | `UNIT_TEST_VERIFIED` | Zero new files under `api/` |
+| Transactional Email (Resend/SMTP) | `CONFIG_REQUIRED` | Adapter & 5 HTML-escaped VI templates ready; live sending locked |
+| Payments (payOS / Stripe / Bank Transfer) | `CONFIG_REQUIRED` | Adapter, ASCII HMAC checksum & entitlement guard ready; `PAYMENT_LIVE_ENABLED=false` |
+| Durable Object Storage (R2/S3/Firebase Storage) | `CONFIG_REQUIRED` | Local IndexedDB active until server env vars configured |
+| Error Monitoring (Sentry) | `CONFIG_REQUIRED` | Redacted local ring buffer ready; `SENTRY_DSN` unset |
+| Distributed Rate Limit (Upstash Redis) | `CONFIG_REQUIRED` | In-memory per-instance limiter active until Redis configured |
+| TURN / LiveKit (VinaMeet >6 users) | `CONFIG_REQUIRED` | STUN mesh active (~6 users) |
+| NEXO ERP Webhook Integration | `BLOCKED` | Waiting on partner API base URL & secret |

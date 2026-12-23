@@ -34,12 +34,12 @@ import { APP_VERSION } from '../src/version.ts';
 import { APP_DEPLOYMENT_VERSION, SERVERLESS_FUNCTION_COUNT } from '../api/_lib/aiRouteHandlers.ts';
 
 describe('V4.2 Phase 01 — Release Metadata & Budget', () => {
-  it('syncs package.json, src/version.ts, and server health version to 4.4.0 with 12/12 function budget', () => {
+  it('syncs package.json, src/version.ts, and server health version to 4.5.0 with 12/12 function budget', () => {
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
     assert.equal(pkg.name, 'vinaoffice-ai');
-    assert.equal(pkg.version, '4.4.0');
-    assert.equal(APP_VERSION, '4.4.0');
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.4.0');
+    assert.equal(pkg.version, '4.5.0');
+    assert.equal(APP_VERSION, '4.5.0');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.5.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
     assert.ok(pkg.dependencies['react-is'], 'react-is fix must remain present');
     assert.ok(String(pkg.devDependencies.esbuild).includes('0.28'), 'esbuild 0.28 fix must remain present');

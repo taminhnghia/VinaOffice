@@ -1,16 +1,21 @@
-# Production Activation Checklist (V4.4.0)
+# Production Activation Checklist — VinaOffice AI V4.5.0
 
-Use this exact sequence when moving from **V4.4.0 Stable Release Candidate** to full **Commercial Production**:
+Complete sequentially before promoting from **V4.5.0 Stable Release Candidate** to **Stable Production**:
 
-- [x] Dependency remediation completed (`0 critical, 0 high` prod advisories; `xlsx` removed, `firebase@13.5.1`, `exceljs@4.4.0` + `overrides`).
-- [x] Express & Vercel `/api/health` aligned to `4.4.0` (`12/12` serverless budget preserved).
-- [x] Safe spreadsheet import/export hardened (`src/utils/safeXlsxAdapter.ts` + Web Worker guard + `.xls` rejection).
-- [x] Startup `data-templates` (`464.34 kB`) removed from initial HTML `modulepreload`.
-- [x] Runnable Vitest Firestore Rules suite added (`firestore.rules.test.ts`).
-- [x] Payment foundation & read-only Admin operational tabs added (zero auto-activation, zero fake data).
-- [ ] Run `.github/workflows/ci.yml` with `run_emulator_tests: true` (Java 21 Firestore Emulator) and verify 100% pass.
-- [ ] Set `STAGING_BASE_URL` and run `.github/workflows/ci.yml` with `run_e2e_smoke: true`.
-- [ ] Push to GitHub, verify Vercel live `GET /api/health` returns `version: "4.4.0"` and matching `commitSha`.
-- [ ] *(Optional — when ready to spend)* Configure `GEMINI_API_KEY` and test AI routes.
-- [ ] *(Optional — commercial)* Configure R2/S3 storage, Upstash Redis, TURN/SFU, Resend email, Sentry DSN, and payOS/Stripe webhooks per their guides.
-- [ ] Receive NexoERP live API specifications and complete HMAC staging sync test.
+1. **Git & CI Gates**
+   - Push V4.5.0 commit to GitHub and confirm `.github/workflows/ci.yml` passes (`npm ci`, `typecheck`, `test`, `lint:rules`, `build`).
+   - Run `ci.yml` via `workflow_dispatch` with `run_emulator_tests: true` (Java 21) and confirm all 7 adversarial suites in `firestore.rules.test.ts` pass.
+2. **Vercel Preview & Production**
+   - Confirm `VERCEL_GIT_COMMIT_SHA` on `https://www.vinaoffice.asia/api/health` matches GitHub `main` and `version: "4.5.0"`.
+   - Confirm `ALLOWED_ORIGINS` is restricted to `https://www.vinaoffice.asia,https://vinaoffice.asia`.
+3. **Staging E2E**
+   - Run `npx playwright test tests/e2e/smoke.spec.ts` against staging/preview URL.
+4. **Desktop Artifacts**
+   - Confirm `.github/workflows/build-desktop-installers.yml` completes and SHA-256 checksums match.
+5. **Commercial Services (Enable ONLY After Owner Approval)**
+   - Gemini AI (`GEMINI_API_KEY`) → verify `/api/ai/status`.
+   - Object Storage (R2/Firebase Storage) → test upload/download/delete across 2 accounts.
+   - Upstash Redis → verify HTTP 429 rate-limit behavior.
+   - Resend Email → verify DNS SPF/DKIM/DMARC before setting `EMAIL_LIVE_ENABLED=true`.
+   - payOS / VietQR → test sandbox order + webhook HMAC + replay rejection before setting `PAYMENT_LIVE_ENABLED=true`.
+   - Sentry → send 1 staging test event and verify secrets/emails are redacted.

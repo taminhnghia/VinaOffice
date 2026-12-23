@@ -76,8 +76,8 @@ describe('V4.1 Runtime Capabilities & Operating Modes', () => {
 });
 
 describe('V4.1 Health Endpoint & Deployment Metadata', () => {
-  it('exposes version 4.4.0, commitSha, serverlessFunctionCount=12, turn and operatingModes', async () => {
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.4.0');
+  it('exposes version 4.5.0, commitSha, serverlessFunctionCount=12, turn and operatingModes', async () => {
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.5.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
 
     const req = new Request('https://www.vinaoffice.asia/api/health', { method: 'GET' });
@@ -89,10 +89,10 @@ describe('V4.1 Health Endpoint & Deployment Metadata', () => {
       commitSha?: string;
       serverlessFunctionCount?: number;
       turn?: { configured?: boolean };
-      operatingModes?: { local?: boolean; connected?: boolean; commercial?: boolean };
+      operatingModes?: { local?: boolean; connected?: boolean; commercialReady?: boolean };
     };
     assert.equal(data.ok, true);
-    assert.equal(data.version, '4.4.0');
+    assert.equal(data.version, '4.5.0');
     assert.equal(typeof data.commitSha, 'string');
     assert.equal(data.serverlessFunctionCount, 12);
     assert.equal(typeof data.turn?.configured, 'boolean');

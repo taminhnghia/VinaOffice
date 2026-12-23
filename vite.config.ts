@@ -47,10 +47,10 @@ export default defineConfig(() => {
         },
         workbox: {
           cleanupOutdatedCaches: true,
-          cacheId: 'vinaoffice-shell-v44',
+          cacheId: 'vinaoffice-shell-v45',
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/api\//, /^\/installers\//],
-          // Smart PWA Cache V4.4: precache ONLY essential app shell + core icons/styles.
+          // Smart PWA Cache V4.5: precache ONLY essential app shell + core icons/styles.
           // Heavy editors, PDF/Office parsers, ML vision bundles & template catalogs cache on demand.
           globPatterns: [
             '**/*.{html,css,ico,png,svg,woff,woff2}',
@@ -82,7 +82,7 @@ export default defineConfig(() => {
               urlPattern: /\/assets\/(WordEditor|ExcelEditor|PowerPointEditor|VinaPdfModuleView|VinaDriveCloudView|VinaBookChatView|VinaMeetRoomModal|AdminCmsView|SalesLandingPage)-.*\.js$/i,
               handler: 'StaleWhileRevalidate',
               options: {
-                cacheName: 'vinaoffice-editors-v44',
+                cacheName: 'vinaoffice-editors-v45',
                 expiration: {
                   maxEntries: 24,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
@@ -96,7 +96,7 @@ export default defineConfig(() => {
               urlPattern: /\/assets\/(vendor-pdf|vendor-office-io|vendor-charts|vendor-firebase|data-templates|vision_bundle)-.*\.js$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'vinaoffice-vendors-v44',
+                cacheName: 'vinaoffice-vendors-v45',
                 expiration: {
                   maxEntries: 20,
                   maxAgeSeconds: 60 * 60 * 24 * 30,

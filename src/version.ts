@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.4.0';
+export const APP_VERSION = '4.5.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_DATE = '2026-12-23';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.5.0',
+    date: '23/12/2026',
+    titleVi: 'V4.5 Stable Release Candidate: Gia cố Bảo mật Cuối, Web Worker ExcelJS thực, Adapter payOS/Email/Giám sát & Trung tâm Quản trị 12 mục',
+    titleEn: 'V4.5 Stable Release Candidate: Final Security Closure, Dedicated ExcelJS Worker, payOS/Email/Monitoring Adapters & 12-Section Admin Center',
+    highlightsVi: [
+      'Khép kín bảo mật phụ thuộc: ghim minimatch@^11.0.12 qua overrides; npm audit --omit=dev giảm từ 4 xuống 3 (0 Critical, 0 High, chỉ còn glob build-time trong workbox-build/vite-plugin-pwa).',
+      'ExcelJS Web Worker thực (src/workers/spreadsheetWorkerRuntime.ts + spreadsheetWorker.ts): chạy tách luồng nền trên trình duyệt kèm chuyển giao ArrayBuffer, hủy AbortSignal, giới hạn thời gian và dự phòng main-thread an toàn.',
+      'Chuẩn bị hạ tầng thương mại (chưa kích hoạt trả phí): thêm api/_lib/payosAdapter.ts (chữ ký ASCII HMAC-SHA256, timingSafeEqual, replay 300s, idempotency, chặn kích hoạt từ frontend), api/_lib/emailAdapter.ts (5 mẫu email tiếng Việt đã escape HTML), và src/utils/monitoringAdapter.ts (vòng đệm lỗi đã ẩn secret/email).',
+      'Bổ sung .env.example sạch không chứa bí mật, đồng bộ /api/health Express & Vercel lên 4.5.0 (giữ nguyên 12/12 serverless functions) và nâng cấp Smart PWA Cache lên v45.',
+      'Mở rộng Trung tâm Kích hoạt Sản xuất & Vận hành với đủ 12 mục quản trị chỉ đọc (không số liệu giả) và căn chỉnh dữ liệu seed của firestore.rules.test.ts khớp tuyệt đối lược đồ firestore.rules.',
+    ],
+    highlightsEn: [
+      'Dependency security hardening: pinned minimatch@^11.0.12 override; production audit dropped from 4 to 3 (0 Critical, 0 High, build-time glob only inside workbox-build/vite-plugin-pwa).',
+      'Dedicated module Web Worker for ExcelJS parsing with transferable ArrayBuffer, AbortSignal cancellation, timeouts, and safe main-thread fallback.',
+      'Provider-independent commercial adapters (strictly locked CONFIG_REQUIRED): api/_lib/payosAdapter.ts (ASCII-sorted HMAC-SHA256 + timingSafeEqual + entitlement guard), api/_lib/emailAdapter.ts (5 HTML-escaped Vietnamese templates), and src/utils/monitoringAdapter.ts (secret/email-scrubbing ring buffer).',
+      'Added secret-free .env.example, synced Express & Vercel /api/health to 4.5.0 (preserving 12/12 Vercel serverless functions), and bumped Smart PWA Cache to v45.',
+      'Expanded read-only Operations & Activation Center across 12 sections (zero fabricated metrics) and aligned firestore.rules.test.ts seeds with exact firestore.rules schemas.',
+    ],
+  },
   {
     version: '4.4.0',
     date: '23/12/2026',

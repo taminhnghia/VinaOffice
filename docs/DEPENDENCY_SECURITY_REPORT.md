@@ -1,29 +1,23 @@
-# Dependency Security Report (V4.3.0 → V4.4.0)
+# Dependency Security Report — VinaOffice AI V4.5.0
 
-- **Audit Command:** `npm audit --omit=dev --json` (after regenerating `package-lock.json` via `npm install --package-lock-only --legacy-peer-deps`)
-- **Date:** 2026-12-23
-- **Policy:** Never run `npm audit fix --force`; never blindly downgrade `vite-plugin-pwa` to `1.1.0` (breaks Vite 8).
+## Summary (`npm audit --omit=dev --json`)
+| Version | Critical | High | Moderate | Total |
+|---|---|---|---|---|
+| V4.3.0 baseline | 0 | 5 | 4 | 9 |
+| V4.4.0 | 0 | 0 | 4 | 4 |
+| **V4.5.0** | **0** | **0** | **3** | **3** |
 
-## Before vs After Summary
-| Severity | V4.3.0 Baseline | V4.4.0 Release Candidate | Delta |
-| --- | ---: | ---: | ---: |
-| Critical | 0 | **0** | 0 |
-| High | 5 | **0** | **-5 (100% eliminated)** |
-| Moderate | 4 | **4** | 0 (build-time PWA only) |
-| Low | 0 | **0** | 0 |
-| **Total** | **9** | **4** | **-5** |
+## Fixes Applied in V4.4–V4.5
+- Replaced vulnerable `xlsx@0.18.5` completely with `exceljs@4.4.0` (0 `xlsx` references remain).
+- Upgraded `firebase` `13.4.0` → `13.5.1`.
+- Pinned `package.json` `overrides`:
+  - `"unzipper": "^0.12.5"` (resolved ExcelJS transitive High advisory)
+  - `"uuid": "^11.1.1"` (resolved ExcelJS transitive Moderate advisory)
+  - `"minimatch": "^11.0.12"` (**new in V4.5** — resolved nested `minimatch` Moderate advisory inside `glob`)
 
-## Remediations Applied in V4.4.0
-1. **`firebase` `13.4.0` → `13.5.1`:** Eliminated 4 `high` advisories across `firebase`, `@firebase/firestore`, `@firebase/firestore-compat`, and `@grpc/grpc-js`.
-2. **Removed `xlsx@0.18.5` completely:** Eliminated 1 unpatched `high` advisory (prototype pollution / ReDoS risks on untrusted spreadsheets). Replaced with `exceljs@4.4.0`, JSZip bomb/traversal pre-validation, RFC-4180 Vietnamese CSV/TSV parser, and explicit legacy binary `.xls` (BIFF8) rejection.
-3. **Pinned transitive `overrides` in `package.json`:**
-   - `"unzipper": "^0.12.5"` (resolved high advisory on ExcelJS transitive dep)
-   - `"uuid": "^11.1.1"` (resolved moderate advisory on ExcelJS transitive dep)
+## Remaining 3 Moderate Advisories (Build-Time Only)
+1. `glob` (`9.0.0 - 13.0.6`) — `GHSA-3g3m-2fjr-6pw4` (AbortSignal cancellation bypass during build-time filesystem globs)
+2. `workbox-build@7.4.1` (depends on `glob@11.1.0`)
+3. `vite-plugin-pwa@2.0.0` (depends on `workbox-build@7.4.1`)
 
-## Remaining 4 Moderate Advisories (Build-Time Only)
-- `glob` (`moderate`)
-- `minimatch` (`moderate`)
-- `vite-plugin-pwa` (`moderate`)
-- `workbox-build` (`moderate`)
-
-**Impact:** These 4 packages execute strictly during Vite build / Service Worker generation on CI/local machines — none run inside user browser sessions or serverless API handlers. Upgrading/downgrading them via `npm audit fix --force` would downgrade `vite-plugin-pwa` to `1.1.0` and break Vite 8 compatibility. Track upstream `vite-plugin-pwa` releases for a clean non-breaking fix.
+**Why not force-downgraded/overridden:** `npm audit fix --force` proposes downgrading `vite-plugin-pwa` from `2.0.0` to `1.1.0` (breaking Vite 8). Forcing `glob@15` into `workbox-build@7.4.1` introduces an untested major API jump. These packages run exclusively at **build time in Node.js** and are **not shipped to end-user browsers**.

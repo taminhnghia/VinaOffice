@@ -1,10 +1,12 @@
-# Office Compatibility Matrix (V4.4.0)
+# Office Compatibility Matrix — VinaOffice AI V4.5.0
 
-| Format | Import | Export | Verified Status | Security & Fidelity Notes |
-| --- | :---: | :---: | --- | --- |
-| `.xlsx` (OpenXML Spreadsheet) | Yes | Yes | `UNIT_TEST_VERIFIED` | Migrated from `xlsx@0.18.5` to `exceljs@4.4.0` via `src/utils/safeXlsxAdapter.ts` + `src/workers/spreadsheetWorker.ts`. Pre-validates 15 MB cap, ZIP bomb & path traversal via JSZip. Preserves multi-sheet formulas (`=SUM`, cross-sheet refs), VND/percent/number `numFmt`, bold/italic/color/bg/align, dates, notes, column widths, row heights, merges, and Vietnamese Unicode. |
-| `.xls` (Legacy BIFF8 Binary) | **Rejected** | No | `UNIT_TEST_VERIFIED` | Explicitly rejected with clear Vietnamese guidance (`save as .xlsx or .csv`) for security. |
-| `.csv` / `.tsv` (UTF-8) | Yes | Yes | `UNIT_TEST_VERIFIED` | Pure RFC-4180 parser in `safeXlsxAdapter.ts` preserving Vietnamese UTF-8, stripping BOM, and handling escaped quotes. |
-| `.docx` (Word OpenXML) | Yes | Yes | `UNIT_TEST_VERIFIED` | `docx` + `mammoth` roundtrip verified (`tests/reliability.test.ts`); 25 MB + ZIP bomb/traversal guard preserved. |
-| `.pptx` (PowerPoint OpenXML) | Yes | Yes | `UNIT_TEST_VERIFIED` | `JSZip` slide XML ordering + Vietnamese text verified; VinaSlide supports Ribbon ↔ Classic LibreOffice Impress layout toggle. |
-| `.pdf` | Yes | Yes | `IMPLEMENTED_NOT_TESTED` (browser) | `pdfjs-dist` + `pdf-lib` + `jspdf` lazy-loaded in `vendor-pdf`. |
+| Format / Feature | Engine | Status | Notes |
+|---|---|---|---|
+| `.xlsx` Multi-sheet import/export | `exceljs@4.4.0` + JSZip pre-validation | `UNIT_TEST_VERIFIED` | Preserves formulas, styles, VND/percent/number formats, notes, widths, heights, merges |
+| Large `.xlsx` (1,050 rows verified) | `spreadsheetWorkerRuntime.ts` (module Web Worker) | `UNIT_TEST_VERIFIED` | Emitted as lazy chunk `dist/assets/spreadsheetWorkerRuntime-*.js` with main-thread fallback |
+| Corrupted `.xlsx` / ZIP bomb / path traversal | JSZip safety gate | `UNIT_TEST_VERIFIED` | Rejected cleanly before ExcelJS parsing |
+| Legacy binary `.xls` (BIFF8 / OLE2) | Explicit guard | `UNIT_TEST_VERIFIED` | Rejected with Vietnamese guidance to save as `.xlsx`/`.csv` |
+| `.csv` / `.tsv` UTF-8 (BOM, CRLF, `;`, quotes) | Pure RFC-4180 parser | `UNIT_TEST_VERIFIED` | Preserves Vietnamese diacritics |
+| `.docx` import/export | `mammoth` + `docx` + JSZip safety | `IMPLEMENTED` | Existing V4.4 parity preserved |
+| `.pptx` / VinaSlide Classic ↔ Ribbon | Native slide engine | `IMPLEMENTED` | Classic menu & workspace toggle preserved |
+| `.pdf` | `pdfjs-dist` + `pdf-lib` + `jspdf` | `IMPLEMENTED` | Lazy chunk `vendor-pdf` excluded from startup preload |

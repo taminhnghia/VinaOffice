@@ -30,8 +30,10 @@ import {
   verifyNexoWebhookSignature,
   type ErpEventType,
 } from './nexoErpGateway.ts';
+import { getEmailReadiness } from './emailAdapter.ts';
+import { getPaymentGatewayReadiness } from './payosAdapter.ts';
 
-export const APP_DEPLOYMENT_VERSION = '4.4.0';
+export const APP_DEPLOYMENT_VERSION = '4.5.0';
 export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
@@ -292,6 +294,8 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     const storage = getStorageReadiness();
     const rateLimit = getDistributedLimitStatus();
     const erp = getNexoErpStatus();
+    const email = getEmailReadiness();
+    const paymentReadiness = getPaymentGatewayReadiness();
     const commitSha = String(
       process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || process.env.COMMIT_SHA || 'local-dev'
     ).slice(0, 40);
@@ -309,9 +313,16 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
         rateLimit,
         turn: { configured: turnConfigured },
         erp,
+        email: {
+          configured: email.configured,
+          provider: email.provider,
+          mode: email.mode,
+          missingEnvVars: email.missingEnvVars,
+        },
         payment: {
-          configured: false,
-          mode: 'config_required',
+          configured: paymentReadiness.configured,
+          mode: paymentReadiness.mode === 'sandbox_ready' ? 'sandbox_ready' : 'config_required',
+          liveEnabled: paymentReadiness.liveEnabled,
           providers: ['payos', 'stripe', 'manual_bank_transfer'],
         },
         sentry: {
@@ -320,7 +331,7 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
         operatingModes: {
           local: true,
           connected: true,
-          commercialReady: Boolean(storage.durable && rateLimit.configured && turnConfigured),
+          commercialReady: Boolean(storage.durable && rateLimit.configured && turnConfigured && paymentReadiness.configured),
         },
         aiRoutesTotal: ALL_AI_ROUTE_DEFINITIONS.length,
         timestamp: new Date().toISOString(),

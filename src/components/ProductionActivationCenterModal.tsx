@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  OWNER_ACTIVATION_SERVICES,
   buildRuntimeCapabilities,
   getOperatingModeSummary,
   type CapabilityDescriptor,
@@ -21,6 +22,7 @@ import {
   PAYMENT_PROVIDER_ADAPTERS,
   SERVER_AUTHORITATIVE_PLAN_PRICES,
 } from '../services/paymentFoundationService';
+import { getMonitoringConfigStatus, getRecentMonitorEvents } from '../utils/monitoringAdapter';
 import { authFetch } from '../services/authApiClient';
 import { APP_VERSION } from '../version';
 
@@ -40,11 +42,11 @@ const STATUS_STYLE: Record<CapabilityDescriptor['status'], string> = {
 };
 
 const TABS: Array<{ id: AdminCenterTab; labelVi: string; labelEn: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'infra', labelVi: 'Hạ tầng (10 dịch vụ)', labelEn: 'Infrastructure', icon: Server },
+  { id: 'infra', labelVi: 'Kích hoạt 10 dịch vụ', labelEn: '10 Services', icon: Server },
   { id: 'users_orgs', labelVi: 'Người dùng & Tổ chức', labelEn: 'Users & Orgs', icon: Users },
-  { id: 'billing', labelVi: 'Gói & Thanh toán', labelEn: 'Plans & Billing', icon: CreditCard },
-  { id: 'storage_ai', labelVi: 'Lưu trữ & AI', labelEn: 'Storage & AI', icon: HardDrive },
-  { id: 'audit', labelVi: 'Sự cố & Audit', labelEn: 'Incidents & Audit', icon: Activity },
+  { id: 'billing', labelVi: 'Gói, Đơn hàng & Thanh toán', labelEn: 'Plans & Billing', icon: CreditCard },
+  { id: 'storage_ai', labelVi: 'Lưu trữ, AI & Cờ tính năng', labelEn: 'Storage & AI', icon: HardDrive },
+  { id: 'audit', labelVi: 'Hỗ trợ, Lỗi & Audit', labelEn: 'Support & Audit', icon: Activity },
 ];
 
 export const ProductionActivationCenterModal: React.FC<ProductionActivationCenterModalProps> = ({
@@ -156,25 +158,42 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
                 </div>
               </div>
               <div className="space-y-2">
-                {capabilities.map((cap) => (
-                  <div key={cap.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                  {isVi ? '10 Dịch vụ Chủ sở hữu kiểm soát (Chưa tự kích hoạt trả phí)' : '10 Owner-Controlled Services'}
+                </h3>
+                {OWNER_ACTIVATION_SERVICES.map((svc) => (
+                  <div key={svc.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-1">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">{svc.name}</div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300">{svc.purposeVi}</p>
+                      <div className="text-[10px] font-mono text-amber-800 dark:text-amber-300">
+                        Env: {svc.envVars.join(', ')}
+                      </div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                        <strong>Sandbox:</strong> {svc.sandboxNoteVi} · <strong>Chi phí:</strong> {svc.costEstimateVi} · <strong>Rollback:</strong> {svc.rollbackNoteVi}
+                      </div>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold shrink-0 ${STATUS_STYLE[svc.status]}`}>
+                      {svc.status === 'VERIFIED_WORKING' ? <CheckCircle2 className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                      {svc.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                  {isVi ? 'Kiểm tra trạng thái runtime chi tiết (/api/health)' : 'Detailed Runtime Capabilities'}
+                </h3>
+                {capabilities.map((cap) => (
+                  <div key={cap.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900 dark:text-white">{isVi ? cap.labelVi : cap.labelEn}</span>
+                        <span className="text-xs font-semibold text-slate-900 dark:text-white">{isVi ? cap.labelVi : cap.labelEn}</span>
                         <span className="text-[10px] uppercase tracking-wider font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">{cap.mode}</span>
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300">{cap.noteVi}</p>
-                      {cap.missingEnvVars.length > 0 && (
-                        <div className="text-[10px] font-mono text-amber-800 dark:text-amber-300">{isVi ? 'Cần biến môi trường:' : 'Required env:'} {cap.missingEnvVars.join(', ')}</div>
-                      )}
-                      {cap.activationChecklistVi && cap.activationChecklistVi.length > 0 && (
-                        <ul className="mt-1 space-y-0.5 text-[10px] text-slate-500 dark:text-slate-400 list-disc list-inside">
-                          {cap.activationChecklistVi.map((step, i) => <li key={i}>{step}</li>)}
-                        </ul>
-                      )}
                     </div>
-                    <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold shrink-0 ${STATUS_STYLE[cap.status]}`}>
-                      {cap.status === 'VERIFIED_WORKING' ? <CheckCircle2 className="w-3 h-3" /> : cap.mode === 'commercial' ? <Lock className="w-3 h-3" /> : null}
+                    <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold shrink-0 ${STATUS_STYLE[cap.status]}`}>
                       {cap.status}
                     </span>
                   </div>
@@ -239,32 +258,74 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
           )}
 
           {activeTab === 'storage_ai' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-                <div className="font-bold text-slate-900 dark:text-white">{isVi ? 'Object Storage bền vững' : 'Durable Object Storage'}</div>
+                <div className="font-bold text-slate-900 dark:text-white">{isVi ? '6. Lưu trữ & Hạn mức (Storage)' : 'Storage Usage'}</div>
                 <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Nhà cung cấp:' : 'Provider:'} <span className="font-mono">{health?.storage?.provider || 'unconfigured'}</span></div>
-                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Lưu trữ bền vững:' : 'Durable:'} <strong>{health?.storage?.durable ? 'YES' : 'NO (Local IndexedDB active)'}</strong></div>
-                <p className="text-[11px] text-slate-500">{isVi ? 'Dữ liệu thực hiện lưu trên IndexedDB của từng thiết bị (cô lập theo ownerUid).' : 'Active files reside in per-account local IndexedDB.'}</p>
+                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Lưu trữ cloud bền vững:' : 'Durable:'} <strong>{health?.storage?.durable ? 'YES' : 'NO (Local IndexedDB)'}</strong></div>
+                <p className="text-[11px] text-slate-500">{isVi ? 'Thống kê dung lượng cloud toàn hệ thống: Chưa kết nối dữ liệu thực.' : 'Global cloud storage usage: Not connected.'}</p>
               </div>
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-                <div className="font-bold text-slate-900 dark:text-white">Gemini AI Gateway</div>
+                <div className="font-bold text-slate-900 dark:text-white">{isVi ? '7. Lưu lượng AI (AI Usage)' : 'AI Usage'}</div>
                 <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Trạng thái:' : 'Status:'} <strong>{health?.ai?.configured ? 'CONFIGURED' : 'CONFIG_REQUIRED'}</strong></div>
                 <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Chế độ:' : 'Mode:'} <span className="font-mono">{health?.ai?.mode || 'fallback_or_503'}</span></div>
-                <p className="text-[11px] text-slate-500">{isVi ? 'Không tự giả lập phản hồi AI trả phí khi thiếu GEMINI_API_KEY.' : 'Never fabricates paid AI responses without GEMINI_API_KEY.'}</p>
+                <p className="text-[11px] text-slate-500">{isVi ? 'Số lượt gọi AI toàn hệ thống: Không khả dụng khi chưa kết nối kho giám sát.' : 'Aggregate AI usage: Unavailable.'}</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                <div className="font-bold text-slate-900 dark:text-white">{isVi ? '12. Cờ tính năng (Feature Flags)' : 'Feature Flags'}</div>
+                <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 space-y-0.5">
+                  <div>LOCAL_OFFICE: ON</div>
+                  <div>PAYMENT_LIVE: {health?.payment?.liveEnabled ? 'ON' : 'LOCKED'}</div>
+                  <div>EMAIL_LIVE: {health?.email?.mode === 'live_enabled' ? 'ON' : 'LOCKED'}</div>
+                  <div>COMMERCIAL_READY: {health?.operatingModes?.commercialReady ? 'YES' : 'NO'}</div>
+                </div>
+                <p className="text-[10px] text-slate-500">{isVi ? 'Chỉ đọc — mọi cờ thương mại đều yêu cầu cấu hình server.' : 'Read-only server-gated flags.'}</p>
               </div>
             </div>
           )}
 
-          {activeTab === 'audit' && (
-            <div className="space-y-3 text-xs">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-                <div className="font-bold text-slate-900 dark:text-white">{isVi ? 'Giám sát lỗi & Audit Log (Không lộ bí mật)' : 'Error Monitoring & Audit Readiness'}</div>
-                <div className="text-slate-600 dark:text-slate-300">Sentry DSN: <strong>{health?.sentry?.configured ? 'CONFIGURED' : 'CONFIG_REQUIRED'}</strong></div>
-                <div className="text-slate-600 dark:text-slate-300">Upstash Redis Rate Limit: <strong>{health?.rateLimit?.configured ? 'CONFIGURED' : 'IN_MEMORY_INSTANCE_ONLY'}</strong></div>
-                <p className="text-[11px] text-slate-500">{isVi ? 'Chưa kết nối kho nhật ký sự cố tập trung (Sentry/Datadog). Bản xuất chẩn đoán cục bộ đã tự động ẩn trường token, cookie, mật khẩu và khóa API.' : 'Centralized incident feed not connected yet. Local diagnostic exports automatically redact tokens, cookies, and API keys.'}</p>
+          {activeTab === 'audit' && (() => {
+            const monStatus = getMonitoringConfigStatus(Boolean(health?.sentry?.configured));
+            const recentEvents = getRecentMonitorEvents(5);
+            return (
+              <div className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                    <div className="font-bold text-slate-900 dark:text-white">{isVi ? '9. Phiếu hỗ trợ (Support Tickets)' : 'Support Tickets'}</div>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {isVi ? 'Trạng thái: Chưa kết nối dữ liệu thực trên bảng tóm tắt này (xem mục Hỗ trợ trong Admin CMS có phân quyền).' : 'Summary feed not connected here; use RBAC-gated Admin CMS.'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                    <div className="font-bold text-slate-900 dark:text-white">{isVi ? '10 & 11. Báo lỗi & Audit Logs' : 'Errors & Audit Logs'}</div>
+                    <div className="text-slate-600 dark:text-slate-300">Sentry DSN: <strong>{monStatus.sentryDsnConfigured ? 'CONFIGURED' : 'CONFIG_REQUIRED'}</strong></div>
+                    <div className="text-slate-600 dark:text-slate-300">Redis Rate Limit: <strong>{health?.rateLimit?.configured ? 'CONFIGURED' : 'IN_MEMORY_INSTANCE_ONLY'}</strong></div>
+                    <div className="text-[11px] text-slate-500">{monStatus.noteVi}</div>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                  <div className="font-bold text-slate-900 dark:text-white">
+                    {isVi ? `Vòng đệm sự kiện lỗi cục bộ đã ẩn bí mật (${monStatus.bufferedCount})` : `Local Redacted Error Buffer (${monStatus.bufferedCount})`}
+                  </div>
+                  {recentEvents.length === 0 ? (
+                    <p className="text-[11px] text-slate-500">{isVi ? 'Chưa có sự kiện nào trong phiên trình duyệt này.' : 'No buffered events in this session.'}</p>
+                  ) : (
+                    <ul className="space-y-1 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                      {recentEvents.map((ev) => (
+                        <li key={ev.id}>[{ev.severity.toUpperCase()}] {ev.category}: {ev.message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-3 text-[11px] text-slate-600 dark:text-slate-300">
+                  <strong>{isVi ? 'Phân quyền & Audit:' : 'RBAC & Audit:'}</strong>{' '}
+                  {isVi
+                    ? 'Tất cả thao tác duyệt đơn hàng, chỉnh giá, quản lý người dùng và xem phiếu hỗ trợ đều bị khóa bởi Firestore Rules (isAdmin / hasAdminPerm) và xác thực token máy chủ.'
+                    : 'All privileged operations are gated by Firestore Rules and server-side token verification.'}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           <p className="text-[11px] text-slate-500 border-t border-slate-100 dark:border-slate-800 pt-3">
             {isVi

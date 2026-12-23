@@ -28,10 +28,40 @@ export interface RuntimeHealthSnapshot {
   rateLimit?: { configured?: boolean; backend?: string };
   erp?: { configured?: boolean; mode?: string; missingEnvVars?: string[] };
   turn?: { configured?: boolean };
-  payment?: { configured?: boolean; mode?: string; providers?: string[] };
+  email?: { configured?: boolean; provider?: string; mode?: string; missingEnvVars?: string[] };
+  payment?: { configured?: boolean; mode?: string; liveEnabled?: boolean; providers?: string[] };
   sentry?: { configured?: boolean };
+  operatingModes?: { local?: boolean; connected?: boolean; commercialReady?: boolean };
   checkedAt?: string;
 }
+
+export interface OwnerServiceActivationSpec {
+  id: string;
+  name: string;
+  purposeVi: string;
+  status: CapabilityStatus;
+  envVars: string[];
+  sandboxNoteVi: string;
+  costEstimateVi: string;
+  rollbackNoteVi: string;
+}
+
+/**
+ * 10 explicit services in the V4.5 Owner Activation Center.
+ * Zero services are auto-purchased or auto-activated.
+ */
+export const OWNER_ACTIVATION_SERVICES: readonly OwnerServiceActivationSpec[] = [
+  { id: 'firebase', name: 'Firebase (Auth + Firestore)', purposeVi: 'Đăng nhập Google, phân quyền người dùng và đồng bộ metadata tài liệu.', status: 'VERIFIED_WORKING', envVars: ['VITE_FIREBASE_PROJECT_ID'], sandboxNoteVi: 'Dùng Firestore Emulator (Java 21) để kiểm tra rules trước khi deploy.', costEstimateVi: 'Spark miễn phí trong hạn mức; Blaze theo lưu lượng thực tế.', rollbackNoteVi: 'Giữ bản rules cũ và revert qua Firebase Console / DeployRules.' },
+  { id: 'vercel', name: 'Vercel (Hosting + 12 Serverless Functions)', purposeVi: 'Phục vụ web tĩnh và 12/12 serverless functions (gồm dispatcher 28 AI routes).', status: 'VERIFIED_WORKING', envVars: ['ALLOWED_ORIGINS', 'VERCEL_GIT_COMMIT_SHA'], sandboxNoteVi: 'Mỗi nhánh PR tạo bản Preview riêng biệt.', costEstimateVi: 'Hobby miễn phí (giới hạn 12 functions); Pro ~$20/tháng khi thương mại.', rollbackNoteVi: 'Instant Rollback về deployment ổn định trước trên Vercel.' },
+  { id: 'object_storage', name: 'Cloudflare R2 / Firebase Storage', purposeVi: 'Lưu trữ tệp đính kèm và media bền vững thay thế bộ nhớ cục bộ.', status: 'CONFIG_REQUIRED', envVars: ['STORAGE_PROVIDER', 'S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY', 'STORAGE_SIGNING_SECRET'], sandboxNoteVi: 'Tạo bucket staging riêng, bật CORS chặt và test 2 tài khoản.', costEstimateVi: 'R2 miễn phí 10 GB đầu; ~$0.015/GB/tháng sau đó (0 phí egress).', rollbackNoteVi: 'Xóa env STORAGE_PROVIDER để quay về Local-First IndexedDB.' },
+  { id: 'gemini', name: 'Gemini AI Gateway', purposeVi: 'Xử lý 35/35 tuyến AI văn phòng, OCR, dịch thuật và biên bản họp.', status: 'CONFIG_REQUIRED', envVars: ['GEMINI_API_KEY'], sandboxNoteVi: 'Kiểm tra /api/ai/status trước khi bật quota người dùng.', costEstimateVi: 'Theo token thực tế (có giới hạn quota ngày trên server).', rollbackNoteVi: 'Gỡ GEMINI_API_KEY để tự quay về fallback cục bộ / 503 trung thực.' },
+  { id: 'payos', name: 'payOS / VietQR', purposeVi: 'Thu phí gói cước nội địa Việt Nam bằng QR ngân hàng kèm webhook HMAC.', status: 'CONFIG_REQUIRED', envVars: ['PAYMENT_LIVE_ENABLED', 'PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY'], sandboxNoteVi: 'Chạy đơn hàng thử và kiểm chứng replay/idempotency trước khi mở live.', costEstimateVi: 'Phí giao dịch theo biểu phí đối tác payOS.', rollbackNoteVi: 'Đặt PAYMENT_LIVE_ENABLED=false để khóa tức thì thanh toán live.' },
+  { id: 'resend', name: 'Resend (Email giao dịch)', purposeVi: 'Gửi email xác minh tài khoản, đặt lại mật khẩu, lời mời và biên nhận.', status: 'CONFIG_REQUIRED', envVars: ['EMAIL_LIVE_ENABLED', 'RESEND_API_KEY', 'MAIL_FROM_ADDRESS'], sandboxNoteVi: 'Xác minh đầy đủ DNS SPF/DKIM/DMARC trước khi gửi thật.', costEstimateVi: 'Miễn phí 3.000 email/tháng; gói Pro ~$20/tháng khi mở rộng.', rollbackNoteVi: 'Đặt EMAIL_LIVE_ENABLED=false để tạm ngừng gửi email tự động.' },
+  { id: 'sentry', name: 'Sentry (Giám sát lỗi)', purposeVi: 'Thu thập lỗi runtime đã ẩn PII/secret và cảnh báo sự cố.', status: 'CONFIG_REQUIRED', envVars: ['SENTRY_DSN'], sandboxNoteVi: 'Gửi 1 sự kiện thử trên staging và xác minh dữ liệu đã redact.', costEstimateVi: 'Miễn phí 5.000 sự kiện/tháng; Team ~$26/tháng.', rollbackNoteVi: 'Gỡ SENTRY_DSN để chỉ lưu vòng đệm lỗi cục bộ.' },
+  { id: 'upstash', name: 'Upstash Redis (Rate Limit)', purposeVi: 'Giới hạn tần suất phân tán xuyên suốt các instance serverless.', status: 'CONFIG_REQUIRED', envVars: ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'], sandboxNoteVi: 'Kiểm thử ngưỡng HTTP 429 trên staging.', costEstimateVi: 'Có gói miễn phí cơ bản; trả theo request khi thương mại.', rollbackNoteVi: 'Gỡ biến Upstash để tự quay về bộ đếm bộ nhớ từng instance.' },
+  { id: 'turn_livekit', name: 'TURN / LiveKit (VinaMeet)', purposeVi: 'Mở rộng cuộc họp vượt quy mô mesh STUN (~6 người) và mạng NAT chặt.', status: 'CONFIG_REQUIRED', envVars: ['TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL'], sandboxNoteVi: 'Kiểm thử cuộc gọi chéo 4G vs Wi-Fi doanh nghiệp.', costEstimateVi: 'Theo băng thông relay thực tế (Metered/Cloudflare Calls/LiveKit).', rollbackNoteVi: 'Gỡ TURN_* để quay về STUN mesh mặc định.' },
+  { id: 'nexo_erp', name: 'NEXO ERP (Webhook HMAC)', purposeVi: 'Đồng bộ phòng ban, nhân sự và hóa đơn với hệ thống ERP doanh nghiệp.', status: 'BLOCKED', envVars: ['NEXO_ERP_API_URL', 'NEXO_ERP_API_KEY', 'NEXO_ERP_WEBHOOK_SECRET'], sandboxNoteVi: 'Đang chờ thông số API và secret chính thức từ đối tác NEXO ERP.', costEstimateVi: 'Phụ thuộc hợp đồng tích hợp doanh nghiệp.', rollbackNoteVi: 'Thu hồi webhook secret để ngừng đồng bộ tức thì.' },
+];
 
 export const PILOT_LOCAL_MODULES: readonly string[] = [
   'VinaDoc',
@@ -181,13 +211,15 @@ export function buildRuntimeCapabilities(
       labelVi: '5. Email giao dịch tự động (SMTP / Resend)',
       labelEn: '5. Transactional Email Delivery',
       mode: 'commercial',
-      enabled: false,
-      status: 'CONFIG_REQUIRED',
-      missingEnvVars: ['SMTP_OR_RESEND_API_KEY', 'MAIL_FROM_ADDRESS'],
-      noteVi: 'Chưa kích hoạt gửi email tự động; không gửi mail giả.',
+      enabled: Boolean(health?.email?.configured && health?.email?.mode === 'live_enabled'),
+      status: health?.email?.configured ? 'IMPLEMENTED_NOT_TESTED' : 'CONFIG_REQUIRED',
+      missingEnvVars: health?.email?.missingEnvVars?.length
+        ? health.email.missingEnvVars
+        : ['RESEND_API_KEY', 'MAIL_FROM_ADDRESS'],
+      noteVi: 'Chưa kích hoạt gửi email tự động; 5 mẫu tiếng Việt đã escape HTML sẵn sàng, không gửi mail giả.',
       activationChecklistVi: [
         'Xác minh bản ghi SPF, DKIM và DMARC cho tên miền vinaoffice.asia',
-        'Thiết lập khóa SMTP/Resend và địa chỉ gửi trên server',
+        'Thiết lập khóa RESEND_API_KEY và MAIL_FROM_ADDRESS trên server',
         'Thử gửi email mời thành viên & đặt lại mật khẩu trên môi trường staging',
       ],
     },

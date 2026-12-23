@@ -1,17 +1,8 @@
-# Vercel Deployment Verification (V4.4.0)
+# Vercel Deployment Verification — VinaOffice AI V4.5.0
 
-- **Production Domain:** `https://www.vinaoffice.asia/`
-- **Serverless Budget:** **`12/12`** *(preserved — zero new files added under `api/`)*
-- **Live Verification Status:** **PENDING** *(this sandbox cannot directly query or deploy to your live Vercel project after local edits).*
-
-## Post-Push Verification Checklist
-1. Push commit to `main` and confirm Vercel build runs `npm ci --legacy-peer-deps` + `vite build` cleanly.
-2. Verify `GET https://www.vinaoffice.asia/api/health` returns:
-   - `ok: true`
-   - `version: "4.4.0"`
-   - `serverlessFunctionCount: 12`
-   - `commitSha` matching your pushed GitHub commit SHA
-   - `payment.configured: false` (`mode: "config_required"`)
-   - `sentry.configured` boolean (no secret values leaked)
-3. Confirm `npm audit --omit=dev` shows `0 critical, 0 high, 4 moderate` (build-time PWA only).
-4. Confirm `dist/index.html` does **not** contain `<link rel="modulepreload">` for `data-templates-*.js`.
+- **Configured Rewrites:** `vercel.json` routes `/api/health`, `/api/storage/*`, `/api/meet/ice-config`, `/api/social/upload-media`, `/api/webhooks/nexo-erp`, and 28 `/api/ai/*` endpoints to `api/ai/dispatch.ts`.
+- **Function Budget:** **12/12** Hobby-safe serverless functions (no new files added under `api/`).
+- **Security Headers:** `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and `Cache-Control: no-store` on `/api/(.*)`.
+- **Cache Behavior:** Smart PWA Cache bumped to `v45` (`vinaoffice-shell-v45`, `vinaoffice-editors-v45`, `vinaoffice-vendors-v45`). IndexedDB user data is never cleared.
+- **Local Dispatcher Check:** `dispatchApiRoute(req, 'health')` returned HTTP `200`, `version: "4.5.0"`, `serverlessFunctionCount: 12`, `email.configured: false`, `payment.liveEnabled: false`.
+- **Live Vercel Status:** **PENDING** — container cannot push to GitHub or trigger Vercel production deploy. Verify `GET https://www.vinaoffice.asia/api/health` after owner push.

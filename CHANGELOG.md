@@ -1,5 +1,22 @@
 # Changelog — VinaOffice AI
 
+## [4.5.0] — 2026-12-23 (Stable Release Candidate)
+### Security & Dependencies
+- Pinned `"minimatch": "^11.0.12"` in `package.json` `overrides` (alongside `unzipper@^0.12.5` and `uuid@^11.1.1`) and synced `package-lock.json`; `npm audit --omit=dev` dropped from **4** to **3** (**0 Critical, 0 High, 3 Moderate** build-time PWA `glob` only).
+- Aligned all seeded documents inside `firestore.rules.test.ts` with exact `firestore.rules` field names and enums (`shareMode: 'team_edit'`, `adminTier: 'super_admin'`, required fields on `documents`, `organizations`, `meetRooms`, `cmsConfig`).
+- Added secret-free `.env.example` documenting Preview, Production, and optional Commercial environment variables.
+
+### Spreadsheet Worker & Performance
+- Added dedicated browser module Web Worker `src/workers/spreadsheetWorkerRuntime.ts` wired into `src/workers/spreadsheetWorker.ts` (emitted lazily as `dist/assets/spreadsheetWorkerRuntime-*.js`) with transferable `ArrayBuffer`, `AbortSignal` cancellation, timeout, and safe main-thread fallback.
+- Bumped Smart PWA Cache to `v45` (`23 entries / 2,422.04 KiB`, zero IndexedDB impact).
+
+### Commercial Infrastructure Readiness (Locked, Zero Auto-Activation)
+- Added `api/_lib/payosAdapter.ts` (canonical ASCII-sorted HMAC-SHA256 checksum, `crypto.timingSafeEqual`, replay/idempotency checks, strict client-callback rejection, manual transfer reconciliation, renewal reminder windows).
+- Added `api/_lib/emailAdapter.ts` (Resend/SMTP readiness check + 5 HTML-escaped branded Vietnamese templates, strictly `CONFIG_REQUIRED`).
+- Added `src/utils/monitoringAdapter.ts` (bounded local ring buffer with automatic secret/email redaction; no paid SDK auto-loaded).
+- Expanded `ProductionActivationCenterModal.tsx` with 10 explicit owner-controlled services (`OWNER_ACTIVATION_SERVICES`) and 12 read-only operational sections with zero fabricated metrics.
+- Synchronized Express and Vercel `/api/health` to `4.5.0` (preserving `12/12` Vercel serverless functions) and added `tests/v45_hardening_commercial.test.ts` (**35/35 suites, 77/77 tests PASS**).
+
 ## [4.4.0] — 2026-12-23 (Stable Release Candidate)
 ### Security & Dependencies
 - Upgraded `firebase` `13.4.0` → `13.5.1` (eliminating 4 `high` advisories across `firebase`, `@firebase/firestore`, `@firebase/firestore-compat`, `@grpc/grpc-js`).

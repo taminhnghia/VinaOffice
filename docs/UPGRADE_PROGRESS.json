@@ -1,30 +1,27 @@
 {
-  "project": "VinaOffice AI",
-  "version": "4.4.0",
-  "baselineVersion": "4.3.0",
-  "baselineCommit": "f396e0814876fd73db585c0eea401eafb1e2eb58",
-  "releaseClassification": "STABLE_RELEASE_CANDIDATE",
-  "strategy": "VERCEL_FIRST_COMMERCIAL_READY_NO_AUTO_PAID_ACTIVATION",
+  "version": "4.5.0",
+  "classification": "Stable Release Candidate",
+  "baselineVersion": "4.4.0",
+  "baselineCommit": "8ae481fab65fd2ea43d8130243c4b240ce832cf2",
   "updatedAt": "2026-12-23",
-  "serverlessFunctionBudget": "12/12",
-  "dependencyAuditOmitDev": {
-    "beforeV43": { "critical": 0, "high": 5, "moderate": 4, "low": 0, "total": 9 },
-    "afterV44": { "critical": 0, "high": 0, "moderate": 4, "low": 0, "total": 4 },
-    "remainingNote": "Build-time PWA packages only (glob, minimatch, vite-plugin-pwa, workbox-build)."
+  "verifiedInContainer": {
+    "npmCiDryRun": "PASS",
+    "typecheck": "PASS",
+    "lintRules": "PASS",
+    "unitTests": { "suites": 35, "tests": 77, "passed": 77, "failed": 0, "skipped": 0 },
+    "productionBuild": { "status": "PASS", "durationSec": 6.08, "precacheEntries": 23, "precacheKiB": 2422.04 },
+    "auditProd": { "critical": 0, "high": 0, "moderate": 3, "low": 0, "info": 0, "total": 3 },
+    "serverlessFunctionBudget": "12/12",
+    "xlsxRemoved": true,
+    "excelJsWebWorkerChunk": "dist/assets/spreadsheetWorkerRuntime-BVU8OlC3.js"
   },
-  "verification": {
-    "typecheck": "PASS (0 errors)",
-    "lintRules": "PASS (0 errors)",
-    "npmCiDryRun": "PASS (exit 0 with --legacy-peer-deps)",
-    "unitTests": "PASS (32/32 suites, 70/70 tests, 0 fail, 0 skip)",
-    "viteBuild": "PASS (4.58s, precache 23 entries / 2,419.50 KiB, data-templates removed from startup modulepreload)",
-    "firestoreEmulator": "BLOCKED (Java 21 not installed in container; runnable Vitest suite added in firestore.rules.test.ts)",
-    "playwrightE2E": "BLOCKED (@playwright/test & STAGING_BASE_URL not configured in container)",
-    "liveVercelDeploy": "PENDING (check https://www.vinaoffice.asia/api/health after push)",
-    "desktopInstallers": "PENDING (built via GitHub Actions workflow)"
+  "blockedOrPending": {
+    "firestoreEmulatorJava21": "BLOCKED (java not installed in container)",
+    "playwrightLiveE2E": "BLOCKED (@playwright/test not installed in container)",
+    "liveVercelShaCheck": "PENDING (requires owner push & deploy)",
+    "desktopInstallersVerification": "PENDING (GitHub Actions artifact inspection)"
   },
-  "commercialServices": {
-    "autoActivatedPaidServices": 0,
-    "status": "CONFIG_REQUIRED_LOCKED"
-  }
+  "commercialServicesAutoActivated": false,
+  "ownerActivationServicesCount": 10,
+  "adminCenterSectionsCount": 12
 }

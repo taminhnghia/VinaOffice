@@ -29,6 +29,8 @@ import {
   planLegacyMediaMigration,
   putObjectViaAdapter,
 } from './api/_lib/storageAdapter.ts';
+import { getEmailReadiness } from './api/_lib/emailAdapter.ts';
+import { getPaymentGatewayReadiness } from './api/_lib/payosAdapter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1516,6 +1518,8 @@ async function startServer() {
   app.get('/api/health', (_req, res) => {
     const storage = getStorageReadiness();
     const ai = getAiGatewayStatus();
+    const email = getEmailReadiness();
+    const paymentReadiness = getPaymentGatewayReadiness();
     const turnUrls = String(process.env.TURN_URLS || process.env.VITE_TURN_URLS || '').trim();
     const turnConfigured = Boolean(turnUrls && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL);
     const commitSha = String(
@@ -1525,7 +1529,7 @@ async function startServer() {
       ok: true,
       status: 'healthy',
       service: 'vinaoffice-ai',
-      version: '4.4.0',
+      version: '4.5.0',
       commitSha,
       runtime: 'express-node',
       timestamp: Date.now(),
@@ -1536,9 +1540,16 @@ async function startServer() {
       storageDurable: storage.durable,
       storage,
       turn: { configured: turnConfigured },
+      email: {
+        configured: email.configured,
+        provider: email.provider,
+        mode: email.mode,
+        missingEnvVars: email.missingEnvVars,
+      },
       payment: {
-        configured: false,
-        mode: 'config_required',
+        configured: paymentReadiness.configured,
+        mode: paymentReadiness.mode === 'sandbox_ready' ? 'sandbox_ready' : 'config_required',
+        liveEnabled: paymentReadiness.liveEnabled,
         providers: ['payos', 'stripe', 'manual_bank_transfer'],
       },
       sentry: {
@@ -1547,7 +1558,7 @@ async function startServer() {
       operatingModes: {
         local: true,
         connected: true,
-        commercialReady: Boolean(storage.durable && turnConfigured),
+        commercialReady: Boolean(storage.durable && turnConfigured && paymentReadiness.configured),
       },
       activeMeetRooms: meetRooms.size,
       activeWsClients: wss.clients.size,
