@@ -16,12 +16,12 @@ test.describe('VinaOffice AI V4.2 — Core Module Smoke (Non-destructive)', () =
     await expect(page.getByText(/VinaMeet/i).first()).toBeVisible();
   });
 
-  test('verifies /api/health returns version 4.5.0 without exposing secrets', async ({ request }) => {
+  test('verifies /api/health returns version 4.5.1 without exposing secrets', async ({ request }) => {
     const resp = await request.get('/api/health');
     expect(resp.ok()).toBeTruthy();
     const json = await resp.json();
     expect(json.ok).toBe(true);
-    expect(json.version).toBe('4.5.0');
+    expect(json.version).toBe('4.5.1');
     expect(JSON.stringify(json)).not.toMatch(/GEMINI_API_KEY|SECRET_ACCESS_KEY|TURN_CREDENTIAL|WEBHOOK_SECRET/);
   });
 

@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.5.0';
+export const APP_VERSION = '4.5.1';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
-export const APP_BUILD_DATE = '2026-12-23';
+export const APP_BUILD_DATE = '2026-12-25';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.5.1',
+    date: '25/12/2026',
+    titleVi: 'V4.5.1 Final Defect Closure: Tích hợp thực Resend/payOS v2, Sổ cái nguyên tử, 8 trạng thái sẵn sàng & Khóa bảo mật biến môi trường',
+    titleEn: 'V4.5.1 Final Defect Closure: Real Resend/payOS v2 Adapters, Atomic Payment Ledger, 8-State Readiness & Env Boundary Hardening',
+    highlightsVi: [
+      'Gỡ bỏ hoàn toàn fallback biến server đọc VITE_GEMINI_API_KEY tại 4 hàm serverless AI và bổ sung đầy đủ biến runtime trong .env.example.',
+      'Chuẩn hóa mô hình 8 trạng thái sẵn sàng (NOT_CONFIGURED → LIVE_ENABLED); tách bạch TURN/LiveKit & NEXO ERP thành tùy chọn không chặn gói Office tiêu chuẩn.',
+      'Nâng cấp emailAdapter.ts dùng Resend HTTPS REST API thực (Idempotency-Key, retry 429/5xx, whitelist domain, giới hạn tốc độ giờ, chặn gửi trùng Firebase) và nút Test chỉ dành cho Chủ sở hữu.',
+      'Nâng cấp payosAdapter.ts + paymentStore.ts: gọi payOS v2 thực, không coi PAYMENT_LIVE_ENABLED là sandbox_ready, khóa nguyên tử rollback khi lỗi giữa chừng, chống double-extend & ghi audit trail.',
+      'Gia cố firestore.rules (thêm paymentOrders, paymentEvents, subscriptionEntitlements, paymentAuditLogs chỉ server ghi), mở rộng kiểm thử đối kháng và nâng Smart PWA Cache lên v451.',
+    ],
+    highlightsEn: [
+      'Removed VITE_GEMINI_API_KEY server fallbacks from 4 AI serverless endpoints and restored missing runtime keys in .env.example.',
+      'Added explicit 8-state commercial readiness machine; TURN/LiveKit and NEXO ERP are optional and no longer block standard Office checkout.',
+      'Upgraded emailAdapter.ts with real Resend HTTPS REST API transport (Idempotency-Key, retries, sender allowlist, hourly rate limit, Firebase duplicate suppression) and owner-only test endpoint.',
+      'Upgraded payosAdapter.ts + paymentStore.ts with real payOS v2 calls, atomic rollback ledger preventing double-activation/double-extension, refunds, reconciliation, and audit logs.',
+      'Hardened firestore.rules for server-only payment ledger collections, expanded adversarial rules tests, and bumped Smart PWA Cache to v451.',
+    ],
+  },
   {
     version: '4.5.0',
     date: '23/12/2026',

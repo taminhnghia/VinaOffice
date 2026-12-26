@@ -1,17 +1,8 @@
-/**
- * VinaOffice AI — Server-Side payOS / Stripe / Manual Bank Transfer Payment Adapter (V4.5)
- *
- * Security invariants:
- * - Zero hardcoded credentials; reads strictly from server-side `process.env`.
- * - Live transactions remain strictly LOCKED unless credentials AND PAYMENT_LIVE_ENABLED === 'true'.
- * - Prices MUST be computed on the server from SERVER_AUTHORITATIVE_PLAN_PRICES.
- * - payOS & webhook signatures verified with HMAC-SHA256 + timingSafeEqual.
- * - Entitlements activate ONLY after verified server webhook or authorized admin reconciliation.
- */
 import crypto from 'node:crypto';
 import {
-  SERVER_AUTHORITATIVE_PLAN_PRICES,
   calculateAuthoritativeOrderAmount,
+  createPendingPaymentOrder,
+  SERVER_AUTHORITATIVE_PLAN_PRICES,
   type BillingCycle,
   type CouponDefinition,
   type PaymentOrderRecord,
@@ -19,59 +10,127 @@ import {
   type PaymentProviderId,
 } from '../../src/services/paymentFoundationService.ts';
 import type { SubscriptionPlanId } from '../../src/services/subscriptionService.ts';
+import { deriveServiceState, type ServiceReadinessState } from './readinessState.ts';
+import {
+  defaultPaymentLedgerStore,
+  getPaymentPersistenceReadiness,
+  type AtomicCommitResult,
+  type PaymentLedgerStore,
+  type StoredPaymentOrder,
+} from './paymentStore.ts';
+
+/**
+ * VinaOffice AI V4.5.1 — payOS Real Server-Side Payment Adapter
+ *
+ * - Never treats PAYMENT_LIVE_ENABLED alone as verified/sandbox_ready.
+ * - Uses strict 8-state readiness machine.
+ * - Real payOS v2 HTTPS REST API client (POST/GET/cancel payment-requests) with injectable fetchImpl.
+ * - Server-authoritative pricing, ASCII-sorted HMAC-SHA256, timingSafeEqual, replay guard,
+ *   redirect origin allowlist, and atomic idempotent webhook transaction ledger.
+ * - Stripe remains explicitly NOT_CONFIGURED / LIVE_LOCKED until keys & webhook are wired.
+ */
 
 export interface PaymentGatewayReadiness {
+  provider: PaymentProviderId;
+  state: ServiceReadinessState;
   configured: boolean;
   liveEnabled: boolean;
-  mode: 'config_required' | 'sandbox_ready' | 'live_locked';
-  providers: {
-    payos: { configured: boolean; missingEnvVars: string[] };
-    stripe: { configured: boolean; missingEnvVars: string[] };
-    manual_bank_transfer: { configured: boolean; missingEnvVars: string[] };
-  };
+  integrationVerified: boolean;
+  mode: 'config_required' | 'live_locked' | 'configured' | 'integration_verified' | 'live_enabled';
+  missingEnvKeys: string[];
+  stripeState: ServiceReadinessState;
+  persistenceBackend: 'memory_ledger' | 'firestore_rest_configured';
+  persistenceDurable: boolean;
+  noteVi: string;
 }
 
 export function getPaymentGatewayReadiness(env: NodeJS.ProcessEnv = process.env): PaymentGatewayReadiness {
-  const payosMissing = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY'].filter(
-    (k) => !String(env[k] || '').trim()
-  );
-  const stripeMissing = ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET'].filter(
-    (k) => !String(env[k] || '').trim()
-  );
-  const bankMissing = ['MANUAL_BANK_ACCOUNT_NO', 'MANUAL_BANK_NAME', 'MANUAL_BANK_ACCOUNT_HOLDER'].filter(
-    (k) => !String(env[k] || '').trim()
-  );
+  const missing: string[] = [];
+  if (!String(env.PAYOS_CLIENT_ID || '').trim()) missing.push('PAYOS_CLIENT_ID');
+  if (!String(env.PAYOS_API_KEY || '').trim()) missing.push('PAYOS_API_KEY');
+  if (!String(env.PAYOS_CHECKSUM_KEY || '').trim()) missing.push('PAYOS_CHECKSUM_KEY');
 
-  const anyConfigured = payosMissing.length === 0 || stripeMissing.length === 0 || bankMissing.length === 0;
+  const configured = missing.length === 0;
   const liveEnabled = env.PAYMENT_LIVE_ENABLED === 'true';
+  const integrationVerified = env.PAYMENT_INTEGRATION_VERIFIED === 'true';
+  const persistence = getPaymentPersistenceReadiness(env);
+
+  const state = deriveServiceState({
+    configured,
+    liveEnabled,
+    integrationVerified,
+    requiresLiveKillSwitch: true,
+  });
+
+  let mode: PaymentGatewayReadiness['mode'] = 'config_required';
+  if (configured) {
+    if (!liveEnabled) {
+      mode = integrationVerified ? 'integration_verified' : 'live_locked';
+    } else {
+      mode = integrationVerified ? 'live_enabled' : 'configured';
+    }
+  }
+
+  const stripeConfigured = Boolean(
+    String(env.STRIPE_SECRET_KEY || '').trim() && String(env.STRIPE_WEBHOOK_SECRET || '').trim(),
+  );
+  const stripeState: ServiceReadinessState = stripeConfigured ? 'LIVE_LOCKED' : 'NOT_CONFIGURED';
+
+  const noteVi = !configured
+    ? 'Chưa cấu hình payOS. Đang giữ chế độ an toàn — không mở thu phí thật.'
+    : !liveEnabled
+      ? integrationVerified
+        ? 'payOS đã xác minh tích hợp nhưng đang khóa kích hoạt live (PAYMENT_LIVE_ENABLED=false).'
+        : 'Đã đủ khóa payOS nhưng đang khóa live và chưa có bằng chứng kiểm thử giao dịch sandbox.'
+      : integrationVerified
+        ? 'payOS đã xác minh tích hợp và bật kích hoạt live bởi chủ sở hữu.'
+        : 'Đã bật PAYMENT_LIVE_ENABLED=true nhưng CHƯA xác minh tích hợp giao dịch thực (PAYMENT_INTEGRATION_VERIFIED=false).';
 
   return {
-    configured: anyConfigured && liveEnabled,
+    provider: 'payos',
+    state,
+    configured,
     liveEnabled,
-    mode: !anyConfigured ? 'config_required' : liveEnabled ? 'sandbox_ready' : 'live_locked',
-    providers: {
-      payos: { configured: payosMissing.length === 0, missingEnvVars: payosMissing },
-      stripe: { configured: stripeMissing.length === 0, missingEnvVars: stripeMissing },
-      manual_bank_transfer: { configured: bankMissing.length === 0, missingEnvVars: bankMissing },
-    },
+    integrationVerified,
+    mode,
+    missingEnvKeys: missing,
+    stripeState,
+    persistenceBackend: persistence.backend,
+    persistenceDurable: persistence.durableAcrossRestarts,
+    noteVi,
   };
 }
 
-/**
- * Builds canonical payOS ASCII-sorted key=value query string for HMAC-SHA256 signing.
- * Matches payOS webhook/payment-request signature specification.
- */
+export function isAllowedRedirectUrl(rawUrl: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    const allowlistRaw = String(
+      env.PAYMENT_ALLOWED_REDIRECT_ORIGINS || 'https://www.vinaoffice.asia,https://vinaoffice.asia',
+    );
+    const allowedOrigins = allowlistRaw
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, '').toLowerCase())
+      .filter(Boolean);
+    return allowedOrigins.includes(parsed.origin.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
 export function buildCanonicalPayosSignatureData(data: Record<string, unknown>): string {
   return Object.keys(data)
-    .sort()
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
     .map((key) => {
-      const val = data[key];
+      const value = data[key];
       const serialized =
-        val === null || val === undefined || val === 'undefined' || val === 'null'
+        value === null || value === undefined
           ? ''
-          : typeof val === 'object'
-            ? JSON.stringify(val)
-            : String(val);
+          : typeof value === 'object'
+            ? JSON.stringify(value)
+            : String(value);
       return `${key}=${serialized}`;
     })
     .join('&');
@@ -139,6 +198,7 @@ export function buildServerSidePaymentLinkRequest(params: {
   returnUrl: string;
   cancelUrl: string;
   checksumKey: string;
+  env?: NodeJS.ProcessEnv;
 }): { ok: true; draft: PayosPaymentLinkDraft; serverTotalVnd: number } | { ok: false; error: string } {
   if (!Number.isInteger(params.orderCode) || params.orderCode <= 0) {
     return { ok: false, error: 'INVALID_ORDER_CODE' };
@@ -148,6 +208,11 @@ export function buildServerSidePaymentLinkRequest(params: {
   }
   if (!SERVER_AUTHORITATIVE_PLAN_PRICES[params.planId]) {
     return { ok: false, error: 'INVALID_PLAN' };
+  }
+  if (params.env) {
+    if (!isAllowedRedirectUrl(params.returnUrl, params.env) || !isAllowedRedirectUrl(params.cancelUrl, params.env)) {
+      return { ok: false, error: 'DISALLOWED_REDIRECT_URL' };
+    }
   }
   const pricing = calculateAuthoritativeOrderAmount({
     planId: params.planId,
@@ -176,6 +241,293 @@ export function buildServerSidePaymentLinkRequest(params: {
   };
 }
 
+function getPayosBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = String(env.PAYOS_API_BASE_URL || 'https://api-merchant.payos.vn').trim().replace(/\/+$/, '');
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:') return raw;
+  } catch {
+    // Fallback
+  }
+  return 'https://api-merchant.payos.vn';
+}
+
+export interface CreatePayosCheckoutResult {
+  ok: boolean;
+  code:
+    | 'CREATED'
+    | 'REUSED'
+    | 'CONFIG_REQUIRED'
+    | 'DISALLOWED_REDIRECT_URL'
+    | 'INVALID_PLAN'
+    | 'ZERO_AMOUNT_NO_CHECKOUT'
+    | 'PROVIDER_ERROR';
+  order?: StoredPaymentOrder;
+  checkoutUrl?: string;
+  paymentLinkId?: string;
+  httpStatus?: number;
+  noteVi: string;
+}
+
+export async function createPayosCheckoutOrder(params: {
+  ownerUid: string;
+  orgId?: string;
+  planId: SubscriptionPlanId;
+  billingCycle: BillingCycle;
+  extraSeats?: number;
+  coupon?: CouponDefinition | null;
+  idempotencyKey: string;
+  returnUrl?: string;
+  cancelUrl?: string;
+  orderCode?: number;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+  store?: PaymentLedgerStore;
+  nowMs?: number;
+}): Promise<CreatePayosCheckoutResult> {
+  const env = params.env ?? process.env;
+  const readiness = getPaymentGatewayReadiness(env);
+  if (!readiness.configured) {
+    return { ok: false, code: 'CONFIG_REQUIRED', noteVi: readiness.noteVi };
+  }
+  const returnUrl = String(params.returnUrl || env.PAYOS_RETURN_URL || 'https://www.vinaoffice.asia/billing/return');
+  const cancelUrl = String(params.cancelUrl || env.PAYOS_CANCEL_URL || 'https://www.vinaoffice.asia/billing/cancel');
+  if (!isAllowedRedirectUrl(returnUrl, env) || !isAllowedRedirectUrl(cancelUrl, env)) {
+    return {
+      ok: false,
+      code: 'DISALLOWED_REDIRECT_URL',
+      noteVi: 'URL chuyển hướng return/cancel không nằm trong danh sách tên miền HTTPS được phê duyệt.',
+    };
+  }
+  const nowMs = params.nowMs ?? Date.now();
+  const orderCode =
+    params.orderCode ?? Math.floor((nowMs % 1_000_000_000) * 10 + Math.floor(Math.random() * 10));
+  const checksumKey = String(env.PAYOS_CHECKSUM_KEY || '').trim();
+  const built = buildServerSidePaymentLinkRequest({
+    orderCode,
+    planId: params.planId,
+    billingCycle: params.billingCycle,
+    extraSeats: params.extraSeats,
+    coupon: params.coupon,
+    returnUrl,
+    cancelUrl,
+    checksumKey,
+    env,
+  });
+  if (!built.ok) {
+    return {
+      ok: false,
+      code:
+        built.error === 'INVALID_PLAN'
+          ? 'INVALID_PLAN'
+          : built.error === 'ZERO_AMOUNT_NO_CHECKOUT'
+            ? 'ZERO_AMOUNT_NO_CHECKOUT'
+            : 'CONFIG_REQUIRED',
+      noteVi: `Không thể tạo liên kết thanh toán: ${built.error}`,
+    };
+  }
+
+  const fetchFn = params.fetchImpl ?? globalThis.fetch;
+  const baseUrl = getPayosBaseUrl(env);
+  try {
+    const response = await fetchFn(`${baseUrl}/v2/payment-requests`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-client-id': String(env.PAYOS_CLIENT_ID || '').trim(),
+        'x-api-key': String(env.PAYOS_API_KEY || '').trim(),
+      },
+      body: JSON.stringify(built.draft),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!response.ok) {
+      return {
+        ok: false,
+        code: 'PROVIDER_ERROR',
+        httpStatus: response.status,
+        noteVi: `payOS trả về mã HTTP ${response.status}.`,
+      };
+    }
+    const payload = (await response.json()) as {
+      code?: string;
+      desc?: string;
+      data?: { checkoutUrl?: string; paymentLinkId?: string; orderCode?: number };
+    };
+    if (payload?.code !== '00' || !payload.data?.checkoutUrl) {
+      return {
+        ok: false,
+        code: 'PROVIDER_ERROR',
+        httpStatus: response.status,
+        noteVi: `payOS từ chối tạo đơn (${payload?.code || 'ERR'}).`,
+      };
+    }
+
+    const store = params.store ?? defaultPaymentLedgerStore;
+    const pendingOrder = createPendingPaymentOrder({
+      orderId: `ord_${orderCode}`,
+      ownerUid: params.ownerUid,
+      orgId: params.orgId,
+      planId: params.planId,
+      billingCycle: params.billingCycle,
+      provider: 'payos',
+      idempotencyKey: params.idempotencyKey,
+      extraSeats: params.extraSeats,
+      coupon: params.coupon,
+      nowMs,
+    });
+    const saved = await store.createOrder(pendingOrder, orderCode, {
+      checkoutUrl: payload.data.checkoutUrl,
+      paymentLinkId: payload.data.paymentLinkId,
+    });
+    if (!saved.ok) {
+      return {
+        ok: false,
+        code: 'PROVIDER_ERROR',
+        noteVi: `Không lưu được đơn hàng nội bộ: ${saved.error}`,
+      };
+    }
+    return {
+      ok: true,
+      code: saved.reused ? 'REUSED' : 'CREATED',
+      order: saved.order,
+      checkoutUrl: saved.order.checkoutUrl,
+      paymentLinkId: saved.order.paymentLinkId,
+      httpStatus: response.status,
+      noteVi: saved.reused ? 'Trả lại đơn hàng đã tạo trước đó (idempotent).' : 'Đã tạo liên kết thanh toán payOS.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      code: 'PROVIDER_ERROR',
+      noteVi: `Lỗi kết nối payOS: ${err instanceof Error ? err.name : 'NETWORK_ERROR'}.`,
+    };
+  }
+}
+
+export async function queryPayosPaymentStatus(params: {
+  orderCode: number;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; status?: string; amountVnd?: number; httpStatus?: number; error?: string }> {
+  const env = params.env ?? process.env;
+  const readiness = getPaymentGatewayReadiness(env);
+  if (!readiness.configured) return { ok: false, error: 'CONFIG_REQUIRED' };
+  const fetchFn = params.fetchImpl ?? globalThis.fetch;
+  try {
+    const response = await fetchFn(`${getPayosBaseUrl(env)}/v2/payment-requests/${params.orderCode}`, {
+      method: 'GET',
+      headers: {
+        'x-client-id': String(env.PAYOS_CLIENT_ID || '').trim(),
+        'x-api-key': String(env.PAYOS_API_KEY || '').trim(),
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return { ok: false, httpStatus: response.status, error: `HTTP_${response.status}` };
+    const body = (await response.json()) as {
+      code?: string;
+      data?: { status?: string; amount?: number };
+    };
+    if (body?.code !== '00' || !body.data) return { ok: false, httpStatus: response.status, error: body?.code || 'ERR' };
+    return {
+      ok: true,
+      httpStatus: response.status,
+      status: String(body.data.status || '').toUpperCase(),
+      amountVnd: typeof body.data.amount === 'number' ? body.data.amount : undefined,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.name : 'NETWORK_ERROR' };
+  }
+}
+
+export async function cancelPayosPaymentLink(params: {
+  orderCode: number;
+  cancellationReason?: string;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; httpStatus?: number; error?: string }> {
+  const env = params.env ?? process.env;
+  const readiness = getPaymentGatewayReadiness(env);
+  if (!readiness.configured) return { ok: false, error: 'CONFIG_REQUIRED' };
+  const fetchFn = params.fetchImpl ?? globalThis.fetch;
+  try {
+    const response = await fetchFn(`${getPayosBaseUrl(env)}/v2/payment-requests/${params.orderCode}/cancel`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-client-id': String(env.PAYOS_CLIENT_ID || '').trim(),
+        'x-api-key': String(env.PAYOS_API_KEY || '').trim(),
+      },
+      body: JSON.stringify({
+        cancellationReason: String(params.cancellationReason || 'Khách hàng hủy đơn').slice(0, 120),
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return { ok: false, httpStatus: response.status, error: `HTTP_${response.status}` };
+    const body = (await response.json()) as { code?: string };
+    return body?.code === '00'
+      ? { ok: true, httpStatus: response.status }
+      : { ok: false, httpStatus: response.status, error: body?.code || 'ERR' };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.name : 'NETWORK_ERROR' };
+  }
+}
+
+/**
+ * Full server-side webhook processing pipeline:
+ * 1. Verifies HMAC-SHA256 checksum & optional replay timestamp window.
+ * 2. Commits atomically into PaymentLedgerStore (order + txRef + entitlement + event).
+ * 3. Rolls back cleanly on partial failure so retries succeed without double-activation.
+ */
+export async function processPayosWebhookTransaction(params: {
+  data: Record<string, unknown>;
+  signature: string;
+  checksumKey: string;
+  eventKey: string;
+  timestampSec?: number;
+  nowMs?: number;
+  maxSkewSec?: number;
+  store?: PaymentLedgerStore;
+  simulateEntitlementFailure?: boolean;
+}): Promise<{
+  ok: boolean;
+  reason: string;
+  commit?: AtomicCommitResult;
+}> {
+  if (!params.checksumKey || !params.checksumKey.trim()) {
+    return { ok: false, reason: 'MISSING_KEY' };
+  }
+  const nowMs = params.nowMs ?? Date.now();
+  const maxSkew = params.maxSkewSec ?? 300;
+  if (typeof params.timestampSec === 'number') {
+    const nowSec = Math.floor(nowMs / 1000);
+    if (!Number.isFinite(params.timestampSec) || Math.abs(nowSec - params.timestampSec) > maxSkew) {
+      return { ok: false, reason: 'REPLAY_WINDOW_EXCEEDED' };
+    }
+  }
+  const expected = computePayosChecksumHmac(params.data, params.checksumKey);
+  if (!safeHexEqual(expected, String(params.signature || ''))) {
+    return { ok: false, reason: 'INVALID_SIGNATURE' };
+  }
+  const orderCode = Number(params.data.orderCode);
+  const amountVnd = Number(params.data.amount);
+  const status = String(params.data.status || params.data.code || '').toUpperCase();
+  const providerTxRef = String(params.data.reference || params.data.paymentLinkId || params.eventKey || '').trim();
+  if (status && status !== 'PAID' && status !== '00') {
+    return { ok: false, reason: 'PAYMENT_NOT_PAID_STATUS' };
+  }
+  const store = params.store ?? defaultPaymentLedgerStore;
+  const commit = await store.commitVerifiedPaymentTransaction({
+    eventKey: params.eventKey,
+    provider: 'payos',
+    orderCode,
+    paidAmountVnd: amountVnd,
+    providerTxRef,
+    nowMs,
+    simulateEntitlementFailure: params.simulateEntitlementFailure,
+  });
+  return { ok: commit.ok, reason: commit.code, commit };
+}
+
 export interface EntitlementActivationDecision {
   allowActivation: boolean;
   nextStatus: PaymentOrderStatus;
@@ -188,13 +540,9 @@ export interface EntitlementActivationDecision {
     | 'MISSING_VERIFICATION_PROOF';
 }
 
-/**
- * Pure server-side entitlement activation guard.
- * Frontend return-URL callbacks are ALWAYS rejected.
- */
 export function evaluateSubscriptionEntitlementActivation(params: {
   order: PaymentOrderRecord;
-  source: 'verified_webhook' | 'admin_reconciliation' | 'client_callback';
+  source: 'client_callback' | 'verified_webhook' | 'admin_manual_reconciliation';
   paidAmountVnd: number;
   verifiedByRef: string;
 }): EntitlementActivationDecision {
@@ -207,7 +555,7 @@ export function evaluateSubscriptionEntitlementActivation(params: {
   if (!params.verifiedByRef || !params.verifiedByRef.trim()) {
     return { allowActivation: false, nextStatus: 'pending', reason: 'MISSING_VERIFICATION_PROOF' };
   }
-  if (Math.round(params.paidAmountVnd) !== Math.round(params.order.totalVnd)) {
+  if (!Number.isFinite(params.paidAmountVnd) || Math.round(params.paidAmountVnd) !== params.order.totalVnd) {
     return { allowActivation: false, nextStatus: 'failed', reason: 'AMOUNT_MISMATCH' };
   }
   return {
@@ -226,9 +574,8 @@ export function buildManualTransferReconciliationNote(params: {
   bankRef: string;
   receivedAmountVnd: number;
   reviewerAdminUid: string;
-  nowMs?: number;
-}): { ok: true; record: Record<string, unknown> } | { ok: false; error: string } {
-  if (!params.bankRef.trim() || !params.reviewerAdminUid.trim()) {
+}): { ok: true; record: Record<string, string | number> } | { ok: false; error: string } {
+  if (!params.bankRef.trim() || !params.reviewerAdminUid.trim() || params.receivedAmountVnd <= 0) {
     return { ok: false, error: 'MISSING_RECONCILIATION_PROOF' };
   }
   return {
@@ -236,10 +583,10 @@ export function buildManualTransferReconciliationNote(params: {
     record: {
       orderId: params.orderId.trim(),
       provider: params.provider,
-      bankRef: params.bankRef.trim().slice(0, 120),
-      receivedAmountVnd: Math.max(0, Math.round(params.receivedAmountVnd)),
+      bankRef: params.bankRef.trim().slice(0, 80),
+      receivedAmountVnd: Math.round(params.receivedAmountVnd),
       reviewerAdminUid: params.reviewerAdminUid.trim(),
-      reconciledAtMs: params.nowMs ?? Date.now(),
+      reconciledAtIso: new Date().toISOString(),
     },
   };
 }

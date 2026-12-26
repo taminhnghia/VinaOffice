@@ -65,8 +65,8 @@ export function applyPwaUpdateSafely(
 }
 
 export const SAFE_RUNTIME_CACHE_NAMES = [
-  'vinaoffice-editors-v45',
-  'vinaoffice-vendors-v45',
+  'vinaoffice-editors-v451',
+  'vinaoffice-vendors-v451',
   'google-fonts-cache',
   'gstatic-fonts-cache',
 ] as const;
@@ -110,7 +110,7 @@ export async function clearSafeRuntimeCaches(
   try {
     const names = await caches.keys();
     for (const name of names) {
-      const isCurrentShell = name.includes('vinaoffice-shell-v45');
+      const isCurrentShell = name.includes('vinaoffice-shell-v451');
       const isCurrentRuntime = (SAFE_RUNTIME_CACHE_NAMES as readonly string[]).includes(name);
       const shouldDelete = options.includeOutdatedOnly
         ? !isCurrentShell && !isCurrentRuntime

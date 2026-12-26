@@ -1,8 +1,15 @@
-# Firestore Emulator Report — VinaOffice AI V4.5.0
+# Firestore Emulator Verification Report (V4.5.1)
 
-- **Static Rules Lint (`npm run lint:rules`):** **PASS (0 errors)** via `@firebase/eslint-plugin-security-rules`.
-- **Runtime Emulator Execution (`npm run test:rules`):** **BLOCKED in this container** because Java (`java`) is not installed (`java: not found`). Static lint is **NOT** counted as runtime authorization verification.
-- **V4.5 Test Suite Improvements (`firestore.rules.test.ts`):**
-  - Aligned every seeded document (`admins`, `users`, `documents`, `cmsConfig`, `organizations`, `meetRooms`) with exact `firestore.rules` field names and enum values (`shareMode: 'team_edit'`, `adminTier: 'super_admin'`, required `folder`, `starred`, `confidential`, `payload`, `lastEditedBy`, `plan`, `roomId`, `hostClientId`, `waitingRoomEnabled`, `notes`, `stateJson`).
-  - Covers **25 `DIRTY_DOZEN_TESTS` cases** and **7 adversarial Vitest tests** (anonymous denial, two-account isolation, self-privilege escalation, collaborator hijack, unverified email spoofing, VinaMeet host/peer/signal isolation, cross-org denial, forged `cloudPaymentOrders`).
-- **How to Verify:** Run `.github/workflows/ci.yml` via `workflow_dispatch` with `run_emulator_tests: true` (provisions Java 21) or run `npm run test:rules` locally with JDK 21 installed.
+- **Static Rules Lint (`npm run lint:rules`):** **PASS** (0 errors via `eslint firestore.rules`)
+- **Runtime Emulator (`npm run test:rules`):** **BLOCKED** — `java` (JDK 21) is not installed in this container (`NO_JAVA`).
+- **Rule Additions in V4.5.1:**
+  - `/paymentOrders/{orderId}`: owner/admin read, `allow create, update, delete: if false`.
+  - `/paymentEvents/{eventId}`: admin read only, `allow create, update, delete: if false`.
+  - `/subscriptionEntitlements/{uid}`: owner/admin `get`, admin `list`, `allow create, update, delete: if false`.
+  - `/paymentAuditLogs/{logId}`: admin read only, `allow create, update, delete: if false`.
+- **Adversarial Tests Added to `firestore.rules.test.ts`:**
+  - Payment order/event/entitlement/auditLog client tampering & cross-tenant reads.
+  - Unauthorized org membership spoofing, role escalation & subscription tampering.
+  - Private social/ERP sync event access & non-member meeting tampering.
+
+**Important:** Static lint MUST NOT be counted as runtime emulator verification. Run on a JDK 21 machine or CI workflow before Go-Live.

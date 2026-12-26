@@ -227,4 +227,47 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     await assertFails(getDoc(doc(bobDb, 'organizations', 'org_a')));
     await assertFails(setDoc(doc(bobDb, 'cloudPaymentOrders', 'order_tamper_1'), { userId: 'user_b', status: 'paid', amountVnd: 0 }));
   });
+
+  // ---- V4.5.1 Adversarial Security Regression Matrix (requires Java 21 Firestore Emulator) ----
+  it('blocks client writes & cross-tenant reads on paymentOrders, paymentEvents, subscriptionEntitlements, and paymentAuditLogs', async () => {
+    const aliceDb = testEnv.authenticatedContext('user_a', { email: 'alice@vinaoffice.asia', email_verified: true }).firestore();
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'paymentOrders', 'ord_alice_1'), { ownerUid: 'user_a', status: 'pending', totalVnd: 199000 });
+      await setDoc(doc(db, 'subscriptionEntitlements', 'user_a'), { ownerUid: 'user_a', planId: 'pro', status: 'active' });
+      await setDoc(doc(db, 'paymentEvents', 'evt_1'), { orderCode: 1001, status: 'processed' });
+      await setDoc(doc(db, 'paymentAuditLogs', 'log_1'), { action: 'WEBHOOK_PROCESSED' });
+    });
+
+    // Owners can read their own order & entitlement but NEVER write/tamper
+    await assertSucceeds(getDoc(doc(aliceDb, 'paymentOrders', 'ord_alice_1')));
+    await assertSucceeds(getDoc(doc(aliceDb, 'subscriptionEntitlements', 'user_a')));
+    await assertFails(updateDoc(doc(aliceDb, 'paymentOrders', 'ord_alice_1'), { status: 'paid', totalVnd: 0 }));
+    await assertFails(setDoc(doc(aliceDb, 'subscriptionEntitlements', 'user_a'), { ownerUid: 'user_a', planId: 'enterprise', status: 'active' }));
+
+    // Cross-tenant reads & all client writes to events/auditLogs must fail
+    await assertFails(getDoc(doc(bobDb, 'paymentOrders', 'ord_alice_1')));
+    await assertFails(getDoc(doc(bobDb, 'subscriptionEntitlements', 'user_a')));
+    await assertFails(getDoc(doc(aliceDb, 'paymentEvents', 'evt_1')));
+    await assertFails(setDoc(doc(bobDb, 'paymentEvents', 'evt_forged'), { status: 'processed' }));
+    await assertFails(getDoc(doc(aliceDb, 'paymentAuditLogs', 'log_1')));
+    await assertFails(setDoc(doc(bobDb, 'paymentAuditLogs', 'log_forged'), { action: 'MANUAL_RECONCILED' }));
+  });
+
+  it('blocks unauthorized org membership spoofing, role escalation, and cross-tenant workspace/subscription tampering', async () => {
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    await assertFails(updateDoc(doc(bobDb, 'organizations', 'org_a'), { ownerUid: 'user_b' }));
+    await assertFails(setDoc(doc(bobDb, 'workspaces', 'ws_a', 'members', 'user_b'), { uid: 'user_b', role: 'owner' }));
+    await assertFails(updateDoc(doc(bobDb, 'users', 'user_b'), { role: 'admin', planId: 'enterprise' }));
+  });
+
+  it('blocks unauthorized private social access, cross-tenant ERP sync logs, and non-member meeting access', async () => {
+    const carolDb = testEnv.authenticatedContext('user_c', { email: 'carol@vinaoffice.asia', email_verified: true }).firestore();
+    await assertFails(getDoc(doc(carolDb, 'erpSyncEvents', 'erp_evt_1')));
+    await assertFails(setDoc(doc(carolDb, 'erpSyncEvents', 'erp_evt_forged'), { status: 'synced' }));
+    await assertFails(getDoc(doc(carolDb, 'documents', 'acct_a_private_doc')));
+    await assertFails(updateDoc(doc(carolDb, 'meetRooms', 'ROOM-2026'), { locked: false }));
+  });
 });

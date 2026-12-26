@@ -1,6 +1,8 @@
-# E2E Test Report — VinaOffice AI V4.5.0
+# End-to-End (E2E) Test Report (V4.5.1)
 
-- **Playwright Status in Container:** **BLOCKED** (`@playwright/test` and browser binaries are not installed in this container).
-- **Updated Spec:** `tests/e2e/smoke.spec.ts` asserts `/api/health` returns `version: "4.5.0"` with zero secret leakage.
-- **Unit/Contract Test Coverage Verified Locally:** **35/35 suites, 77/77 tests PASS, 0 skipped** (`npm test`), including V4.1 contracts, V4.2 platform shell & Vault V3, V4.3 smart workspace & privacy diagnostics, V4.4 payment foundation, and V4.5 payOS/email/monitoring/ExcelJS hardening.
-- **How to Verify Live E2E:** Run `npx playwright test tests/e2e/smoke.spec.ts` against a deployed Vercel Preview/Staging URL or trigger `.github/workflows/ci.yml` E2E job.
+- **Target Spec:** `tests/e2e/smoke.spec.ts` (updated to assert version `4.5.1`).
+- **Live Staging Browser Execution Status:** **BLOCKED**
+  - `playwright` package is not installed in `package.json` dependencies inside this build environment, and no live staging preview URL with real credentials is reachable from the isolated container.
+- **What Was Verified Locally Instead:**
+  - 39/39 unit/contract/integration suites (**84/84 tests PASS**), including `/api/health` contract, mocked Resend HTTPS transport, mocked payOS v2 REST client, atomic concurrency & rollback ledger, and `401` auth enforcement on all 6 protected V4.5.1 routes.
+  - Production `vite build` completed cleanly in 4.98s.

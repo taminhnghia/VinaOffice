@@ -30,6 +30,7 @@ import {
   putObjectViaAdapter,
 } from './api/_lib/storageAdapter.ts';
 import { getEmailReadiness } from './api/_lib/emailAdapter.ts';
+import { evaluateCommercialReadiness } from './api/_lib/readinessState.ts';
 import { getPaymentGatewayReadiness } from './api/_lib/payosAdapter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1525,11 +1526,22 @@ async function startServer() {
     const commitSha = String(
       process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || process.env.COMMIT_SHA || 'local-dev'
     ).slice(0, 40);
+    const sentryConfigured = Boolean(String(process.env.SENTRY_DSN || '').trim());
+    const commercial = evaluateCommercialReadiness({
+      storageDurable: Boolean(storage.durable),
+      rateLimitConfigured: Boolean(String(process.env.UPSTASH_REDIS_REST_URL || '').trim() && String(process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()),
+      aiConfigured: Boolean(ai.configured),
+      paymentState: paymentReadiness.state,
+      emailState: email.state,
+      monitoringState: sentryConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      turnConfigured,
+      erpConfigured: Boolean(String(process.env.NEXO_ERP_WEBHOOK_SECRET || '').trim()),
+    });
     res.json({
       ok: true,
       status: 'healthy',
       service: 'vinaoffice-ai',
-      version: '4.5.0',
+      version: '4.5.1',
       commitSha,
       runtime: 'express-node',
       timestamp: Date.now(),
@@ -1539,26 +1551,34 @@ async function startServer() {
       storageProvider: storage.provider,
       storageDurable: storage.durable,
       storage,
-      turn: { configured: turnConfigured },
+      turn: { configured: turnConfigured, requiredForOfficeCommercial: false },
       email: {
         configured: email.configured,
         provider: email.provider,
+        state: email.state,
         mode: email.mode,
-        missingEnvVars: email.missingEnvVars,
+        transportAvailable: email.transportAvailable,
+        missingEnvVars: email.missingEnvKeys,
       },
       payment: {
         configured: paymentReadiness.configured,
-        mode: paymentReadiness.mode === 'sandbox_ready' ? 'sandbox_ready' : 'config_required',
+        state: paymentReadiness.state,
+        mode: paymentReadiness.mode,
         liveEnabled: paymentReadiness.liveEnabled,
+        integrationVerified: paymentReadiness.integrationVerified,
+        stripeState: paymentReadiness.stripeState,
+        persistenceDurable: paymentReadiness.persistenceDurable,
         providers: ['payos', 'stripe', 'manual_bank_transfer'],
       },
       sentry: {
-        configured: Boolean(String(process.env.SENTRY_DSN || '').trim()),
+        configured: sentryConfigured,
       },
       operatingModes: {
         local: true,
         connected: true,
-        commercialReady: Boolean(storage.durable && turnConfigured && paymentReadiness.configured),
+        coreOfficeReady: commercial.coreOfficeReady,
+        commercialReady: commercial.commercialReady,
+        blockers: commercial.blockers,
       },
       activeMeetRooms: meetRooms.size,
       activeWsClients: wss.clients.size,

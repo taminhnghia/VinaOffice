@@ -121,7 +121,7 @@ export const UnifiedAppShellNav: React.FC<UnifiedAppShellNavProps> = ({
             {isVi ? 'Smart Workspace · 6 nhóm' : 'Smart Workspace · 6 Groups'}
           </span>
           <span className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-            V4.5
+            V4.5.1
           </span>
         </div>
 

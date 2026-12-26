@@ -1,16 +1,10 @@
-# Rollback Guide — VinaOffice AI V4.5.0
+# Rollback Guide (V4.5.1)
 
-1. **Vercel Instant Rollback (Fastest, <1 min):**
-   Vercel Dashboard → Project → Deployments → select last known-good V4.4.0 deployment → **Promote to Production**.
-2. **Feature Kill-Switches (No Redeploy Needed Beyond Env Refresh):**
-   - Payments: set `PAYMENT_LIVE_ENABLED=false`
-   - Email: set `EMAIL_LIVE_ENABLED=false`
-   - AI live calls: unset `GEMINI_API_KEY` (reverts to local fallback / honest 503)
-   - Cloud storage: unset `STORAGE_PROVIDER` (reverts to Local-First IndexedDB)
-   - Monitoring forwarding: unset `SENTRY_DSN`
-3. **PWA Cache Recovery:**
-   Users can click safe runtime cache cleanup in Smart Workspace; Smart PWA Cache `v45` replaces `v44` cleanly without touching IndexedDB documents.
-4. **Git Revert:**
-   `git revert <v45-commit-sha>` and push to `main` (never force-push `main`).
-5. **Firestore Rules:**
-   Keep prior `firestore.rules` commit handy and redeploy only after running `npm run lint:rules` and Emulator tests.
+1. **Instant Commercial Kill-Switch (No Redeploy Needed Beyond Env Refresh):**
+   - Payments: set `PAYMENT_LIVE_ENABLED=false` on Vercel.
+   - Transactional Email: set `EMAIL_LIVE_ENABLED=false` on Vercel.
+   - AI Gateway: remove `GEMINI_API_KEY` (app degrades honestly to local fallback / `503`).
+   - Ephemeral storage safety: keep `STORAGE_ALLOW_EPHEMERAL_FALLBACK=false`.
+2. **Vercel Instant Rollback:** In Vercel Dashboard → Deployments, promote the last known good `V4.5.0` deployment (`982ea9c67f4edd0ad61d04e1ba241c535d10da4e`).
+3. **Smart PWA Cache Rollback:** V4.5.1 uses isolated cache IDs (`vinaoffice-shell-v451`, `vinaoffice-editors-v451`, `vinaoffice-vendors-v451`), allowing clean browser refresh without wiping IndexedDB user files.
+4. **Firestore Rules Rollback:** Revert `firestore.rules` to the previous release version and redeploy rules via Firebase Console/CLI.

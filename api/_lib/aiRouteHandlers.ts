@@ -30,10 +30,26 @@ import {
   verifyNexoWebhookSignature,
   type ErpEventType,
 } from './nexoErpGateway.ts';
-import { getEmailReadiness } from './emailAdapter.ts';
-import { getPaymentGatewayReadiness } from './payosAdapter.ts';
+import { getEmailReadiness, sendTransactionalEmailSafely } from './emailAdapter.ts';
+import {
+  cancelPayosPaymentLink,
+  createPayosCheckoutOrder,
+  getPaymentGatewayReadiness,
+  processPayosWebhookTransaction,
+} from './payosAdapter.ts';
+import {
+  defaultPaymentLedgerStore,
+  getPaymentPersistenceReadiness,
+} from './paymentStore.ts';
+import {
+  evaluateCommercialReadiness,
+  getOwnerAdminEmailAllowlist,
+  isAuthorizedOwnerAdmin,
+} from './readinessState.ts';
+import type { BillingCycle } from '../../src/services/paymentFoundationService.ts';
+import type { SubscriptionPlanId } from '../../src/services/subscriptionService.ts';
 
-export const APP_DEPLOYMENT_VERSION = '4.5.0';
+export const APP_DEPLOYMENT_VERSION = '4.5.1';
 export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
@@ -296,6 +312,17 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     const erp = getNexoErpStatus();
     const email = getEmailReadiness();
     const paymentReadiness = getPaymentGatewayReadiness();
+    const sentryConfigured = Boolean(String(process.env.SENTRY_DSN || '').trim());
+    const commercial = evaluateCommercialReadiness({
+      storageDurable: Boolean(storage.durable),
+      rateLimitConfigured: Boolean(rateLimit.configured),
+      aiConfigured: Boolean(ai.configured),
+      paymentState: paymentReadiness.state,
+      emailState: email.state,
+      monitoringState: sentryConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      turnConfigured,
+      erpConfigured: Boolean(erp.configured),
+    });
     const commitSha = String(
       process.env.VERCEL_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || process.env.COMMIT_SHA || 'local-dev'
     ).slice(0, 40);
@@ -311,27 +338,35 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
         ai,
         storage,
         rateLimit,
-        turn: { configured: turnConfigured },
-        erp,
+        turn: { configured: turnConfigured, requiredForOfficeCommercial: false },
+        erp: { configured: erp.configured, requiredForOfficeCommercial: false },
         email: {
           configured: email.configured,
           provider: email.provider,
+          state: email.state,
           mode: email.mode,
-          missingEnvVars: email.missingEnvVars,
+          transportAvailable: email.transportAvailable,
+          missingEnvVars: email.missingEnvKeys,
         },
         payment: {
           configured: paymentReadiness.configured,
-          mode: paymentReadiness.mode === 'sandbox_ready' ? 'sandbox_ready' : 'config_required',
+          state: paymentReadiness.state,
+          mode: paymentReadiness.mode,
           liveEnabled: paymentReadiness.liveEnabled,
+          integrationVerified: paymentReadiness.integrationVerified,
+          stripeState: paymentReadiness.stripeState,
+          persistenceDurable: paymentReadiness.persistenceDurable,
           providers: ['payos', 'stripe', 'manual_bank_transfer'],
         },
         sentry: {
-          configured: Boolean(String(process.env.SENTRY_DSN || '').trim()),
+          configured: sentryConfigured,
         },
         operatingModes: {
           local: true,
           connected: true,
-          commercialReady: Boolean(storage.durable && rateLimit.configured && turnConfigured && paymentReadiness.configured),
+          coreOfficeReady: commercial.coreOfficeReady,
+          commercialReady: commercial.commercialReady,
+          blockers: commercial.blockers,
         },
         aiRoutesTotal: ALL_AI_ROUTE_DEFINITIONS.length,
         timestamp: new Date().toISOString(),
@@ -516,6 +551,272 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
       payload: (parsed.payload as Record<string, unknown>) || {},
     });
     return jsonResponse({ ok: true, accepted: queued.accepted, status: queued.entry.status, eventId }, 200, origin);
+  }
+
+  // ---- V4.5.1 Owner-Protected Email, Payment & Diagnostics Routes (0 extra serverless files) ----
+  const requireAuthUser = async () => {
+    const bearer = parseBearerToken(request.headers.get('authorization'));
+    if (!bearer) return { ok: false as const, status: 401, error: 'AUTHENTICATION_REQUIRED' };
+    const verified = await verifyFirebaseIdToken(bearer);
+    if (!verified.ok) return { ok: false as const, status: 401, error: verified.reason };
+    return { ok: true as const, user: verified.user };
+  };
+
+  if (route === 'email/test' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    }
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      emitSecurityAudit({
+        action: 'email.test',
+        actorUid: auth.user.uid,
+        resource: 'email/test',
+        outcome: 'deny',
+        reason: 'OWNER_ADMIN_REQUIRED',
+      });
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      body = {};
+    }
+    const targetEmail = String(body.to || auth.user.email || '').trim();
+    const result = await sendTransactionalEmailSafely({
+      to: targetEmail,
+      templateId: 'verify_email',
+      vars: {
+        displayName: auth.user.name || 'Quản trị viên VinaOffice AI',
+        actionUrl: 'https://www.vinaoffice.asia/',
+      },
+      idempotencyKey: `owner-test:${auth.user.uid}:${Date.now()}`,
+      isOwnerConnectionTest: true,
+    });
+    emitSecurityAudit({
+      action: 'email.test',
+      actorUid: auth.user.uid,
+      resource: 'email/test',
+      outcome: result.sent ? 'allow' : 'error',
+      reason: result.code,
+    });
+    return jsonResponse(
+      {
+        ok: result.sent,
+        ...result,
+      },
+      result.sent ? 200 : result.code === 'VALIDATION_ERROR' ? 400 : 503,
+      origin
+    );
+  }
+
+  if (route === 'payments/checkout' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'INVALID_JSON' }, 400, origin);
+    }
+    const planId = String(body.planId || '').trim() as SubscriptionPlanId;
+    const billingCycle = (String(body.billingCycle || 'monthly').trim() === 'annual' ? 'annual' : 'monthly') as BillingCycle;
+    const idempotencyKey = String(body.idempotencyKey || request.headers.get('idempotency-key') || '').trim();
+    if (!planId || !idempotencyKey) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'MISSING_PLAN_OR_IDEMPOTENCY_KEY' }, 400, origin);
+    }
+    const created = await createPayosCheckoutOrder({
+      ownerUid: auth.user.uid,
+      orgId: typeof body.orgId === 'string' ? body.orgId : undefined,
+      planId,
+      billingCycle,
+      extraSeats: typeof body.extraSeats === 'number' ? body.extraSeats : 0,
+      idempotencyKey,
+      returnUrl: typeof body.returnUrl === 'string' ? body.returnUrl : undefined,
+      cancelUrl: typeof body.cancelUrl === 'string' ? body.cancelUrl : undefined,
+    });
+    const status = created.ok
+      ? 200
+      : created.code === 'CONFIG_REQUIRED'
+        ? 503
+        : created.code === 'DISALLOWED_REDIRECT_URL' || created.code === 'INVALID_PLAN' || created.code === 'ZERO_AMOUNT_NO_CHECKOUT'
+          ? 400
+          : 502;
+    return jsonResponse(created, status, origin);
+  }
+
+  if (route === 'payments/orders' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    }
+    return jsonResponse(
+      {
+        ok: true,
+        orders: defaultPaymentLedgerStore.listOrdersForUser(auth.user.uid),
+        entitlement: defaultPaymentLedgerStore.getEntitlementForUser(auth.user.uid),
+        persistence: getPaymentPersistenceReadiness(),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'payments/orders/cancel' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'INVALID_JSON' }, 400, origin);
+    }
+    const orderId = String(body.orderId || '').trim();
+    if (!orderId) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'MISSING_ORDER_ID' }, 400, origin);
+    }
+    const canceled = await defaultPaymentLedgerStore.cancelOrderByOwner(
+      orderId,
+      auth.user.uid,
+      typeof body.reason === 'string' ? body.reason : 'USER_CANCELED',
+    );
+    if (!canceled.ok) {
+      const status = canceled.error === 'FORBIDDEN' ? 403 : canceled.error === 'ORDER_NOT_FOUND' ? 404 : 409;
+      return jsonResponse({ ok: false, error: canceled.error }, status, origin);
+    }
+    if (getPaymentGatewayReadiness().configured && canceled.order.provider === 'payos') {
+      await cancelPayosPaymentLink({ orderCode: canceled.order.orderCode });
+    }
+    return jsonResponse({ ok: true, order: canceled.order }, 200, origin);
+  }
+
+  if (route === 'payments/webhook/payos' && request.method === 'POST') {
+    const checksumKey = String(process.env.PAYOS_CHECKSUM_KEY || '').trim();
+    if (!checksumKey) {
+      return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: 'MISSING_KEY' }, 503, origin);
+    }
+    let payload: Record<string, unknown>;
+    try {
+      payload = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'INVALID_JSON' }, 400, origin);
+    }
+    const data = (payload.data && typeof payload.data === 'object' ? payload.data : {}) as Record<string, unknown>;
+    const signature = String(payload.signature || request.headers.get('x-payos-signature') || '');
+    const eventKey = String(
+      request.headers.get('x-payos-event-id') ||
+        `payos:${String(data.orderCode || '')}:${String(data.reference || data.paymentLinkId || '')}`,
+    ).trim();
+    const tsHeader = request.headers.get('x-payos-timestamp');
+    const timestampSec = tsHeader ? Number(tsHeader) : undefined;
+    const processed = await processPayosWebhookTransaction({
+      data,
+      signature,
+      checksumKey,
+      eventKey,
+      timestampSec: Number.isFinite(timestampSec) ? timestampSec : undefined,
+    });
+    if (!processed.ok) {
+      const code = processed.reason;
+      const status =
+        code === 'DUPLICATE_EVENT'
+          ? 200
+          : code === 'INVALID_SIGNATURE' || code === 'REPLAY_WINDOW_EXCEEDED'
+            ? 401
+            : code === 'ORDER_NOT_FOUND'
+              ? 404
+              : 400;
+      return jsonResponse({ ok: code === 'DUPLICATE_EVENT', code, reason: code }, status, origin);
+    }
+    return jsonResponse(
+      { ok: true, code: processed.reason, orderId: processed.commit?.order?.orderId },
+      200,
+      origin
+    );
+  }
+
+  if (route === 'payments/reconcile' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    }
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'INVALID_JSON' }, 400, origin);
+    }
+    const result = await defaultPaymentLedgerStore.reconcileManualTransfer({
+      orderId: String(body.orderId || ''),
+      bankRef: String(body.bankRef || ''),
+      receivedAmountVnd: Number(body.receivedAmountVnd),
+      adminUid: auth.user.uid,
+      note: typeof body.note === 'string' ? body.note : undefined,
+    });
+    return jsonResponse(result, result.ok ? 200 : 400, origin);
+  }
+
+  if (route === 'admin/diagnostics' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    }
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const turnUrls = String(process.env.TURN_URLS || process.env.VITE_TURN_URLS || '').trim();
+    const turnConfigured = Boolean(turnUrls && process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL);
+    const ai = getAiGatewayStatus();
+    const storage = getStorageReadiness();
+    const rateLimit = getDistributedLimitStatus();
+    const erp = getNexoErpStatus();
+    const email = getEmailReadiness();
+    const payment = getPaymentGatewayReadiness();
+    const persistence = getPaymentPersistenceReadiness();
+    const sentryConfigured = Boolean(String(process.env.SENTRY_DSN || '').trim());
+    const commercial = evaluateCommercialReadiness({
+      storageDurable: Boolean(storage.durable),
+      rateLimitConfigured: Boolean(rateLimit.configured),
+      aiConfigured: Boolean(ai.configured),
+      paymentState: payment.state,
+      emailState: email.state,
+      monitoringState: sentryConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED',
+      turnConfigured,
+      erpConfigured: Boolean(erp.configured),
+    });
+    return jsonResponse(
+      {
+        ok: true,
+        version: APP_DEPLOYMENT_VERSION,
+        ownerAllowlistCount: getOwnerAdminEmailAllowlist().length,
+        commercial,
+        services: {
+          ai: { configured: ai.configured, state: ai.configured ? 'CONFIGURED' : 'NOT_CONFIGURED' },
+          storage: { configured: storage.configured, durable: storage.durable, provider: storage.provider, state: storage.durable ? 'CONFIGURED' : 'DEGRADED' },
+          rateLimit: { configured: rateLimit.configured, state: rateLimit.configured ? 'CONFIGURED' : 'DEGRADED' },
+          payment,
+          paymentPersistence: persistence,
+          email,
+          sentry: { configured: sentryConfigured, state: sentryConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED' },
+          turn: { configured: turnConfigured, state: turnConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED', requiredForOfficeCommercial: false },
+          erp: { configured: erp.configured, state: erp.configured ? 'CONFIGURED' : 'NOT_CONFIGURED', requiredForOfficeCommercial: false },
+        },
+        recentPaymentAudits: defaultPaymentLedgerStore.listAuditLogs(25),
+        timestamp: new Date().toISOString(),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
   }
 
   // ---- Dispatched AI Routes (28 Express-parity routes) ----

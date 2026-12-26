@@ -1,27 +1,47 @@
 {
-  "version": "4.5.0",
-  "classification": "Stable Release Candidate",
-  "baselineVersion": "4.4.0",
-  "baselineCommit": "8ae481fab65fd2ea43d8130243c4b240ce832cf2",
-  "updatedAt": "2026-12-23",
-  "verifiedInContainer": {
+  "version": "4.5.1",
+  "baselineVersion": "4.5.0",
+  "baselineCommit": "982ea9c67f4edd0ad61d04e1ba241c535d10da4e",
+  "classification": "STABLE_RELEASE_CANDIDATE",
+  "updatedAt": "2026-12-25T19:07:00Z",
+  "serverlessFunctionBudget": {
+    "used": 12,
+    "limit": 12
+  },
+  "checks": {
     "npmCiDryRun": "PASS",
     "typecheck": "PASS",
-    "lintRules": "PASS",
-    "unitTests": { "suites": 35, "tests": 77, "passed": 77, "failed": 0, "skipped": 0 },
-    "productionBuild": { "status": "PASS", "durationSec": 6.08, "precacheEntries": 23, "precacheKiB": 2422.04 },
-    "auditProd": { "critical": 0, "high": 0, "moderate": 3, "low": 0, "info": 0, "total": 3 },
-    "serverlessFunctionBudget": "12/12",
-    "xlsxRemoved": true,
-    "excelJsWebWorkerChunk": "dist/assets/spreadsheetWorkerRuntime-BVU8OlC3.js"
+    "firestoreRulesStaticLint": "PASS",
+    "automatedTests": {
+      "status": "PASS",
+      "suites": 39,
+      "passed": 84,
+      "failed": 0,
+      "skipped": 0
+    },
+    "viteBuild": "PASS",
+    "npmAuditProd": {
+      "critical": 0,
+      "high": 0,
+      "moderate": 3,
+      "low": 0,
+      "info": 0
+    },
+    "firestoreEmulatorRuntime": "BLOCKED_NO_JAVA",
+    "playwrightStagingE2E": "BLOCKED_NO_PLAYWRIGHT",
+    "liveVercelDeployVerification": "PENDING_OWNER_PUSH",
+    "desktopArtifacts": "PENDING_CI_WORKFLOW"
   },
-  "blockedOrPending": {
-    "firestoreEmulatorJava21": "BLOCKED (java not installed in container)",
-    "playwrightLiveE2E": "BLOCKED (@playwright/test not installed in container)",
-    "liveVercelShaCheck": "PENDING (requires owner push & deploy)",
-    "desktopInstallersVerification": "PENDING (GitHub Actions artifact inspection)"
-  },
-  "commercialServicesAutoActivated": false,
-  "ownerActivationServicesCount": 10,
-  "adminCenterSectionsCount": 12
+  "completedModules": [
+    "removed_vite_gemini_api_key_server_fallbacks",
+    "env_example_v451_complete",
+    "readiness_state_8_state_machine",
+    "resend_real_https_email_adapter",
+    "payos_v2_real_rest_adapter",
+    "atomic_payment_ledger_with_rollback",
+    "protected_dispatcher_routes_12_of_12",
+    "firestore_rules_payment_ledger_hardening",
+    "activation_center_8_state_and_owner_email_test",
+    "version_and_pwa_cache_v451"
+  ]
 }

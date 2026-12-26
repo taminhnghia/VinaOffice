@@ -1,5 +1,25 @@
 # Changelog — VinaOffice AI
 
+## [4.5.1] - 2026-12-25 (STABLE_RELEASE_CANDIDATE)
+
+### Security & Defect Closure
+- Removed `process.env.VITE_GEMINI_API_KEY` server fallbacks from `api/ai/bilingual-contract.ts`, `api/ai/transcribe.ts`, `api/ai/tts.ts`, and `api/ai/tts-stream.ts`.
+- Restored all missing server/runtime variables in `.env.example` with strict public (`VITE_`) vs server-only separation.
+- Hardened `firestore.rules` with server-only write protection (`allow create, update, delete: if false`) for `paymentOrders`, `paymentEvents`, `subscriptionEntitlements`, and `paymentAuditLogs`; expanded adversarial tests in `firestore.rules.test.ts`.
+
+### Real Service Integrations & Atomic Ledger (12/12 Serverless Budget Preserved)
+- Added `api/_lib/readinessState.ts` implementing the explicit 8-state commercial readiness machine and owner/admin allowlist guard. Optional `TURN/LiveKit` and `NEXO ERP` no longer block standard Office `commercialReady`.
+- Upgraded `api/_lib/emailAdapter.ts` with real Resend HTTPS REST API transport (`Idempotency-Key`, retries on `429`/`5xx`, sender domain allowlist, HTTPS-only URL sanitizer, hourly per-recipient rate limit, Firebase duplicate suppression, masked logging, honest `SMTP_TRANSPORT_UNAVAILABLE`).
+- Added `api/_lib/paymentStore.ts` (atomic serialized ledger with rollback on partial failure, unique `orderCode`/`eventKey`/`providerTxRef`, refund workflow, manual reconciliation, audit logs).
+- Upgraded `api/_lib/payosAdapter.ts` with real payOS v2 REST client calls, redirect origin allowlist, and honest readiness gating (`PAYMENT_LIVE_ENABLED` alone no longer implies `sandbox_ready`/`LIVE_ENABLED`).
+- Wired protected dispatched routes inside `api/_lib/aiRouteHandlers.ts` + `vercel.json` rewrites: `POST /api/email/test`, `POST /api/payments/checkout`, `GET /api/payments/orders`, `POST /api/payments/orders/cancel`, `POST /api/payments/webhook/payos`, `POST /api/payments/reconcile`, `GET /api/admin/diagnostics`.
+- Updated `ProductionActivationCenterModal.tsx` with 8-state badges, optional service labels, and owner-only `Gửi email thử` action; bumped Smart PWA caches to `v451`.
+
+### Verification
+- Automated tests: 39/39 suites, 84/84 tests PASS (0 failed, 0 skipped).
+- Typecheck, static Firestore rules lint, `npm ci --dry-run`, and `vite build` PASS.
+- Java 21 Firestore Emulator and live staging Playwright E2E remain `BLOCKED` in this container; classification honestly remains `STABLE_RELEASE_CANDIDATE`.
+
 ## [4.5.0] — 2026-12-23 (Stable Release Candidate)
 ### Security & Dependencies
 - Pinned `"minimatch": "^11.0.12"` in `package.json` `overrides` (alongside `unzipper@^0.12.5` and `uuid@^11.1.1`) and synced `package-lock.json`; `npm audit --omit=dev` dropped from **4** to **3** (**0 Critical, 0 High, 3 Moderate** build-time PWA `glob` only).

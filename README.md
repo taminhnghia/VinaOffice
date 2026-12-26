@@ -1,9 +1,9 @@
-# VinaOffice AI — V4.5.0 Stable Release Candidate
+# VinaOffice AI — V4.5.1 Stable Release Candidate
 
 Vietnamese Digital Workplace & AI Productivity Platform (`https://www.vinaoffice.asia/`).
 
 ## Current Status (Honest Classification)
-- **Version:** `4.5.0` (**Stable Release Candidate**)
+- **Version:** `4.5.1` (**Stable Release Candidate**)
 - **Strategy:** Vercel First — Commercial Ready — **No Automatic Paid Service Activation**
 - **Serverless Budget:** `12/12` preserved
 - **Preserved Scope:** 75 utilities, 35 AI routes, 8 AI agents, 12 template categories, 6 application groups, VinaSlide Ribbon ↔ Classic mode
@@ -36,3 +36,10 @@ Vietnamese Digital Workplace & AI Productivity Platform (`https://www.vinaoffice
 - [docs/BACKUP_RESTORE_GUIDE.md](docs/BACKUP_RESTORE_GUIDE.md)
 - [docs/ROLLBACK_GUIDE.md](docs/ROLLBACK_GUIDE.md)
 - [docs/OWNER_ACTIVATION_GUIDE_V45.md](docs/OWNER_ACTIVATION_GUIDE_V45.md)
+
+## V4.5.1 Release Documentation
+- Final Report: `docs/V451_FINAL_RELEASE_REPORT.md`
+- Defects & Remaining Issues: `docs/REMAINING_DEFECTS_REPORT.md`
+- Environment Variables Guide: `docs/ENVIRONMENT_VARIABLES_GUIDE.md`
+- payOS & Resend Integration Guides: `docs/PAYOS_REAL_INTEGRATION.md`, `docs/RESEND_REAL_INTEGRATION.md`
+- Owner Go-Live & Rollback: `docs/OWNER_GO_LIVE_GUIDE.md`, `docs/ROLLBACK_GUIDE.md`

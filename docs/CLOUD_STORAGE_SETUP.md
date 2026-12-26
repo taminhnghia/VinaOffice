@@ -1,12 +1,11 @@
-# Cloud Storage Setup Guide — VinaOffice AI V4.5.0
+# Cloud Storage Setup Guide (V4.5.1)
 
-Current mode: **Local-First IndexedDB** (byte-for-byte per-account isolated storage with SHA-256 checksums). No paid cloud bucket is activated automatically.
+- **Server Adapter:** `api/_lib/storageAdapter.ts`
+- **Health Endpoint:** `GET /api/storage/status`
 
-## Recommended Provider: Cloudflare R2 (or S3 / Firebase Storage)
-1. Create a private bucket (disable public listing).
-2. Configure strict CORS allowing only `https://www.vinaoffice.asia`.
-3. Set server-only env vars in Vercel:
-   `STORAGE_PROVIDER`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `STORAGE_SIGNING_SECRET`.
-4. Verify `/api/storage/status` reports `configured: true, durable: true`.
-5. Run 2-account isolation test on `/api/storage/sign` (`isAuthorizedForStorageKey` prevents cross-account signing).
-6. **Rollback:** Unset `STORAGE_PROVIDER` in Vercel to revert cleanly to Local-First IndexedDB.
+## Recommended Setup (Zero Paid Lock-in on Small Tier)
+1. Configure `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, and server-only `FIREBASE_STORAGE_SERVICE_ACCOUNT` (or Cloudflare R2 via server-only signing variables).
+2. Keep `STORAGE_ALLOW_EPHEMERAL_FALLBACK=false` in production so missing durable storage reports honestly instead of writing to ephemeral disk.
+3. Enforce upload caps with `STORAGE_MAX_UPLOAD_BYTES` (default 100 MiB) and per-user quotas with `STORAGE_USER_QUOTA_BYTES` (default 1 GiB).
+4. Keep `REQUIRE_AUTH_FOR_UPLOAD=true` on staging and production.
+5. Verify cross-user isolation and clean deletion on staging before enabling commercial plans.
