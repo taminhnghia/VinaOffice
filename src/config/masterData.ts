@@ -7,7 +7,7 @@ import { PLAN_ENTITLEMENTS, type SubscriptionPlanId } from '../services/subscrip
  * feature flags, service providers, email templates, statuses & error codes.
  */
 
-export const MASTER_DATA_VERSION = '4.6.0';
+export const MASTER_DATA_VERSION = '4.7.0';
 
 export const APPLICATION_REGISTRY_SUMMARY = {
   navigationGroups: 6,

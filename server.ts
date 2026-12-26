@@ -1541,7 +1541,7 @@ async function startServer() {
       ok: true,
       status: 'healthy',
       service: 'vinaoffice-ai',
-      version: '4.6.0',
+      version: '4.7.0',
       commitSha,
       runtime: 'express-node',
       timestamp: Date.now(),

@@ -1,21 +1,21 @@
-# VinaOffice AI — V4.6.0 Stable Release Candidate
+# VinaOffice AI — V4.7.0 Code Complete Candidate
 
 Vietnamese Digital Workplace & AI Productivity Platform (`https://www.vinaoffice.asia/`).
 
 ## Current Status (Honest Classification)
-- **Version:** `4.6.0` (**Stable Release Candidate**)
-- **Strategy:** Vercel First — Commercial Ready — **No Automatic Paid Service Activation**
+- **Version:** `4.7.0` (**`CODE_COMPLETE_CANDIDATE`** — not yet `PRODUCTION_READY` / `LIVE`)
+- **Strategy:** Code First — Services Last — One-Time Setup — Go Live (**No Automatic Paid Service Activation**)
 - **Serverless Budget:** `12/12` preserved
 - **Preserved Scope:** 75 utilities, 35 AI routes, 8 AI agents, 12 template categories, 6 application groups, VinaSlide Ribbon ↔ Classic mode
-- **Production Dependency Audit (`npm audit --omit=dev`):** **0 critical, 0 high, 3 moderate** (build-time PWA `glob` only)
-- **Tests:** **35/35 suites, 77/77 tests PASS, 0 skipped** (`npm run typecheck`: 0 errors, `npm run lint:rules`: 0 errors)
+- **Production Dependency Audit (`npm audit --omit=dev`):** **0 critical, 0 high, 3 moderate** (build-time PWA deps only)
+- **Tests:** **`48/48` suites, `104/104` tests PASS, `0` skipped** (`npm run typecheck`: 0 errors, `npm run lint:rules`: 0 errors)
 
 ## Quick Commands
 - `npm ci --legacy-peer-deps --no-audit --no-fund` — deterministic install
 - `npm run typecheck` — TypeScript check
 - `npm test` — run automated unit & contract suites
 - `npm run lint:rules` — lint `firestore.rules`
-- `npm run build` — production Vite build + Smart PWA Cache `v45`
+- `npm run build` — production Vite build + Smart PWA Cache `v470`
 - `npm run test:rules` — run Firestore Rules Emulator suite (requires Java 21)
 
 ## Key V4.5 Documentation
@@ -49,3 +49,8 @@ Vietnamese Digital Workplace & AI Productivity Platform (`https://www.vinaoffice
 - Durable Ledger & Security: `docs/PAYMENT_DURABLE_LEDGER.md`, `docs/PAYMENT_SECURITY_VERIFICATION.md`
 - Demo & Production Setup: `docs/DEMO_ENVIRONMENT_GUIDE.md`, `docs/PRODUCTION_ENVIRONMENT_GUIDE.md`, `docs/ONE_TIME_SERVICE_SETUP_HANDBOOK.md`
 - Go-Live, Backup & Rollback: `docs/GO_LIVE_CHECKLIST.md`, `docs/BACKUP_RESTORE_GUIDE.md`, `docs/ROLLBACK_GUIDE.md`
+
+## V4.7.0 Final Handover Documentation
+- Final Report: [docs/V47_FINAL_RELEASE_REPORT.md](docs/V47_FINAL_RELEASE_REPORT.md)
+- Upgrade Progress: [docs/UPGRADE_PROGRESS.json](docs/UPGRADE_PROGRESS.json)
+

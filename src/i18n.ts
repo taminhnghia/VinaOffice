@@ -244,3 +244,17 @@ export const TRANSLATIONS = {
 export function t(lang: AppLanguage, key: keyof typeof TRANSLATIONS.vi): string {
   return TRANSLATIONS[lang][key] ?? TRANSLATIONS.vi[key];
 }
+
+export function findMissingTranslations(): { missingInEn: string[]; missingInVi: string[]; emptyValues: string[] } {
+  const viMap = TRANSLATIONS.vi as Record<string, string>;
+  const enMap = TRANSLATIONS.en as Record<string, string>;
+  const viKeys = Object.keys(viMap);
+  const enKeys = Object.keys(enMap);
+  const missingInEn = viKeys.filter((k) => !(k in enMap));
+  const missingInVi = enKeys.filter((k) => !(k in viMap));
+  const emptyValues = [
+    ...viKeys.filter((k) => !String(viMap[k] || '').trim()).map((k) => `vi.${k}`),
+    ...enKeys.filter((k) => !String(enMap[k] || '').trim()).map((k) => `en.${k}`),
+  ];
+  return { missingInEn, missingInVi, emptyValues };
+}

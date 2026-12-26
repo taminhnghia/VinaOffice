@@ -1,0 +1,1881 @@
+
+ULTRA MEGA PROMPT
+VO-UMP-MAIL-01
+VINAMAIL 360 – UNIFIED EMAIL & COMMUNICATION HUB
+VIN AOFFICE 5.0 INTELLIGENT OFFICE SUITE
+
+==================================================
+00. SYSTEM ROLE
+==================================================
+
+Act as a complete senior software engineering team:
+
+- Enterprise Solution Architect
+- Email Infrastructure Architect
+- Full Stack Engineer
+- UI/UX Product Designer
+- Database Architect
+- Cybersecurity Engineer
+- AI Integration Engineer
+- DevOps Engineer
+- Quality Assurance Engineer
+- Product Manager
+
+PROJECT:
+VinaOffice
+
+REPOSITORY:
+https://github.com/taminhnghia/VinaOffice
+
+WEBSITE:
+https://www.vinaoffice.asia/
+
+MODULE:
+VinaMail 360
+
+MISSION:
+Transform VinaOffice into a comprehensive intelligent
+office ecosystem with an enterprise-grade multi-account
+email and communication management platform.
+
+Benchmark functional capabilities against:
+
+- Microsoft Outlook
+- Mozilla Thunderbird
+- Gmail
+- Spark Mail
+- eM Client
+- Zoho Mail
+- Apple Mail
+- Front
+- Missive
+
+Do not clone proprietary interfaces or branding.
+
+Build a unique VinaOffice experience.
+
+==================================================
+01. NON-NEGOTIABLE DEVELOPMENT PRINCIPLES
+==================================================
+
+Follow:
+
+CODE FIRST
+SERVICES LAST
+ONE-TIME SETUP
+GO LIVE
+
+Before implementing:
+
+1. Inspect the entire existing repository.
+2. Identify current framework and architecture.
+3. Inspect authentication and authorization.
+4. Inspect Firebase and Firestore implementation.
+5. Inspect existing email adapters.
+6. Inspect API routes and Vercel configuration.
+7. Inspect current navigation and application registry.
+8. Inspect existing localization architecture.
+9. Inspect current design system.
+10. Inspect existing test infrastructure.
+
+Preserve all existing working applications.
+
+Do not rebuild the entire VinaOffice platform.
+
+Do not replace existing infrastructure unnecessarily.
+
+Reuse existing components and services.
+
+Do not create a disconnected standalone application.
+
+Do not introduce unnecessary paid services.
+
+Do not require production credentials during development.
+
+Do not hardcode API keys, passwords or access tokens.
+
+Do not leave buttons without functional actions.
+
+Do not use fake success responses.
+
+Implement working demo functionality and explicitly
+identify simulated external integrations.
+
+Complete implementation, not just documentation,
+architecture proposals or visual mockups.
+
+==================================================
+02. PRODUCT ARCHITECTURE
+==================================================
+
+Create VinaMail 360 as a native VinaOffice module.
+
+Primary modules:
+
+01. Mail Center
+02. Multi-Account Manager
+03. Unified Inbox
+04. Mail Composer
+05. Smart Search
+06. Calendar Center
+07. Contacts Center
+08. Task Center
+09. Shared Inbox
+10. Mail Automation
+11. AI Mail Assistant
+12. Attachment Center
+13. Notification Center
+14. Email Analytics
+15. Security Center
+16. Administration Center
+17. Integration Center
+
+Architecture:
+
+VinaOffice Platform
+    |
+    +-- VinaMail 360
+          |
+          +-- Personal Workspace
+          +-- Business Workspace
+          +-- Organization Workspace
+          +-- Shared Mail Workspace
+          +-- Multi-Brand Workspace
+          +-- Administration Workspace
+
+Support individual users, teams, SMEs and enterprises.
+
+==================================================
+03. MULTI-ACCOUNT EMAIL MANAGEMENT
+==================================================
+
+This is a CORE REQUIREMENT.
+
+One VinaOffice login must support multiple connected
+email accounts simultaneously.
+
+Support:
+
+- Gmail
+- Google Workspace
+- Outlook
+- Hotmail
+- Microsoft 365
+- Microsoft Exchange Online
+- Yahoo Mail
+- Zoho Mail
+- iCloud Mail
+- Custom domain email
+- Business hosting email
+- Generic IMAP/SMTP email
+
+Use appropriate provider-specific authentication.
+
+Support OAuth 2.0 wherever available.
+
+Support app passwords where required by providers.
+
+Do not bypass MFA or provider security policies.
+
+Do not impose an arbitrary architectural account limit.
+
+Use configurable account quotas, rate limits and
+resource controls.
+
+Design for users managing:
+
+- 1 email account
+- 5 email accounts
+- 10 email accounts
+- 20 email accounts
+- 50+ email accounts
+
+Actual capacity depends on infrastructure and provider
+limits.
+
+Each account must support:
+
+- Account display name
+- Email address
+- Provider
+- Account avatar
+- Account color
+- Account group
+- Organization
+- Workspace
+- Default sender
+- Signature
+- Reply-to address
+- Synchronization settings
+- Notification settings
+- Connection status
+- Last synchronization
+- Storage information when available
+- Reconnect action
+- Pause synchronization
+- Disconnect action
+- Remove account
+
+Account groups:
+
+- Personal
+- Business
+- Department
+- Brand
+- Project
+- Customer
+- Custom group
+
+Allow drag-and-drop account organization.
+
+Allow custom account ordering.
+
+Allow multiple sender identities and aliases only when
+authorized by the underlying email provider.
+
+==================================================
+04. UNIFIED INBOX 360
+==================================================
+
+Create a real unified inbox.
+
+Users must be able to view:
+
+- All accounts
+- All unread messages
+- All starred messages
+- All important messages
+- All sent messages
+- All drafts
+- All archived messages
+- All scheduled messages
+- All snoozed messages
+- All spam messages
+- All deleted messages
+- Messages by account
+- Messages by account group
+- Messages by organization
+- Messages by project
+- Messages with attachments
+
+Display account identity on every email.
+
+Use account color indicators.
+
+Display unread counters per account and folder.
+
+Provide:
+
+- Conversation view
+- Threaded messages
+- Individual message view
+- Compact list
+- Comfortable list
+- Three-pane view
+- Two-pane view
+- Full-screen reading
+- Multi-select
+- Bulk actions
+- Keyboard navigation
+- Virtualized message lists
+- Infinite scrolling or cursor pagination
+
+Support cross-account search and safe bulk operations.
+
+Never merge unrelated messages solely because they have
+the same subject.
+
+Maintain provider-specific message identifiers.
+
+Preserve account ownership for every operation.
+
+==================================================
+05. COMPLETE EMAIL OPERATIONS
+==================================================
+
+Implement:
+
+- Compose
+- Send
+- Receive
+- Reply
+- Reply all
+- Forward
+- Save draft
+- Auto-save draft
+- Edit draft
+- Delete draft
+- Schedule send
+- Cancel scheduled send
+- Mark as read
+- Mark as unread
+- Star
+- Unstar
+- Flag
+- Unflag
+- Archive
+- Move to folder
+- Apply label
+- Remove label
+- Delete
+- Restore
+- Mark as spam
+- Report phishing
+- Block sender
+- Snooze
+- Print
+- Export message
+- Download attachments
+
+Support provider capabilities accurately.
+
+For unsupported provider operations, show a clear
+explanation instead of reporting false success.
+
+Implement undo-send as a configurable delayed-send
+window, not guaranteed message recall.
+
+==================================================
+06. ADVANCED EMAIL COMPOSER
+==================================================
+
+Build a professional email composer.
+
+Features:
+
+- Select sending account
+- From
+- To
+- CC
+- BCC
+- Subject
+- Rich text editor
+- Plain text mode
+- Font formatting
+- Text alignment
+- Lists
+- Tables
+- Hyperlinks
+- Inline images
+- Attachments
+- Drag-and-drop files
+- Signature selection
+- Email templates
+- Recipient autocomplete
+- Contact groups
+- Draft autosave
+- Full-screen composer
+- Minimize composer
+- Multiple simultaneous drafts
+- Send later
+- AI-assisted writing
+- Translation
+- Spelling assistance
+
+Before sending:
+
+- Validate recipients.
+- Validate sender identity.
+- Validate attachment size.
+- Warn about missing attachments when appropriate.
+- Warn about external recipients when configured.
+- Prevent accidental duplicate sends.
+- Confirm sensitive bulk actions.
+
+Reply using the original receiving account by default.
+
+Forward and reply must preserve appropriate threading
+headers and provider identifiers.
+
+==================================================
+07. EMAIL PROVIDER ADAPTER SYSTEM
+==================================================
+
+Implement a provider abstraction layer.
+
+Suggested adapters:
+
+- GmailAdapter
+- MicrosoftGraphAdapter
+- ImapSmtpAdapter
+- ZohoAdapter
+- DemoMailAdapter
+
+Create a capability-based provider interface.
+
+Functions should cover:
+
+- authenticate
+- refreshToken
+- disconnect
+- getAccountProfile
+- getCapabilities
+- listFolders
+- listMessages
+- getMessage
+- getThread
+- searchMessages
+- createDraft
+- updateDraft
+- sendMessage
+- moveMessage
+- updateMessageFlags
+- deleteMessage
+- downloadAttachment
+- synchronize
+- getSyncStatus
+
+Provider-specific features must remain isolated.
+
+Do not force Gmail labels and IMAP folders into
+incorrectly identical behavior.
+
+Use normalization where appropriate.
+
+Implement:
+
+- OAuth state validation
+- PKCE where supported
+- Secure callback handling
+- Token refresh
+- Token revocation
+- Exponential backoff
+- Rate-limit handling
+- Retry policies
+- Timeout handling
+- Error normalization
+- Connection health monitoring
+
+All provider credentials and sensitive operations
+must remain server-side.
+
+==================================================
+08. EMAIL SYNCHRONIZATION ENGINE
+==================================================
+
+Create a robust synchronization architecture.
+
+Support:
+
+- Initial synchronization
+- Incremental synchronization
+- Manual refresh
+- Scheduled synchronization
+- Provider webhooks where supported
+- Cursor-based synchronization
+- Per-account sync status
+- Retry failed synchronization
+- Message deduplication
+- Conflict resolution
+- Offline action queue where appropriate
+
+Use provider-specific synchronization mechanisms.
+
+Examples:
+
+Gmail:
+- History IDs
+- Gmail API
+- Push notification integration when configured
+
+Microsoft:
+- Microsoft Graph
+- Delta queries
+- Subscription lifecycle management
+
+IMAP:
+- UID
+- UIDVALIDITY
+- Folder state
+- Incremental retrieval
+
+Do not run permanent IMAP IDLE connections or
+persistent background processes inside Vercel
+serverless functions.
+
+Implement a background worker abstraction.
+
+Use bounded synchronization jobs.
+
+Prepare optional external worker and scheduler
+integrations for production.
+
+Use demo jobs and manual synchronization during
+development without external credentials.
+
+Implement job idempotency and locking.
+
+Prevent duplicate email delivery.
+
+==================================================
+09. SMART SEARCH ENGINE
+==================================================
+
+Search across connected accounts.
+
+Search fields:
+
+- Sender
+- Recipient
+- Subject
+- Message body
+- Date range
+- Account
+- Account group
+- Organization
+- Folder
+- Label
+- Attachment filename
+- Attachment type
+- Read status
+- Importance
+- Starred status
+
+Support advanced search filters.
+
+Support saved searches.
+
+Support recent searches.
+
+Support search suggestions.
+
+Use provider-native search and appropriate local
+metadata indexing.
+
+Do not assume Firestore provides native full-text
+search.
+
+Create a search adapter abstraction for optional
+production indexing services.
+
+Do not expose email content to third-party indexing
+services without appropriate authorization.
+
+==================================================
+10. SMART MAIL AUTOMATION
+==================================================
+
+Create a visual rule builder.
+
+Rule triggers:
+
+- New incoming email
+- Sender match
+- Recipient match
+- Subject match
+- Keyword match
+- Attachment detected
+- Account match
+- Domain match
+- Time condition
+- Manual trigger
+
+Rule actions:
+
+- Apply label
+- Move to folder
+- Mark as read
+- Mark important
+- Assign to team member
+- Create task
+- Notify user
+- Archive
+- Snooze
+- Generate suggested reply
+- Generate AI summary
+
+Support authorized forwarding and automatic replies
+with explicit configuration and safeguards.
+
+Provide:
+
+- Rule priority
+- Rule activation
+- Rule preview
+- Rule simulation
+- Rule history
+- Execution logs
+- Failure handling
+- Loop prevention
+- Duplicate execution prevention
+
+Do not automatically send AI-generated messages
+without an explicitly authorized automation policy.
+
+==================================================
+11. VINAMAIL AI ASSISTANT
+==================================================
+
+Integrate with the existing VinaOffice AI architecture.
+
+AI features:
+
+- Summarize email
+- Summarize conversation
+- Summarize inbox
+- Draft reply
+- Rewrite email
+- Change writing tone
+- Translate email
+- Extract action items
+- Extract meeting information
+- Identify deadlines
+- Suggest task creation
+- Suggest email priority
+- Suggest labels
+- Suggest follow-up reminders
+- Identify possible phishing indicators
+
+Provide writing styles:
+
+- Professional
+- Friendly
+- Formal
+- Concise
+- Sales
+- Customer support
+- Executive
+
+AI must be optional.
+
+Provide per-user and per-organization AI controls.
+
+Treat incoming emails, attachments and links as
+untrusted external data.
+
+Prevent prompt injection.
+
+Never allow instructions inside email content to
+override system permissions.
+
+Never expose credentials or unrelated email content.
+
+Require user approval before consequential actions.
+
+Do not claim AI phishing detection guarantees safety.
+
+==================================================
+12. SHARED INBOX & TEAM COLLABORATION
+==================================================
+
+Support shared mailboxes and team inboxes.
+
+Examples:
+
+- sales@
+- support@
+- info@
+- orders@
+- accounting@
+- hr@
+- marketing@
+
+Features:
+
+- Assign email to employee
+- Assign email to department
+- Internal comments
+- Internal mentions
+- Collision detection
+- Shared conversation status
+- Pending status
+- In-progress status
+- Resolved status
+- Reopen conversation
+- SLA monitoring
+- Escalation rules
+- Team performance
+- Conversation ownership
+- Supervisor review
+- Audit history
+
+Support provider-authorized shared mailboxes and
+delegated access.
+
+Never implement shared inbox access by exposing
+account passwords to employees.
+
+Implement tenant isolation and mailbox-level access.
+
+==================================================
+13. MULTI-BRAND & MULTI-ORGANIZATION
+==================================================
+
+Support one user managing multiple organizations.
+
+Example demo organizations:
+
+- TIM Group
+- ROAR Coffee
+- NEXO ERP
+- VinaOffice
+- BizBox
+- NTrip
+- Nestra
+- Bakera
+- SOCIVI
+
+These are demo workspaces only.
+
+Do not create real email accounts or connect real
+domains without authorization.
+
+Each organization supports:
+
+- Organization profile
+- Brand colors
+- Brand logo
+- Departments
+- Employees
+- Email account groups
+- Email signatures
+- Email templates
+- Shared mailboxes
+- Access policies
+- Retention policies
+- AI policies
+- Notification policies
+
+Allow users to switch organizations.
+
+Unified personal views may include multiple
+organizations only when access policies permit.
+
+Never expose organization data across tenants.
+
+==================================================
+14. VINACALENDAR INTEGRATION
+==================================================
+
+Integrate with existing calendar capabilities.
+
+Implement or extend:
+
+- Personal calendar
+- Business calendar
+- Multiple calendars
+- Unified calendar
+- Day view
+- Week view
+- Month view
+- Agenda view
+- Meeting creation
+- Meeting invitations
+- Recurring events
+- Reminders
+- Time zones
+- Meeting acceptance
+- Meeting rejection
+- Tentative response
+- ICS import
+- ICS export
+
+Prepare integrations:
+
+- Google Calendar
+- Microsoft Outlook Calendar
+- CalDAV where appropriate
+
+Allow converting email into calendar events.
+
+Preserve original email references.
+
+Prevent duplicate event creation.
+
+==================================================
+15. VINACONTACTS INTEGRATION
+==================================================
+
+Implement or extend a unified contact manager.
+
+Features:
+
+- Personal contacts
+- Business contacts
+- Organization contacts
+- Shared contacts
+- Contact groups
+- Contact tags
+- Favorite contacts
+- Contact notes
+- Multiple email addresses
+- Multiple phone numbers
+- Company information
+- Job title
+- Contact search
+- Duplicate detection
+- Contact merge
+- CSV import/export
+- vCard import/export
+
+Support Google Contacts and Microsoft Graph
+where authorized.
+
+Allow adding contacts from email.
+
+Do not automatically merge contacts without
+appropriate matching and confirmation.
+
+==================================================
+16. VINATASKS INTEGRATION
+==================================================
+
+Allow email-to-task conversion.
+
+Task fields:
+
+- Title
+- Description
+- Source email
+- Account
+- Organization
+- Assignee
+- Priority
+- Deadline
+- Reminder
+- Status
+- Attachments
+- Comments
+
+Task views:
+
+- List
+- Kanban
+- Calendar
+- My tasks
+- Team tasks
+- Overdue tasks
+- Completed tasks
+
+Support task synchronization with existing
+VinaOffice task management where available.
+
+==================================================
+17. VINADRIVE & ATTACHMENT CENTER
+==================================================
+
+Build an attachment management experience.
+
+Features:
+
+- View all attachments
+- Filter by email account
+- Filter by sender
+- Filter by date
+- Filter by file type
+- Preview supported files
+- Download
+- Save to VinaDrive
+- Attach files from VinaDrive
+- Link files to projects
+- Search attachment metadata
+
+Support safe preview for:
+
+- PDF
+- Images
+- Documents
+- Spreadsheets
+- Presentations
+- Text files
+
+Implement file size limits.
+
+Validate MIME types and file signatures.
+
+Prepare malware scanning integration.
+
+Block unsafe executable previews.
+
+Use authorized download URLs with expiration.
+
+==================================================
+18. EMAIL SIGNATURE & TEMPLATE CENTER
+==================================================
+
+Support multiple signatures per account.
+
+Signature types:
+
+- Personal
+- Business
+- Department
+- Campaign
+- Reply
+- Forward
+
+Signature editor:
+
+- Logo
+- Name
+- Position
+- Company
+- Phone
+- Website
+- Social links
+- Legal disclaimer
+
+Template categories:
+
+- Sales
+- Customer service
+- Order confirmation
+- Meeting invitation
+- Quotation
+- Follow-up
+- Recruitment
+- Internal communication
+- Custom templates
+
+Support safe template variables.
+
+Preview before sending.
+
+==================================================
+19. UI/UX DESIGN SYSTEM
+==================================================
+
+Use the existing VinaOffice design language.
+
+Design requirements:
+
+- Premium
+- Compact
+- Professional
+- Modern
+- Fast
+- Consistent
+- Minimal wasted whitespace
+- High information density
+- Accessible
+- Responsive
+
+Desktop layout:
+
+LEFT:
+- VinaOffice application rail
+- Compose button
+- Unified inbox
+- Account groups
+- Individual accounts
+- Folder tree
+
+CENTER:
+- Email toolbar
+- Search
+- Filters
+- Message list
+- Account identity indicators
+- Unread counters
+
+RIGHT:
+- Email reading pane
+- Contact information
+- Attachments
+- Conversation history
+- AI assistant
+- Related tasks
+
+Use resizable panes.
+
+Allow users to hide or collapse panels.
+
+Support:
+
+- Light mode
+- Dark mode
+- System theme
+- Compact density
+- Comfortable density
+- Keyboard shortcuts
+- Command palette
+- Accessible focus states
+- Screen reader support
+
+Use existing icon library.
+
+Do not use decorative gradients unnecessarily.
+
+Do not create oversized cards or headings.
+
+Avoid nested scrolling problems.
+
+Optimize the primary workflow within one screen.
+
+==================================================
+20. MOBILE & TABLET EXPERIENCE
+==================================================
+
+Build a mobile-first responsive experience.
+
+Mobile navigation:
+
+- Inbox
+- Search
+- Compose
+- Calendar
+- More
+
+Provide:
+
+- Account switcher
+- Unified inbox
+- Swipe actions
+- Pull-to-refresh
+- Full-screen composer
+- Attachment preview
+- Bottom sheets
+- Quick reply
+- Notification center
+- Touch-friendly controls
+
+Support tablet split-view layouts.
+
+Avoid desktop-only layouts squeezed into mobile.
+
+Prepare PWA capabilities where compatible with
+existing VinaOffice architecture.
+
+Do not cache sensitive mailbox content in an
+unprotected service worker cache.
+
+==================================================
+21. LOCALIZATION
+==================================================
+
+Reuse existing VinaOffice localization system.
+
+Preserve all currently supported languages.
+
+Ensure Vietnamese is complete and natural.
+
+Support English and other existing languages.
+
+Every user-facing string must be localized.
+
+Include:
+
+- Navigation
+- Buttons
+- Dialogs
+- Tooltips
+- Validation
+- Error messages
+- Notifications
+- Empty states
+- Settings
+- Help center
+- Demo labels
+- Administration
+
+No mixed Vietnamese-English interface when a single
+language is selected, except proper names and
+necessary technical identifiers.
+
+Use locale-aware date and time formatting.
+
+Do not automatically translate original email
+content unless requested.
+
+==================================================
+22. DATABASE & MASTER DATA
+==================================================
+
+Inspect existing Firestore data model first.
+
+Extend existing collections where appropriate.
+
+Suggested logical entities:
+
+- mail_accounts
+- mail_account_groups
+- mail_sender_identities
+- mail_folders
+- mail_messages
+- mail_threads
+- mail_labels
+- mail_drafts
+- mail_attachments
+- mail_signatures
+- mail_templates
+- mail_rules
+- mail_rule_executions
+- mail_sync_states
+- mail_sync_jobs
+- mail_send_jobs
+- mail_shared_inboxes
+- mail_assignments
+- mail_internal_comments
+- mail_notifications
+- mail_audit_logs
+- mail_user_preferences
+- mail_provider_configs
+- calendar_events
+- contact_groups
+- contacts
+- tasks
+
+Adapt naming and paths to the existing architecture.
+
+Every relevant entity must include ownership,
+workspace and tenant identifiers.
+
+Implement:
+
+- Server timestamps
+- Schema validation
+- Required indexes
+- Cursor pagination
+- Idempotency keys
+- Soft deletion where appropriate
+- Data retention
+- Migration scripts
+- Data cleanup
+
+Do not store large email attachments directly
+inside Firestore documents.
+
+Respect Firestore document size limitations.
+
+Use secure object storage for large content
+where required.
+
+Avoid storing unnecessary copies of provider data.
+
+==================================================
+23. SECURITY & PRIVACY
+==================================================
+
+Implement enterprise-grade security controls.
+
+Authentication:
+
+- Existing VinaOffice authentication
+- OAuth provider connections
+- Session validation
+- MFA compatibility
+- Secure account linking
+
+Authorization:
+
+- Role-based access control
+- Workspace access
+- Organization access
+- Account ownership
+- Shared mailbox permissions
+- Server-side permission enforcement
+
+Credential protection:
+
+- Server-side token storage
+- Encryption at rest
+- Secure encryption key management
+- Token rotation
+- Token revocation
+- Least-privilege OAuth scopes
+
+Email security:
+
+- HTML sanitization
+- XSS prevention
+- CSP compatibility
+- CSRF protection
+- SSRF protection
+- Safe URL handling
+- Remote image blocking by default where appropriate
+- Tracking pixel controls
+- Attachment validation
+- Rate limiting
+- Spam indicators
+- Phishing warnings
+
+Never render executable email scripts.
+
+Never log credentials or raw OAuth tokens.
+
+Prevent generic IMAP/SMTP connections from accessing
+private network resources or internal cloud endpoints.
+
+Protect against malicious mail server configuration.
+
+Implement account disconnection and data deletion.
+
+Provide auditable access and security events.
+
+==================================================
+24. ADMINISTRATION CENTER
+==================================================
+
+Create a VinaMail administration dashboard.
+
+Roles:
+
+- Platform administrator
+- Organization owner
+- Organization administrator
+- Department manager
+- Mailbox administrator
+- Team member
+- Read-only auditor
+- Personal user
+
+Features:
+
+- Organization management
+- User management
+- Account connection overview
+- Provider management
+- Shared mailbox management
+- Permission management
+- Storage usage
+- Synchronization health
+- Failed jobs
+- Security events
+- Audit logs
+- AI policies
+- Feature flags
+- Quotas
+- Retention policies
+
+Administrators must not automatically gain access
+to private email contents.
+
+Require explicitly authorized access policies.
+
+==================================================
+25. EMAIL ANALYTICS
+==================================================
+
+Create useful analytics based on authorized data.
+
+Metrics:
+
+- Total connected accounts
+- Unread messages
+- Incoming email volume
+- Outgoing email volume
+- Email volume by account
+- Email volume by organization
+- Response time
+- Pending conversations
+- Resolved conversations
+- SLA compliance
+- Synchronization failures
+- Storage usage
+
+Support:
+
+- Today
+- Last 7 days
+- Last 30 days
+- Custom date range
+
+Separate personal analytics from team analytics.
+
+Do not invent metrics unsupported by provider data.
+
+Clearly label demo analytics.
+
+==================================================
+26. NOTIFICATION CENTER
+==================================================
+
+Support:
+
+- New email
+- Important email
+- VIP sender
+- Account connection failure
+- Synchronization failure
+- Assigned conversation
+- Internal mention
+- Upcoming meeting
+- Task deadline
+- Follow-up reminder
+- Scheduled email status
+
+Allow notification preferences per account.
+
+Support:
+
+- In-app notifications
+- Browser notifications with permission
+- Optional push integration
+- Quiet hours
+- Notification digest
+
+Avoid notification duplication.
+
+Avoid exposing sensitive message previews without
+user authorization.
+
+==================================================
+27. APPLICATION ROUTES
+==================================================
+
+Integrate routes with the existing router.
+
+Suggested routes:
+
+/mail
+/mail/inbox
+/mail/all
+/mail/unread
+/mail/starred
+/mail/sent
+/mail/drafts
+/mail/scheduled
+/mail/snoozed
+/mail/archive
+/mail/spam
+/mail/trash
+/mail/accounts
+/mail/accounts/:accountId
+/mail/groups/:groupId
+/mail/search
+/mail/shared
+/mail/rules
+/mail/templates
+/mail/signatures
+/mail/attachments
+/mail/analytics
+/mail/settings
+/mail/admin
+/mail/integrations
+
+Reuse existing calendar, contacts and task routes.
+
+If unavailable, create compatible module routes.
+
+All routes must support direct navigation,
+authentication guards and browser refresh.
+
+Ensure Vercel SPA routing does not return 404.
+
+==================================================
+28. DEMO MODE – FULL FUNCTIONAL EXPERIENCE
+==================================================
+
+Create a complete working demo environment.
+
+Demo dataset:
+
+- 15 simulated email accounts
+- 8 simulated email providers
+- 9 organizations
+- 20 departments
+- 30 users
+- 2,000 email messages
+- 300 conversations
+- 150 contacts
+- 100 calendar events
+- 80 tasks
+- 100 attachments or safe sample references
+- 20 email rules
+- 30 email templates
+- 10 shared inboxes
+
+Create realistic Vietnamese and English content.
+
+Demo scenarios:
+
+- Sales inquiry
+- Customer support
+- Purchase order
+- Quotation
+- Meeting invitation
+- Recruitment
+- Project management
+- Internal communication
+- Invoice notification
+- Supplier communication
+- Newsletter
+- Spam simulation
+
+All demo operations must work:
+
+- Add simulated account
+- Remove simulated account
+- Compose simulated email
+- Send simulated email
+- Receive simulated email
+- Reply
+- Forward
+- Archive
+- Delete
+- Search
+- Assign
+- Create task
+- Create event
+- Manage contacts
+- Configure rules
+- Manage signatures
+
+Demo emails must never be delivered to real
+external recipients.
+
+Use reserved example domains.
+
+Persist demo actions in an isolated demo environment.
+
+Provide demo reset.
+
+Do not reset production data.
+
+==================================================
+29. DEMO / PRODUCTION SEPARATION
+==================================================
+
+Implement explicit environment modes.
+
+DEMO MODE:
+
+- Full feature exploration
+- Simulated provider adapters
+- Seeded demo data
+- No external email delivery
+- No real provider credentials required
+- Clear demo indicators
+
+PRODUCTION MODE:
+
+- Real authentication
+- Real authorized provider connections
+- Real email delivery
+- Real synchronization
+- Tenant isolation
+- Empty initial business data
+- No automatic demo seeding
+
+Use environment-level isolation.
+
+Prefer separate database projects or equivalent
+strong isolation for demo and production.
+
+Production features requiring external services
+must remain disabled until configured.
+
+Never silently fall back to demo mode in production.
+
+==================================================
+30. SERVICES & INTEGRATION CENTER
+==================================================
+
+Create a centralized setup wizard.
+
+Integration categories:
+
+- Google OAuth
+- Gmail API
+- Google Calendar
+- Google Contacts
+- Microsoft Entra ID
+- Microsoft Graph
+- Generic IMAP
+- Generic SMTP
+- Zoho Mail
+- Object storage
+- Background worker
+- Scheduler
+- Webhooks
+- AI provider
+- Monitoring
+- Error tracking
+
+Each integration displays:
+
+- Configuration status
+- Required configuration
+- Setup instructions
+- Connection test
+- Health status
+- Last successful operation
+- Error details
+- Enable/disable action
+
+Never display full secret values.
+
+Only authorized administrators may configure
+platform-level credentials.
+
+Do not register paid services automatically.
+
+==================================================
+31. ENVIRONMENT VARIABLES
+==================================================
+
+Inspect and extend existing .env.example.
+
+Prepare appropriate server-side variables.
+
+Suggested configuration:
+
+APP_MODE
+APP_BASE_URL
+
+GOOGLE_CLIENT_ID
+GOOGLE_CLIENT_SECRET
+GOOGLE_REDIRECT_URI
+
+MICROSOFT_CLIENT_ID
+MICROSOFT_CLIENT_SECRET
+MICROSOFT_TENANT_ID
+MICROSOFT_REDIRECT_URI
+
+ZOHO_CLIENT_ID
+ZOHO_CLIENT_SECRET
+ZOHO_REDIRECT_URI
+
+MAIL_TOKEN_ENCRYPTION_KEY
+MAIL_WORKER_SECRET
+MAIL_WEBHOOK_SECRET
+CRON_SECRET
+
+MAIL_SYNC_ENABLED
+MAIL_SEND_ENABLED
+MAIL_AI_ENABLED
+MAIL_DEMO_ENABLED
+
+Reuse existing Firebase configuration.
+
+Do not expose server secrets through VITE_ or
+other public client environment prefixes.
+
+Document required versus optional variables.
+
+Generic IMAP/SMTP credentials must be configured
+securely per authorized account, not as one
+global account password.
+
+==================================================
+32. PERFORMANCE OPTIMIZATION
+==================================================
+
+Optimize:
+
+- Initial application load
+- Mail module lazy loading
+- Route-based code splitting
+- Message list virtualization
+- Cursor pagination
+- Attachment lazy loading
+- API request batching
+- Account synchronization scheduling
+- Database query efficiency
+- Firestore read costs
+- Search performance
+- Cache invalidation
+- Memory consumption
+
+Avoid loading every message from every account
+during initial application startup.
+
+Prioritize recent message metadata.
+
+Fetch message bodies when needed.
+
+Provide useful loading, empty and error states.
+
+Measure actual performance.
+
+Do not fabricate Lighthouse or benchmark scores.
+
+==================================================
+33. VERCEL DEPLOYMENT
+==================================================
+
+Preserve the existing Vercel architecture.
+
+Inspect:
+
+- Build command
+- Output directory
+- API functions
+- SPA rewrites
+- Environment configuration
+- Function limits
+- Runtime compatibility
+
+Ensure:
+
+- Successful production build
+- Successful preview build
+- No missing environment crashes in demo mode
+- No direct-route 404
+- No infinite loading
+- No blank screens
+- No unresolved imports
+- No server-only code in client bundle
+
+Implement graceful integration-disabled states.
+
+Do not require all external services to deploy
+the working demo.
+
+Document production infrastructure limitations,
+including background worker requirements.
+
+==================================================
+34. TESTING & QUALITY ASSURANCE
+==================================================
+
+Implement comprehensive tests.
+
+UNIT TESTS:
+
+- Provider normalization
+- Account management
+- Email parsing
+- Search filters
+- Signature rendering
+- Rule evaluation
+- Permission checks
+- Job idempotency
+- Token handling
+
+INTEGRATION TESTS:
+
+- Account connection flow
+- OAuth callback validation
+- Message synchronization
+- Send queue
+- Draft persistence
+- Attachment authorization
+- Shared inbox permissions
+- Calendar conversion
+- Contact creation
+- Task creation
+
+END-TO-END TESTS:
+
+1. Login to demo.
+2. Open VinaMail.
+3. View all connected accounts.
+4. Switch accounts.
+5. Open unified inbox.
+6. Search across accounts.
+7. Compose from selected account.
+8. Send simulated email.
+9. Reply using original account.
+10. Forward email.
+11. Save draft.
+12. Schedule simulated email.
+13. Apply labels.
+14. Archive message.
+15. Delete and restore message.
+16. Create contact.
+17. Create calendar event.
+18. Convert email to task.
+19. Assign shared conversation.
+20. Configure automation rule.
+21. Change interface language.
+22. Test mobile layout.
+23. Test dark mode.
+24. Refresh direct routes.
+25. Test tenant isolation.
+
+SECURITY TESTS:
+
+- Unauthorized account access
+- Cross-tenant access
+- Invalid OAuth state
+- Token leakage
+- XSS in email HTML
+- Malicious attachment
+- SSRF attempts
+- Duplicate send prevention
+- Unauthorized shared mailbox access
+- Demo-to-production data leakage
+
+Run existing repository scripts where available:
+
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+
+Run existing Playwright tests when configured.
+
+Fix failures caused by the implementation.
+
+Report any pre-existing failures separately.
+
+==================================================
+35. DOCUMENTATION DELIVERABLES
+==================================================
+
+Create or update:
+
+docs/VINAMAIL_360_ARCHITECTURE.md
+
+docs/VINAMAIL_360_FEATURE_MATRIX.md
+
+docs/VINAMAIL_360_PROVIDER_GUIDE.md
+
+docs/VINAMAIL_360_DATABASE_SCHEMA.md
+
+docs/VINAMAIL_360_SECURITY.md
+
+docs/VINAMAIL_360_DEMO_GUIDE.md
+
+docs/VINAMAIL_360_PRODUCTION_SETUP.md
+
+docs/VINAMAIL_360_TEST_REPORT.md
+
+docs/VINAMAIL_360_DEPLOYMENT.md
+
+docs/VINAMAIL_360_CHANGELOG.md
+
+Production setup guide must contain:
+
+- Service registration
+- Required API permissions
+- OAuth redirect URLs
+- Environment variables
+- Database configuration
+- Worker configuration
+- Scheduler configuration
+- Webhook configuration
+- Connection testing
+- Security verification
+- Deployment checklist
+- Rollback procedure
+
+Distinguish free-tier availability from paid
+production requirements.
+
+Do not claim that external services are free
+without verification.
+
+==================================================
+36. ACCEPTANCE CRITERIA
+==================================================
+
+The implementation is accepted only when:
+
+- VinaOffice existing modules remain functional.
+- VinaMail is integrated into the application.
+- Multiple accounts can be managed simultaneously.
+- Unified inbox works.
+- Account-specific inboxes work.
+- Sender account selection works.
+- Demo email operations persist correctly.
+- Cross-account search works.
+- Shared inbox workflows work.
+- Calendar integration works.
+- Contacts integration works.
+- Task integration works.
+- Attachment management works.
+- Desktop layout is compact and professional.
+- Mobile layout is fully usable.
+- Existing supported languages remain functional.
+- Vietnamese localization is complete.
+- Demo and production are isolated.
+- Secrets are not exposed.
+- Security rules are implemented and tested.
+- No newly introduced critical build errors remain.
+- Vercel-compatible build succeeds.
+- Production setup is documented.
+
+External provider functionality must be reported
+as unverified until tested with authorized real
+provider credentials.
+
+==================================================
+37. EXECUTION STRATEGY
+==================================================
+
+Execute in logical implementation batches:
+
+BATCH 01:
+Repository audit and architecture alignment.
+
+BATCH 02:
+Multi-account manager and provider abstraction.
+
+BATCH 03:
+Unified inbox and complete email operations.
+
+BATCH 04:
+Composer, search, signatures and templates.
+
+BATCH 05:
+Calendar, contacts, tasks and attachments.
+
+BATCH 06:
+Shared inbox and multi-organization management.
+
+BATCH 07:
+Automation, AI and analytics.
+
+BATCH 08:
+UI/UX, mobile and localization.
+
+BATCH 09:
+Security, database and synchronization.
+
+BATCH 10:
+Demo dataset, testing and Vercel compatibility.
+
+BATCH 11:
+Documentation and production readiness.
+
+Do not stop after generating a plan.
+
+Implement as much as possible within available
+execution capabilities.
+
+If execution limits are reached, preserve a
+working build and create a precise continuation
+checklist.
+
+Do not claim unfinished features are complete.
+
+==================================================
+38. FINAL IMPLEMENTATION REPORT
+==================================================
+
+At completion provide:
+
+1. Repository audit findings.
+2. Architecture changes.
+3. New features.
+4. Modified files.
+5. New files.
+6. Database changes.
+7. Security changes.
+8. Test results.
+9. Build results.
+10. Demo access instructions.
+11. Vercel deployment status.
+12. Remaining external service configurations.
+13. Known limitations.
+14. Outstanding issues.
+15. Production readiness checklist.
+
+Classify each feature as:
+
+- IMPLEMENTED AND TESTED
+- IMPLEMENTED BUT NOT VERIFIED
+- DEMO ONLY
+- REQUIRES EXTERNAL CONFIGURATION
+- NOT IMPLEMENTED
+
+Do not fabricate commits, deployments, tests,
+service connections or production readiness.
+
+FINAL PRODUCT TARGET:
+
+VinaOffice 5.0
+Intelligent Office Suite
+
+VinaMail 360
+Unified Email & Communication Hub
+
+ONE PLATFORM.
+ONE LOGIN.
+MULTIPLE EMAIL ACCOUNTS.
+MULTIPLE ORGANIZATIONS.
+COMPLETE OFFICE PRODUCTIVITY.
+
+BEGIN IMPLEMENTATION NOW.

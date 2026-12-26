@@ -252,13 +252,13 @@ const RemoteVideoTile: React.FC<RemoteVideoTileProps> = ({
 
   return (
     <div
-      className={`relative rounded-2xl overflow-hidden bg-slate-800 border transition-all group ${
+      className={`relative w-full h-full rounded-2xl overflow-hidden bg-slate-800 border transition-all group ${
         participant.handRaised
           ? 'border-amber-400 ring-2 ring-amber-400/50'
           : pinned
           ? 'border-blue-500 ring-2 ring-blue-500/40'
           : 'border-slate-700/80'
-      } flex items-center justify-center min-h-[150px]`}
+      } flex items-center justify-center min-h-[180px]`}
     >
       <audio ref={audioRef} autoPlay playsInline />
       <video
@@ -269,7 +269,7 @@ const RemoteVideoTile: React.FC<RemoteVideoTileProps> = ({
         onLoadedMetadata={(e) => {
           e.currentTarget.play().catch(() => {});
         }}
-        className={`w-full h-full ${participant.screenSharing ? 'object-contain bg-slate-950' : 'object-cover'} ${
+        className={`w-full h-full ${participant.screenSharing ? 'object-contain object-center bg-slate-950' : 'object-cover object-center'} ${
           showVideo ? 'block' : 'hidden'
         }`}
       />
@@ -2667,8 +2667,8 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
 
       {/* LOBBY / PRE-JOIN */}
       {phase === 'lobby' && (
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-8 flex items-center justify-center">
-          <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-8 flex flex-col items-center">
+          <div className="w-full max-w-5xl my-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             {/* Left: Camera/Mic Preview */}
             <div className="lg:col-span-7 space-y-3">
               <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-slate-800 shadow-2xl flex items-center justify-center">
@@ -2680,7 +2680,7 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   onLoadedMetadata={(e) => {
                     e.currentTarget.play().catch(() => {});
                   }}
-                  className={`w-full h-full object-cover ${
+                  className={`w-full h-full object-cover object-center ${
                     mirrorCam && videoEffect.mode === 'none' ? 'scale-x-[-1]' : ''
                   } ${videoEffect.mode === 'none' ? camFilterClass : ''} ${
                     camOff || (!hasVideoTrack && videoEffect.mode !== 'avatar_robot') ? 'hidden' : 'block'
@@ -3710,7 +3710,7 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   </div>
 
                   <div
-                    className={`flex-1 min-h-0 grid ${
+                    className={`flex-1 min-h-0 grid content-center items-stretch justify-items-stretch ${
                       videoLayout === 'spotlight' && remotePeers.length > 0
                         ? 'grid-cols-1 lg:grid-cols-4'
                         : gridColsClass
@@ -3718,7 +3718,7 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                   >
                     {/* Self Tile */}
                     <div
-                      className={`relative rounded-2xl overflow-hidden bg-slate-800 border flex items-center justify-center min-h-[150px] ${
+                      className={`relative w-full h-full rounded-2xl overflow-hidden bg-slate-800 border flex items-center justify-center min-h-[180px] ${
                         handRaised ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-slate-700/80'
                       } ${
                         videoLayout === 'spotlight' && remotePeers.length > 0 && !pinnedPeerId
@@ -3736,8 +3736,8 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                         }}
                         className={`w-full h-full ${
                           screenSharing
-                            ? 'object-contain bg-slate-950'
-                            : `object-cover ${mirrorCam && videoEffect.mode === 'none' ? 'scale-x-[-1]' : ''} ${
+                            ? 'object-contain object-center bg-slate-950'
+                            : `object-cover object-center ${mirrorCam && videoEffect.mode === 'none' ? 'scale-x-[-1]' : ''} ${
                                 videoEffect.mode === 'none' ? camFilterClass : ''
                               }`
                         } ${
@@ -3791,11 +3791,11 @@ export const VinaMeetRoomModal: React.FC<VinaMeetRoomModalProps> = ({
                     {remotePeers.map((p) => (
                       <div
                         key={p.clientId}
-                        className={
+                        className={`w-full h-full min-h-0 flex ${
                           videoLayout === 'spotlight' && pinnedPeerId === p.clientId
                             ? 'lg:col-span-3'
                             : ''
-                        }
+                        }`}
                       >
                         <RemoteVideoTile
                           participant={p}

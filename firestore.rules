@@ -2041,6 +2041,86 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // --- VinaMail 360 Collections (Owner-isolated; tokens & audit server-only) ---
+    match /mailAccounts/{accountId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow update: if isVerified() && existing().ownerUid == request.auth.uid && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailAccountGroups/{groupId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailMessages/{messageId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    match /mailDrafts/{draftId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailRules/{ruleId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailTemplates/{tplId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailSignatures/{sigId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailCalendarEvents/{eventId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailContacts/{contactId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailTasks/{taskId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update: if isVerified() && incoming().ownerUid == request.auth.uid;
+      allow delete: if isVerified() && existing().ownerUid == request.auth.uid;
+    }
+
+    match /mailProviderConfigs/{configId} {
+      allow get, list, create, update, delete: if false;
+    }
+
+    match /mailSyncJobs/{jobId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /mailSendJobs/{jobId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /mailAuditLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     // --- Connection validation sentinel (read-only) ---
     match /test/connection {
       allow get: if true;

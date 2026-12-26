@@ -602,8 +602,44 @@ export class FirestorePaymentRepository implements PaymentRepository {
     }
   }
 
+  private async getDocWithMeta<T>(
+    collection: string,
+    id: string,
+    txId?: string,
+  ): Promise<{ data: T; updateTime?: string } | null> {
+    const qs = txId ? `?transaction=${encodeURIComponent(txId)}` : '';
+    const res = await this.fetchFn(`${this.apiBaseUrl}/${collection}/${encodeURIComponent(safeDocId(id))}${qs}`, {
+      method: 'GET',
+      headers: await this.headers(),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`FIRESTORE_GET_FAILED_${res.status}`);
+    const body = (await res.json()) as { fields?: Record<string, FirestoreValue>; updateTime?: string };
+    return { data: decodeDoc<T>(body), updateTime: body.updateTime };
+  }
+
+  private async runWithContentionRetry<T>(work: () => Promise<T>, maxAttempts = 3): Promise<T> {
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        return await work();
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const retryable = /409|ABORTED|CONTENTION|429|503/.test(msg);
+        if (!retryable || attempt === maxAttempts) throw err;
+        await new Promise((r) => setTimeout(r, 25 * attempt));
+      }
+    }
+    throw lastErr;
+  }
+
   private async commitWrites(
-    writes: Array<{ update: { name: string; fields: Record<string, FirestoreValue> }; currentDocument?: { exists: boolean } }>,
+    writes: Array<{
+      update: { name: string; fields: Record<string, FirestoreValue> };
+      currentDocument?: { exists?: boolean; updateTime?: string };
+    }>,
     transaction?: string,
   ): Promise<void> {
     const payload: Record<string, unknown> = { writes };
@@ -757,33 +793,70 @@ export class FirestorePaymentRepository implements PaymentRepository {
     audits: PaymentAuditLogEntry[];
     simulateFailure?: boolean;
   }): Promise<{ ok: true } | { ok: false; error: string }> {
-    const tx = await this.beginTransaction();
     try {
-      const existingEvt = await this.getDoc<StoredPaymentEvent>(PAYMENT_COLLECTIONS.events, params.event.eventKey, tx);
-      if (existingEvt && existingEvt.status === 'processed') {
-        await this.rollbackTransaction(tx);
-        return { ok: false, error: 'DUPLICATE_EVENT' };
-      }
-      const existingTx = await this.getDoc<StoredTxRefRecord>(PAYMENT_COLLECTIONS.txReferences, params.txRef.txRef, tx);
-      if (existingTx && existingTx.orderId !== params.order.orderId) {
-        await this.rollbackTransaction(tx);
-        return { ok: false, error: 'TX_REF_ALREADY_USED' };
-      }
-      if (params.simulateFailure) {
-        throw new Error('SIMULATED_ENTITLEMENT_WRITE_FAILURE');
-      }
-      const writes = [
-        this.makeUpdate(PAYMENT_COLLECTIONS.orders, params.order.orderId, params.order),
-        this.makeUpdate(PAYMENT_COLLECTIONS.events, params.event.eventKey, { ...params.event, status: 'processed' }),
-        this.makeUpdate(PAYMENT_COLLECTIONS.txReferences, params.txRef.txRef, params.txRef),
-        this.makeUpdate(PAYMENT_COLLECTIONS.entitlements, params.entitlement.ownerUid, params.entitlement),
-        this.makeUpdate(PAYMENT_COLLECTIONS.subscriptionHistory, params.history.historyId, params.history, true),
-        ...params.audits.map((a) => this.makeUpdate(PAYMENT_COLLECTIONS.auditLogs, a.logId, a, true)),
-      ];
-      await this.commitWrites(writes, tx);
-      return { ok: true };
+      return await this.runWithContentionRetry(async () => {
+        const tx = await this.beginTransaction();
+        try {
+          // Re-read ALL critical state inside the transaction
+          const orderMeta = await this.getDocWithMeta<StoredPaymentOrder>(PAYMENT_COLLECTIONS.orders, params.order.orderId, tx);
+          if (!orderMeta) {
+            await this.rollbackTransaction(tx);
+            return { ok: false as const, error: 'ORDER_NOT_FOUND' };
+          }
+          if (orderMeta.data.status === 'paid' || orderMeta.data.status === 'refunded' || orderMeta.data.status === 'canceled') {
+            await this.rollbackTransaction(tx);
+            return { ok: false as const, error: 'ORDER_NOT_PENDING' };
+          }
+
+          const existingEvt = await this.getDoc<StoredPaymentEvent>(PAYMENT_COLLECTIONS.events, params.event.eventKey, tx);
+          if (existingEvt && existingEvt.status === 'processed') {
+            await this.rollbackTransaction(tx);
+            return { ok: false as const, error: 'DUPLICATE_EVENT' };
+          }
+          const existingTx = await this.getDoc<StoredTxRefRecord>(PAYMENT_COLLECTIONS.txReferences, params.txRef.txRef, tx);
+          if (existingTx && existingTx.orderId !== params.order.orderId) {
+            await this.rollbackTransaction(tx);
+            return { ok: false as const, error: 'TX_REF_ALREADY_USED' };
+          }
+          const entMeta = await this.getDocWithMeta<StoredSubscriptionEntitlement>(
+            PAYMENT_COLLECTIONS.entitlements,
+            params.entitlement.ownerUid,
+            tx,
+          );
+          if (params.simulateFailure) {
+            throw new Error('SIMULATED_ENTITLEMENT_WRITE_FAILURE');
+          }
+
+          // Re-check entitlement freshness to avoid overwriting newer concurrent activation
+          const safeEntitlement =
+            entMeta && entMeta.data.expiresAtMs > params.entitlement.expiresAtMs
+              ? { ...params.entitlement, expiresAtMs: entMeta.data.expiresAtMs }
+              : params.entitlement;
+
+          const orderWrite = {
+            ...this.makeUpdate(PAYMENT_COLLECTIONS.orders, params.order.orderId, params.order),
+            ...(orderMeta.updateTime ? { currentDocument: { updateTime: orderMeta.updateTime } } : {}),
+          };
+          const entWrite = {
+            ...this.makeUpdate(PAYMENT_COLLECTIONS.entitlements, params.entitlement.ownerUid, safeEntitlement),
+            ...(entMeta?.updateTime ? { currentDocument: { updateTime: entMeta.updateTime } } : {}),
+          };
+          const writes = [
+            orderWrite,
+            this.makeUpdate(PAYMENT_COLLECTIONS.events, params.event.eventKey, { ...params.event, status: 'processed' }),
+            this.makeUpdate(PAYMENT_COLLECTIONS.txReferences, params.txRef.txRef, params.txRef),
+            entWrite,
+            this.makeUpdate(PAYMENT_COLLECTIONS.subscriptionHistory, params.history.historyId, params.history, true),
+            ...params.audits.map((a) => this.makeUpdate(PAYMENT_COLLECTIONS.auditLogs, a.logId, a, true)),
+          ];
+          await this.commitWrites(writes, tx);
+          return { ok: true as const };
+        } catch (err) {
+          await this.rollbackTransaction(tx);
+          throw err;
+        }
+      }, 3);
     } catch (err) {
-      await this.rollbackTransaction(tx);
       return { ok: false, error: err instanceof Error ? err.message : 'FIRESTORE_ACTIVATE_TX_FAILED' };
     }
   }

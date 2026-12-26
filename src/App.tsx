@@ -208,6 +208,7 @@ import { TodayCommandCockpit } from './components/TodayCommandCockpit';
 import { GlobalQuickDockWidgets } from './components/GlobalQuickDockWidgets';
 import { UnifiedWorkspaceBar } from './components/UnifiedWorkspaceBar';
 import { SafePwaUpdateBanner } from './components/SafePwaUpdateBanner';
+import { DemoModeBanner } from './components/DemoModeBanner';
 const ProductionActivationCenterModal = lazy(() =>
   import('./components/ProductionActivationCenterModal').then((m) => ({ default: m.ProductionActivationCenterModal }))
 );
@@ -250,6 +251,7 @@ const VinaUltraSuiteView = lazy(() => import('./components/VinaUltraSuiteView').
 const VinaDriveCloudView = lazy(() => loadVinaDriveCloudView().then((m) => ({ default: m.VinaDriveCloudView })));
 const VinaBreakthroughSuiteView = lazy(() => import('./components/VinaBreakthroughSuiteView').then((m) => ({ default: m.VinaBreakthroughSuiteView })));
 const VinaBookChatView = lazy(() => import('./components/VinaBookChatView').then((m) => ({ default: m.VinaBookChatView })));
+const VinaMail360View = lazy(() => import('./components/mail/VinaMail360View').then((m) => ({ default: m.VinaMail360View })));
 
 // Secondary Full Views & Heavy Overlays (lazy-loaded on demand)
 const SalesLandingPage = lazy(() => import('./components/SalesLandingPage').then((m) => ({ default: m.SalesLandingPage })));
@@ -505,6 +507,7 @@ type MainSection =
   | 'ppt'
   | 'vinapdf'
   | 'vinadrive'
+  | 'vinamail'
   | 'vinabook'
   | 'vinaflow'
   | 'vinahub'
@@ -728,11 +731,16 @@ function VinaOfficeApp() {
     getOrInitLocalTrial();
     if (deepLinkAppliedRef.current) return;
     deepLinkAppliedRef.current = true;
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+    if (pathname === '/mail' || pathname.startsWith('/mail/')) {
+      setSection('vinamail');
+      return;
+    }
     const dl = parseDeepLinkFromLocation();
     if (!dl) return;
     const validSections: MainSection[] = [
       'landing', 'hub', 'templates', 'word', 'excel', 'ppt', 'vinapdf', 'vinadrive',
-      'vinabook', 'vinaflow', 'vinahub', 'vinadata', 'vinanext', 'vinaultra', 'vinapro',
+      'vinamail', 'vinabook', 'vinaflow', 'vinahub', 'vinadata', 'vinanext', 'vinaultra', 'vinapro',
       'converters', 'security', 'plans', 'account', 'feedback', 'admin',
     ];
     if (dl.section === 'utilities') {
@@ -5006,6 +5014,7 @@ function VinaOfficeApp() {
         key: 'pro',
         title: lang === 'vi' ? 'Cloud & Siêu công cụ' : 'Cloud & Pro Tools',
         items: [
+          { id: 'vinamail', icon: Mail, label: lang === 'vi' ? 'VinaMail 360 · Email hợp nhất' : 'VinaMail 360 · Unified Mail', iconColor: 'text-blue-600 dark:text-blue-400' },
           { id: 'vinadrive', icon: Cloud, label: lang === 'vi' ? 'VinaDrive · Lưu trữ Cloud' : 'VinaDrive Cloud', iconColor: 'text-teal-600 dark:text-teal-400' },
           { id: 'vinabook', icon: Users, label: lang === 'vi' ? 'VinaBook & VinaChat' : 'VinaBook & Chat', iconColor: 'text-cyan-600 dark:text-cyan-400' },
           { id: 'vinapro', icon: Sparkles, label: lang === 'vi' ? '6 Công nghệ Vượt trội' : '6 Breakthrough Tech', iconColor: 'text-violet-600 dark:text-violet-400' },
@@ -6421,6 +6430,12 @@ function VinaOfficeApp() {
               onShareLink={(tabId) =>
                 void handleShareDeepLink({ section: 'vinanext', tab: tabId }, `VinaNext (${tabId})`)
               }
+            />
+          ) : section === 'vinamail' ? (
+            <VinaMail360View
+              lang={lang === 'en' ? 'en' : 'vi'}
+              initialSubPath={typeof window !== 'undefined' ? window.location.pathname : ''}
+              onBackToOffice={() => setSection('hub')}
             />
           ) : section === 'vinadrive' ? (
             <VinaDriveCloudView
@@ -7940,6 +7955,7 @@ function VinaOfficeApp() {
       )}
 
       <SafePwaUpdateBanner lang={lang} />
+      <DemoModeBanner lang={lang} />
       <OfflineIndicator lang={lang} />
     </div>
     {persistentCallOverlay}

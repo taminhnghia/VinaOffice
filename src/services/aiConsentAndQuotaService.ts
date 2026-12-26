@@ -1,16 +1,34 @@
 /**
- * VinaOffice AI V4.6.0 — AI Privacy Consent, Quotas & Explicit Demo Sample Label
- *
- * Ensures:
- * - Document processing consent is explicitly tracked before sending content to cloud AI.
- * - Demo AI fixtures are ALWAYS clearly marked `isDemoSample: true, processedByAi: false`.
+ * VinaOffice AI V4.7.0 — AI Privacy Consent, Org Quotas, Cost Guard & Demo Labels
  */
 
 export interface AiProcessingConsentRecord {
   uid: string;
+  orgId?: string;
   acceptedCloudAiProcessing: boolean;
   acceptedAtMs: number;
   policyVersion: string;
+  retentionDays: number;
+}
+
+export interface OrgAiPolicy {
+  orgId: string;
+  aiEnabled: boolean;
+  monthlyBudgetUsd: number;
+  usedBudgetUsd: number;
+  maxRetentionDays: number;
+  allowedRoles: readonly string[];
+}
+
+export interface AiAuditRecord {
+  auditId: string;
+  uid: string;
+  orgId?: string;
+  route: string;
+  mode: 'live' | 'demo_sample' | 'blocked';
+  estCostUsd: number;
+  reason: string;
+  atMs: number;
 }
 
 export interface DemoAiSampleResponse {
@@ -40,10 +58,22 @@ export function buildDemoAiSample(route: string): DemoAiSampleResponse {
 export function canSendDocumentToCloudAi(
   consent: AiProcessingConsentRecord | null | undefined,
   aiGatewayConfigured: boolean,
-): { allowed: boolean; reason: 'OK' | 'CONSENT_REQUIRED' | 'AI_NOT_CONFIGURED' } {
+  orgPolicy?: OrgAiPolicy | null,
+  actorRole = 'user',
+): {
+  allowed: boolean;
+  reason: 'OK' | 'CONSENT_REQUIRED' | 'AI_NOT_CONFIGURED' | 'ORG_AI_DISABLED' | 'ORG_BUDGET_EXCEEDED' | 'ROLE_NOT_ALLOWED';
+} {
   if (!aiGatewayConfigured) return { allowed: false, reason: 'AI_NOT_CONFIGURED' };
   if (!consent || !consent.acceptedCloudAiProcessing) {
     return { allowed: false, reason: 'CONSENT_REQUIRED' };
+  }
+  if (orgPolicy) {
+    if (!orgPolicy.aiEnabled) return { allowed: false, reason: 'ORG_AI_DISABLED' };
+    if (orgPolicy.usedBudgetUsd >= orgPolicy.monthlyBudgetUsd) return { allowed: false, reason: 'ORG_BUDGET_EXCEEDED' };
+    if (orgPolicy.allowedRoles.length > 0 && !orgPolicy.allowedRoles.includes(actorRole)) {
+      return { allowed: false, reason: 'ROLE_NOT_ALLOWED' };
+    }
   }
   return { allowed: true, reason: 'OK' };
 }

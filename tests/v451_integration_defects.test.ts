@@ -438,11 +438,11 @@ describe('V4.5.1 payOS v2 REST Client & Atomic Payment Ledger Idempotency', () =
 
 describe('V4.5.1 Protected Dispatcher Routes & /api/health', () => {
   it('enforces auth on email/test, payments/*, admin/diagnostics and reports honest 4.5.1 health', async () => {
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.6.0');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.7.0');
     const healthRes = await dispatchApiRoute(new Request('https://www.vinaoffice.asia/api/health'), 'health');
     assert.equal(healthRes.status, 200);
     const health = (await healthRes.json()) as Record<string, any>;
-    assert.equal(health.version, '4.6.0');
+    assert.equal(health.version, '4.7.0');
     assert.equal(health.turn.requiredForOfficeCommercial, false);
     assert.equal(health.erp.requiredForOfficeCommercial, false);
     assert.ok(typeof health.email.state === 'string');

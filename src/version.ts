@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.6.0';
+export const APP_VERSION = '4.7.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_DATE = '2026-12-25';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.7.0',
+    date: '26/12/2026',
+    titleVi: 'V4.7.0 Full Ecosystem Completion: Factory kho thanh toán runtime, OAuth JWT tự gia hạn, RBAC đa tổ chức, Demo CRUD/Reset & CI đầy đủ',
+    titleEn: 'V4.7.0 Full Ecosystem Completion: Runtime Payment Repo Factory, Auto-Refresh Firestore JWT, Multi-Tenant RBAC, Interactive Demo & Upgraded CI',
+    highlightsVi: [
+      'Thay thế default MemoryPaymentRepository bằng runtime factory fail-closed (api/_lib/paymentRepositoryFactory.ts); production tuyệt đối không rơi về bộ nhớ tạm.',
+      'Bổ sung xác thực service-account RS256 OAuth2 tự động làm mới token trên máy chủ (api/_lib/firestoreAuthToken.ts) và health probe đọc thực tế không lộ bí mật (GET /api/admin/health-probe).',
+      'Gia cố giao dịch Firestore REST v1: đọc lại order/event/txRef/entitlement bên trong transaction kèm điều kiện updateTime và retry có giới hạn khi xung đột.',
+      'Bổ sung phân quyền đa tổ chức/tài chính phía máy chủ (api/_lib/orgAuthz.ts), tuyến hoàn tiền (POST /api/payments/refund), Demo CRUD + nút banner cô lập + reset (POST /api/demo/reset).',
+      'Bổ sung kiểm tra tự động thiếu bản dịch (findMissingTranslations), chuẩn hóa 6 trạng thái quản trị trung thực, nâng cấp CI/CD (Java 21 Emulator + Playwright đa viewport + audit) và Smart PWA v470.',
+    ],
+    highlightsEn: [
+      'Replaced unconditional MemoryPaymentRepository with a fail-closed runtime factory; production never silently falls back to memory.',
+      'Added server-only RS256 OAuth2 service-account token provider with automatic refresh and credential-free real repository health probe.',
+      'Upgraded Firestore REST v1 transactions with in-transaction re-reads, updateTime preconditions, and bounded contention retries.',
+      'Added server-side multi-tenant org/finance RBAC, protected refund route, interactive Demo CRUD store/banner/reset endpoint, and org-scoped AI consent/budget guards.',
+      'Added automated missing-translation detection, 6-state admin status mapping, upgraded CI/CD with artifacts, responsive E2E viewports, and Smart PWA v470.',
+    ],
+  },
   {
     version: '4.6.0',
     date: '25/12/2026',

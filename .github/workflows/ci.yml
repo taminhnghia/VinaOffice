@@ -20,7 +20,7 @@ on:
 
 jobs:
   verify:
-    name: Typecheck, Unit Tests, Rules Lint & Production Build
+    name: Typecheck, Unit Tests, Translation, Rules Lint & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -38,8 +38,12 @@ jobs:
       - name: TypeScript check
         run: npm run typecheck
 
+      - name: Verify VI/EN translation completeness
+        run: |
+          npx tsx -e "import { findMissingTranslations } from './src/i18n.ts'; const r = findMissingTranslations(); if (r.missingInEn.length || r.missingInVi.length || r.emptyValues.length) { console.error(JSON.stringify(r, null, 2)); process.exit(1); } console.log('i18n OK: zero missing or empty keys');"
+
       - name: Automated unit & contract tests
-        run: npm test
+        run: npm test | tee test-report.log
 
       - name: Lint Firestore Security Rules
         run: npm run lint:rules
@@ -47,8 +51,25 @@ jobs:
       - name: Production Vite build
         run: npm run build
 
+      - name: Dependency security audit (production dependencies)
+        run: |
+          mkdir -p reports
+          npm audit --omit=dev --json > reports/npm-audit-prod.json || true
+          npm audit --omit=dev --audit-level=high
+
+      - name: Upload verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vinaoffice-ci-verify-reports
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            test-report.log
+            reports/npm-audit-prod.json
+
   firestore_rules_emulator:
-    name: Firestore Rules Emulator Tests
+    name: Firestore Rules Emulator Tests (Java 21)
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_emulator_tests == 'true'
     needs: verify
@@ -66,10 +87,18 @@ jobs:
       - name: Install emulator test tooling (isolated from app bundle)
         run: npm install --no-save firebase-tools@13.35.1 @firebase/rules-unit-testing@4.0.1 vitest@2.1.8
       - name: Execute Firestore Rules adversarial test suite
-        run: npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"
+        run: npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts" | tee emulator-rules-report.log
+      - name: Upload Firestore Rules Emulator report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vinaoffice-firestore-emulator-report
+          if-no-files-found: ignore
+          retention-days: 14
+          path: emulator-rules-report.log
 
   e2e_smoke:
-    name: Playwright E2E Smoke
+    name: Playwright E2E Smoke (Staging)
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.run_e2e_smoke == 'true'
     needs: verify
@@ -85,4 +114,14 @@ jobs:
       - name: Run Playwright smoke tests
         env:
           PLAYWRIGHT_BASE_URL: ${{ vars.STAGING_BASE_URL }}
-        run: npx playwright test
+        run: npx playwright test --reporter=html,list
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vinaoffice-playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            playwright-report/
+            test-results/

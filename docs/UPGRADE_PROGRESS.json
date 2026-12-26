@@ -1,20 +1,22 @@
 {
-  "version": "4.6.0",
-  "baselineVersion": "4.5.1",
-  "baselineCommit": "f3b7a23c47cb630dd4374557ca02d5507ff2542b",
+  "version": "4.7.0",
+  "baselineVersion": "4.6.0",
+  "baselineCommit": "9e2f6b9",
   "classification": "CODE_COMPLETE_CANDIDATE",
-  "updatedAt": "2026-12-25T19:25:00Z",
+  "updatedAt": "2026-12-26T08:59:00Z",
   "serverlessFunctionBudget": { "used": 12, "limit": 12 },
   "checks": {
     "npmCiDryRun": "PASS",
     "typecheck": "PASS",
+    "i18nCompleteness": "PASS",
     "firestoreRulesStaticLint": "PASS",
-    "automatedTests": { "status": "PASS", "suites": 42, "passed": 89, "failed": 0, "skipped": 0 },
+    "automatedTests": { "status": "PASS", "suites": 48, "passed": 104, "failed": 0, "skipped": 0 },
     "viteBuild": "PASS",
+    "serverlessBudget": "PASS_12_OF_12",
     "npmAuditProd": { "critical": 0, "high": 0, "moderate": 3, "low": 0, "info": 0 },
     "firestoreEmulatorRuntime": "BLOCKED_NO_JAVA",
     "playwrightStagingE2E": "BLOCKED_NO_PLAYWRIGHT",
-    "liveVercelDeployVerification": "PENDING_OWNER_PUSH",
+    "liveVercelDeployVerification": "PENDING_OWNER_PUSH_NO_GIT",
     "desktopArtifacts": "PENDING_CI_WORKFLOW"
   }
 }

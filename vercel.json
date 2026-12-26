@@ -5,6 +5,26 @@
       "destination": "/api/ai/dispatch?route=health"
     },
     {
+      "source": "/api/mail/status",
+      "destination": "/api/ai/dispatch?route=mail/status"
+    },
+    {
+      "source": "/api/mail/integrations",
+      "destination": "/api/ai/dispatch?route=mail/integrations"
+    },
+    {
+      "source": "/api/mail/oauth/init",
+      "destination": "/api/ai/dispatch?route=mail/oauth/init"
+    },
+    {
+      "source": "/api/mail/sync",
+      "destination": "/api/ai/dispatch?route=mail/sync"
+    },
+    {
+      "source": "/api/mail/validate-imap",
+      "destination": "/api/ai/dispatch?route=mail/validate-imap"
+    },
+    {
       "source": "/api/storage/status",
       "destination": "/api/ai/dispatch?route=storage/status"
     },
@@ -67,6 +87,18 @@
     {
       "source": "/api/demo/bootstrap",
       "destination": "/api/ai/dispatch?route=demo/bootstrap"
+    },
+    {
+      "source": "/api/payments/refund",
+      "destination": "/api/ai/dispatch?route=payments/refund"
+    },
+    {
+      "source": "/api/admin/health-probe",
+      "destination": "/api/ai/dispatch?route=admin/health-probe"
+    },
+    {
+      "source": "/api/demo/reset",
+      "destination": "/api/ai/dispatch?route=demo/reset"
     },
     {
       "source": "/api/ai/apex/doc-qa",

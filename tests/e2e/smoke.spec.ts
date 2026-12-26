@@ -1,14 +1,15 @@
 /**
- * Playwright E2E Smoke Specification for VinaOffice AI (V4.2.0 Public Beta Candidate)
+ * Playwright E2E Smoke Specification for VinaOffice AI (V4.7.0 Code Complete Candidate)
  * Covers: Landing/Brand, 6-group Shell, VinaDoc/Sheet/Slide/Drive/Book/Chat/Meet,
- *         Mobile viewport (390×844), honest /api/health & commercial locks.
+ *         Responsive viewports (360px, 390px, 768px tablet, 1280px desktop),
+ *         honest /api/health, repositoryMode, and demo environment isolation.
  *
  * SAFETY: Never run write/delete tests against production data.
  * Point PLAYWRIGHT_BASE_URL at a local preview or isolated staging project.
  */
 import { test, expect } from '@playwright/test';
 
-test.describe('VinaOffice AI V4.2 — Core Module Smoke (Non-destructive)', () => {
+test.describe('VinaOffice AI V4.7 — Core Module Smoke (Non-destructive)', () => {
   test('loads homepage with synchronized 75 utility count and core brand modules', async ({ page }) => {
     await page.goto('/');
     await expect(page).toHaveTitle(/VinaOffice/i);
@@ -16,13 +17,35 @@ test.describe('VinaOffice AI V4.2 — Core Module Smoke (Non-destructive)', () =
     await expect(page.getByText(/VinaMeet/i).first()).toBeVisible();
   });
 
-  test('verifies /api/health returns version 4.6.0 without exposing secrets', async ({ request }) => {
+  test('verifies /api/health returns version 4.7.0 and repositoryMode without exposing secrets', async ({ request }) => {
     const resp = await request.get('/api/health');
     expect(resp.ok()).toBeTruthy();
     const json = await resp.json();
     expect(json.ok).toBe(true);
-    expect(json.version).toBe('4.6.0');
-    expect(JSON.stringify(json)).not.toMatch(/GEMINI_API_KEY|SECRET_ACCESS_KEY|TURN_CREDENTIAL|WEBHOOK_SECRET/);
+    expect(json.version).toBe('4.7.0');
+    expect(['firestore_rest', 'memory_demo', 'memory_test', 'unavailable']).toContain(json.repositoryMode);
+    expect(JSON.stringify(json)).not.toMatch(
+      /GEMINI_API_KEY|SECRET_ACCESS_KEY|TURN_CREDENTIAL|WEBHOOK_SECRET|SERVICE_ACCOUNT|PRIVATE KEY/
+    );
+  });
+
+  test('verifies demo endpoints are strictly isolated outside DEMO_MODE', async ({ request }) => {
+    const bootstrapResp = await request.get('/api/demo/bootstrap');
+    if (bootstrapResp.status() === 200) {
+      const json = await bootstrapResp.json();
+      expect(json.isDemoData).toBe(true);
+    } else {
+      expect([401, 403]).toContain(bootstrapResp.status());
+    }
+
+    const resetResp = await request.post('/api/demo/reset');
+    if (resetResp.status() === 200) {
+      const json = await resetResp.json();
+      expect(json.ok).toBe(true);
+      expect(json.isDemoData).toBe(true);
+    } else {
+      expect([401, 403]).toContain(resetResp.status());
+    }
   });
 
   test('verifies /api/storage/status and /api/ai/status report honest readiness metadata', async ({ request }) => {
@@ -45,15 +68,21 @@ test.describe('VinaOffice AI V4.2 — Core Module Smoke (Non-destructive)', () =
     }
   });
 
-  test('renders cleanly on mobile viewports (360px & 390×844) without horizontal overflow', async ({ page }) => {
-    for (const vp of [{ width: 360, height: 740 }, { width: 390, height: 844 }]) {
+  test('renders cleanly across phone, tablet, and desktop viewports (360, 390, 768, 1280px) without horizontal overflow', async ({ page }) => {
+    const viewports = [
+      { width: 360, height: 800 },
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1280, height: 720 },
+    ];
+    for (const vp of viewports) {
       await page.setViewportSize(vp);
       await page.goto('/');
       await expect(page).toHaveTitle(/VinaOffice/i);
       const hasOverflow = await page.evaluate(
-        () => document.documentElement.scrollWidth > window.innerWidth + 2
+        () => document.documentElement.scrollWidth > window.innerWidth + 1
       );
-      expect(hasOverflow).toBe(false);
+      expect(hasOverflow, `Horizontal overflow detected at ${vp.width}x${vp.height}`).toBe(false);
     }
   });
 });

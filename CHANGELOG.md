@@ -1,5 +1,23 @@
 # Changelog — VinaOffice AI
 
+## [4.7.0] - 2026-12-26 (CODE_COMPLETE_CANDIDATE)
+
+### Added & Hardened
+- **Fail-Closed Payment Repository Factory (`api/_lib/paymentRepositoryFactory.ts`):** removed unconditional default `MemoryPaymentRepository` usage across all payment endpoints. Production strictly returns `503` / `unavailable` without `FIREBASE_PROJECT_ID` and server-only credentials; memory storage is isolated strictly to `DEMO_MODE=true` or test runs.
+- **Server-Only OAuth2 RS256 Token Provider (`api/_lib/firestoreAuthToken.ts`):** signs Google OAuth2 service-account JWT assertions via Node built-in `crypto` (zero new deps), caches & refreshes tokens 120s before expiry, and enforces HTTPS token host allowlisting.
+- **Firestore Transaction Safety (`api/_lib/paymentRepository.ts`):** re-reads critical records inside transactions, enforces `currentDocument.updateTime` optimistic concurrency preconditions, runs bounded contention retry (max 3 attempts), and protects newer entitlement expiries.
+- **Multi-Tenant Organization Billing RBAC (`api/_lib/orgAuthz.ts`):** enforces server-side membership and role separation (`owner`, `admin`, `finance_manager`, `manager`, `editor`, `member`) on checkout and billing actions.
+- **Unified 6-State Admin Status & Real DB Probe:** added `AdminServiceStatus` (`NOT_CONFIGURED | CONFIGURED | VERIFIED | UNAVAILABLE | DISABLED | ACTIVE`), `GET /api/admin/health-probe`, `POST /api/payments/refund`, and the real DB check button inside `ProductionActivationCenterModal.tsx`. Never reports `VERIFIED` from env vars alone.
+- **Interactive Demo Sandbox (`src/demo/demoEnvironment.ts`, `src/components/DemoModeBanner.tsx`):** added `DemoWorkspaceStore` CRUD/Vietnamese search/reset, `POST /api/demo/reset` (blocked with `403` outside demo mode), `finance_manager` user, and second org (`demo_org_nexo`).
+- **AI Org Governance & i18n Parity (`src/services/aiConsentAndQuotaService.ts`, `src/i18n.ts`):** added `OrgAiPolicy`, `AiAuditRecord`, and `findMissingTranslations()` verifying 100% VI/EN parity.
+- **CI, E2E & Version Sync:** bumped app, `/api/health`, `/api/master-data`, and Smart PWA cache to **`4.7.0` / `v470`** (preserving **`12/12`** serverless budget); added translation check, audit gate, artifact uploads in `.github/workflows/ci.yml`, and responsive viewports (`360/390/768/1280px`) in `tests/e2e/smoke.spec.ts`.
+
+### Verification
+- Automated tests: **`48/48` suites, `104/104` tests PASS** (`0` fail, `0` skipped).
+- `npm ci --dry-run`, `typecheck`, VI/EN parity check, static Firestore rules lint, and `vite build` (`spreadsheetWorkerRuntime-*.js` emitted) **PASS**.
+- Production dependency audit: **`0 critical, 0 high, 3 moderate`** (build-time PWA deps).
+- Java 21 Firestore Emulator & live staging Playwright E2E remain **`BLOCKED`** in container; git push/live Vercel SHA check remain **`PENDING`**. Release state honestly remains **`CODE_COMPLETE_CANDIDATE`**.
+
 ## [4.6.0] - 2026-12-25 (CODE_COMPLETE_CANDIDATE)
 
 ### Added & Upgraded

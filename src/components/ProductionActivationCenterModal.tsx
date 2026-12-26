@@ -81,6 +81,21 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
   const isVi = lang === 'vi';
   const [activeTab, setActiveTab] = useState<AdminCenterTab>('infra');
   const [emailTestState, setEmailTestState] = useState<{ busy: boolean; msg: string | null; ok?: boolean }>({ busy: false, msg: null });
+  const [probeState, setProbeState] = useState<{ busy: boolean; status?: string; msg?: string }>({ busy: false });
+  const runRepoProbe = useCallback(async () => {
+    setProbeState({ busy: true });
+    try {
+      const res = await authFetch('/api/admin/health-probe', { method: 'GET' });
+      const json = (await res.json().catch(() => ({}))) as { repositoryProbe?: { status?: string; detailVi?: string }; error?: string };
+      setProbeState({
+        busy: false,
+        status: json.repositoryProbe?.status || (res.ok ? 'VERIFIED' : 'UNAVAILABLE'),
+        msg: json.repositoryProbe?.detailVi || json.error || `HTTP ${res.status}`,
+      });
+    } catch {
+      setProbeState({ busy: false, status: 'UNAVAILABLE', msg: 'Không kết nối được /api/admin/health-probe.' });
+    }
+  }, []);
   const runOwnerEmailTest = useCallback(async () => {
     setEmailTestState({ busy: true, msg: null });
     try {
@@ -229,6 +244,23 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
                         <div className="text-[10px] text-slate-500 dark:text-slate-400">
                           <strong>Sandbox:</strong> {svc.sandboxNoteVi} · <strong>Chi phí:</strong> {svc.costEstimateVi} · <strong>Rollback:</strong> {svc.rollbackNoteVi}
                         </div>
+                        {svc.id === 'firebase' && (
+                          <div className="pt-1 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={probeState.busy}
+                              onClick={runRepoProbe}
+                              className="px-2.5 py-1 rounded-lg border border-cyan-300 dark:border-cyan-700 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-800 dark:text-cyan-200 text-[11px] font-semibold hover:bg-cyan-100 disabled:opacity-50"
+                            >
+                              {probeState.busy ? (isVi ? 'Đang kiểm tra DB...' : 'Probing DB...') : (isVi ? 'Kiểm tra kết nối DB thực tế' : 'Run Real DB Probe')}
+                            </button>
+                            {probeState.msg && (
+                              <span className="text-[11px] text-slate-700 dark:text-slate-300">
+                                <strong>{probeState.status}:</strong> {probeState.msg}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {svc.id === 'resend' && (
                           <div className="pt-1 flex flex-wrap items-center gap-2">
                             <button

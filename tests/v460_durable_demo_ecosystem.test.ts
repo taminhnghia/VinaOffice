@@ -85,7 +85,7 @@ function createMockFirestoreRestBackend() {
   return { docs, fetchImpl };
 }
 
-describe('V4.6.0 Durable FirestorePaymentRepository & Cross-Instance Recovery', () => {
+describe('V4.7.0 Durable FirestorePaymentRepository & Cross-Instance Recovery', () => {
   it('never claims durable verification from env vars alone and persists across simulated restarts', async () => {
     const unverifiedEnv = getPaymentRepositoryReadiness({
       FIREBASE_PROJECT_ID: 'vina-proj',
@@ -156,7 +156,7 @@ describe('V4.6.0 Durable FirestorePaymentRepository & Cross-Instance Recovery', 
   });
 });
 
-describe('V4.6.0 8-Condition Activation Gate, Cross-Account Idempotency & Webhook Safety', () => {
+describe('V4.7.0 8-Condition Activation Gate, Cross-Account Idempotency & Webhook Safety', () => {
   it('blocks real checkout when ANY of the 8 mandatory activation conditions fails', async () => {
     const memStore = new PaymentLedgerStore(new MemoryPaymentRepository());
     const baseEnv: NodeJS.ProcessEnv = {
@@ -330,9 +330,9 @@ describe('V4.6.0 8-Condition Activation Gate, Cross-Account Idempotency & Webhoo
   });
 });
 
-describe('V4.6.0 Master Data, Demo Isolation, AI Consent & NEXO Ecosystem', () => {
+describe('V4.7.0 Master Data, Demo Isolation, AI Consent & NEXO Ecosystem', () => {
   it('verifies master data, strict demo gate, explicit demo AI labels, and locked NEXO contracts', async () => {
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.6.0');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.7.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
     assert.equal(DATA_RETENTION_POLICY.deleteCustomerDocsOnExpiry, false);
     assert.equal(getMasterPlanCatalog().length, 5);
@@ -363,7 +363,7 @@ describe('V4.6.0 Master Data, Demo Isolation, AI Consent & NEXO Ecosystem', () =
     );
     assert.equal(masterRes.status, 200);
     const masterJson = (await masterRes.json()) as { version: string; registry: { registeredUtilities: number } };
-    assert.equal(masterJson.version, '4.6.0');
+    assert.equal(masterJson.version, '4.7.0');
     assert.equal(masterJson.registry.registeredUtilities, 75);
 
     // Ensure firestore.indexes.json & firebase.json exist and are valid JSON

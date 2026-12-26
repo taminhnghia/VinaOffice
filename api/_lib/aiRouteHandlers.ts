@@ -38,21 +38,36 @@ import {
   processPayosWebhookTransaction,
 } from './payosAdapter.ts';
 import {
-  defaultPaymentLedgerStore,
   getPaymentPersistenceReadiness,
 } from './paymentStore.ts';
+import {
+  probePaymentRepositoryHealth,
+  resolveRuntimePaymentStore,
+} from './paymentRepositoryFactory.ts';
+import {
+  authorizeOrgBillingAction,
+  defaultDemoOrgDirectory,
+  resolveAuthorizedOrgIdsForUser,
+} from './orgAuthz.ts';
 import {
   evaluateCommercialReadiness,
   getOwnerAdminEmailAllowlist,
   isAuthorizedOwnerAdmin,
+  mapReadinessToAdminStatus,
 } from './readinessState.ts';
 import type { BillingCycle } from '../../src/services/paymentFoundationService.ts';
 import type { SubscriptionPlanId } from '../../src/services/subscriptionService.ts';
 import { getEcosystemPartnerStatuses } from './ecosystemContracts.ts';
 import { APPLICATION_REGISTRY_SUMMARY, DATA_RETENTION_POLICY, FEATURE_FLAGS_DEFAULTS, MASTER_DATA_VERSION, getMasterPlanCatalog } from '../../src/config/masterData.ts';
-import { DEMO_ENVIRONMENT_BANNER_VI, buildIsolatedDemoDataset, isDemoModeActive } from '../../src/demo/demoEnvironment.ts';
+import { DEMO_ENVIRONMENT_BANNER_VI, defaultDemoWorkspaceStore, isDemoModeActive } from '../../src/demo/demoEnvironment.ts';
+import {
+  generateOAuthPkcePair,
+  getMailIntegrationsRegistry,
+  runBoundedSyncJob,
+  validateImapSmtpServerConfig,
+} from './mailServer.ts';
 
-export const APP_DEPLOYMENT_VERSION = '4.6.0';
+export const APP_DEPLOYMENT_VERSION = '4.7.0';
 export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
@@ -363,6 +378,7 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
           persistenceVerified: paymentReadiness.persistenceVerified,
           ownerApproved: paymentReadiness.ownerApproved,
           allowsProductionCheckout: paymentReadiness.allowsProductionCheckout,
+          repositoryMode: resolveRuntimePaymentStore().mode,
           providers: ['payos', 'stripe', 'manual_bank_transfer'],
         },
         sentry: {
@@ -635,15 +651,38 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (!planId || !idempotencyKey) {
       return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'MISSING_PLAN_OR_IDEMPOTENCY_KEY' }, 400, origin);
     }
+    const repoResolution = resolveRuntimePaymentStore();
+    if (!repoResolution.ok || !repoResolution.store) {
+      return jsonResponse(
+        { ok: false, code: 'DURABLE_REPOSITORY_REQUIRED', error: repoResolution.errorCode, noteVi: repoResolution.noteVi },
+        503,
+        origin
+      );
+    }
+    const requestedOrgId = typeof body.orgId === 'string' && body.orgId.trim() ? body.orgId.trim() : undefined;
+    const authorizedOrgIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
+    if (requestedOrgId) {
+      const orgAuth = await authorizeOrgBillingAction({
+        orgId: requestedOrgId,
+        actorUid: auth.user.uid,
+        action: 'org_checkout',
+        directory: defaultDemoOrgDirectory,
+      });
+      if (!orgAuth.allowed) {
+        return jsonResponse({ ok: false, code: 'UNAUTHORIZED_ORG', error: orgAuth.reason }, 403, origin);
+      }
+    }
     const created = await createPayosCheckoutOrder({
       ownerUid: auth.user.uid,
-      orgId: typeof body.orgId === 'string' ? body.orgId : undefined,
+      orgId: requestedOrgId,
+      authorizedOrgIds,
       planId,
       billingCycle,
       extraSeats: typeof body.extraSeats === 'number' ? body.extraSeats : 0,
       idempotencyKey,
       returnUrl: typeof body.returnUrl === 'string' ? body.returnUrl : undefined,
       cancelUrl: typeof body.cancelUrl === 'string' ? body.cancelUrl : undefined,
+      store: repoResolution.store,
     });
     const status = created.ok
       ? 200
@@ -671,14 +710,18 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (!auth.ok) {
       return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
     }
+    const repoResolution = resolveRuntimePaymentStore();
+    if (!repoResolution.ok || !repoResolution.store) {
+      return jsonResponse({ ok: false, code: 'DURABLE_REPOSITORY_REQUIRED', error: repoResolution.errorCode, noteVi: repoResolution.noteVi }, 503, origin);
+    }
     return jsonResponse(
       {
         ok: true,
-        orders: await defaultPaymentLedgerStore.listOrdersForUser(auth.user.uid),
-        entitlement: await defaultPaymentLedgerStore.getEntitlementForUser(auth.user.uid),
-        subscriptionHistory: await defaultPaymentLedgerStore.listSubscriptionHistory(auth.user.uid),
+        orders: await repoResolution.store.listOrdersForUser(auth.user.uid),
+        entitlement: await repoResolution.store.getEntitlementForUser(auth.user.uid),
+        subscriptionHistory: await repoResolution.store.listSubscriptionHistory(auth.user.uid),
         retentionPolicy: DATA_RETENTION_POLICY,
-        persistence: getPaymentPersistenceReadiness(),
+        persistence: repoResolution.store.readiness(),
       },
       200,
       origin,
@@ -701,7 +744,11 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (!orderId) {
       return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'MISSING_ORDER_ID' }, 400, origin);
     }
-    const reqCancel = await defaultPaymentLedgerStore.requestCancelByOwner(
+    const repoResolution = resolveRuntimePaymentStore();
+    if (!repoResolution.ok || !repoResolution.store) {
+      return jsonResponse({ ok: false, code: 'DURABLE_REPOSITORY_REQUIRED', error: repoResolution.errorCode, noteVi: repoResolution.noteVi }, 503, origin);
+    }
+    const reqCancel = await repoResolution.store.requestCancelByOwner(
       orderId,
       auth.user.uid,
       typeof body.reason === 'string' ? body.reason : 'USER_CANCELED',
@@ -713,7 +760,7 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (getPaymentGatewayReadiness().configured && reqCancel.order.provider === 'payos') {
       const providerRes = await cancelPayosPaymentLink({ orderCode: reqCancel.order.orderCode });
       if (providerRes.ok) {
-        const confirmed = await defaultPaymentLedgerStore.confirmProviderCancellation(reqCancel.order.orderId);
+        const confirmed = await repoResolution.store.confirmProviderCancellation(reqCancel.order.orderId);
         return jsonResponse(
           { ok: true, providerConfirmed: confirmed.ok, order: confirmed.ok ? confirmed.order : reqCancel.order },
           200,
@@ -744,12 +791,17 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     ).trim();
     const tsHeader = request.headers.get('x-payos-timestamp');
     const timestampSec = tsHeader ? Number(tsHeader) : undefined;
+    const repoResolution = resolveRuntimePaymentStore();
+    if (!repoResolution.ok || !repoResolution.store) {
+      return jsonResponse({ ok: false, code: 'DURABLE_REPOSITORY_REQUIRED', error: repoResolution.errorCode }, 503, origin);
+    }
     const processed = await processPayosWebhookTransaction({
       data,
       signature,
       checksumKey,
       eventKey,
       timestampSec: Number.isFinite(timestampSec) ? timestampSec : undefined,
+      store: repoResolution.store,
     });
     if (!processed.ok) {
       const code = processed.reason;
@@ -784,7 +836,11 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     } catch {
       return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'INVALID_JSON' }, 400, origin);
     }
-    const result = await defaultPaymentLedgerStore.reconcileManualTransfer({
+    const repoResolution = resolveRuntimePaymentStore();
+    if (!repoResolution.ok || !repoResolution.store) {
+      return jsonResponse({ ok: false, code: 'DURABLE_REPOSITORY_REQUIRED', error: repoResolution.errorCode }, 503, origin);
+    }
+    const result = await repoResolution.store.reconcileManualTransfer({
       orderId: String(body.orderId || ''),
       bankRef: String(body.bankRef || ''),
       receivedAmountVnd: Number(body.receivedAmountVnd),
@@ -839,7 +895,20 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
           turn: { configured: turnConfigured, state: turnConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED', requiredForOfficeCommercial: false },
           erp: { configured: erp.configured, state: erp.configured ? 'CONFIGURED' : 'NOT_CONFIGURED', requiredForOfficeCommercial: false },
         },
-        recentPaymentAudits: await defaultPaymentLedgerStore.listAuditLogs(25),
+        recentPaymentAudits: await (async () => {
+          const r = resolveRuntimePaymentStore();
+          return r.ok && r.store ? r.store.listAuditLogs(25) : [];
+        })(),
+        adminStatuses: {
+          payment: mapReadinessToAdminStatus(payment.state, { runtimeProbeVerified: false }),
+          email: mapReadinessToAdminStatus(email.state, { runtimeProbeVerified: false }),
+          storage: mapReadinessToAdminStatus(storage.durable ? 'CONFIGURED' : storage.configured ? 'DEGRADED' : 'NOT_CONFIGURED'),
+          ai: mapReadinessToAdminStatus(ai.configured ? 'CONFIGURED' : 'NOT_CONFIGURED'),
+          rateLimit: mapReadinessToAdminStatus(rateLimit.configured ? 'CONFIGURED' : 'NOT_CONFIGURED'),
+          sentry: mapReadinessToAdminStatus(sentryConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED'),
+          turn: mapReadinessToAdminStatus(turnConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED'),
+          erp: mapReadinessToAdminStatus(erp.configured ? 'CONFIGURED' : 'NOT_CONFIGURED'),
+        },
         ecosystemPartners: getEcosystemPartnerStatuses(),
         timestamp: new Date().toISOString(),
       },
@@ -910,12 +979,124 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
       {
         ok: true,
         bannerVi: DEMO_ENVIRONMENT_BANNER_VI,
-        dataset: buildIsolatedDemoDataset(),
+        dataset: defaultDemoWorkspaceStore.snapshot(),
       },
       200,
       origin,
       'GET, OPTIONS'
     );
+  }
+
+  if (route === 'payments/refund' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'FINANCE_OR_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const repoResolution = resolveRuntimePaymentStore();
+    if (!repoResolution.ok || !repoResolution.store) {
+      return jsonResponse({ ok: false, code: 'DURABLE_REPOSITORY_REQUIRED', error: repoResolution.errorCode }, 503, origin);
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'INVALID_JSON' }, 400, origin);
+    }
+    const refunded = await repoResolution.store.recordRefund({
+      refundId: String(body.refundId || `ref_${Date.now()}`).trim(),
+      orderId: String(body.orderId || '').trim(),
+      amountVnd: Number(body.amountVnd),
+      reason: String(body.reason || 'Hoàn tiền theo yêu cầu').trim(),
+      approvedByAdminUid: auth.user.uid,
+    });
+    return jsonResponse(refunded, refunded.ok ? 200 : 400, origin);
+  }
+
+  if (route === 'admin/health-probe' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const probe = await probePaymentRepositoryHealth();
+    return jsonResponse({ ok: probe.ok, version: APP_DEPLOYMENT_VERSION, repositoryProbe: probe }, probe.ok ? 200 : 503, origin, 'GET, OPTIONS');
+  }
+
+  if (route === 'demo/reset' && request.method === 'POST') {
+    if (!isDemoModeActive({ DEMO_MODE: process.env.DEMO_MODE, VITE_DEMO_MODE: process.env.VITE_DEMO_MODE })) {
+      return jsonResponse({ ok: false, code: 'DEMO_MODE_DISABLED', error: 'Demo reset forbidden outside demo mode.' }, 403, origin);
+    }
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'DEMO_ADMIN_REQUIRED' }, 403, origin);
+    }
+    return jsonResponse({ ok: true, dataset: defaultDemoWorkspaceStore.reset(auth.user.uid) }, 200, origin);
+  }
+
+  // ---- VinaMail 360 Dispatched Routes (0 extra Vercel serverless functions) ----
+  if (route === 'mail/status' && request.method === 'GET') {
+    const mode = process.env.DEMO_MODE === 'true' || process.env.MAIL_DEMO_ENABLED === 'true' ? 'demo' : 'production';
+    return jsonResponse({
+      ok: true,
+      module: 'vinamail_360',
+      version: '5.0.0-alpha',
+      mode,
+      syncEnabled: process.env.MAIL_SYNC_ENABLED === 'true',
+      sendEnabled: process.env.MAIL_SEND_ENABLED === 'true',
+      aiEnabled: Boolean(process.env.GEMINI_API_KEY) && process.env.MAIL_AI_ENABLED !== 'false',
+      encryptionKeyConfigured: Boolean(process.env.MAIL_TOKEN_ENCRYPTION_KEY && process.env.MAIL_TOKEN_ENCRYPTION_KEY.length >= 16),
+    }, 200, origin);
+  }
+
+  if (route === 'mail/integrations' && request.method === 'GET') {
+    return jsonResponse({ ok: true, integrations: getMailIntegrationsRegistry() }, 200, origin);
+  }
+
+  if (route === 'mail/oauth/init' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const body = (await request.json().catch(() => ({}))) as { provider?: string };
+    const provider = String(body.provider || 'gmail');
+    const configured =
+      provider === 'gmail' || provider === 'google_workspace'
+        ? Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+        : provider === 'microsoft_365' || provider === 'outlook'
+        ? Boolean(process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET)
+        : provider === 'zoho'
+        ? Boolean(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET)
+        : false;
+    if (!configured) {
+      return jsonResponse({ ok: false, code: 'PROVIDER_NOT_CONFIGURED', error: `OAuth provider "${provider}" is not configured on the server.` }, 503, origin);
+    }
+    const pkce = generateOAuthPkcePair();
+    return jsonResponse({ ok: true, provider, state: pkce.state, codeChallenge: pkce.codeChallenge, expiresAtMs: pkce.expiresAtMs }, 200, origin);
+  }
+
+  if (route === 'mail/sync' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const body = (await request.json().catch(() => ({}))) as { accountId?: string; idempotencyKey?: string };
+    const accountId = String(body.accountId || '').trim();
+    const idempotencyKey = String(body.idempotencyKey || `${auth.user.uid}:${accountId}:${Math.floor(Date.now() / 30_000)}`);
+    if (!accountId) return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'accountId required.' }, 400, origin);
+    const mode = process.env.DEMO_MODE === 'true' || process.env.MAIL_DEMO_ENABLED === 'true' ? 'demo' : 'production';
+    const result = runBoundedSyncJob({ accountId, idempotencyKey, mode });
+    return jsonResponse({ ...result, accountId }, result.ok ? 200 : result.status === 'locked' ? 409 : 503, origin);
+  }
+
+  if (route === 'mail/validate-imap' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const body = (await request.json().catch(() => ({}))) as { imapHost?: string; imapPort?: number; smtpHost?: string; smtpPort?: number };
+    const check = validateImapSmtpServerConfig({
+      imapHost: String(body.imapHost || ''),
+      imapPort: Number(body.imapPort || 993),
+      smtpHost: String(body.smtpHost || ''),
+      smtpPort: Number(body.smtpPort || 465),
+    });
+    return jsonResponse(check, check.ok ? 200 : 400, origin);
   }
 
   // ---- Dispatched AI Routes (28 Express-parity routes) ----

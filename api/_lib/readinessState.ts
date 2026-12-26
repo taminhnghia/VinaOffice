@@ -151,3 +151,26 @@ export function isAuthorizedOwnerAdmin(
   if (!email || user.emailVerified === false) return false;
   return allowlist.includes(email);
 }
+
+/**
+ * V4.7.0 Unified 6-State Administration Status (never reports VERIFIED from env vars alone).
+ */
+export type AdminServiceStatus =
+  | 'NOT_CONFIGURED'
+  | 'CONFIGURED'
+  | 'VERIFIED'
+  | 'UNAVAILABLE'
+  | 'DISABLED'
+  | 'ACTIVE';
+
+export function mapReadinessToAdminStatus(
+  state: ServiceReadinessState,
+  opts?: { runtimeProbeVerified?: boolean; explicitlyActive?: boolean },
+): AdminServiceStatus {
+  if (state === 'NOT_CONFIGURED') return 'NOT_CONFIGURED';
+  if (state === 'ERROR' || state === 'DEGRADED') return 'UNAVAILABLE';
+  if (state === 'LIVE_LOCKED') return 'DISABLED';
+  if (opts?.runtimeProbeVerified && (opts.explicitlyActive || state === 'LIVE_ENABLED')) return 'ACTIVE';
+  if (opts?.runtimeProbeVerified) return 'VERIFIED';
+  return 'CONFIGURED';
+}
