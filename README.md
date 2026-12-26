@@ -1,9 +1,9 @@
-# VinaOffice AI — V4.5.1 Stable Release Candidate
+# VinaOffice AI — V4.6.0 Stable Release Candidate
 
 Vietnamese Digital Workplace & AI Productivity Platform (`https://www.vinaoffice.asia/`).
 
 ## Current Status (Honest Classification)
-- **Version:** `4.5.1` (**Stable Release Candidate**)
+- **Version:** `4.6.0` (**Stable Release Candidate**)
 - **Strategy:** Vercel First — Commercial Ready — **No Automatic Paid Service Activation**
 - **Serverless Budget:** `12/12` preserved
 - **Preserved Scope:** 75 utilities, 35 AI routes, 8 AI agents, 12 template categories, 6 application groups, VinaSlide Ribbon ↔ Classic mode
@@ -37,9 +37,15 @@ Vietnamese Digital Workplace & AI Productivity Platform (`https://www.vinaoffice
 - [docs/ROLLBACK_GUIDE.md](docs/ROLLBACK_GUIDE.md)
 - [docs/OWNER_ACTIVATION_GUIDE_V45.md](docs/OWNER_ACTIVATION_GUIDE_V45.md)
 
-## V4.5.1 Release Documentation
+## V4.6.0 Release Documentation
 - Final Report: `docs/V451_FINAL_RELEASE_REPORT.md`
 - Defects & Remaining Issues: `docs/REMAINING_DEFECTS_REPORT.md`
 - Environment Variables Guide: `docs/ENVIRONMENT_VARIABLES_GUIDE.md`
 - payOS & Resend Integration Guides: `docs/PAYOS_REAL_INTEGRATION.md`, `docs/RESEND_REAL_INTEGRATION.md`
 - Owner Go-Live & Rollback: `docs/OWNER_GO_LIVE_GUIDE.md`, `docs/ROLLBACK_GUIDE.md`
+
+## V4.6.0 Final Handover Documentation
+- Final Report: `docs/V46_FINAL_RELEASE_REPORT.md`
+- Durable Ledger & Security: `docs/PAYMENT_DURABLE_LEDGER.md`, `docs/PAYMENT_SECURITY_VERIFICATION.md`
+- Demo & Production Setup: `docs/DEMO_ENVIRONMENT_GUIDE.md`, `docs/PRODUCTION_ENVIRONMENT_GUIDE.md`, `docs/ONE_TIME_SERVICE_SETUP_HANDBOOK.md`
+- Go-Live, Backup & Rollback: `docs/GO_LIVE_CHECKLIST.md`, `docs/BACKUP_RESTORE_GUIDE.md`, `docs/ROLLBACK_GUIDE.md`

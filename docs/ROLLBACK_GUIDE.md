@@ -1,10 +1,6 @@
-# Rollback Guide (V4.5.1)
+# Rollback Guide (V4.6.0)
 
-1. **Instant Commercial Kill-Switch (No Redeploy Needed Beyond Env Refresh):**
-   - Payments: set `PAYMENT_LIVE_ENABLED=false` on Vercel.
-   - Transactional Email: set `EMAIL_LIVE_ENABLED=false` on Vercel.
-   - AI Gateway: remove `GEMINI_API_KEY` (app degrades honestly to local fallback / `503`).
-   - Ephemeral storage safety: keep `STORAGE_ALLOW_EPHEMERAL_FALLBACK=false`.
-2. **Vercel Instant Rollback:** In Vercel Dashboard → Deployments, promote the last known good `V4.5.0` deployment (`982ea9c67f4edd0ad61d04e1ba241c535d10da4e`).
-3. **Smart PWA Cache Rollback:** V4.5.1 uses isolated cache IDs (`vinaoffice-shell-v451`, `vinaoffice-editors-v451`, `vinaoffice-vendors-v451`), allowing clean browser refresh without wiping IndexedDB user files.
-4. **Firestore Rules Rollback:** Revert `firestore.rules` to the previous release version and redeploy rules via Firebase Console/CLI.
+1. **Instant Commercial Kill-Switch:** Set `PAYMENT_LIVE_ENABLED=false` (or `PAYMENT_OWNER_APPROVED=false`) and `EMAIL_LIVE_ENABLED=false` on Vercel. Legitimate delayed webhooks for existing orders remain safely reconcilable under the separate webhook policy.
+2. **Vercel Rollback:** Promote the previous stable deployment (`V4.5.1` ref commit `f3b7a23c47cb630dd4374557ca02d5507ff2542b`) in Vercel Dashboard.
+3. **PWA Cache Rollback:** Isolated `v460` cache keys clean cleanly without touching IndexedDB user documents.
+4. **Rules & Indexes Rollback:** Revert `firestore.rules` / `firestore.indexes.json` and redeploy via Firebase CLI/Console.

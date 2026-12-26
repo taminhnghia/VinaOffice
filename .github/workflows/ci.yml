@@ -64,7 +64,7 @@ jobs:
           java-version: '21'
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
       - name: Install emulator test tooling (isolated from app bundle)
-        run: npm install --no-save firebase-tools @firebase/rules-unit-testing vitest
+        run: npm install --no-save firebase-tools@13.35.1 @firebase/rules-unit-testing@4.0.1 vitest@2.1.8
       - name: Execute Firestore Rules adversarial test suite
         run: npx firebase emulators:exec --only firestore "npx vitest run firestore.rules.test.ts"
 
@@ -81,7 +81,7 @@ jobs:
           cache: npm
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
       - name: Install Playwright (CI-only)
-        run: npm install --no-save @playwright/test && npx playwright install --with-deps chromium
+        run: npm install --no-save @playwright/test@1.51.1 && npx playwright install --with-deps chromium
       - name: Run Playwright smoke tests
         env:
           PLAYWRIGHT_BASE_URL: ${{ vars.STAGING_BASE_URL }}

@@ -282,11 +282,12 @@ describe('V4.5.1 payOS v2 REST Client & Atomic Payment Ledger Idempotency', () =
       ownerUid: 'u_pay_1',
       planId: 'pro',
       billingCycle: 'monthly',
-      idempotencyKey: 'ik_bad',
+      idempotencyKey: 'ik_bad_451',
       returnUrl: 'https://evil.example.com/return',
       cancelUrl: 'https://www.vinaoffice.asia/billing/cancel',
       env,
       store,
+      enforceActivationGate: false,
       fetchImpl: async () => { throw new Error('Should not call fetch'); },
     });
     assert.equal(badRedirect.code, 'DISALLOWED_REDIRECT_URL');
@@ -315,11 +316,12 @@ describe('V4.5.1 payOS v2 REST Client & Atomic Payment Ledger Idempotency', () =
       ownerUid: 'u_pay_1',
       planId: 'pro',
       billingCycle: 'monthly',
-      idempotencyKey: 'ik_ok_1',
+      idempotencyKey: 'ik_ok_451_1',
       orderCode: 20260451,
       env,
       store,
       fetchImpl: mockFetch,
+      enforceActivationGate: false,
     });
     assert.equal(created.ok, true);
     assert.equal(created.checkoutUrl, 'https://pay.payos.vn/web/abc');
@@ -374,9 +376,9 @@ describe('V4.5.1 payOS v2 REST Client & Atomic Payment Ledger Idempotency', () =
     });
     assert.equal(partial.ok, false);
     assert.equal(partial.reason, 'PARTIAL_FAILURE_ROLLED_BACK');
-    assert.equal(store.getOrderByCode(9001)?.status, 'pending');
-    assert.equal(store.getEntitlementForUser('u_1'), null);
-    assert.equal(store.getEvent('evt_9001')?.status, 'failed');
+    assert.equal((await store.getOrderByCode(9001))?.status, 'pending');
+    assert.equal(await store.getEntitlementForUser('u_1'), null);
+    assert.equal((await store.getEvent('payos:9001:TX_REF_9001'))?.status, 'failed');
 
     // 2. Concurrent duplicate webhook retries -> EXACTLY ONE activation, ZERO double-extension
     const results = await Promise.all([
@@ -386,7 +388,7 @@ describe('V4.5.1 payOS v2 REST Client & Atomic Payment Ledger Idempotency', () =
     ]);
     assert.equal(results.filter((r) => r.ok && r.reason === 'ACTIVATED').length, 1);
     assert.equal(results.filter((r) => !r.ok && r.reason === 'DUPLICATE_EVENT').length, 2);
-    const ent1 = store.getEntitlementForUser('u_1');
+    const ent1 = await store.getEntitlementForUser('u_1');
     assert.ok(ent1);
     assert.equal(ent1.expiresAtMs - nowMs, 30 * 86_400_000);
 
@@ -428,19 +430,19 @@ describe('V4.5.1 payOS v2 REST Client & Atomic Payment Ledger Idempotency', () =
       nowMs: nowMs + 1000,
     });
     assert.equal(refund.ok, true);
-    assert.equal(store.getOrderByCode(9001)?.status, 'refunded');
-    assert.equal(store.getEntitlementForUser('u_1')?.status, 'refunded');
-    assert.ok(store.listAuditLogs(20).length >= 5);
+    assert.equal((await store.getOrderByCode(9001))?.status, 'refunded');
+    assert.equal((await store.getEntitlementForUser('u_1'))?.status, 'refunded');
+    assert.ok((await store.listAuditLogs(20)).length >= 5);
   });
 });
 
 describe('V4.5.1 Protected Dispatcher Routes & /api/health', () => {
   it('enforces auth on email/test, payments/*, admin/diagnostics and reports honest 4.5.1 health', async () => {
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.5.1');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.6.0');
     const healthRes = await dispatchApiRoute(new Request('https://www.vinaoffice.asia/api/health'), 'health');
     assert.equal(healthRes.status, 200);
     const health = (await healthRes.json()) as Record<string, any>;
-    assert.equal(health.version, '4.5.1');
+    assert.equal(health.version, '4.6.0');
     assert.equal(health.turn.requiredForOfficeCommercial, false);
     assert.equal(health.erp.requiredForOfficeCommercial, false);
     assert.ok(typeof health.email.state === 'string');

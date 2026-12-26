@@ -1,12 +1,9 @@
-# Office Compatibility Matrix — VinaOffice AI V4.5.0
+# Core Office Compatibility Matrix (V4.6.0)
 
-| Format / Feature | Engine | Status | Notes |
-|---|---|---|---|
-| `.xlsx` Multi-sheet import/export | `exceljs@4.4.0` + JSZip pre-validation | `UNIT_TEST_VERIFIED` | Preserves formulas, styles, VND/percent/number formats, notes, widths, heights, merges |
-| Large `.xlsx` (1,050 rows verified) | `spreadsheetWorkerRuntime.ts` (module Web Worker) | `UNIT_TEST_VERIFIED` | Emitted as lazy chunk `dist/assets/spreadsheetWorkerRuntime-*.js` with main-thread fallback |
-| Corrupted `.xlsx` / ZIP bomb / path traversal | JSZip safety gate | `UNIT_TEST_VERIFIED` | Rejected cleanly before ExcelJS parsing |
-| Legacy binary `.xls` (BIFF8 / OLE2) | Explicit guard | `UNIT_TEST_VERIFIED` | Rejected with Vietnamese guidance to save as `.xlsx`/`.csv` |
-| `.csv` / `.tsv` UTF-8 (BOM, CRLF, `;`, quotes) | Pure RFC-4180 parser | `UNIT_TEST_VERIFIED` | Preserves Vietnamese diacritics |
-| `.docx` import/export | `mammoth` + `docx` + JSZip safety | `IMPLEMENTED` | Existing V4.4 parity preserved |
-| `.pptx` / VinaSlide Classic ↔ Ribbon | Native slide engine | `IMPLEMENTED` | Classic menu & workspace toggle preserved |
-| `.pdf` | `pdfjs-dist` + `pdf-lib` + `jspdf` | `IMPLEMENTED` | Lazy chunk `vendor-pdf` excluded from startup preload |
+| App | Supported & Tested | Limitations / Notes |
+| --- | --- | --- |
+| VinaDoc | Editing, layout, tables, images, fonts, autosave, DOCX & PDF export | Full Word macro/VBA execution not supported on web |
+| VinaSheet | Formulas, styles, merges, notes, VND format, CSV (BOM/semicolon/CRLF), 1,000+ rows, ExcelJS Web Worker (`spreadsheetWorkerRuntime-*.js`) | Legacy binary `.xls` (BIFF8/OLE2) intentionally rejected with clear message |
+| VinaSlide | Ribbon ↔ Classic toggle, layouts, playback, speaker notes, PPTX export | Complex proprietary PowerPoint 3D transitions not reproduced 1:1 |
+| VinaPDF | Viewing, merge, split, rotate, watermark, form tools | Enterprise HSM hardware e-signature out of scope |
+| Nét Việt | Web-level Telex/VNI/Unicode helper inside compatible editors | Not an OS-wide system keyboard driver |

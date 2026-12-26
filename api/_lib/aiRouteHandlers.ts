@@ -48,8 +48,11 @@ import {
 } from './readinessState.ts';
 import type { BillingCycle } from '../../src/services/paymentFoundationService.ts';
 import type { SubscriptionPlanId } from '../../src/services/subscriptionService.ts';
+import { getEcosystemPartnerStatuses } from './ecosystemContracts.ts';
+import { APPLICATION_REGISTRY_SUMMARY, DATA_RETENTION_POLICY, FEATURE_FLAGS_DEFAULTS, MASTER_DATA_VERSION, getMasterPlanCatalog } from '../../src/config/masterData.ts';
+import { DEMO_ENVIRONMENT_BANNER_VI, buildIsolatedDemoDataset, isDemoModeActive } from '../../src/demo/demoEnvironment.ts';
 
-export const APP_DEPLOYMENT_VERSION = '4.5.1';
+export const APP_DEPLOYMENT_VERSION = '4.6.0';
 export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
@@ -355,7 +358,11 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
           liveEnabled: paymentReadiness.liveEnabled,
           integrationVerified: paymentReadiness.integrationVerified,
           stripeState: paymentReadiness.stripeState,
+          persistenceBackend: paymentReadiness.persistenceBackend,
           persistenceDurable: paymentReadiness.persistenceDurable,
+          persistenceVerified: paymentReadiness.persistenceVerified,
+          ownerApproved: paymentReadiness.ownerApproved,
+          allowsProductionCheckout: paymentReadiness.allowsProductionCheckout,
           providers: ['payos', 'stripe', 'manual_bank_transfer'],
         },
         sentry: {
@@ -640,11 +647,22 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     });
     const status = created.ok
       ? 200
-      : created.code === 'CONFIG_REQUIRED'
+      : created.code === 'CONFIG_REQUIRED' ||
+          created.code === 'INTEGRATION_NOT_VERIFIED' ||
+          created.code === 'DURABLE_REPOSITORY_REQUIRED' ||
+          created.code === 'OWNER_APPROVAL_REQUIRED' ||
+          created.code === 'CHECKOUT_LIVE_DISABLED'
         ? 503
-        : created.code === 'DISALLOWED_REDIRECT_URL' || created.code === 'INVALID_PLAN' || created.code === 'ZERO_AMOUNT_NO_CHECKOUT'
-          ? 400
-          : 502;
+        : created.code === 'RECONCILIATION_REQUIRED'
+          ? 409
+          : created.code === 'DISALLOWED_REDIRECT_URL' ||
+              created.code === 'INVALID_PLAN' ||
+              created.code === 'INVALID_IDEMPOTENCY_KEY_FORMAT' ||
+              created.code === 'ZERO_AMOUNT_NO_CHECKOUT'
+            ? 400
+            : created.code === 'UNAUTHORIZED_ORG'
+              ? 403
+              : 502;
     return jsonResponse(created, status, origin);
   }
 
@@ -656,8 +674,10 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     return jsonResponse(
       {
         ok: true,
-        orders: defaultPaymentLedgerStore.listOrdersForUser(auth.user.uid),
-        entitlement: defaultPaymentLedgerStore.getEntitlementForUser(auth.user.uid),
+        orders: await defaultPaymentLedgerStore.listOrdersForUser(auth.user.uid),
+        entitlement: await defaultPaymentLedgerStore.getEntitlementForUser(auth.user.uid),
+        subscriptionHistory: await defaultPaymentLedgerStore.listSubscriptionHistory(auth.user.uid),
+        retentionPolicy: DATA_RETENTION_POLICY,
         persistence: getPaymentPersistenceReadiness(),
       },
       200,
@@ -681,19 +701,28 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (!orderId) {
       return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'MISSING_ORDER_ID' }, 400, origin);
     }
-    const canceled = await defaultPaymentLedgerStore.cancelOrderByOwner(
+    const reqCancel = await defaultPaymentLedgerStore.requestCancelByOwner(
       orderId,
       auth.user.uid,
       typeof body.reason === 'string' ? body.reason : 'USER_CANCELED',
     );
-    if (!canceled.ok) {
-      const status = canceled.error === 'FORBIDDEN' ? 403 : canceled.error === 'ORDER_NOT_FOUND' ? 404 : 409;
-      return jsonResponse({ ok: false, error: canceled.error }, status, origin);
+    if (!reqCancel.ok) {
+      const status = reqCancel.error === 'FORBIDDEN' ? 403 : reqCancel.error === 'ORDER_NOT_FOUND' ? 404 : 409;
+      return jsonResponse({ ok: false, error: reqCancel.error }, status, origin);
     }
-    if (getPaymentGatewayReadiness().configured && canceled.order.provider === 'payos') {
-      await cancelPayosPaymentLink({ orderCode: canceled.order.orderCode });
+    if (getPaymentGatewayReadiness().configured && reqCancel.order.provider === 'payos') {
+      const providerRes = await cancelPayosPaymentLink({ orderCode: reqCancel.order.orderCode });
+      if (providerRes.ok) {
+        const confirmed = await defaultPaymentLedgerStore.confirmProviderCancellation(reqCancel.order.orderId);
+        return jsonResponse(
+          { ok: true, providerConfirmed: confirmed.ok, order: confirmed.ok ? confirmed.order : reqCancel.order },
+          200,
+          origin
+        );
+      }
+      return jsonResponse({ ok: true, providerConfirmed: false, order: reqCancel.order }, 200, origin);
     }
-    return jsonResponse({ ok: true, order: canceled.order }, 200, origin);
+    return jsonResponse({ ok: true, providerConfirmed: false, order: reqCancel.order }, 200, origin);
   }
 
   if (route === 'payments/webhook/payos' && request.method === 'POST') {
@@ -810,8 +839,78 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
           turn: { configured: turnConfigured, state: turnConfigured ? 'CONFIGURED' : 'NOT_CONFIGURED', requiredForOfficeCommercial: false },
           erp: { configured: erp.configured, state: erp.configured ? 'CONFIGURED' : 'NOT_CONFIGURED', requiredForOfficeCommercial: false },
         },
-        recentPaymentAudits: defaultPaymentLedgerStore.listAuditLogs(25),
+        recentPaymentAudits: await defaultPaymentLedgerStore.listAuditLogs(25),
+        ecosystemPartners: getEcosystemPartnerStatuses(),
         timestamp: new Date().toISOString(),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'master-data' && request.method === 'GET') {
+    return jsonResponse(
+      {
+        ok: true,
+        version: MASTER_DATA_VERSION,
+        registry: APPLICATION_REGISTRY_SUMMARY,
+        plans: getMasterPlanCatalog(),
+        retentionPolicy: DATA_RETENTION_POLICY,
+        featureFlagsDefaults: FEATURE_FLAGS_DEFAULTS,
+        ecosystemPartners: getEcosystemPartnerStatuses(),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'billing/plans' && request.method === 'GET') {
+    return jsonResponse(
+      {
+        ok: true,
+        currency: 'VND',
+        plans: getMasterPlanCatalog(),
+        retentionPolicy: DATA_RETENTION_POLICY,
+        checkoutEnabled: getPaymentGatewayReadiness().allowsProductionCheckout,
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'ecosystem/partners' && request.method === 'GET') {
+    return jsonResponse(
+      {
+        ok: true,
+        partners: getEcosystemPartnerStatuses(),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'demo/bootstrap' && request.method === 'GET') {
+    if (!isDemoModeActive({ DEMO_MODE: process.env.DEMO_MODE, VITE_DEMO_MODE: process.env.VITE_DEMO_MODE })) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'DEMO_MODE_DISABLED',
+          error: 'Demo dataset is strictly disabled outside isolated demo environments.',
+        },
+        403,
+        origin,
+        'GET, OPTIONS'
+      );
+    }
+    return jsonResponse(
+      {
+        ok: true,
+        bannerVi: DEMO_ENVIRONMENT_BANNER_VI,
+        dataset: buildIsolatedDemoDataset(),
       },
       200,
       origin,

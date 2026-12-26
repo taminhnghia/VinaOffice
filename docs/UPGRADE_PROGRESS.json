@@ -1,47 +1,20 @@
 {
-  "version": "4.5.1",
-  "baselineVersion": "4.5.0",
-  "baselineCommit": "982ea9c67f4edd0ad61d04e1ba241c535d10da4e",
-  "classification": "STABLE_RELEASE_CANDIDATE",
-  "updatedAt": "2026-12-25T19:07:00Z",
-  "serverlessFunctionBudget": {
-    "used": 12,
-    "limit": 12
-  },
+  "version": "4.6.0",
+  "baselineVersion": "4.5.1",
+  "baselineCommit": "f3b7a23c47cb630dd4374557ca02d5507ff2542b",
+  "classification": "CODE_COMPLETE_CANDIDATE",
+  "updatedAt": "2026-12-25T19:25:00Z",
+  "serverlessFunctionBudget": { "used": 12, "limit": 12 },
   "checks": {
     "npmCiDryRun": "PASS",
     "typecheck": "PASS",
     "firestoreRulesStaticLint": "PASS",
-    "automatedTests": {
-      "status": "PASS",
-      "suites": 39,
-      "passed": 84,
-      "failed": 0,
-      "skipped": 0
-    },
+    "automatedTests": { "status": "PASS", "suites": 42, "passed": 89, "failed": 0, "skipped": 0 },
     "viteBuild": "PASS",
-    "npmAuditProd": {
-      "critical": 0,
-      "high": 0,
-      "moderate": 3,
-      "low": 0,
-      "info": 0
-    },
+    "npmAuditProd": { "critical": 0, "high": 0, "moderate": 3, "low": 0, "info": 0 },
     "firestoreEmulatorRuntime": "BLOCKED_NO_JAVA",
     "playwrightStagingE2E": "BLOCKED_NO_PLAYWRIGHT",
     "liveVercelDeployVerification": "PENDING_OWNER_PUSH",
     "desktopArtifacts": "PENDING_CI_WORKFLOW"
-  },
-  "completedModules": [
-    "removed_vite_gemini_api_key_server_fallbacks",
-    "env_example_v451_complete",
-    "readiness_state_8_state_machine",
-    "resend_real_https_email_adapter",
-    "payos_v2_real_rest_adapter",
-    "atomic_payment_ledger_with_rollback",
-    "protected_dispatcher_routes_12_of_12",
-    "firestore_rules_payment_ledger_hardening",
-    "activation_center_8_state_and_owner_email_test",
-    "version_and_pwa_cache_v451"
-  ]
+  }
 }

@@ -281,7 +281,7 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
             <div className="space-y-3">
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-1.5">
                 <h3 className="text-xs font-bold text-slate-900 dark:text-white">{isVi ? 'Quản trị Người dùng, Tổ chức & Ghế (Seat Management)' : 'Users, Organizations & Seats'}</h3>
-                <p className="text-xs text-slate-600 dark:text-slate-300">{isVi ? 'Chưa kết nối dữ liệu đơn hàng/khách hàng thực từ backend quản trị. Không hiển thị số liệu giả lập.' : 'Not connected to live administrative customer/org directory. No fabricated metrics shown.'}</p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">{isVi ? 'Chưa kết nối kho khách hàng/đơn hàng thực từ backend quản trị. Các chỉ số chưa kết nối hiển thị là "Chưa khả dụng" (không ghi giả bằng số 0 hay doanh thu giả).' : 'Live customer/order repository is not connected yet. Unavailable metrics are distinct from zero; zero fabricated revenue is displayed.'}</p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 {[
@@ -302,7 +302,7 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
             <div className="space-y-4">
               <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 p-3 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
                 <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{isVi ? 'Cổng thanh toán đang ở trạng thái CONFIG_REQUIRED. Không tạo giao dịch giả, không tự kích hoạt gói từ callback client. Doanh thu thực: chưa kết nối.' : 'Payment gateways are CONFIG_REQUIRED. No simulated transactions or client-side entitlement grants.'}</span>
+                <span>{isVi ? 'Cổng thanh toán đang khóa 8 điều kiện (cần kho Firestore bền vững đã xác minh, tích hợp đã test, phê duyệt chủ sở hữu và PAYMENT_LIVE_ENABLED=true). Doanh thu thực: Chưa khả dụng (không phải 0đ giả lập).' : 'Checkout requires all 8 activation gates (verified durable Firestore repository, verified integration, owner approval, PAYMENT_LIVE_ENABLED=true). Live revenue: Unavailable.'}</span>
               </div>
               <div>
                 <h3 className="text-xs font-bold text-slate-900 dark:text-white mb-2">{isVi ? 'Bảng giá chuẩn máy chủ (Server-Authoritative Pricing — chỉ đọc)' : 'Server-Authoritative Plan Pricing (Read-Only)'}</h3>

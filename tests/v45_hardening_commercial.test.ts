@@ -41,15 +41,15 @@ import { createPendingPaymentOrder } from '../src/services/paymentFoundationServ
 import { SAFE_RUNTIME_CACHE_NAMES } from '../src/utils/safePwaUpdate';
 
 describe('V4.5 Release Metadata, 10 Owner Services & PWA Cache v45', () => {
-  it('syncs version 4.5.1 across package.json, src/version.ts, Express/Vercel /api/health, and keeps 12/12 budget', async () => {
+  it('syncs version 4.6.0 across package.json, src/version.ts, Express/Vercel /api/health, and keeps 12/12 budget', async () => {
     const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as {
       version: string;
       dependencies: Record<string, string>;
       overrides?: Record<string, string>;
     };
-    assert.equal(pkg.version, '4.5.1');
-    assert.equal(APP_VERSION, '4.5.1');
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.5.1');
+    assert.equal(pkg.version, '4.6.0');
+    assert.equal(APP_VERSION, '4.6.0');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.6.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
     assert.equal(pkg.dependencies.xlsx, undefined);
     assert.equal(pkg.overrides?.minimatch, '^11.0.12');
@@ -62,19 +62,19 @@ describe('V4.5 Release Metadata, 10 Owner Services & PWA Cache v45', () => {
       email: { configured: boolean; mode: string };
       payment: { configured: boolean; liveEnabled: boolean };
     };
-    assert.equal(data.version, '4.5.1');
+    assert.equal(data.version, '4.6.0');
     assert.equal(data.email.configured, false);
     assert.equal(data.payment.liveEnabled, false);
   });
 
-  it('defines all 10 explicit owner-controlled services and v451 Smart PWA cache names', () => {
+  it('defines all 10 explicit owner-controlled services and v460 Smart PWA cache names', () => {
     assert.equal(OWNER_ACTIVATION_SERVICES.length, 10);
     const names = OWNER_ACTIVATION_SERVICES.map((s) => s.id);
     for (const reqId of ['firebase', 'vercel', 'object_storage', 'gemini', 'payos', 'resend', 'sentry', 'upstash', 'turn_livekit', 'nexo_erp']) {
       assert.ok(names.includes(reqId), `Missing service ${reqId}`);
     }
-    assert.ok(SAFE_RUNTIME_CACHE_NAMES.includes('vinaoffice-editors-v451'));
-    assert.ok(SAFE_RUNTIME_CACHE_NAMES.includes('vinaoffice-vendors-v451'));
+    assert.ok(SAFE_RUNTIME_CACHE_NAMES.includes('vinaoffice-editors-v460'));
+    assert.ok(SAFE_RUNTIME_CACHE_NAMES.includes('vinaoffice-vendors-v460'));
   });
 });
 

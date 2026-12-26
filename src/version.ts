@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.5.1';
+export const APP_VERSION = '4.6.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
 export const APP_BUILD_DATE = '2026-12-25';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.6.0',
+    date: '25/12/2026',
+    titleVi: 'V4.6.0 Final Code Complete RC: Kho thanh toán Firestore REST bền vững, Cổng khóa 8 điều kiện, Demo cô lập, Master Data & Hợp đồng NEXO',
+    titleEn: 'V4.6.0 Final Code Complete RC: Durable Firestore Payment Repository, 8-Condition Checkout Gate, Isolated Demo, Master Data & NEXO Contracts',
+    highlightsVi: [
+      'Tái cấu trúc api/_lib/paymentRepository.ts + paymentStore.ts với PaymentRepository (MemoryPaymentRepository chỉ cho Demo/test; FirestorePaymentRepository dùng giao dịch Firestore REST v1 bền vững cho đủ 8 collections).',
+      'Khóa cứng checkout qua 8 điều kiện an toàn, quy trình 9 bước idempotency phân tách theo tài khoản, gắn cờ reconciliation_required khi lỗi mạng mơ hồ và tách hủy cục bộ/hủy xác nhận đối tác.',
+      'Chuẩn hóa Master Data tập trung (src/config/masterData.ts), Môi trường Demo cô lập (src/demo/demoEnvironment.ts), script seed tách bạch demo vs production và chính sách giữ nguyên tài liệu khi hết hạn.',
+      'Bổ sung firestore.indexes.json, firebase.json, khóa đủ 8 collections thanh toán trong firestore.rules, đồng bộ firebase-blueprint.json và ghim phiên bản CI Emulator/Playwright.',
+      'Thêm hợp đồng độc lập hệ sinh thái NEXO ERP / SOCIVI / BIZBOX / TIM TECH HUB (đều khóa chờ duyệt), nâng Smart PWA Cache lên v460 và giữ nguyên 12/12 Vercel serverless functions.',
+    ],
+    highlightsEn: [
+      'Refactored payment ledger into PaymentRepository abstraction (MemoryPaymentRepository for demo/tests only; FirestorePaymentRepository with transactional Firestore REST v1 across all 8 durable collections).',
+      'Enforced 8-condition production checkout activation gate, 9-step account-namespaced idempotency, reconciliation_required handling on ambiguous provider failures, and separate cancel intent vs confirmed cancellation.',
+      'Centralized Master Data, isolated synthetic Demo Environment, non-destructive seed CLI separating demo from production init, and document preservation policy on expiry.',
+      'Added firestore.indexes.json, firebase.json, rules covering all 8 server-only payment collections, synced firebase-blueprint.json, and pinned CI emulator/Playwright versions.',
+      'Defined independent signed adapter contracts for NEXO ERP / SOCIVI / BIZBOX / TIM TECH HUB, bumped Smart PWA cache to v460, and preserved 12/12 Vercel serverless functions.',
+    ],
+  },
   {
     version: '4.5.1',
     date: '25/12/2026',

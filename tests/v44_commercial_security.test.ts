@@ -28,15 +28,15 @@ import {
 } from '../src/services/paymentFoundationService';
 
 describe('V4.4 Release Metadata & Hardened Dependency Hygiene', () => {
-  it('syncs package.json, src/version.ts, Vercel and Express /api/health to 4.5.1 (12/12 functions)', () => {
+  it('syncs package.json, src/version.ts, Vercel and Express /api/health to 4.6.0 (12/12 functions)', () => {
     const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as {
       version: string;
       dependencies: Record<string, string>;
       overrides?: Record<string, string>;
     };
-    assert.equal(pkg.version, '4.5.1');
-    assert.equal(APP_VERSION, '4.5.1');
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.5.1');
+    assert.equal(pkg.version, '4.6.0');
+    assert.equal(APP_VERSION, '4.6.0');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.6.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
 
     assert.equal(pkg.dependencies.xlsx, undefined);
@@ -47,7 +47,7 @@ describe('V4.4 Release Metadata & Hardened Dependency Hygiene', () => {
     assert.equal(pkg.overrides?.minimatch, '^11.0.12');
 
     const serverSrc = readFileSync(resolve(process.cwd(), 'server.ts'), 'utf8');
-    assert.match(serverSrc, /version:\s*'4\.5\.1'/);
+    assert.match(serverSrc, /version:\s*'4\.6\.0'/);
   });
 
   it('reports non-secret payment/sentry status on /api/health', async () => {
@@ -59,7 +59,7 @@ describe('V4.4 Release Metadata & Hardened Dependency Hygiene', () => {
       payment: { configured: boolean; mode: string; providers: string[] };
       sentry: { configured: boolean };
     };
-    assert.equal(data.version, '4.5.1');
+    assert.equal(data.version, '4.6.0');
     assert.equal(data.payment.configured, false);
     assert.equal(data.payment.mode, 'config_required');
     assert.deepEqual(data.payment.providers, ['payos', 'stripe', 'manual_bank_transfer']);

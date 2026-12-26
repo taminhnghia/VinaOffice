@@ -1,8 +1,8 @@
-# Desktop Release Verification — VinaOffice AI V4.5.0
+# Desktop Release Verification (V4.6.0)
 
-- **Workflow:** `.github/workflows/build-desktop-installers.yml` (preserved unchanged).
-- **Container Verification Status:** **PENDING** — container cannot execute GitHub Actions macOS/Windows runners or inspect compiled `.exe`/`.dmg` release artifacts.
-- **Owner Verification Steps:**
-  1. Trigger or inspect the latest run of `build-desktop-installers.yml` on GitHub Actions.
-  2. Download `.exe` (Windows) and `.dmg` (macOS) artifacts and confirm SHA-256 checksums.
-  3. Verify RFC 8252 loopback Google sign-in and auto-update metadata against version `4.5.0`.
+- **CI Workflow:** `.github/workflows/build-desktop-installers.yml` + `scripts/generate-installers.mjs`.
+- **Artifact Distinction:**
+  - **Windows `.exe` / macOS `.dmg`:** standalone wrappers generated in GitHub Actions desktop workflow (**PENDING** artifact verification after push).
+  - **PWA:** browser-installable web app via Vite PWA manifest + Service Worker `v460`.
+  - **iOS Profile:** Safari home-screen / mobile web experience (distinct from App Store native binary).
+- Checksum verification and code-signing certificates are owner-managed during official release distribution.

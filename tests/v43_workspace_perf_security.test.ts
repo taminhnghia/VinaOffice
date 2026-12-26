@@ -31,12 +31,12 @@ import { APP_VERSION } from '../src/version.ts';
 import { APP_DEPLOYMENT_VERSION, SERVERLESS_FUNCTION_COUNT } from '../api/_lib/aiRouteHandlers.ts';
 
 describe('V4.3 Phase 01 — Release Metadata & Budget', () => {
-  it('syncs package.json, src/version.ts, and /api/health version to 4.5.1 with 12/12 Vercel budget', () => {
+  it('syncs package.json, src/version.ts, and /api/health version to 4.6.0 with 12/12 Vercel budget', () => {
     const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
     assert.equal(pkg.name, 'vinaoffice-ai');
-    assert.equal(pkg.version, '4.5.1');
-    assert.equal(APP_VERSION, '4.5.1');
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.5.1');
+    assert.equal(pkg.version, '4.6.0');
+    assert.equal(APP_VERSION, '4.6.0');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.6.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
     assert.ok(pkg.dependencies['react-is']);
     assert.ok(String(pkg.devDependencies.esbuild).includes('0.28'));
@@ -195,7 +195,7 @@ describe('V4.3 Phases 10, 11 & 22 — Smart Clipboard, Workflow Lifecycle, Signa
   it('redacts sensitive fields in diagnostic reports and never includes document bodies or credentials', () => {
     const report = buildPrivacyDiagnosticReport();
     assert.equal(report.schema, 'vinaoffice.diagnostics.v43');
-    assert.equal(report.appVersion, '4.5.1');
+    assert.equal(report.appVersion, '4.6.0');
     assert.equal(report.includesDocumentContent, false);
     assert.equal(report.includesCredentials, false);
 

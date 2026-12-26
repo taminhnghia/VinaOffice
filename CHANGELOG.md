@@ -1,5 +1,20 @@
 # Changelog — VinaOffice AI
 
+## [4.6.0] - 2026-12-25 (CODE_COMPLETE_CANDIDATE)
+
+### Added & Upgraded
+- **Durable Payment Repository (`api/_lib/paymentRepository.ts` + `api/_lib/paymentStore.ts`):** `PaymentRepository` abstraction with `MemoryPaymentRepository` (demo/tests only) and `FirestorePaymentRepository` (transactional Firestore REST API v1 across all 8 collections: `paymentOrders`, `paymentEvents`, `paymentIdempotencyKeys`, `paymentTransactionReferences`, `subscriptionEntitlements`, `subscriptionHistory`, `paymentAuditLogs`, `paymentRefunds`).
+- **8-Condition Checkout Gate & 9-Step Idempotency (`api/_lib/payosAdapter.ts`):** blocks real provider calls unless auth, org, server pricing, provider config, integration verification, verified durable repo, owner approval, and `PAYMENT_LIVE_ENABLED=true` all pass; namespaces idempotency by account; flags ambiguous timeouts as `reconciliation_required`; derives webhook event identity strictly from signed payload; handles cancel/webhook races safely.
+- **Master Data & Isolated Demo (`src/config/masterData.ts`, `src/demo/demoEnvironment.ts`, `src/services/aiConsentAndQuotaService.ts`, `scripts/seed-master-data.mjs`):** centralized registries, non-destructive idempotent seed separating demo from production init, explicit `isDemoSample` AI labels, and document preservation policy after expiration.
+- **NEXO Ecosystem Contracts (`api/_lib/ecosystemContracts.ts`):** independent locked adapter definitions for NEXO ERP, SOCIVI, BIZBOX, and TIM TECH HUB.
+- **Firestore Indexes, Rules & CI:** added `firestore.indexes.json`, `firebase.json`, server-only rules for all 8 payment collections, synced `firebase-blueprint.json`, and pinned CI emulator/Playwright versions.
+- **Smart PWA Cache & Budget:** bumped to `v460`; preserved exact **12/12 Vercel serverless functions budget**.
+
+### Verification
+- Automated tests: **42/42 suites, 89/89 tests PASS** (0 fail, 0 skipped).
+- `npm ci --dry-run`, `typecheck`, static Firestore rules lint, and `vite build` PASS.
+- Java 21 Firestore Emulator & live staging Playwright E2E remain `BLOCKED` in container; release state honestly remains `CODE_COMPLETE_CANDIDATE`.
+
 ## [4.5.1] - 2026-12-25 (STABLE_RELEASE_CANDIDATE)
 
 ### Security & Defect Closure

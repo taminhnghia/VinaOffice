@@ -2,103 +2,55 @@ import crypto from 'node:crypto';
 import type {
   BillingCycle,
   PaymentOrderRecord,
-  PaymentOrderStatus,
   PaymentProviderId,
   RefundRecord,
 } from '../../src/services/paymentFoundationService.ts';
 import { createRefundRecord } from '../../src/services/paymentFoundationService.ts';
 import type { SubscriptionPlanId } from '../../src/services/subscriptionService.ts';
+import {
+  MemoryPaymentRepository,
+  getPaymentRepositoryReadiness,
+  type ExtendedPaymentOrderStatus,
+  type ExtendedSubscriptionStatus,
+  type PaymentAuditLogEntry,
+  type PaymentRepository,
+  type PaymentRepositoryReadiness,
+  type StoredPaymentEvent,
+  type StoredPaymentOrder,
+  type StoredSubscriptionEntitlement,
+  type SubscriptionHistoryEntry,
+} from './paymentRepository.ts';
 
-export type PaymentEventStatus = 'processing' | 'processed' | 'failed' | 'duplicate';
-
-export interface StoredPaymentOrder extends PaymentOrderRecord {
-  orderCode: number;
-  providerTxRef?: string;
-  checkoutUrl?: string;
-  paymentLinkId?: string;
-  reconciliationNote?: string;
-  verifiedByAdminUid?: string;
-  updatedAtMs: number;
-  refundedTotalVnd: number;
-  entitlementVersion: number;
-}
-
-export interface StoredPaymentEvent {
-  eventKey: string;
-  provider: PaymentProviderId;
-  orderCode: number;
-  orderId?: string;
-  providerTxRef?: string;
-  amountVnd: number;
-  status: PaymentEventStatus;
-  attempts: number;
-  lastError?: string;
-  receivedAtMs: number;
-  processedAtMs?: number;
-}
-
-export interface StoredSubscriptionEntitlement {
-  ownerUid: string;
-  orgId?: string;
-  planId: SubscriptionPlanId;
-  status: 'active' | 'refunded' | 'canceled';
-  billingCycle: BillingCycle;
-  seats: number;
-  periodStartMs: number;
-  expiresAtMs: number;
-  lastOrderId: string;
-  lastEventKey: string;
-  updatedAtMs: number;
-}
-
-export interface PaymentAuditLogEntry {
-  logId: string;
-  action:
-    | 'ORDER_CREATED'
-    | 'ORDER_CANCELED'
-    | 'WEBHOOK_PROCESSED'
-    | 'WEBHOOK_REJECTED'
-    | 'WEBHOOK_ROLLED_BACK'
-    | 'ENTITLEMENT_ACTIVATED'
-    | 'REFUND_RECORDED'
-    | 'MANUAL_RECONCILED';
-  orderId?: string;
-  orderCode?: number;
-  actorUid?: string;
-  eventKey?: string;
-  providerTxRef?: string;
-  amountVnd?: number;
-  reason: string;
-  createdAtMs: number;
-}
+export type {
+  ExtendedPaymentOrderStatus,
+  ExtendedSubscriptionStatus,
+  PaymentAuditLogEntry,
+  PaymentRepository,
+  PaymentRepositoryReadiness,
+  StoredPaymentEvent,
+  StoredPaymentOrder,
+  StoredSubscriptionEntitlement,
+  SubscriptionHistoryEntry,
+};
 
 export interface PaymentPersistenceReadiness {
-  backend: 'memory_ledger' | 'firestore_rest_configured';
+  backend: 'memory_demo_only' | 'firestore_rest';
   durableAcrossRestarts: boolean;
-  atomicSingleProcessLock: boolean;
+  durableVerified: boolean;
+  allowsProductionPayments: boolean;
   detailVi: string;
 }
 
 export function getPaymentPersistenceReadiness(
   env: NodeJS.ProcessEnv = process.env,
 ): PaymentPersistenceReadiness {
-  const hasServiceAccount = Boolean(
-    String(env.FIREBASE_STORAGE_SERVICE_ACCOUNT || '').trim() &&
-      String(env.FIREBASE_PROJECT_ID || '').trim(),
-  );
-  if (hasServiceAccount) {
-    return {
-      backend: 'firestore_rest_configured',
-      durableAcrossRestarts: true,
-      atomicSingleProcessLock: true,
-      detailVi: 'Đã cấu hình dự án Firebase & service account; cần chạy kiểm thử tích hợp staging trước khi mở live.',
-    };
-  }
+  const r = getPaymentRepositoryReadiness(env);
   return {
-    backend: 'memory_ledger',
-    durableAcrossRestarts: false,
-    atomicSingleProcessLock: true,
-    detailVi: 'Đang dùng sổ cái nguyên tử trong bộ nhớ (đạt kiểm thử idempotency cục bộ, chưa bền vững qua restart serverless).',
+    backend: r.kind,
+    durableAcrossRestarts: r.durable,
+    durableVerified: r.durableVerified,
+    allowsProductionPayments: r.allowsProductionPayments,
+    detailVi: r.noteVi,
   };
 }
 
@@ -106,11 +58,26 @@ export function computeCycleDurationMs(billingCycle: BillingCycle): number {
   return billingCycle === 'annual' ? 365 * 86_400_000 : 30 * 86_400_000;
 }
 
+export function buildNamespacedIdempotencyKey(
+  ownerUid: string,
+  operation: 'checkout' | 'cancel' | 'refund',
+  rawKey: string,
+): { ok: true; key: string } | { ok: false; error: string } {
+  const uid = String(ownerUid || '').trim();
+  const key = String(rawKey || '').trim();
+  if (!uid) return { ok: false, error: 'INVALID_OWNER_UID' };
+  if (key.length < 8 || key.length > 128 || !/^[A-Za-z0-9_.:-]+$/.test(key)) {
+    return { ok: false, error: 'INVALID_IDEMPOTENCY_KEY_FORMAT' };
+  }
+  return { ok: true, key: `${uid}:${operation}:${key}` };
+}
+
 export interface AtomicCommitParams {
   eventKey: string;
   provider: PaymentProviderId;
   orderCode: number;
   paidAmountVnd: number;
+  currency?: string;
   providerTxRef: string;
   nowMs?: number;
   simulateEntitlementFailure?: boolean;
@@ -124,6 +91,7 @@ export interface AtomicCommitResult {
     | 'ORDER_NOT_FOUND'
     | 'ORDER_NOT_PENDING'
     | 'AMOUNT_MISMATCH'
+    | 'CURRENCY_MISMATCH'
     | 'TX_REF_ALREADY_USED'
     | 'MISSING_VERIFICATION_PROOF'
     | 'PARTIAL_FAILURE_ROLLED_BACK';
@@ -132,40 +100,83 @@ export interface AtomicCommitResult {
   event?: StoredPaymentEvent;
 }
 
-export class PaymentLedgerStore {
-  private ordersById = new Map<string, StoredPaymentOrder>();
-  private orderIdByCode = new Map<number, string>();
-  private orderIdByIdempotencyKey = new Map<string, string>();
-  private eventsByKey = new Map<string, StoredPaymentEvent>();
-  private usedTxRefs = new Map<string, string>();
-  private entitlementsByUid = new Map<string, StoredSubscriptionEntitlement>();
-  private refundsById = new Map<string, RefundRecord>();
-  private auditLogs: PaymentAuditLogEntry[] = [];
-  private mutexTail: Promise<void> = Promise.resolve();
+function makeAudit(
+  entry: Omit<PaymentAuditLogEntry, 'logId' | 'createdAtMs'>,
+  nowMs: number,
+): PaymentAuditLogEntry {
+  return {
+    ...entry,
+    logId: `pal_${crypto.randomUUID().slice(0, 12)}`,
+    createdAtMs: nowMs,
+  };
+}
 
-  private async runExclusive<T>(work: () => Promise<T> | T): Promise<T> {
-    const previous = this.mutexTail;
-    let release!: () => void;
-    this.mutexTail = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await previous;
-    try {
-      return await work();
-    } finally {
-      release();
-    }
+/**
+ * Orchestrates durable payment state transitions over any PaymentRepository
+ * (FirestorePaymentRepository in production, MemoryPaymentRepository in demo/tests).
+ */
+export class PaymentLedgerStore {
+  constructor(private readonly repo: PaymentRepository = new MemoryPaymentRepository()) {}
+
+  get repository(): PaymentRepository {
+    return this.repo;
   }
 
-  private appendAudit(entry: Omit<PaymentAuditLogEntry, 'logId' | 'createdAtMs'>, nowMs: number): void {
-    this.auditLogs.push({
-      ...entry,
-      logId: `pal_${crypto.randomUUID().slice(0, 12)}`,
-      createdAtMs: nowMs,
-    });
-    if (this.auditLogs.length > 500) {
-      this.auditLogs.splice(0, this.auditLogs.length - 500);
+  readiness(): PaymentRepositoryReadiness {
+    return this.repo.readiness();
+  }
+
+  async reserveOrderIntent(
+    order: PaymentOrderRecord,
+    orderCode: number,
+    rawIdempotencyKey: string,
+  ): Promise<{ ok: true; order: StoredPaymentOrder; reused: boolean } | { ok: false; error: string }> {
+    const ns = buildNamespacedIdempotencyKey(order.ownerUid, 'checkout', rawIdempotencyKey);
+    if (!ns.ok) return ns;
+    if (!Number.isInteger(orderCode) || orderCode <= 0) return { ok: false, error: 'INVALID_ORDER_CODE' };
+
+    const existingIdem = await this.repo.getIdempotencyKey(ns.key);
+    if (existingIdem) {
+      const existingOrder = await this.repo.getOrderById(existingIdem.orderId);
+      if (existingOrder) {
+        if (existingOrder.ownerUid !== order.ownerUid) {
+          return { ok: false, error: 'FORBIDDEN_IDEMPOTENCY_CONFLICT' };
+        }
+        return { ok: true, order: existingOrder, reused: true };
+      }
     }
+
+    const stored: StoredPaymentOrder = {
+      ...order,
+      status: 'pending',
+      orderCode,
+      idempotencyNamespaceKey: ns.key,
+      updatedAtMs: order.createdAtMs,
+      refundedTotalVnd: 0,
+      entitlementVersion: 0,
+    };
+    return this.repo.saveOrderAndIdempotencyAtomic(
+      stored,
+      {
+        namespaceKey: ns.key,
+        ownerUid: stored.ownerUid,
+        operation: 'checkout',
+        orderId: stored.orderId,
+        orderCode,
+        createdAtMs: stored.createdAtMs,
+      },
+      makeAudit(
+        {
+          action: 'ORDER_RESERVED',
+          orderId: stored.orderId,
+          orderCode,
+          actorUid: stored.ownerUid,
+          amountVnd: stored.totalVnd,
+          reason: `${stored.provider}:${stored.planId}:${stored.billingCycle}`,
+        },
+        stored.createdAtMs,
+      ),
+    );
   }
 
   async createOrder(
@@ -173,128 +184,192 @@ export class PaymentLedgerStore {
     orderCode: number,
     meta?: { checkoutUrl?: string; paymentLinkId?: string },
   ): Promise<{ ok: true; order: StoredPaymentOrder; reused: boolean } | { ok: false; error: string }> {
-    return this.runExclusive(() => {
-      if (!Number.isInteger(orderCode) || orderCode <= 0) {
-        return { ok: false, error: 'INVALID_ORDER_CODE' };
-      }
-      const existingByIdem = this.orderIdByIdempotencyKey.get(order.idempotencyKey);
-      if (existingByIdem) {
-        const existing = this.ordersById.get(existingByIdem);
-        if (existing) {
-          return { ok: true, order: { ...existing }, reused: true };
-        }
-      }
-      if (this.orderIdByCode.has(orderCode)) {
-        return { ok: false, error: 'ORDER_CODE_ALREADY_EXISTS' };
-      }
-      if (this.ordersById.has(order.orderId)) {
-        return { ok: false, error: 'ORDER_ID_ALREADY_EXISTS' };
-      }
-      const stored: StoredPaymentOrder = {
-        ...order,
-        orderCode,
-        checkoutUrl: meta?.checkoutUrl,
-        paymentLinkId: meta?.paymentLinkId,
-        updatedAtMs: order.createdAtMs,
-        refundedTotalVnd: 0,
-        entitlementVersion: 0,
-      };
-      this.ordersById.set(stored.orderId, stored);
-      this.orderIdByCode.set(orderCode, stored.orderId);
-      this.orderIdByIdempotencyKey.set(stored.idempotencyKey, stored.orderId);
-      this.appendAudit(
-        {
-          action: 'ORDER_CREATED',
-          orderId: stored.orderId,
-          orderCode: stored.orderCode,
-          actorUid: stored.ownerUid,
-          amountVnd: stored.totalVnd,
-          reason: `${stored.provider}:${stored.planId}:${stored.billingCycle}`,
-        },
-        stored.createdAtMs,
+    const safeKey =
+      order.idempotencyKey.length >= 8 ? order.idempotencyKey : `ord_ik_${order.idempotencyKey}_${orderCode}`;
+    const reserved = await this.reserveOrderIntent(order, orderCode, safeKey);
+    if (!reserved.ok || reserved.reused) return reserved;
+    if (meta?.checkoutUrl || meta?.paymentLinkId) {
+      const updated = await this.attachProviderCheckout(
+        reserved.order.orderId,
+        meta.checkoutUrl || '',
+        meta.paymentLinkId,
+        order.createdAtMs,
       );
-      return { ok: true, order: { ...stored }, reused: false };
-    });
+      if (updated) return { ok: true, order: updated, reused: false };
+    }
+    return reserved;
   }
 
-  getOrderById(orderId: string): StoredPaymentOrder | null {
-    const found = this.ordersById.get(orderId);
-    return found ? { ...found } : null;
+  async attachProviderCheckout(
+    orderId: string,
+    checkoutUrl: string,
+    paymentLinkId?: string,
+    nowMs = Date.now(),
+  ): Promise<StoredPaymentOrder | null> {
+    const order = await this.repo.getOrderById(orderId);
+    if (!order) return null;
+    order.checkoutUrl = checkoutUrl;
+    order.paymentLinkId = paymentLinkId;
+    order.reconciliationRequiredReason = undefined;
+    order.updatedAtMs = nowMs;
+    await this.repo.updateOrder(
+      order,
+      makeAudit(
+        {
+          action: 'ORDER_PROVIDER_LINKED',
+          orderId: order.orderId,
+          orderCode: order.orderCode,
+          actorUid: order.ownerUid,
+          amountVnd: order.totalVnd,
+          reason: paymentLinkId || 'LINKED',
+        },
+        nowMs,
+      ),
+    );
+    return order;
   }
 
-  getOrderByCode(orderCode: number): StoredPaymentOrder | null {
-    const orderId = this.orderIdByCode.get(orderCode);
-    return orderId ? this.getOrderById(orderId) : null;
+  async markOrderReconciliationRequired(
+    orderId: string,
+    reason: string,
+    nowMs = Date.now(),
+  ): Promise<StoredPaymentOrder | null> {
+    const order = await this.repo.getOrderById(orderId);
+    if (!order) return null;
+    order.status = 'reconciliation_required';
+    order.reconciliationRequiredReason = reason.slice(0, 160);
+    order.updatedAtMs = nowMs;
+    await this.repo.updateOrder(
+      order,
+      makeAudit(
+        {
+          action: 'ORDER_RECONCILIATION_REQUIRED',
+          orderId: order.orderId,
+          orderCode: order.orderCode,
+          actorUid: order.ownerUid,
+          amountVnd: order.totalVnd,
+          reason: order.reconciliationRequiredReason,
+        },
+        nowMs,
+      ),
+    );
+    return order;
   }
 
-  listOrdersForUser(ownerUid: string): StoredPaymentOrder[] {
-    return Array.from(this.ordersById.values())
-      .filter((o) => o.ownerUid === ownerUid)
-      .sort((a, b) => b.createdAtMs - a.createdAtMs)
-      .map((o) => ({ ...o }));
+  async getOrderById(orderId: string): Promise<StoredPaymentOrder | null> {
+    return this.repo.getOrderById(orderId);
   }
 
-  getEntitlementForUser(ownerUid: string): StoredSubscriptionEntitlement | null {
-    const ent = this.entitlementsByUid.get(ownerUid);
-    return ent ? { ...ent } : null;
+  async getOrderByCode(orderCode: number): Promise<StoredPaymentOrder | null> {
+    return this.repo.getOrderByCode(orderCode);
   }
 
-  getEvent(eventKey: string): StoredPaymentEvent | null {
-    const evt = this.eventsByKey.get(eventKey);
-    return evt ? { ...evt } : null;
+  async listOrdersForUser(ownerUid: string): Promise<StoredPaymentOrder[]> {
+    return this.repo.listOrdersForUser(ownerUid);
   }
 
-  listAuditLogs(limit = 100): PaymentAuditLogEntry[] {
-    return this.auditLogs.slice(-Math.max(1, Math.min(500, limit))).map((x) => ({ ...x }));
+  async getEntitlementForUser(ownerUid: string): Promise<StoredSubscriptionEntitlement | null> {
+    return this.repo.getEntitlement(ownerUid);
   }
 
-  listRefundsForOrder(orderId: string): RefundRecord[] {
-    return Array.from(this.refundsById.values())
-      .filter((r) => r.orderId === orderId)
-      .map((r) => ({ ...r }));
+  async listSubscriptionHistory(ownerUid: string): Promise<SubscriptionHistoryEntry[]> {
+    return this.repo.listSubscriptionHistory(ownerUid);
   }
 
-  async cancelOrderByOwner(
+  async getEvent(eventKey: string): Promise<StoredPaymentEvent | null> {
+    return this.repo.getEvent(eventKey);
+  }
+
+  async listAuditLogs(limit = 100): Promise<PaymentAuditLogEntry[]> {
+    return this.repo.listAuditLogs(limit);
+  }
+
+  async listRefundsForOrder(orderId: string): Promise<RefundRecord[]> {
+    return this.repo.listRefundsForOrder(orderId);
+  }
+
+  /**
+   * Separates local cancel intent (`cancel_requested`) from provider-confirmed cancellation (`canceled`).
+   */
+  async requestCancelByOwner(
     orderId: string,
     ownerUid: string,
     reason = 'USER_CANCELED',
     nowMs = Date.now(),
   ): Promise<{ ok: true; order: StoredPaymentOrder } | { ok: false; error: string }> {
-    return this.runExclusive(() => {
-      const order = this.ordersById.get(orderId);
-      if (!order) return { ok: false, error: 'ORDER_NOT_FOUND' };
-      if (order.ownerUid !== ownerUid) return { ok: false, error: 'FORBIDDEN' };
-      if (order.status !== 'pending') return { ok: false, error: 'ORDER_NOT_PENDING' };
-      order.status = 'canceled';
-      order.updatedAtMs = nowMs;
-      this.appendAudit(
+    const order = await this.repo.getOrderById(orderId);
+    if (!order) return { ok: false, error: 'ORDER_NOT_FOUND' };
+    if (order.ownerUid !== ownerUid) return { ok: false, error: 'FORBIDDEN' };
+    if (order.status === 'paid') return { ok: false, error: 'ORDER_ALREADY_PAID' };
+    if (order.status === 'canceled') return { ok: true, order };
+    if (order.status !== 'pending' && order.status !== 'reconciliation_required' && order.status !== 'cancel_requested') {
+      return { ok: false, error: 'ORDER_NOT_CANCELABLE' };
+    }
+    order.status = 'cancel_requested';
+    order.localCancelRequestedAtMs = order.localCancelRequestedAtMs ?? nowMs;
+    order.cancelReason = String(reason || 'USER_CANCELED').slice(0, 120);
+    order.updatedAtMs = nowMs;
+    await this.repo.updateOrder(
+      order,
+      makeAudit(
         {
-          action: 'ORDER_CANCELED',
+          action: 'ORDER_CANCEL_REQUESTED',
           orderId: order.orderId,
           orderCode: order.orderCode,
           actorUid: ownerUid,
           amountVnd: order.totalVnd,
-          reason: String(reason || 'USER_CANCELED').slice(0, 120),
+          reason: order.cancelReason,
         },
         nowMs,
-      );
-      return { ok: true, order: { ...order } };
-    });
+      ),
+    );
+    return { ok: true, order };
+  }
+
+  async confirmProviderCancellation(
+    orderId: string,
+    nowMs = Date.now(),
+  ): Promise<{ ok: true; order: StoredPaymentOrder } | { ok: false; error: string }> {
+    const order = await this.repo.getOrderById(orderId);
+    if (!order) return { ok: false, error: 'ORDER_NOT_FOUND' };
+    // Webhook/cancel race guard: if a verified payment already won, NEVER overwrite paid!
+    if (order.status === 'paid' || order.status === 'refunded') {
+      return { ok: false, error: 'RACE_WON_BY_PAYMENT' };
+    }
+    order.status = 'canceled';
+    order.providerCanceledAtMs = nowMs;
+    order.updatedAtMs = nowMs;
+    await this.repo.updateOrder(
+      order,
+      makeAudit(
+        {
+          action: 'ORDER_CANCELED_CONFIRMED',
+          orderId: order.orderId,
+          orderCode: order.orderCode,
+          actorUid: order.ownerUid,
+          amountVnd: order.totalVnd,
+          reason: order.cancelReason || 'PROVIDER_CONFIRMED',
+        },
+        nowMs,
+      ),
+    );
+    return { ok: true, order };
   }
 
   async commitVerifiedPaymentTransaction(params: AtomicCommitParams): Promise<AtomicCommitResult> {
-    return this.runExclusive(() => {
-      const nowMs = params.nowMs ?? Date.now();
-      const eventKey = String(params.eventKey || '').trim();
-      const txRef = String(params.providerTxRef || '').trim();
+    const nowMs = params.nowMs ?? Date.now();
+    const eventKey = String(params.eventKey || '').trim();
+    const txRef = String(params.providerTxRef || '').trim();
+    const currency = String(params.currency || 'VND').trim().toUpperCase();
 
-      if (!eventKey || !txRef) {
-        return { ok: false, code: 'MISSING_VERIFICATION_PROOF' };
-      }
+    if (!eventKey || !txRef) {
+      return { ok: false, code: 'MISSING_VERIFICATION_PROOF' };
+    }
 
-      const existingEvent = this.eventsByKey.get(eventKey);
-      if (existingEvent && existingEvent.status === 'processed') {
-        this.appendAudit(
+    const existingEvent = await this.repo.getEvent(eventKey);
+    if (existingEvent && existingEvent.status === 'processed') {
+      await this.repo.appendAudit(
+        makeAudit(
           {
             action: 'WEBHOOK_REJECTED',
             orderCode: params.orderCode,
@@ -304,25 +379,27 @@ export class PaymentLedgerStore {
             reason: 'DUPLICATE_EVENT',
           },
           nowMs,
-        );
-        return { ok: false, code: 'DUPLICATE_EVENT', event: { ...existingEvent } };
-      }
+        ),
+      );
+      return { ok: false, code: 'DUPLICATE_EVENT', event: existingEvent };
+    }
 
-      const orderId = this.orderIdByCode.get(params.orderCode);
-      const order = orderId ? this.ordersById.get(orderId) : undefined;
-      if (!order) {
-        this.eventsByKey.set(eventKey, {
+    const order = await this.repo.getOrderByCode(params.orderCode);
+    if (!order) {
+      await this.repo.recordFailedEventAndAudit(
+        {
           eventKey,
           provider: params.provider,
           orderCode: params.orderCode,
           providerTxRef: txRef,
           amountVnd: params.paidAmountVnd,
+          currency: 'VND',
           status: 'failed',
           attempts: (existingEvent?.attempts ?? 0) + 1,
           lastError: 'ORDER_NOT_FOUND',
           receivedAtMs: existingEvent?.receivedAtMs ?? nowMs,
-        });
-        this.appendAudit(
+        },
+        makeAudit(
           {
             action: 'WEBHOOK_REJECTED',
             orderCode: params.orderCode,
@@ -332,12 +409,50 @@ export class PaymentLedgerStore {
             reason: 'ORDER_NOT_FOUND',
           },
           nowMs,
-        );
-        return { ok: false, code: 'ORDER_NOT_FOUND' };
-      }
+        ),
+      );
+      return { ok: false, code: 'ORDER_NOT_FOUND' };
+    }
 
-      if (order.status !== 'pending') {
-        this.appendAudit(
+    if (currency !== 'VND') {
+      await this.repo.recordFailedEventAndAudit(
+        {
+          eventKey,
+          provider: params.provider,
+          orderCode: order.orderCode,
+          orderId: order.orderId,
+          providerTxRef: txRef,
+          amountVnd: params.paidAmountVnd,
+          currency: 'VND',
+          status: 'failed',
+          attempts: (existingEvent?.attempts ?? 0) + 1,
+          lastError: 'CURRENCY_MISMATCH',
+          receivedAtMs: existingEvent?.receivedAtMs ?? nowMs,
+        },
+        makeAudit(
+          {
+            action: 'WEBHOOK_REJECTED',
+            orderId: order.orderId,
+            orderCode: order.orderCode,
+            eventKey,
+            providerTxRef: txRef,
+            amountVnd: params.paidAmountVnd,
+            reason: 'CURRENCY_MISMATCH',
+          },
+          nowMs,
+        ),
+      );
+      return { ok: false, code: 'CURRENCY_MISMATCH', order };
+    }
+
+    // Allow webhook settlement for pending, reconciliation_required, and cancel_requested (webhook/cancel race!)
+    if (
+      order.status !== 'pending' &&
+      order.status !== 'reconciliation_required' &&
+      order.status !== 'cancel_requested'
+    ) {
+      await this.repo.appendAudit(
+        makeAudit(
           {
             action: 'WEBHOOK_REJECTED',
             orderId: order.orderId,
@@ -348,25 +463,28 @@ export class PaymentLedgerStore {
             reason: 'ORDER_NOT_PENDING',
           },
           nowMs,
-        );
-        return { ok: false, code: 'ORDER_NOT_PENDING', order: { ...order } };
-      }
+        ),
+      );
+      return { ok: false, code: 'ORDER_NOT_PENDING', order };
+    }
 
-      const txOwnerOrderId = this.usedTxRefs.get(txRef);
-      if (txOwnerOrderId && txOwnerOrderId !== order.orderId) {
-        this.eventsByKey.set(eventKey, {
+    const existingTx = await this.repo.getTxRef(txRef);
+    if (existingTx && existingTx.orderId !== order.orderId) {
+      await this.repo.recordFailedEventAndAudit(
+        {
           eventKey,
           provider: params.provider,
           orderCode: order.orderCode,
           orderId: order.orderId,
           providerTxRef: txRef,
           amountVnd: params.paidAmountVnd,
+          currency: 'VND',
           status: 'failed',
           attempts: (existingEvent?.attempts ?? 0) + 1,
           lastError: 'TX_REF_ALREADY_USED',
           receivedAtMs: existingEvent?.receivedAtMs ?? nowMs,
-        });
-        this.appendAudit(
+        },
+        makeAudit(
           {
             action: 'WEBHOOK_REJECTED',
             orderId: order.orderId,
@@ -377,24 +495,27 @@ export class PaymentLedgerStore {
             reason: 'TX_REF_ALREADY_USED',
           },
           nowMs,
-        );
-        return { ok: false, code: 'TX_REF_ALREADY_USED', order: { ...order } };
-      }
+        ),
+      );
+      return { ok: false, code: 'TX_REF_ALREADY_USED', order };
+    }
 
-      if (!Number.isFinite(params.paidAmountVnd) || Math.round(params.paidAmountVnd) !== order.totalVnd) {
-        this.eventsByKey.set(eventKey, {
+    if (!Number.isFinite(params.paidAmountVnd) || Math.round(params.paidAmountVnd) !== order.totalVnd) {
+      await this.repo.recordFailedEventAndAudit(
+        {
           eventKey,
           provider: params.provider,
           orderCode: order.orderCode,
           orderId: order.orderId,
           providerTxRef: txRef,
           amountVnd: params.paidAmountVnd,
+          currency: 'VND',
           status: 'failed',
           attempts: (existingEvent?.attempts ?? 0) + 1,
           lastError: 'AMOUNT_MISMATCH',
           receivedAtMs: existingEvent?.receivedAtMs ?? nowMs,
-        });
-        this.appendAudit(
+        },
+        makeAudit(
           {
             action: 'WEBHOOK_REJECTED',
             orderId: order.orderId,
@@ -405,143 +526,147 @@ export class PaymentLedgerStore {
             reason: 'AMOUNT_MISMATCH',
           },
           nowMs,
-        );
-        return { ok: false, code: 'AMOUNT_MISMATCH', order: { ...order } };
-      }
+        ),
+      );
+      return { ok: false, code: 'AMOUNT_MISMATCH', order };
+    }
 
-      const prevOrderSnapshot: StoredPaymentOrder = { ...order };
-      const prevEntitlementSnapshot = this.entitlementsByUid.get(order.ownerUid)
-        ? { ...this.entitlementsByUid.get(order.ownerUid)! }
-        : undefined;
-      const hadTxRef = this.usedTxRefs.has(txRef);
+    const existingEnt = await this.repo.getEntitlement(order.ownerUid);
+    const baseStartMs =
+      existingEnt && existingEnt.status === 'active' && existingEnt.expiresAtMs > nowMs
+        ? existingEnt.expiresAtMs
+        : nowMs;
+    const durationMs = computeCycleDurationMs(order.billingCycle);
 
-      try {
-        const pendingEvent: StoredPaymentEvent = {
-          eventKey,
-          provider: params.provider,
-          orderCode: order.orderCode,
+    const nextOrder: StoredPaymentOrder = {
+      ...order,
+      status: 'paid',
+      paidAtMs: nowMs,
+      providerTxRef: txRef,
+      updatedAtMs: nowMs,
+      entitlementVersion: order.entitlementVersion + 1,
+      reconciliationRequiredReason: undefined,
+    };
+
+    const nextEnt: StoredSubscriptionEntitlement = {
+      ownerUid: order.ownerUid,
+      orgId: order.orgId,
+      planId: order.planId,
+      status: 'active',
+      billingCycle: order.billingCycle,
+      seats: order.seats,
+      periodStartMs: existingEnt && existingEnt.status === 'active' ? existingEnt.periodStartMs : nowMs,
+      expiresAtMs: baseStartMs + durationMs,
+      retentionMode: 'full_access',
+      lastOrderId: order.orderId,
+      lastEventKey: eventKey,
+      updatedAtMs: nowMs,
+    };
+
+    const nextEvent: StoredPaymentEvent = {
+      eventKey,
+      provider: params.provider,
+      orderCode: order.orderCode,
+      orderId: order.orderId,
+      providerTxRef: txRef,
+      amountVnd: order.totalVnd,
+      currency: 'VND',
+      status: 'processed',
+      attempts: (existingEvent?.attempts ?? 0) + 1,
+      receivedAtMs: existingEvent?.receivedAtMs ?? nowMs,
+      processedAtMs: nowMs,
+    };
+
+    const history: SubscriptionHistoryEntry = {
+      historyId: `sh_${crypto.randomUUID().slice(0, 12)}`,
+      ownerUid: order.ownerUid,
+      orgId: order.orgId,
+      orderId: order.orderId,
+      fromStatus: existingEnt?.status,
+      toStatus: 'active',
+      fromPlanId: existingEnt?.planId,
+      toPlanId: order.planId,
+      reason: order.status === 'cancel_requested' ? 'PAID_AFTER_CANCEL_REQUEST_RACE' : 'VERIFIED_PAYMENT',
+      actorUid: params.provider,
+      occurredAtMs: nowMs,
+    };
+
+    const audits = [
+      makeAudit(
+        {
+          action: 'WEBHOOK_PROCESSED',
           orderId: order.orderId,
+          orderCode: order.orderCode,
+          eventKey,
           providerTxRef: txRef,
           amountVnd: order.totalVnd,
-          status: 'processing',
-          attempts: (existingEvent?.attempts ?? 0) + 1,
-          receivedAtMs: existingEvent?.receivedAtMs ?? nowMs,
-        };
-        this.eventsByKey.set(eventKey, pendingEvent);
-
-        this.usedTxRefs.set(txRef, order.orderId);
-        order.status = 'paid';
-        order.paidAtMs = nowMs;
-        order.providerTxRef = txRef;
-        order.updatedAtMs = nowMs;
-        order.entitlementVersion += 1;
-
-        if (params.simulateEntitlementFailure) {
-          throw new Error('SIMULATED_ENTITLEMENT_WRITE_FAILURE');
-        }
-
-        const existingEnt = this.entitlementsByUid.get(order.ownerUid);
-        const baseStartMs =
-          existingEnt && existingEnt.status === 'active' && existingEnt.expiresAtMs > nowMs
-            ? existingEnt.expiresAtMs
-            : nowMs;
-        const durationMs = computeCycleDurationMs(order.billingCycle);
-        const nextEnt: StoredSubscriptionEntitlement = {
-          ownerUid: order.ownerUid,
-          orgId: order.orgId,
-          planId: order.planId,
-          status: 'active',
-          billingCycle: order.billingCycle,
-          seats: order.seats,
-          periodStartMs: existingEnt && existingEnt.status === 'active' ? existingEnt.periodStartMs : nowMs,
-          expiresAtMs: baseStartMs + durationMs,
-          lastOrderId: order.orderId,
-          lastEventKey: eventKey,
-          updatedAtMs: nowMs,
-        };
-        this.entitlementsByUid.set(order.ownerUid, nextEnt);
-
-        pendingEvent.status = 'processed';
-        pendingEvent.processedAtMs = nowMs;
-        pendingEvent.lastError = undefined;
-        this.eventsByKey.set(eventKey, pendingEvent);
-
-        this.appendAudit(
-          {
-            action: 'WEBHOOK_PROCESSED',
-            orderId: order.orderId,
-            orderCode: order.orderCode,
-            eventKey,
-            providerTxRef: txRef,
-            amountVnd: order.totalVnd,
-            reason: 'VERIFIED_AND_COMMITTED',
-          },
-          nowMs,
-        );
-        this.appendAudit(
-          {
-            action: 'ENTITLEMENT_ACTIVATED',
-            orderId: order.orderId,
-            orderCode: order.orderCode,
-            actorUid: order.ownerUid,
-            eventKey,
-            amountVnd: order.totalVnd,
-            reason: `${order.planId}:${order.billingCycle}`,
-          },
-          nowMs,
-        );
-
-        return {
-          ok: true,
-          code: 'ACTIVATED',
-          order: { ...order },
-          entitlement: { ...nextEnt },
-          event: { ...pendingEvent },
-        };
-      } catch (err) {
-        this.ordersById.set(order.orderId, prevOrderSnapshot);
-        if (prevEntitlementSnapshot) {
-          this.entitlementsByUid.set(order.ownerUid, prevEntitlementSnapshot);
-        } else {
-          this.entitlementsByUid.delete(order.ownerUid);
-        }
-        if (!hadTxRef) {
-          this.usedTxRefs.delete(txRef);
-        }
-        const message = err instanceof Error ? err.message : 'COMMIT_ERROR';
-        const failedEvent: StoredPaymentEvent = {
+          reason: history.reason,
+        },
+        nowMs,
+      ),
+      makeAudit(
+        {
+          action: 'ENTITLEMENT_ACTIVATED',
+          orderId: order.orderId,
+          orderCode: order.orderCode,
+          actorUid: order.ownerUid,
           eventKey,
-          provider: params.provider,
-          orderCode: prevOrderSnapshot.orderCode,
-          orderId: prevOrderSnapshot.orderId,
-          providerTxRef: txRef,
-          amountVnd: prevOrderSnapshot.totalVnd,
-          status: 'failed',
-          attempts: (existingEvent?.attempts ?? 0) + 1,
-          lastError: message.slice(0, 120),
-          receivedAtMs: existingEvent?.receivedAtMs ?? nowMs,
-        };
-        this.eventsByKey.set(eventKey, failedEvent);
-        this.appendAudit(
+          amountVnd: order.totalVnd,
+          reason: `${order.planId}:${order.billingCycle}`,
+        },
+        nowMs,
+      ),
+    ];
+
+    const committed = await this.repo.commitPaymentActivationAtomic({
+      order: nextOrder,
+      event: nextEvent,
+      txRef: {
+        txRef,
+        provider: params.provider,
+        orderId: order.orderId,
+        orderCode: order.orderCode,
+        amountVnd: order.totalVnd,
+        claimedAtMs: nowMs,
+      },
+      entitlement: nextEnt,
+      history,
+      audits,
+      simulateFailure: params.simulateEntitlementFailure,
+    });
+
+    if (!committed.ok) {
+      if (committed.error === 'DUPLICATE_EVENT') {
+        return { ok: false, code: 'DUPLICATE_EVENT', event: await this.repo.getEvent(eventKey) ?? undefined };
+      }
+      if (committed.error === 'TX_REF_ALREADY_USED') {
+        return { ok: false, code: 'TX_REF_ALREADY_USED', order };
+      }
+      const failedEvent: StoredPaymentEvent = {
+        ...nextEvent,
+        status: 'failed',
+        processedAtMs: undefined,
+        lastError: committed.error.slice(0, 120),
+      };
+      await this.repo.recordFailedEventAndAudit(
+        failedEvent,
+        makeAudit(
           {
             action: 'WEBHOOK_ROLLED_BACK',
-            orderId: prevOrderSnapshot.orderId,
-            orderCode: prevOrderSnapshot.orderCode,
+            orderId: order.orderId,
+            orderCode: order.orderCode,
             eventKey,
             providerTxRef: txRef,
-            amountVnd: prevOrderSnapshot.totalVnd,
-            reason: message.slice(0, 120),
+            amountVnd: order.totalVnd,
+            reason: failedEvent.lastError || 'ROLLBACK',
           },
           nowMs,
-        );
-        return {
-          ok: false,
-          code: 'PARTIAL_FAILURE_ROLLED_BACK',
-          order: { ...prevOrderSnapshot },
-          event: { ...failedEvent },
-        };
-      }
-    });
+        ),
+      );
+      return { ok: false, code: 'PARTIAL_FAILURE_ROLLED_BACK', order, event: failedEvent };
+    }
+
+    return { ok: true, code: 'ACTIVATED', order: nextOrder, entitlement: nextEnt, event: nextEvent };
   }
 
   async reconcileManualTransfer(params: {
@@ -552,42 +677,41 @@ export class PaymentLedgerStore {
     note?: string;
     nowMs?: number;
   }): Promise<AtomicCommitResult> {
-    const order = this.getOrderById(params.orderId);
+    const order = await this.repo.getOrderById(params.orderId);
     if (!order) return { ok: false, code: 'ORDER_NOT_FOUND' };
     const cleanRef = String(params.bankRef || '').trim();
     const cleanAdmin = String(params.adminUid || '').trim();
     if (!cleanRef || !cleanAdmin) return { ok: false, code: 'MISSING_VERIFICATION_PROOF' };
-    const result = await this.commitVerifiedPaymentTransaction({
+    const res = await this.commitVerifiedPaymentTransaction({
       eventKey: `manual:${order.orderId}:${cleanRef}`,
       provider: 'manual_bank_transfer',
       orderCode: order.orderCode,
       paidAmountVnd: params.receivedAmountVnd,
+      currency: 'VND',
       providerTxRef: `bank:${cleanRef}`,
       nowMs: params.nowMs,
     });
-    if (result.ok) {
-      await this.runExclusive(() => {
-        const stored = this.ordersById.get(order.orderId);
-        if (stored) {
-          stored.verifiedByAdminUid = cleanAdmin;
-          stored.reconciliationNote = String(params.note || `Reconciled by ${cleanAdmin}`).slice(0, 240);
-          stored.updatedAtMs = params.nowMs ?? Date.now();
-          this.appendAudit(
-            {
-              action: 'MANUAL_RECONCILED',
-              orderId: stored.orderId,
-              orderCode: stored.orderCode,
-              actorUid: cleanAdmin,
-              providerTxRef: `bank:${cleanRef}`,
-              amountVnd: stored.totalVnd,
-              reason: stored.reconciliationNote,
-            },
-            stored.updatedAtMs,
-          );
-        }
-      });
+    if (res.ok && res.order) {
+      res.order.verifiedByAdminUid = cleanAdmin;
+      res.order.reconciliationNote = String(params.note || `Reconciled by ${cleanAdmin}`).slice(0, 240);
+      res.order.updatedAtMs = params.nowMs ?? Date.now();
+      await this.repo.updateOrder(
+        res.order,
+        makeAudit(
+          {
+            action: 'MANUAL_RECONCILED',
+            orderId: res.order.orderId,
+            orderCode: res.order.orderCode,
+            actorUid: cleanAdmin,
+            providerTxRef: `bank:${cleanRef}`,
+            amountVnd: res.order.totalVnd,
+            reason: res.order.reconciliationNote,
+          },
+          res.order.updatedAtMs,
+        ),
+      );
     }
-    return result;
+    return res;
   }
 
   async recordRefund(params: {
@@ -598,33 +722,58 @@ export class PaymentLedgerStore {
     approvedByAdminUid: string;
     nowMs?: number;
   }): Promise<{ ok: true; refund: RefundRecord; order: StoredPaymentOrder } | { ok: false; error: string }> {
-    return this.runExclusive(() => {
-      const order = this.ordersById.get(params.orderId);
-      if (!order) return { ok: false, error: 'ORDER_NOT_FOUND' };
-      const remaining = Math.max(0, order.totalVnd - order.refundedTotalVnd);
-      if (params.amountVnd > remaining) return { ok: false, error: 'REFUND_EXCEEDS_REMAINING' };
-      const created = createRefundRecord({
-        refundId: params.refundId,
-        order,
-        amountVnd: params.amountVnd,
-        reason: params.reason,
-        approvedByAdminUid: params.approvedByAdminUid,
-        nowMs: params.nowMs,
-      });
-      if (!created.ok) return created;
-      const nowMs = params.nowMs ?? Date.now();
-      this.refundsById.set(created.record.refundId, created.record);
-      order.refundedTotalVnd += created.record.amountVnd;
-      order.updatedAtMs = nowMs;
-      if (order.refundedTotalVnd >= order.totalVnd) {
-        order.status = 'refunded' as PaymentOrderStatus;
-        const ent = this.entitlementsByUid.get(order.ownerUid);
-        if (ent && ent.lastOrderId === order.orderId) {
-          ent.status = 'refunded';
-          ent.updatedAtMs = nowMs;
-        }
+    const order = await this.repo.getOrderById(params.orderId);
+    if (!order) return { ok: false, error: 'ORDER_NOT_FOUND' };
+    const remaining = Math.max(0, order.totalVnd - order.refundedTotalVnd);
+    if (params.amountVnd > remaining) return { ok: false, error: 'REFUND_EXCEEDS_REMAINING' };
+    const created = createRefundRecord({
+      refundId: params.refundId,
+      order: { ...order, status: order.status === 'paid' ? 'paid' : 'pending' },
+      amountVnd: params.amountVnd,
+      reason: params.reason,
+      approvedByAdminUid: params.approvedByAdminUid,
+      nowMs: params.nowMs,
+    });
+    if (!created.ok) return created;
+    const nowMs = params.nowMs ?? Date.now();
+    order.refundedTotalVnd += created.record.amountVnd;
+    order.updatedAtMs = nowMs;
+
+    let nextEnt: StoredSubscriptionEntitlement | undefined;
+    let history: SubscriptionHistoryEntry | undefined;
+    if (order.refundedTotalVnd >= order.totalVnd) {
+      order.status = 'refunded';
+      const ent = await this.repo.getEntitlement(order.ownerUid);
+      if (ent && ent.lastOrderId === order.orderId) {
+        const prevStatus = ent.status;
+        nextEnt = {
+          ...ent,
+          status: 'refunded',
+          retentionMode: 'read_only_export_preserved',
+          updatedAtMs: nowMs,
+        };
+        history = {
+          historyId: `sh_${crypto.randomUUID().slice(0, 12)}`,
+          ownerUid: order.ownerUid,
+          orgId: order.orgId,
+          orderId: order.orderId,
+          fromStatus: prevStatus,
+          toStatus: 'refunded',
+          fromPlanId: ent.planId,
+          toPlanId: ent.planId,
+          reason: created.record.reason,
+          actorUid: params.approvedByAdminUid,
+          occurredAtMs: nowMs,
+        };
       }
-      this.appendAudit(
+    }
+
+    await this.repo.recordRefundAtomic({
+      refund: created.record,
+      order,
+      entitlement: nextEnt,
+      history,
+      audit: makeAudit(
         {
           action: 'REFUND_RECORDED',
           orderId: order.orderId,
@@ -634,21 +783,97 @@ export class PaymentLedgerStore {
           reason: created.record.reason,
         },
         nowMs,
-      );
-      return { ok: true, refund: { ...created.record }, order: { ...order } };
+      ),
     });
+    return { ok: true, refund: created.record, order };
+  }
+
+  /**
+   * Evaluates expiration & grace period transitions without EVER deleting customer documents.
+   */
+  async evaluateSubscriptionLifecycle(
+    ownerUid: string,
+    nowMs = Date.now(),
+    graceDays = 7,
+  ): Promise<StoredSubscriptionEntitlement | null> {
+    const ent = await this.repo.getEntitlement(ownerUid);
+    if (!ent) return null;
+    if (ent.status === 'active' && nowMs > ent.expiresAtMs) {
+      const graceEndsAtMs = ent.expiresAtMs + graceDays * 86_400_000;
+      const nextStatus: ExtendedSubscriptionStatus = nowMs <= graceEndsAtMs ? 'grace_period' : 'expired';
+      const updated: StoredSubscriptionEntitlement = {
+        ...ent,
+        status: nextStatus,
+        graceEndsAtMs,
+        retentionMode: nextStatus === 'grace_period' ? 'full_access' : 'read_only_export_preserved',
+        updatedAtMs: nowMs,
+      };
+      await this.repo.transitionEntitlementAtomic({
+        entitlement: updated,
+        history: {
+          historyId: `sh_${crypto.randomUUID().slice(0, 12)}`,
+          ownerUid,
+          orgId: ent.orgId,
+          fromStatus: ent.status,
+          toStatus: nextStatus,
+          fromPlanId: ent.planId,
+          toPlanId: ent.planId,
+          reason: nextStatus === 'grace_period' ? 'ENTERED_GRACE_PERIOD' : 'SUBSCRIPTION_EXPIRED_DOCS_PRESERVED',
+          actorUid: 'system',
+          occurredAtMs: nowMs,
+        },
+        audit: makeAudit(
+          {
+            action: 'ENTITLEMENT_TRANSITIONED',
+            actorUid: 'system',
+            reason: `${ent.status}->${nextStatus}`,
+          },
+          nowMs,
+        ),
+      });
+      return updated;
+    }
+    if (ent.status === 'grace_period' && ent.graceEndsAtMs && nowMs > ent.graceEndsAtMs) {
+      const updated: StoredSubscriptionEntitlement = {
+        ...ent,
+        status: 'expired',
+        retentionMode: 'read_only_export_preserved',
+        updatedAtMs: nowMs,
+      };
+      await this.repo.transitionEntitlementAtomic({
+        entitlement: updated,
+        history: {
+          historyId: `sh_${crypto.randomUUID().slice(0, 12)}`,
+          ownerUid,
+          orgId: ent.orgId,
+          fromStatus: 'grace_period',
+          toStatus: 'expired',
+          fromPlanId: ent.planId,
+          toPlanId: ent.planId,
+          reason: 'GRACE_ENDED_DOCS_PRESERVED',
+          actorUid: 'system',
+          occurredAtMs: nowMs,
+        },
+        audit: makeAudit(
+          {
+            action: 'ENTITLEMENT_TRANSITIONED',
+            actorUid: 'system',
+            reason: 'grace_period->expired',
+          },
+          nowMs,
+        ),
+      });
+      return updated;
+    }
+    return ent;
   }
 
   clearForTesting(): void {
-    this.ordersById.clear();
-    this.orderIdByCode.clear();
-    this.orderIdByIdempotencyKey.clear();
-    this.eventsByKey.clear();
-    this.usedTxRefs.clear();
-    this.entitlementsByUid.clear();
-    this.refundsById.clear();
-    this.auditLogs = [];
+    if (this.repo instanceof MemoryPaymentRepository) {
+      this.repo.clear();
+    }
   }
 }
 
-export const defaultPaymentLedgerStore = new PaymentLedgerStore();
+export const defaultPaymentRepository = new MemoryPaymentRepository();
+export const defaultPaymentLedgerStore = new PaymentLedgerStore(defaultPaymentRepository);

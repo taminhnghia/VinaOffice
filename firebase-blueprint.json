@@ -5,68 +5,251 @@
       "description": "Private user account profile storing role, subscription plan, expiry date, reminder preference, referral code, commission wallet, loyalty points, and status.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "email": { "type": "string", "format": "email", "maxLength": 160 },
-        "photoURL": { "type": "string", "maxLength": 500 },
-        "preferredLang": { "type": "string", "enum": ["vi", "en"] },
-        "plan": { "type": "string", "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"] },
-        "driveTier": { "type": "string", "enum": ["free_5gb", "vn_50gb", "vn_200gb", "vn_1tb", "vn_5tb"] },
-        "driveBonusGb": { "type": "number", "description": "Extra promotional or admin-granted VinaDrive storage quota in GB (0-102400)." },
-        "planExpiresAt": { "type": "number", "description": "Subscription expiration epoch milliseconds (0 for lifetime/free)." },
-        "expiryReminderDays": { "type": "number", "description": "Days prior to expiry to display renewal reminder banner (1-60)." },
-        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9_\\-]+$" },
-        "referredByCode": { "type": "string", "maxLength": 24 },
-        "referredCount": { "type": "number" },
-        "commissionBalance": { "type": "number" },
-        "commissionTotalEarned": { "type": "number" },
-        "loyaltyPoints": { "type": "number" },
-        "role": { "type": "string", "enum": ["member", "admin"] },
-        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
-        "orgName": { "type": "string", "maxLength": 120 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "preferredLang": {
+          "type": "string",
+          "enum": [
+            "vi",
+            "en"
+          ]
+        },
+        "plan": {
+          "type": "string",
+          "enum": [
+            "student_free",
+            "basic",
+            "pro",
+            "enterprise",
+            "free",
+            "sme"
+          ]
+        },
+        "driveTier": {
+          "type": "string",
+          "enum": [
+            "free_5gb",
+            "vn_50gb",
+            "vn_200gb",
+            "vn_1tb",
+            "vn_5tb"
+          ]
+        },
+        "driveBonusGb": {
+          "type": "number",
+          "description": "Extra promotional or admin-granted VinaDrive storage quota in GB (0-102400)."
+        },
+        "planExpiresAt": {
+          "type": "number",
+          "description": "Subscription expiration epoch milliseconds (0 for lifetime/free)."
+        },
+        "expiryReminderDays": {
+          "type": "number",
+          "description": "Days prior to expiry to display renewal reminder banner (1-60)."
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "referredByCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "referredCount": {
+          "type": "number"
+        },
+        "commissionBalance": {
+          "type": "number"
+        },
+        "commissionTotalEarned": {
+          "type": "number"
+        },
+        "loyaltyPoints": {
+          "type": "number"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "member",
+            "admin"
+          ]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": [
+            "active",
+            "suspended"
+          ]
+        },
+        "orgName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["uid", "displayName", "email", "preferredLang", "plan", "createdAt", "updatedAt"]
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "preferredLang",
+        "plan",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "AdminMember": {
       "title": "AdminMember",
       "description": "Authorized CMS administrator allowlist record with granular RBAC tier and permission flags.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "email": { "type": "string", "format": "email", "maxLength": 160 },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "adminTier": { "type": "string", "enum": ["super_admin", "ops_manager", "finance_admin", "support_admin"] },
-        "permissions": { "type": "array", "description": "Bounded list (<=12) of Admin CMS module permissions." },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "adminTier": {
+          "type": "string",
+          "enum": [
+            "super_admin",
+            "ops_manager",
+            "finance_admin",
+            "support_admin"
+          ]
+        },
+        "permissions": {
+          "type": "array",
+          "description": "Bounded list (<=12) of Admin CMS module permissions."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["uid", "email", "displayName", "grantedBy", "createdAt"]
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "grantedBy",
+        "createdAt"
+      ]
     },
     "CmsConfig": {
       "title": "CmsConfig",
       "description": "Global CMS pricing, announcement banner, feature/utility toggles, and affiliate/loyalty rates managed by admins.",
       "type": "object",
       "properties": {
-        "announcementEnabled": { "type": "boolean" },
-        "announcementText": { "type": "string", "maxLength": 300 },
-        "announcementType": { "type": "string", "enum": ["info", "promo", "warning"] },
-        "studentPriceMonthly": { "type": "number" },
-        "basicPriceMonthly": { "type": "number" },
-        "proPriceMonthly": { "type": "number" },
-        "enterprisePriceMonthly": { "type": "number" },
-        "annualDiscountPct": { "type": "number" },
-        "supportHotline": { "type": "string", "maxLength": 120 },
-        "disabledTools": { "type": "array", "description": "Bounded list (<=60) of globally disabled office utility IDs." },
-        "disabledModules": { "type": "array", "description": "Bounded list (<=12) of globally disabled core module IDs." },
-        "commissionRatePct": { "type": "number" },
-        "pointsPerReferral": { "type": "number" },
-        "driveTiers": { "type": "array", "description": "Bounded list (<=8) of customizable VinaDrive storage tier pricing and GB quotas." },
-        "promoCampaigns": { "type": "array", "description": "Bounded list (<=20) of active/scheduled promotional discount, bonus GB, and bonus months campaigns." },
-        "planDriveQuotaMap": { "type": "object", "description": "Mapping from VinaOffice plan IDs (student_free, basic, pro, enterprise) to synchronized VinaDrive storage tier IDs." },
-        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "announcementEnabled": {
+          "type": "boolean"
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "announcementType": {
+          "type": "string",
+          "enum": [
+            "info",
+            "promo",
+            "warning"
+          ]
+        },
+        "studentPriceMonthly": {
+          "type": "number"
+        },
+        "basicPriceMonthly": {
+          "type": "number"
+        },
+        "proPriceMonthly": {
+          "type": "number"
+        },
+        "enterprisePriceMonthly": {
+          "type": "number"
+        },
+        "annualDiscountPct": {
+          "type": "number"
+        },
+        "supportHotline": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "disabledTools": {
+          "type": "array",
+          "description": "Bounded list (<=60) of globally disabled office utility IDs."
+        },
+        "disabledModules": {
+          "type": "array",
+          "description": "Bounded list (<=12) of globally disabled core module IDs."
+        },
+        "commissionRatePct": {
+          "type": "number"
+        },
+        "pointsPerReferral": {
+          "type": "number"
+        },
+        "driveTiers": {
+          "type": "array",
+          "description": "Bounded list (<=8) of customizable VinaDrive storage tier pricing and GB quotas."
+        },
+        "promoCampaigns": {
+          "type": "array",
+          "description": "Bounded list (<=20) of active/scheduled promotional discount, bonus GB, and bonus months campaigns."
+        },
+        "planDriveQuotaMap": {
+          "type": "object",
+          "description": "Mapping from VinaOffice plan IDs (student_free, basic, pro, enterprise) to synchronized VinaDrive storage tier IDs."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
         "announcementEnabled",
@@ -87,164 +270,636 @@
       "description": "Partner reward voucher catalog redeemable with member loyalty points.",
       "type": "object",
       "properties": {
-        "partnerName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "description": { "type": "string", "maxLength": 500 },
-        "category": { "type": "string", "enum": ["coffee_food", "shopping", "travel", "tech_office", "education"] },
-        "pointsCost": { "type": "number" },
-        "faceValueVnd": { "type": "number" },
-        "codePrefix": { "type": "string", "minLength": 2, "maxLength": 20 },
-        "stock": { "type": "number" },
-        "active": { "type": "boolean" },
-        "expiresAt": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "partnerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "coffee_food",
+            "shopping",
+            "travel",
+            "tech_office",
+            "education"
+          ]
+        },
+        "pointsCost": {
+          "type": "number"
+        },
+        "faceValueVnd": {
+          "type": "number"
+        },
+        "codePrefix": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 20
+        },
+        "stock": {
+          "type": "number"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "expiresAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["partnerName", "title", "description", "category", "pointsCost", "faceValueVnd", "codePrefix", "stock", "active", "expiresAt", "createdAt", "updatedAt"]
+      "required": [
+        "partnerName",
+        "title",
+        "description",
+        "category",
+        "pointsCost",
+        "faceValueVnd",
+        "codePrefix",
+        "stock",
+        "active",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "VoucherRedemption": {
       "title": "VoucherRedemption",
       "description": "Member loyalty point redemption record issuing a partner voucher code.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
-        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "voucherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "partnerName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "voucherTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "pointsCost": { "type": "number" },
-        "voucherCode": { "type": "string", "minLength": 4, "maxLength": 64 },
-        "status": { "type": "string", "enum": ["issued", "used", "cancelled"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "voucherId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "partnerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "voucherTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "pointsCost": {
+          "type": "number"
+        },
+        "voucherCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "issued",
+            "used",
+            "cancelled"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "userEmail", "userName", "voucherId", "partnerName", "voucherTitle", "pointsCost", "voucherCode", "status", "createdAt"]
+      "required": [
+        "userId",
+        "userEmail",
+        "userName",
+        "voucherId",
+        "partnerName",
+        "voucherTitle",
+        "pointsCost",
+        "voucherCode",
+        "status",
+        "createdAt"
+      ]
     },
     "ReferralRecord": {
       "title": "ReferralRecord",
       "description": "Affiliate referral submission tracking commission and loyalty points for referring members.",
       "type": "object",
       "properties": {
-        "referrerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "referrerEmail": { "type": "string", "format": "email", "maxLength": 160 },
-        "referralCode": { "type": "string", "minLength": 4, "maxLength": 24 },
-        "refereeEmail": { "type": "string", "format": "email", "maxLength": 160 },
-        "refereeName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "planPurchased": { "type": "string", "enum": ["student_free", "basic", "pro", "enterprise", "free", "sme"] },
-        "commissionVnd": { "type": "number" },
-        "pointsAwarded": { "type": "number" },
-        "status": { "type": "string", "enum": ["pending", "approved", "paid", "rejected"] },
-        "note": { "type": "string", "maxLength": 400 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "referrerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referrerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "referralCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 24
+        },
+        "refereeEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "refereeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "planPurchased": {
+          "type": "string",
+          "enum": [
+            "student_free",
+            "basic",
+            "pro",
+            "enterprise",
+            "free",
+            "sme"
+          ]
+        },
+        "commissionVnd": {
+          "type": "number"
+        },
+        "pointsAwarded": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "paid",
+            "rejected"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["referrerUid", "referrerEmail", "referralCode", "refereeEmail", "refereeName", "planPurchased", "commissionVnd", "pointsAwarded", "status", "note", "createdAt", "updatedAt"]
+      "required": [
+        "referrerUid",
+        "referrerEmail",
+        "referralCode",
+        "refereeEmail",
+        "refereeName",
+        "planPurchased",
+        "commissionVnd",
+        "pointsAwarded",
+        "status",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "OfficeDocument": {
       "title": "OfficeDocument",
       "description": "Cloud-synced Word document, Excel spreadsheet, or PowerPoint presentation.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "type": { "type": "string", "enum": ["word", "excel", "ppt"] },
-        "folder": { "type": "string", "maxLength": 60 },
-        "starred": { "type": "boolean" },
-        "confidential": { "type": "boolean" },
-        "shareMode": { "type": "string", "enum": ["private", "team_view", "team_edit"] },
-        "collaboratorEmails": { "type": "array", "description": "Bounded list of up to 20 invited collaborator emails." },
-        "payload": { "type": "object" },
-        "lastEditedBy": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "word",
+            "excel",
+            "ppt"
+          ]
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "starred": {
+          "type": "boolean"
+        },
+        "confidential": {
+          "type": "boolean"
+        },
+        "shareMode": {
+          "type": "string",
+          "enum": [
+            "private",
+            "team_view",
+            "team_edit"
+          ]
+        },
+        "collaboratorEmails": {
+          "type": "array",
+          "description": "Bounded list of up to 20 invited collaborator emails."
+        },
+        "payload": {
+          "type": "object"
+        },
+        "lastEditedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["ownerId", "ownerName", "title", "type", "folder", "starred", "confidential", "shareMode", "collaboratorEmails", "payload", "lastEditedBy", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "ownerName",
+        "title",
+        "type",
+        "folder",
+        "starred",
+        "confidential",
+        "shareMode",
+        "collaboratorEmails",
+        "payload",
+        "lastEditedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "DocumentComment": {
       "title": "DocumentComment",
       "description": "Collaborative review comment on a document.",
       "type": "object",
       "properties": {
-        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
-        "resolved": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "docId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "resolved": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["docId", "authorId", "authorName", "text", "resolved", "createdAt"]
+      "required": [
+        "docId",
+        "authorId",
+        "authorName",
+        "text",
+        "resolved",
+        "createdAt"
+      ]
     },
     "DocumentVersion": {
       "title": "DocumentVersion",
       "description": "Point-in-time snapshot of an office document for version history restoration.",
       "type": "object",
       "properties": {
-        "docId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "payload": { "type": "object" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "docId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "payload": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["docId", "authorId", "authorName", "label", "payload", "createdAt"]
+      "required": [
+        "docId",
+        "authorId",
+        "authorName",
+        "label",
+        "payload",
+        "createdAt"
+      ]
     },
     "SupportTicket": {
       "title": "SupportTicket",
       "description": "24/7 enterprise customer support ticket.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "message": { "type": "string", "minLength": 1, "maxLength": 4000 },
-        "priority": { "type": "string", "enum": ["normal", "high", "urgent"] },
-        "status": { "type": "string", "enum": ["open", "resolved"] },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "high",
+            "urgent"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "resolved"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "userName", "subject", "message", "priority", "status", "createdAt", "updatedAt"]
+      "required": [
+        "userId",
+        "userName",
+        "subject",
+        "message",
+        "priority",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "TrialLead": {
       "title": "TrialLead",
       "description": "1-tap free trial email lead captured from the landing page for Admin CMS upsell outreach.",
       "type": "object",
       "properties": {
-        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160, "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" },
-        "source": { "type": "string", "enum": ["landing_hero", "landing_modal", "landing_template", "workspace_prompt"] },
-        "templateId": { "type": "string", "maxLength": 80 },
-        "lang": { "type": "string", "enum": ["vi", "en"] },
-        "status": { "type": "string", "enum": ["new", "contacted", "converted", "unsubscribed"] },
-        "note": { "type": "string", "maxLength": 500 },
-        "utmSource": { "type": "string", "maxLength": 120 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 160,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "landing_hero",
+            "landing_modal",
+            "landing_template",
+            "workspace_prompt"
+          ]
+        },
+        "templateId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lang": {
+          "type": "string",
+          "enum": [
+            "vi",
+            "en"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "contacted",
+            "converted",
+            "unsubscribed"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "utmSource": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["email", "source", "templateId", "lang", "status", "note", "utmSource", "createdAt", "updatedAt"]
+      "required": [
+        "email",
+        "source",
+        "templateId",
+        "lang",
+        "status",
+        "note",
+        "utmSource",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "MemberFeedback": {
       "title": "MemberFeedback",
       "description": "Member feedback, bug reports, upgrade requests, improvement suggestions, community upvotes, and Admin CMS official replies.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "category": { "type": "string", "enum": ["feature_request", "bug_report", "upgrade_request", "suggestion", "other"] },
-        "moduleArea": { "type": "string", "enum": ["vinadoc", "vinasheet", "vinaslide", "utilities", "account_billing", "system"] },
-        "priority": { "type": "string", "enum": ["low", "normal", "high", "critical"] },
-        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
-        "description": { "type": "string", "minLength": 5, "maxLength": 4000 },
-        "envNote": { "type": "string", "maxLength": 200 },
-        "status": { "type": "string", "enum": ["new", "reviewing", "planned", "in_progress", "shipped", "closed"] },
-        "isPublic": { "type": "boolean" },
-        "subscribeUpdates": { "type": "boolean" },
-        "upvotes": { "type": "number" },
-        "upvoterUids": { "type": "array", "description": "Bounded list (<=200) of UIDs who upvoted a public improvement item." },
-        "adminReply": { "type": "string", "maxLength": 2000 },
-        "adminRepliedBy": { "type": "string", "maxLength": 100 },
-        "adminRepliedAt": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "feature_request",
+            "bug_report",
+            "upgrade_request",
+            "suggestion",
+            "other"
+          ]
+        },
+        "moduleArea": {
+          "type": "string",
+          "enum": [
+            "vinadoc",
+            "vinasheet",
+            "vinaslide",
+            "utilities",
+            "account_billing",
+            "system"
+          ]
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "low",
+            "normal",
+            "high",
+            "critical"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 4000
+        },
+        "envNote": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "reviewing",
+            "planned",
+            "in_progress",
+            "shipped",
+            "closed"
+          ]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "subscribeUpdates": {
+          "type": "boolean"
+        },
+        "upvotes": {
+          "type": "number"
+        },
+        "upvoterUids": {
+          "type": "array",
+          "description": "Bounded list (<=200) of UIDs who upvoted a public improvement item."
+        },
+        "adminReply": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "adminRepliedBy": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "adminRepliedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
         "userId",
@@ -272,25 +927,102 @@
       "description": "VinaDrive Cloud file record storing metadata, folder organization, share settings, tier quota attribution, and compact cross-device inline preview payload.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "ownerName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "folder": { "type": "string", "maxLength": 80 },
-        "mimeType": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "extension": { "type": "string", "maxLength": 20 },
-        "category": { "type": "string", "enum": ["document", "spreadsheet", "presentation", "pdf", "image", "archive", "other"] },
-        "sizeBytes": { "type": "number" },
-        "starred": { "type": "boolean" },
-        "trashed": { "type": "boolean" },
-        "shareMode": { "type": "string", "enum": ["private", "link_view", "team_edit"] },
-        "shareCode": { "type": "string", "maxLength": 32 },
-        "sharePin": { "type": "string", "maxLength": 12 },
-        "storageTier": { "type": "string", "enum": ["free_5gb", "vn_50gb", "vn_200gb", "vn_1tb", "vn_5tb"] },
-        "linkedDocId": { "type": "string", "maxLength": 128 },
-        "previewText": { "type": "string", "maxLength": 4000 },
-        "inlineData": { "type": "string", "maxLength": 600000 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "extension": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "document",
+            "spreadsheet",
+            "presentation",
+            "pdf",
+            "image",
+            "archive",
+            "other"
+          ]
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "starred": {
+          "type": "boolean"
+        },
+        "trashed": {
+          "type": "boolean"
+        },
+        "shareMode": {
+          "type": "string",
+          "enum": [
+            "private",
+            "link_view",
+            "team_edit"
+          ]
+        },
+        "shareCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "sharePin": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "storageTier": {
+          "type": "string",
+          "enum": [
+            "free_5gb",
+            "vn_50gb",
+            "vn_200gb",
+            "vn_1tb",
+            "vn_5tb"
+          ]
+        },
+        "linkedDocId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "previewText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "inlineData": {
+          "type": "string",
+          "maxLength": 600000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
         "ownerId",
@@ -319,32 +1051,126 @@
       "description": "VietQR transfer verification order for VinaDrive storage upgrade or subscription renewal requiring manual Admin CMS approval.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
-        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "orderType": { "type": "string", "enum": ["vinadrive_tier", "plan_renewal"] },
-        "targetTierId": { "type": "string", "minLength": 1, "maxLength": 40 },
-        "targetLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "billingCycle": { "type": "string", "enum": ["monthly", "3m", "6m", "annual"] },
-        "amountVnd": { "type": "number" },
-        "transferCode": { "type": "string", "minLength": 3, "maxLength": 80 },
-        "bankRef": { "type": "string", "maxLength": 120 },
-        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "phone": { "type": "string", "maxLength": 32 },
-        "receiptImageData": { "type": "string", "maxLength": 450000 },
-        "note": { "type": "string", "maxLength": 500 },
-        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
-        "adminNote": { "type": "string", "maxLength": 500 },
-        "reviewedBy": { "type": "string", "maxLength": 120 },
-        "reviewedAt": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "orderType": {
+          "type": "string",
+          "enum": [
+            "vinadrive_tier",
+            "plan_renewal"
+          ]
+        },
+        "targetTierId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "targetLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": [
+            "monthly",
+            "3m",
+            "6m",
+            "annual"
+          ]
+        },
+        "amountVnd": {
+          "type": "number"
+        },
+        "transferCode": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "bankRef": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "receiptImageData": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reviewedAt": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
-        "userId", "userEmail", "userName", "orderType", "targetTierId", "targetLabel",
-        "billingCycle", "amountVnd", "transferCode", "bankRef", "senderName", "phone",
-        "receiptImageData", "note", "status", "adminNote", "reviewedBy", "reviewedAt",
-        "createdAt", "updatedAt"
+        "userId",
+        "userEmail",
+        "userName",
+        "orderType",
+        "targetTierId",
+        "targetLabel",
+        "billingCycle",
+        "amountVnd",
+        "transferCode",
+        "bankRef",
+        "senderName",
+        "phone",
+        "receiptImageData",
+        "note",
+        "status",
+        "adminNote",
+        "reviewedBy",
+        "reviewedAt",
+        "createdAt",
+        "updatedAt"
       ]
     },
     "SocialPost": {
@@ -352,25 +1178,92 @@
       "description": "VinaBook community social feed post supporting text, compressed images, video embeds, and shared office links.",
       "type": "object",
       "properties": {
-        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "authorPhoto": { "type": "string", "maxLength": 500 },
-        "category": { "type": "string", "enum": ["general", "template_share", "qa_office", "student_corner", "announcement"] },
-        "content": { "type": "string", "minLength": 1, "maxLength": 450000 },
-        "mediaType": { "type": "string", "enum": ["none", "image", "video_link", "audio_link", "doc_link"] },
-        "mediaUrl": { "type": "string", "maxLength": 800 },
-        "mediaDataUrl": { "type": "string", "maxLength": 450000 },
-        "mediaCaption": { "type": "string", "maxLength": 240 },
-        "likesCount": { "type": "number" },
-        "likedByUids": { "type": "array", "description": "Bounded list (<=200) of UIDs who liked the post." },
-        "commentsCount": { "type": "number" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "general",
+            "template_share",
+            "qa_office",
+            "student_corner",
+            "announcement"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "none",
+            "image",
+            "video_link",
+            "audio_link",
+            "doc_link"
+          ]
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "mediaDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "mediaCaption": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "likesCount": {
+          "type": "number"
+        },
+        "likedByUids": {
+          "type": "array",
+          "description": "Bounded list (<=200) of UIDs who liked the post."
+        },
+        "commentsCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
-        "authorId", "authorName", "authorPhoto", "category", "content",
-        "mediaType", "mediaUrl", "mediaDataUrl", "mediaCaption",
-        "likesCount", "likedByUids", "commentsCount", "createdAt", "updatedAt"
+        "authorId",
+        "authorName",
+        "authorPhoto",
+        "category",
+        "content",
+        "mediaType",
+        "mediaUrl",
+        "mediaDataUrl",
+        "mediaCaption",
+        "likesCount",
+        "likedByUids",
+        "commentsCount",
+        "createdAt",
+        "updatedAt"
       ]
     },
     "SocialComment": {
@@ -378,35 +1271,115 @@
       "description": "Comment on a VinaBook community social post.",
       "type": "object",
       "properties": {
-        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "authorPhoto": { "type": "string", "maxLength": 500 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 1500 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["postId", "authorId", "authorName", "authorPhoto", "text", "createdAt"]
+      "required": [
+        "postId",
+        "authorId",
+        "authorName",
+        "authorPhoto",
+        "text",
+        "createdAt"
+      ]
     },
     "VinaChatMessage": {
       "title": "VinaChatMessage",
       "description": "Real-time VinaChat community or direct user-to-user message with optional image or document share.",
       "type": "object",
       "properties": {
-        "roomId": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "roomType": { "type": "string", "enum": ["community", "dm"] },
-        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "senderPhoto": { "type": "string", "maxLength": 500 },
-        "recipientId": { "type": "string", "maxLength": 128 },
-        "recipientName": { "type": "string", "maxLength": 100 },
-        "text": { "type": "string", "maxLength": 3000 },
-        "mediaDataUrl": { "type": "string", "maxLength": 350000 },
-        "sharedUrl": { "type": "string", "maxLength": 500 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "roomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "roomType": {
+          "type": "string",
+          "enum": [
+            "community",
+            "dm"
+          ]
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "senderPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "recipientId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "recipientName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "mediaDataUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "sharedUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
-        "roomId", "roomType", "senderId", "senderName", "senderPhoto",
-        "recipientId", "recipientName", "text", "mediaDataUrl", "sharedUrl", "createdAt"
+        "roomId",
+        "roomType",
+        "senderId",
+        "senderName",
+        "senderPhoto",
+        "recipientId",
+        "recipientName",
+        "text",
+        "mediaDataUrl",
+        "sharedUrl",
+        "createdAt"
       ]
     },
     "PersonalBackup": {
@@ -414,66 +1387,237 @@
       "description": "Per-Google-account private snapshot backing up a user's workspace documents, VinaBook drafts, pinned tools, and preferences.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "ownerEmail": { "type": "string", "format": "email", "maxLength": 160 },
-        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "docCount": { "type": "number" },
-        "sizeBytes": { "type": "number" },
-        "snapshotJson": { "type": "string", "maxLength": 650000 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "docCount": {
+          "type": "number"
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "snapshotJson": {
+          "type": "string",
+          "maxLength": 650000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["ownerId", "ownerEmail", "label", "docCount", "sizeBytes", "snapshotJson", "createdAt"]
+      "required": [
+        "ownerId",
+        "ownerEmail",
+        "label",
+        "docCount",
+        "sizeBytes",
+        "snapshotJson",
+        "createdAt"
+      ]
     },
     "FriendRequest": {
       "title": "FriendRequest",
       "description": "Mutual friend connection request between two VinaBook/VinaChat accounts enabling persistent offline 1-on-1 messaging.",
       "type": "object",
       "properties": {
-        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "fromName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "fromPhoto": { "type": "string", "maxLength": 500 },
-        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "toName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "toPhoto": { "type": "string", "maxLength": 500 },
-        "status": { "type": "string", "enum": ["pending", "accepted", "rejected"] },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "fromPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "toUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "toName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "toPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "accepted",
+            "rejected"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["fromUid", "fromName", "fromPhoto", "toUid", "toName", "toPhoto", "status", "createdAt", "updatedAt"]
+      "required": [
+        "fromUid",
+        "fromName",
+        "fromPhoto",
+        "toUid",
+        "toName",
+        "toPhoto",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "SocialReaction": {
       "title": "SocialReaction",
       "description": "Per-user reaction (like, love, haha, wow, sad, angry) on a VinaBook post or comment.",
       "type": "object",
       "properties": {
-        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "reactionType": { "type": "string", "enum": ["like", "love", "haha", "wow", "sad", "angry"] },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "postId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "reactionType": {
+          "type": "string",
+          "enum": [
+            "like",
+            "love",
+            "haha",
+            "wow",
+            "sad",
+            "angry"
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["postId", "targetId", "userId", "userName", "reactionType", "updatedAt"]
+      "required": [
+        "postId",
+        "targetId",
+        "userId",
+        "userName",
+        "reactionType",
+        "updatedAt"
+      ]
     },
     "CommunityTemplate": {
       "title": "CommunityTemplate",
       "description": "1-click cloneable VinaDoc, VinaSheet, or VinaSlide template shared by VinaBook community members.",
       "type": "object",
       "properties": {
-        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "authorPhoto": { "type": "string", "maxLength": 500 },
-        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "description": { "type": "string", "maxLength": 600 },
-        "docType": { "type": "string", "enum": ["word", "excel", "ppt"] },
-        "category": { "type": "string", "enum": ["office", "accounting", "student", "hr", "sales", "design"] },
-        "tags": { "type": "array" },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 450000 },
-        "cloneCount": { "type": "number" },
-        "likesCount": { "type": "number" },
-        "likedByUids": { "type": "array" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "docType": {
+          "type": "string",
+          "enum": [
+            "word",
+            "excel",
+            "ppt"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "office",
+            "accounting",
+            "student",
+            "hr",
+            "sales",
+            "design"
+          ]
+        },
+        "tags": {
+          "type": "array"
+        },
+        "payloadJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 450000
+        },
+        "cloneCount": {
+          "type": "number"
+        },
+        "likesCount": {
+          "type": "number"
+        },
+        "likedByUids": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
         "authorId",
@@ -497,18 +1641,70 @@
       "description": "Private archived VinaBook post or video stored strictly under the author's user subcollection for cross-device restoration or permanent deletion.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "originalPostId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "authorPhoto": { "type": "string", "maxLength": 500 },
-        "category": { "type": "string", "enum": ["general", "template_share", "qa_office", "student_corner", "announcement"] },
-        "content": { "type": "string", "minLength": 1, "maxLength": 450000 },
-        "mediaType": { "type": "string", "enum": ["none", "image", "video_link", "audio_link", "doc_link"] },
-        "mediaUrl": { "type": "string", "maxLength": 800 },
-        "mediaDataUrl": { "type": "string", "maxLength": 450000 },
-        "mediaCaption": { "type": "string", "maxLength": 240 },
-        "originalCreatedAt": { "type": "number" },
-        "archivedAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "originalPostId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "general",
+            "template_share",
+            "qa_office",
+            "student_corner",
+            "announcement"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 450000
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": [
+            "none",
+            "image",
+            "video_link",
+            "audio_link",
+            "doc_link"
+          ]
+        },
+        "mediaUrl": {
+          "type": "string",
+          "maxLength": 800
+        },
+        "mediaDataUrl": {
+          "type": "string",
+          "maxLength": 450000
+        },
+        "mediaCaption": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "originalCreatedAt": {
+          "type": "number"
+        },
+        "archivedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
         "ownerId",
@@ -530,75 +1726,265 @@
       "description": "VinaFlow multi-level approval dossier synced across devices for the owner.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "code": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "priority": { "type": "string", "enum": ["normal", "urgent"] },
-        "deadline": { "type": "string", "maxLength": 32 },
-        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 160000 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "urgent"
+          ]
+        },
+        "deadline": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ]
+        },
+        "payloadJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["ownerId", "code", "title", "priority", "deadline", "status", "payloadJson", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "code",
+        "title",
+        "priority",
+        "deadline",
+        "status",
+        "payloadJson",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "ProjectHubRecord": {
       "title": "ProjectHubRecord",
       "description": "VinaHub project dossier or live-sync binding synced across devices for the owner.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "kind": { "type": "string", "enum": ["project", "binding"] },
-        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "status": { "type": "string", "enum": ["active", "review", "completed"] },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "project",
+            "binding"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "review",
+            "completed"
+          ]
+        },
+        "payloadJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["ownerId", "kind", "title", "status", "payloadJson", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "kind",
+        "title",
+        "status",
+        "payloadJson",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "DataIntakeRecord": {
       "title": "DataIntakeRecord",
       "description": "VinaData invoice OCR ledger item or meeting intake record synced across devices for the owner.",
       "type": "object",
       "properties": {
-        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "kind": { "type": "string", "enum": ["invoice", "meeting"] },
-        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 120000 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "invoice",
+            "meeting"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "payloadJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["ownerId", "kind", "title", "payloadJson", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "kind",
+        "title",
+        "payloadJson",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "LocketMoment": {
       "title": "LocketMoment",
       "description": "VinaLocket live photo moment snap shared across VinaBook & VinaChat with floating captions, mood tags, and quick emoji reactions.",
       "type": "object",
       "properties": {
-        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "authorPhoto": { "type": "string", "maxLength": 500 },
-        "imageDataUrl": { "type": "string", "minLength": 10, "maxLength": 360000 },
-        "caption": { "type": "string", "maxLength": 160 },
-        "captionTheme": { "type": "string", "enum": ["glass", "sunset", "neon", "minimal"] },
-        "moodTag": { "type": "string", "maxLength": 48 },
-        "locationTag": { "type": "string", "maxLength": 80 },
-        "audience": { "type": "string", "enum": ["public", "friends", "private"] },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 360000
+        },
+        "caption": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "captionTheme": {
+          "type": "string",
+          "enum": [
+            "glass",
+            "sunset",
+            "neon",
+            "minimal"
+          ]
+        },
+        "moodTag": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "locationTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "public",
+            "friends",
+            "private"
+          ]
+        },
         "reactionCounts": {
           "type": "object",
           "properties": {
-            "heart": { "type": "number" },
-            "fire": { "type": "number" },
-            "haha": { "type": "number" },
-            "wow": { "type": "number" },
-            "clap": { "type": "number" }
+            "heart": {
+              "type": "number"
+            },
+            "fire": {
+              "type": "number"
+            },
+            "haha": {
+              "type": "number"
+            },
+            "wow": {
+              "type": "number"
+            },
+            "clap": {
+              "type": "number"
+            }
           },
-          "required": ["heart", "fire", "haha", "wow", "clap"]
+          "required": [
+            "heart",
+            "fire",
+            "haha",
+            "wow",
+            "clap"
+          ]
         },
-        "reactedByUids": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 128 } },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "reactedByUids": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
         "authorId",
@@ -621,22 +2007,88 @@
       "description": "VinaSetlog real-time mood, status check-in, activity tag, and daily timeline log synced across VinaBook & VinaChat.",
       "type": "object",
       "properties": {
-        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "authorPhoto": { "type": "string", "maxLength": 500 },
-        "emoji": { "type": "string", "minLength": 1, "maxLength": 16 },
-        "moodLabel": { "type": "string", "minLength": 1, "maxLength": 48 },
-        "text": { "type": "string", "maxLength": 200 },
-        "activityTag": { "type": "string", "maxLength": 64 },
-        "locationTag": { "type": "string", "maxLength": 80 },
-        "musicTag": { "type": "string", "maxLength": 100 },
-        "themeColor": { "type": "string", "enum": ["indigo", "emerald", "amber", "rose", "sky", "violet"] },
-        "audience": { "type": "string", "enum": ["public", "friends", "private"] },
-        "expiresAt": { "type": "number" },
-        "cheersCount": { "type": "number" },
-        "cheeredByUids": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 128 } },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "emoji": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "moodLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "activityTag": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "locationTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "musicTag": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "themeColor": {
+          "type": "string",
+          "enum": [
+            "indigo",
+            "emerald",
+            "amber",
+            "rose",
+            "sky",
+            "violet"
+          ]
+        },
+        "audience": {
+          "type": "string",
+          "enum": [
+            "public",
+            "friends",
+            "private"
+          ]
+        },
+        "expiresAt": {
+          "type": "number"
+        },
+        "cheersCount": {
+          "type": "number"
+        },
+        "cheeredByUids": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
       "required": [
         "authorId",
@@ -662,197 +2114,704 @@
       "description": "VinaMeet cloud-synced meeting room metadata, shared notes, whiteboard, polls, Q&A, agenda, and timer state for serverless deployments without WebSockets.",
       "type": "object",
       "properties": {
-        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
-        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "hostClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "locked": { "type": "boolean" },
-        "waitingRoomEnabled": { "type": "boolean" },
-        "notes": { "type": "string", "maxLength": 20000 },
-        "stateJson": { "type": "string", "maxLength": 120000 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "roomId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostClientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "waitingRoomEnabled": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "stateJson": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["roomId", "title", "hostUid", "hostClientId", "locked", "waitingRoomEnabled", "notes", "stateJson", "createdAt", "updatedAt"]
+      "required": [
+        "roomId",
+        "title",
+        "hostUid",
+        "hostClientId",
+        "locked",
+        "waitingRoomEnabled",
+        "notes",
+        "stateJson",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "MeetRoomPeer": {
       "title": "MeetRoomPeer",
       "description": "Active or waiting participant presence and media flags inside a VinaMeet cloud room.",
       "type": "object",
       "properties": {
-        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
-        "peerId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "avatar": { "type": "string", "maxLength": 500 },
-        "color": { "type": "string", "maxLength": 24 },
-        "micMuted": { "type": "boolean" },
-        "camOff": { "type": "boolean" },
-        "screenSharing": { "type": "boolean" },
-        "handRaised": { "type": "boolean" },
-        "handRaisedAt": { "type": "number" },
-        "status": { "type": "string", "enum": ["active", "waiting", "kicked"] },
-        "lastSeenAt": { "type": "number" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "roomId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "peerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "avatar": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "micMuted": {
+          "type": "boolean"
+        },
+        "camOff": {
+          "type": "boolean"
+        },
+        "screenSharing": {
+          "type": "boolean"
+        },
+        "handRaised": {
+          "type": "boolean"
+        },
+        "handRaisedAt": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "waiting",
+            "kicked"
+          ]
+        },
+        "lastSeenAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["roomId", "peerId", "uid", "name", "avatar", "color", "micMuted", "camOff", "screenSharing", "handRaised", "handRaisedAt", "status", "lastSeenAt", "updatedAt"]
+      "required": [
+        "roomId",
+        "peerId",
+        "uid",
+        "name",
+        "avatar",
+        "color",
+        "micMuted",
+        "camOff",
+        "screenSharing",
+        "handRaised",
+        "handRaisedAt",
+        "status",
+        "lastSeenAt",
+        "updatedAt"
+      ]
     },
     "MeetRoomMessage": {
       "title": "MeetRoomMessage",
       "description": "In-room chat message inside a VinaMeet cloud room.",
       "type": "object",
       "properties": {
-        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
-        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "senderClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "senderColor": { "type": "string", "maxLength": 24 },
-        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "roomId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderClientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "senderColor": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["roomId", "senderUid", "senderClientId", "senderName", "senderColor", "text", "createdAt"]
+      "required": [
+        "roomId",
+        "senderUid",
+        "senderClientId",
+        "senderName",
+        "senderColor",
+        "text",
+        "createdAt"
+      ]
     },
     "MeetRoomSignal": {
       "title": "MeetRoomSignal",
       "description": "Ephemeral WebRTC SDP/ICE and room action signaling record addressed to a target peer.",
       "type": "object",
       "properties": {
-        "roomId": { "type": "string", "minLength": 3, "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
-        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "fromClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "targetClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "signalKind": { "type": "string", "enum": ["offer", "answer", "ice", "reaction", "force_mute", "lower_hand"] },
-        "payloadJson": { "type": "string", "minLength": 2, "maxLength": 32000 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "roomId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "fromUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fromClientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetClientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "signalKind": {
+          "type": "string",
+          "enum": [
+            "offer",
+            "answer",
+            "ice",
+            "reaction",
+            "force_mute",
+            "lower_hand"
+          ]
+        },
+        "payloadJson": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["roomId", "fromUid", "fromClientId", "targetUid", "targetClientId", "signalKind", "payloadJson", "createdAt"]
+      "required": [
+        "roomId",
+        "fromUid",
+        "fromClientId",
+        "targetUid",
+        "targetClientId",
+        "signalKind",
+        "payloadJson",
+        "createdAt"
+      ]
+    },
+    "PaymentOrderV46": {
+      "title": "PaymentOrderV46",
+      "type": "object",
+      "description": "Server-authoritative durable payment order (client writes forbidden).",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "orderCode": {
+          "type": "integer"
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "totalVnd": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 32
+        }
+      },
+      "required": [
+        "orderId",
+        "ownerUid",
+        "orderCode",
+        "planId",
+        "totalVnd",
+        "status"
+      ]
+    },
+    "PaymentEventV46": {
+      "title": "PaymentEventV46",
+      "type": "object",
+      "description": "Persistent webhook event deduplication ledger (admin read, server write only).",
+      "properties": {
+        "eventKey": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "orderCode": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 24
+        }
+      },
+      "required": [
+        "eventKey",
+        "orderCode",
+        "status"
+      ]
+    },
+    "PaymentIdempotencyKeyV46": {
+      "title": "PaymentIdempotencyKeyV46",
+      "type": "object",
+      "description": "Namespaced checkout idempotency reservation (server-only).",
+      "properties": {
+        "namespaceKey": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "namespaceKey",
+        "ownerUid",
+        "orderId"
+      ]
+    },
+    "PaymentTxRefV46": {
+      "title": "PaymentTxRefV46",
+      "type": "object",
+      "description": "Globally unique provider transaction reference guard (server-only).",
+      "properties": {
+        "txRef": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "txRef",
+        "orderId"
+      ]
+    },
+    "SubscriptionEntitlementV46": {
+      "title": "SubscriptionEntitlementV46",
+      "type": "object",
+      "description": "Authoritative active subscription entitlement (owner read, server write only).",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "retentionMode": {
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerUid",
+        "planId",
+        "status"
+      ]
+    },
+    "SubscriptionHistoryV46": {
+      "title": "SubscriptionHistoryV46",
+      "type": "object",
+      "description": "Immutable subscription status transition log.",
+      "properties": {
+        "historyId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "toStatus": {
+          "type": "string",
+          "maxLength": 32
+        }
+      },
+      "required": [
+        "historyId",
+        "ownerUid",
+        "toStatus"
+      ]
+    },
+    "PaymentAuditLogV46": {
+      "title": "PaymentAuditLogV46",
+      "type": "object",
+      "description": "Immutable payment audit trail (admin read, server write only).",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "logId",
+        "action",
+        "createdAtMs"
+      ]
+    },
+    "PaymentRefundV46": {
+      "title": "PaymentRefundV46",
+      "type": "object",
+      "description": "Persistent refund record (admin read, server write only).",
+      "properties": {
+        "refundId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "amountVnd": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "refundId",
+        "orderId",
+        "amountVnd"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
       "description": "Private user account profiles, plan expiry, referral/commission wallet, loyalty points, and status."
     },
     "/admins/{adminUid}": {
-      "schema": { "$ref": "#/entities/AdminMember" },
+      "schema": {
+        "$ref": "#/entities/AdminMember"
+      },
       "description": "Granular RBAC Admin CMS allowlist with tier and module permissions."
     },
     "/cmsConfig/{configId}": {
-      "schema": { "$ref": "#/entities/CmsConfig" },
+      "schema": {
+        "$ref": "#/entities/CmsConfig"
+      },
       "description": "Public non-PII pricing, feature/utility toggles, and affiliate/loyalty rates editable only by authorized admins."
     },
     "/partnerVouchers/{voucherId}": {
-      "schema": { "$ref": "#/entities/PartnerVoucher" },
+      "schema": {
+        "$ref": "#/entities/PartnerVoucher"
+      },
       "description": "Partner voucher catalog readable by members and managed by admins with rewards permission."
     },
     "/voucherRedemptions/{redemptionId}": {
-      "schema": { "$ref": "#/entities/VoucherRedemption" },
+      "schema": {
+        "$ref": "#/entities/VoucherRedemption"
+      },
       "description": "Member voucher redemptions isolated to owner or rewards-authorized admins."
     },
     "/referralEvents/{eventId}": {
-      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "schema": {
+        "$ref": "#/entities/ReferralRecord"
+      },
       "description": "Affiliate referral records isolated to referrer or rewards/users-authorized admins."
     },
     "/documents/{docId}": {
-      "schema": { "$ref": "#/entities/OfficeDocument" },
+      "schema": {
+        "$ref": "#/entities/OfficeDocument"
+      },
       "description": "Cloud Word, Excel, and PowerPoint documents with team sharing controls."
     },
     "/documents/{docId}/comments/{commentId}": {
-      "schema": { "$ref": "#/entities/DocumentComment" },
+      "schema": {
+        "$ref": "#/entities/DocumentComment"
+      },
       "description": "Review comments scoped to a parent document."
     },
     "/documents/{docId}/versions/{versionId}": {
-      "schema": { "$ref": "#/entities/DocumentVersion" },
+      "schema": {
+        "$ref": "#/entities/DocumentVersion"
+      },
       "description": "Immutable version history snapshots scoped to a parent document."
     },
     "/supportTickets/{ticketId}": {
-      "schema": { "$ref": "#/entities/SupportTicket" },
+      "schema": {
+        "$ref": "#/entities/SupportTicket"
+      },
       "description": "24/7 support tickets submitted by users and triaged by admins."
     },
     "/trialLeads/{leadId}": {
-      "schema": { "$ref": "#/entities/TrialLead" },
+      "schema": {
+        "$ref": "#/entities/TrialLead"
+      },
       "description": "1-tap free trial email leads captured for upsell CRM; write-only dropbox on create, strictly admin-only read/manage."
     },
     "/memberFeedback/{feedbackId}": {
-      "schema": { "$ref": "#/entities/MemberFeedback" },
+      "schema": {
+        "$ref": "#/entities/MemberFeedback"
+      },
       "description": "PII-free member feedback, bug reports, upgrade needs, improvement roadmap upvotes, and Admin CMS responses."
     },
     "/cloudFiles/{fileId}": {
-      "schema": { "$ref": "#/entities/CloudFile" },
+      "schema": {
+        "$ref": "#/entities/CloudFile"
+      },
       "description": "VinaDrive Cloud file records with owner isolation, optional link sharing, folder organization, and storage tier tracking."
     },
     "/cloudPaymentOrders/{orderId}": {
-      "schema": { "$ref": "#/entities/CloudPaymentOrder" },
+      "schema": {
+        "$ref": "#/entities/CloudPaymentOrder"
+      },
       "description": "VietQR verification orders for VinaDrive upgrades and renewals awaiting manual Admin CMS approval."
     },
     "/socialPosts/{postId}": {
-      "schema": { "$ref": "#/entities/SocialPost" },
+      "schema": {
+        "$ref": "#/entities/SocialPost"
+      },
       "description": "VinaBook social community media posts."
     },
     "/socialPosts/{postId}/comments/{commentId}": {
-      "schema": { "$ref": "#/entities/SocialComment" },
+      "schema": {
+        "$ref": "#/entities/SocialComment"
+      },
       "description": "Comments scoped to a parent VinaBook social post."
     },
     "/socialPosts/{postId}/reactions/{reactionId}": {
-      "schema": { "$ref": "#/entities/SocialReaction" },
+      "schema": {
+        "$ref": "#/entities/SocialReaction"
+      },
       "description": "Facebook-style reactions scoped to a VinaBook social post or its comments."
     },
     "/friendRequests/{reqId}": {
-      "schema": { "$ref": "#/entities/FriendRequest" },
+      "schema": {
+        "$ref": "#/entities/FriendRequest"
+      },
       "description": "Mutual friend connection requests between VinaBook/VinaChat members enabling offline 1-on-1 chat."
     },
     "/communityTemplates/{templateId}": {
-      "schema": { "$ref": "#/entities/CommunityTemplate" },
+      "schema": {
+        "$ref": "#/entities/CommunityTemplate"
+      },
       "description": "1-click cloneable VinaDoc, VinaSheet, and VinaSlide templates shared on VinaBook."
     },
     "/chatMessages/{msgId}": {
-      "schema": { "$ref": "#/entities/VinaChatMessage" },
+      "schema": {
+        "$ref": "#/entities/VinaChatMessage"
+      },
       "description": "VinaChat real-time community and direct user-to-user messages."
     },
     "/users/{userId}/personalBackups/{backupId}": {
-      "schema": { "$ref": "#/entities/PersonalBackup" },
+      "schema": {
+        "$ref": "#/entities/PersonalBackup"
+      },
       "description": "Private per-Google-account backup snapshots strictly isolated to the account owner."
     },
     "/users/{userId}/archivedPosts/{archiveId}": {
-      "schema": { "$ref": "#/entities/ArchivedSocialPost" },
+      "schema": {
+        "$ref": "#/entities/ArchivedSocialPost"
+      },
       "description": "Private archived VinaBook posts and videos isolated strictly to the owning account."
     },
     "/approvalDossiers/{dossierId}": {
-      "schema": { "$ref": "#/entities/ApprovalDossierRecord" },
+      "schema": {
+        "$ref": "#/entities/ApprovalDossierRecord"
+      },
       "description": "VinaFlow multi-level approval dossiers synced per signed-in owner."
     },
     "/projectHubItems/{itemId}": {
-      "schema": { "$ref": "#/entities/ProjectHubRecord" },
+      "schema": {
+        "$ref": "#/entities/ProjectHubRecord"
+      },
       "description": "VinaHub project dossiers and Excel-to-Doc/Slide live sync bindings synced per owner."
     },
     "/dataIntakeRecords/{recordId}": {
-      "schema": { "$ref": "#/entities/DataIntakeRecord" },
+      "schema": {
+        "$ref": "#/entities/DataIntakeRecord"
+      },
       "description": "VinaData invoice OCR ledger rows and meeting intake items synced per owner."
     },
     "/locketMoments/{momentId}": {
-      "schema": { "$ref": "#/entities/LocketMoment" },
+      "schema": {
+        "$ref": "#/entities/LocketMoment"
+      },
       "description": "VinaLocket live photo moments shared with friends/community or saved privately."
     },
     "/statusLogs/{logId}": {
-      "schema": { "$ref": "#/entities/StatusLog" },
+      "schema": {
+        "$ref": "#/entities/StatusLog"
+      },
       "description": "VinaSetlog live status, mood, and daily activity check-in logs synced across VinaBook & VinaChat."
     },
     "/meetRooms/{roomId}": {
-      "schema": { "$ref": "#/entities/MeetRoom" },
+      "schema": {
+        "$ref": "#/entities/MeetRoom"
+      },
       "description": "VinaMeet cloud rooms providing serverless realtime meeting sync when WebSockets are unavailable."
     },
     "/meetRooms/{roomId}/peers/{peerId}": {
-      "schema": { "$ref": "#/entities/MeetRoomPeer" },
+      "schema": {
+        "$ref": "#/entities/MeetRoomPeer"
+      },
       "description": "Participant presence and media flags inside a VinaMeet cloud room."
     },
     "/meetRooms/{roomId}/messages/{msgId}": {
-      "schema": { "$ref": "#/entities/MeetRoomMessage" },
+      "schema": {
+        "$ref": "#/entities/MeetRoomMessage"
+      },
       "description": "In-room chat messages synced inside a VinaMeet cloud room."
     },
     "/meetRooms/{roomId}/signals/{signalId}": {
-      "schema": { "$ref": "#/entities/MeetRoomSignal" },
+      "schema": {
+        "$ref": "#/entities/MeetRoomSignal"
+      },
       "description": "Ephemeral WebRTC signaling (SDP/ICE/reactions/moderation) addressed to target peers."
+    },
+    "/paymentOrders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentOrderV46"
+      },
+      "description": "Durable payment orders"
+    },
+    "/paymentEvents/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentEventV46"
+      },
+      "description": "Webhook deduplication ledger"
+    },
+    "/paymentIdempotencyKeys/{namespaceKey}": {
+      "schema": {
+        "$ref": "#/entities/PaymentIdempotencyKeyV46"
+      },
+      "description": "Checkout idempotency reservations"
+    },
+    "/paymentTransactionReferences/{txRef}": {
+      "schema": {
+        "$ref": "#/entities/PaymentTxRefV46"
+      },
+      "description": "Unique provider txRefs"
+    },
+    "/subscriptionEntitlements/{uid}": {
+      "schema": {
+        "$ref": "#/entities/SubscriptionEntitlementV46"
+      },
+      "description": "Authoritative subscription entitlements"
+    },
+    "/subscriptionHistory/{historyId}": {
+      "schema": {
+        "$ref": "#/entities/SubscriptionHistoryV46"
+      },
+      "description": "Subscription state transitions"
+    },
+    "/paymentAuditLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentAuditLogV46"
+      },
+      "description": "Immutable payment audit logs"
+    },
+    "/paymentRefunds/{refundId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentRefundV46"
+      },
+      "description": "Persistent refund records"
     }
   }
 }

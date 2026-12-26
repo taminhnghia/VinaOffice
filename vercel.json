@@ -53,6 +53,22 @@
       "destination": "/api/ai/dispatch?route=admin/diagnostics"
     },
     {
+      "source": "/api/master-data",
+      "destination": "/api/ai/dispatch?route=master-data"
+    },
+    {
+      "source": "/api/billing/plans",
+      "destination": "/api/ai/dispatch?route=billing/plans"
+    },
+    {
+      "source": "/api/ecosystem/partners",
+      "destination": "/api/ai/dispatch?route=ecosystem/partners"
+    },
+    {
+      "source": "/api/demo/bootstrap",
+      "destination": "/api/ai/dispatch?route=demo/bootstrap"
+    },
+    {
       "source": "/api/ai/apex/doc-qa",
       "destination": "/api/ai/dispatch?route=ai/apex/doc-qa"
     },

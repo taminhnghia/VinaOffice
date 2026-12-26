@@ -270,4 +270,27 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     await assertFails(getDoc(doc(carolDb, 'documents', 'acct_a_private_doc')));
     await assertFails(updateDoc(doc(carolDb, 'meetRooms', 'ROOM-2026'), { locked: false }));
   });
+
+  it('blocks all client writes and unauthorized reads on paymentIdempotencyKeys, paymentTransactionReferences, subscriptionHistory, and paymentRefunds', async () => {
+    const aliceDb = testEnv.authenticatedContext('user_a', { email: 'alice@vinaoffice.asia', email_verified: true }).firestore();
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'paymentIdempotencyKeys', 'idem_1'), { ownerUid: 'user_a', orderId: 'ord_alice_1' });
+      await setDoc(doc(db, 'paymentTransactionReferences', 'tx_1'), { orderId: 'ord_alice_1' });
+      await setDoc(doc(db, 'subscriptionHistory', 'sh_alice_1'), { ownerUid: 'user_a', toStatus: 'active' });
+      await setDoc(doc(db, 'paymentRefunds', 'ref_1'), { orderId: 'ord_alice_1', amountVnd: 199000 });
+    });
+
+    await assertSucceeds(getDoc(doc(aliceDb, 'subscriptionHistory', 'sh_alice_1')));
+    await assertFails(getDoc(doc(bobDb, 'subscriptionHistory', 'sh_alice_1')));
+    await assertFails(setDoc(doc(aliceDb, 'subscriptionHistory', 'sh_forged'), { ownerUid: 'user_a', toStatus: 'active' }));
+    await assertFails(getDoc(doc(aliceDb, 'paymentIdempotencyKeys', 'idem_1')));
+    await assertFails(setDoc(doc(bobDb, 'paymentIdempotencyKeys', 'idem_forged'), { ownerUid: 'user_b' }));
+    await assertFails(getDoc(doc(aliceDb, 'paymentTransactionReferences', 'tx_1')));
+    await assertFails(setDoc(doc(bobDb, 'paymentTransactionReferences', 'tx_forged'), { orderId: 'ord_b' }));
+    await assertFails(getDoc(doc(aliceDb, 'paymentRefunds', 'ref_1')));
+    await assertFails(setDoc(doc(bobDb, 'paymentRefunds', 'ref_forged'), { amountVnd: 199000 }));
+  });
 });
