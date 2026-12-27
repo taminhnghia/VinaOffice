@@ -262,6 +262,63 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSheetChunk(data, parentDocId, chunkId) {
+      return data.keys().hasAll([
+          'chunkId', 'docId', 'sheetId', 'revision', 'chunkIndex',
+          'startRow', 'endRow', 'dataJson', 'byteSize', 'authorId',
+          'contentHash', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'chunkId', 'docId', 'sheetId', 'revision', 'chunkIndex',
+          'startRow', 'endRow', 'dataJson', 'byteSize', 'authorId',
+          'contentHash', 'createdAt'
+        ])
+        && data.chunkId == chunkId
+        && data.docId == parentDocId
+        && isValidId(data.sheetId)
+        && data.revision is number && data.revision >= 1 && data.revision <= 100000000
+        && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 5000
+        && data.startRow is number && data.startRow >= 1 && data.startRow <= 1000000
+        && data.endRow is number && data.endRow >= data.startRow && data.endRow <= 1000000
+        && data.dataJson is string && data.dataJson.size() >= 2 && data.dataJson.size() <= 850000
+        && data.byteSize is number && data.byteSize >= 2 && data.byteSize <= 850000
+        && isValidId(data.authorId)
+        && data.contentHash is string && data.contentHash.size() >= 4 && data.contentHash.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSheetRevision(data, parentDocId, revId) {
+      return data.keys().hasAll([
+          'revId', 'docId', 'revision', 'parentRevision', 'schemaVersion',
+          'dateSystem', 'activeSheetId', 'chunkIds', 'sheetSummaries',
+          'metaJson', 'contentHash', 'totalBytes', 'authorId', 'authorName',
+          'idempotencyKey', 'committedAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'revId', 'docId', 'revision', 'parentRevision', 'schemaVersion',
+          'dateSystem', 'activeSheetId', 'chunkIds', 'sheetSummaries',
+          'metaJson', 'contentHash', 'totalBytes', 'authorId', 'authorName',
+          'idempotencyKey', 'committedAtMs', 'createdAt'
+        ])
+        && data.revId == revId
+        && data.docId == parentDocId
+        && data.revision is number && data.revision >= 1 && data.revision <= 100000000
+        && data.parentRevision is number && data.parentRevision >= 0 && data.parentRevision < data.revision
+        && data.schemaVersion in [1, 2]
+        && data.dateSystem in ['1900', '1904']
+        && data.activeSheetId is string && data.activeSheetId.size() <= 128
+        && data.chunkIds is list && data.chunkIds.size() <= 2000
+        && data.sheetSummaries is list && data.sheetSummaries.size() <= 100
+        && data.metaJson is string && data.metaJson.size() >= 2 && data.metaJson.size() <= 600000
+        && data.contentHash is string && data.contentHash.size() >= 4 && data.contentHash.size() <= 128
+        && data.totalBytes is number && data.totalBytes >= 2 && data.totalBytes <= 200000000
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 4 && data.idempotencyKey.size() <= 160
+        && data.committedAtMs is number && data.committedAtMs >= 0 && data.committedAtMs <= 4102444800000
+        && data.createdAt is timestamp;
+    }
+
     function isValidSupportTicket(data) {
       return data.keys().hasAll(['userId', 'userName', 'subject', 'message', 'priority', 'status', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['userId', 'userName', 'subject', 'message', 'priority', 'status', 'createdAt', 'updatedAt'])
@@ -1120,6 +1177,46 @@ service cloud.firestore {
           && canEditDocData(getParentDoc(docId));
         allow update: if false;
         allow delete: if isVerified() && isValidId(docId) && isValidId(versionId)
+          && parentDocExists(docId)
+          && (getParentDoc(docId).ownerId == request.auth.uid || isAdmin());
+      }
+
+      // --- Subcollection: /documents/{docId}/sheetChunks/{chunkId} (VinaSheet Chunked Persistence) ---
+      match /sheetChunks/{chunkId} {
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(chunkId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow list: if isSignedIn() && isValidId(docId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(docId)
+          && isValidId(chunkId)
+          && isValidSheetChunk(incoming(), docId, chunkId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && parentDocExists(docId)
+          && (canEditDocData(getParentDoc(docId)) || isAdmin());
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(docId) && isValidId(chunkId)
+          && parentDocExists(docId)
+          && (getParentDoc(docId).ownerId == request.auth.uid || isAdmin());
+      }
+
+      // --- Subcollection: /documents/{docId}/revisions/{revId} (VinaSheet Atomic Revision Manifests) ---
+      match /revisions/{revId} {
+        allow get: if isSignedIn() && isValidId(docId) && isValidId(revId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow list: if isSignedIn() && isValidId(docId)
+          && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
+        allow create: if isVerified()
+          && isValidId(docId)
+          && isValidId(revId)
+          && isValidSheetRevision(incoming(), docId, revId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && parentDocExists(docId)
+          && (canEditDocData(getParentDoc(docId)) || isAdmin());
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(docId) && isValidId(revId)
           && parentDocExists(docId)
           && (getParentDoc(docId).ownerId == request.auth.uid || isAdmin());
       }

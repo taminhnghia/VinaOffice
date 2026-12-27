@@ -15,6 +15,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -292,5 +293,103 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     await assertFails(setDoc(doc(bobDb, 'paymentTransactionReferences', 'tx_forged'), { orderId: 'ord_b' }));
     await assertFails(getDoc(doc(aliceDb, 'paymentRefunds', 'ref_1')));
     await assertFails(setDoc(doc(bobDb, 'paymentRefunds', 'ref_forged'), { amountVnd: 199000 }));
+  });
+
+  // ---- VinaSheet Chunked Cloud Persistence Adversarial Matrix (VS024-VS027) ----
+  it('enforces owner/editor/viewer RBAC and immutable revisions on /documents/{docId}/sheetChunks and revisions', async () => {
+    const ownerDb = testEnv.authenticatedContext('owner_vs', { email: 'owner@vinaoffice.asia', email_verified: true }).firestore();
+    const editorDb = testEnv.authenticatedContext('editor_vs', { email: 'editor@vinaoffice.asia', email_verified: true }).firestore();
+    const viewerDb = testEnv.authenticatedContext('viewer_vs', { email: 'viewer@vinaoffice.asia', email_verified: true }).firestore();
+    const strangerDb = testEnv.authenticatedContext('stranger_vs', { email: 'stranger@vinaoffice.asia', email_verified: true }).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'documents', 'vs_private_doc'), {
+        ownerId: 'owner_vs',
+        ownerName: 'Owner VS',
+        title: 'Pilot Synthetic Sheet',
+        type: 'excel',
+        folder: 'Chung',
+        starred: false,
+        confidential: false,
+        shareMode: 'private',
+        collaboratorEmails: ['editor@vinaoffice.asia'],
+        payload: { sheets: [], activeSheetId: '' },
+        lastEditedBy: 'Owner VS',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      await setDoc(doc(db, 'documents', 'vs_view_doc'), {
+        ownerId: 'owner_vs',
+        ownerName: 'Owner VS',
+        title: 'Pilot ReadOnly Sheet',
+        type: 'excel',
+        folder: 'Chung',
+        starred: false,
+        confidential: false,
+        shareMode: 'team_view',
+        collaboratorEmails: [],
+        payload: { sheets: [], activeSheetId: '' },
+        lastEditedBy: 'Owner VS',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+
+    const chunkPayload = (authorId: string) => ({
+      chunkId: 'r1_s0_c0',
+      docId: 'vs_private_doc',
+      sheetId: 'sheet_1',
+      revision: 1,
+      chunkIndex: 0,
+      startRow: 1,
+      endRow: 100,
+      dataJson: '{"sheetId":"sheet_1","cells":{"A1":"VO001"}}',
+      byteSize: 44,
+      authorId,
+      contentHash: 'abcd1234_2c',
+      createdAt: serverTimestamp(),
+    });
+
+    // VS024: Owner can create chunk, update is immutable (denied)
+    await assertSucceeds(setDoc(doc(ownerDb, 'documents', 'vs_private_doc', 'sheetChunks', 'r1_s0_c0'), chunkPayload('owner_vs')));
+    await assertFails(updateDoc(doc(ownerDb, 'documents', 'vs_private_doc', 'sheetChunks', 'r1_s0_c0'), { dataJson: '{}' }));
+
+    // VS025: Collaborator can create revision manifest when listed in collaboratorEmails
+    await assertSucceeds(
+      setDoc(doc(editorDb, 'documents', 'vs_private_doc', 'revisions', 'rev_1'), {
+        revId: 'rev_1',
+        docId: 'vs_private_doc',
+        revision: 1,
+        parentRevision: 0,
+        schemaVersion: 2,
+        dateSystem: '1900',
+        activeSheetId: 'sheet_1',
+        chunkIds: ['r1_s0_c0'],
+        sheetSummaries: [],
+        metaJson: '{"sheetShells":[]}',
+        contentHash: 'hash1234_10',
+        totalBytes: 64,
+        authorId: 'editor_vs',
+        authorName: 'Editor VS',
+        idempotencyKey: 'vs_private_doc_r1_hash',
+        committedAtMs: Date.now(),
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    // VS026: Stranger blocked from reading or writing chunks/revisions
+    await assertFails(getDoc(doc(strangerDb, 'documents', 'vs_private_doc', 'sheetChunks', 'r1_s0_c0')));
+    await assertFails(setDoc(doc(strangerDb, 'documents', 'vs_private_doc', 'sheetChunks', 'r2_s0_c0'), chunkPayload('stranger_vs')));
+    await assertFails(getDoc(doc(strangerDb, 'documents', 'vs_private_doc', 'revisions', 'rev_1')));
+
+    // VS027: Viewer on team_view doc cannot write chunks or delete revisions
+    await assertFails(
+      setDoc(doc(viewerDb, 'documents', 'vs_view_doc', 'sheetChunks', 'r1_s0_c0'), {
+        ...chunkPayload('viewer_vs'),
+        docId: 'vs_view_doc',
+      })
+    );
+    await assertFails(deleteDoc(doc(editorDb, 'documents', 'vs_private_doc', 'revisions', 'rev_1')));
   });
 });

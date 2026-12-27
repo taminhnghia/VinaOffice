@@ -380,17 +380,86 @@ export interface ExcelFilterView {
   createdAt: number;
 }
 
+export type ExcelCellValueType =
+  | 'text'
+  | 'number'
+  | 'boolean'
+  | 'date'
+  | 'formula'
+  | 'error'
+  | 'blank';
+
+export type ExcelCalculationStatus = 'VALID' | 'STALE' | 'UNSUPPORTED' | 'ERROR';
+
+export type ExcelSyncState =
+  | 'LOCAL_ONLY'
+  | 'OFFLINE'
+  | 'PENDING'
+  | 'SAVING'
+  | 'SAVED'
+  | 'FAILED'
+  | 'CONFLICT';
+
+export interface ExcelRichTextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  color?: string;
+  fontSize?: number;
+}
+
+export interface ExcelCellMeta {
+  valueType: ExcelCellValueType;
+  rawValue?: string | number | boolean | null;
+  formula?: string;
+  calculatedValue?: string | number | boolean | null;
+  calculationStatus?: ExcelCalculationStatus;
+  numberFormat?: string;
+  hyperlink?: string;
+  richText?: ExcelRichTextRun[];
+  note?: string;
+  validation?: string;
+  /** True when cell was explicitly stored as text (e.g. numFmt '@', leading zero ID '000123', or CSV formula guard). */
+  isTextForced?: boolean;
+  /** True when CSV formula injection protection neutralized a leading =, +, -, @, tab, or CR. */
+  formulaEscaped?: boolean;
+}
+
+export interface ExcelFidelityWarning {
+  code:
+    | 'UNSUPPORTED_FEATURE'
+    | 'UNSUPPORTED_FORMULA'
+    | 'TRUNCATED_PREVIEW'
+    | 'MALFORMED_CSV_QUOTE'
+    | 'INCONSISTENT_COLUMN_COUNT'
+    | 'FORMULA_INJECTION_ESCAPED'
+    | 'DATE_SYSTEM_1904'
+    | 'DUPLICATE_ID'
+    | 'MEDIA_UNVERIFIED'
+    | 'CROSS_SHEET_REF';
+  sheetName: string;
+  cell?: string;
+  row?: number;
+  message: string;
+}
+
 export interface ExcelSheet {
   id: string;
   name: string;
   tabColor?: string;
+  schemaVersion?: 1 | 2;
   cells: Record<string, string>; // key e.g. "A1", value e.g. "=SUM(B2:B6)" or "125000000"
+  cellMeta?: Record<string, ExcelCellMeta>;
   styles: Record<string, CellStyle>;
   colWidths?: Record<string, number>;
   rowHeights?: Record<number, number>;
   hiddenRows?: number[];
   hiddenCols?: string[];
   colCount?: number;
+  rowCountHint?: number;
+  autoFilterRange?: string;
   merges?: ExcelMergeRange[];
   validations?: Record<string, string[]>; // e.g. { "C2": ["Đã duyệt", "Chờ duyệt", "Từ chối"] }
   dropdownColors?: Record<string, Record<string, { bg: string; text: string }>>;
@@ -409,6 +478,7 @@ export interface ExcelSheet {
   smartTables?: ExcelSmartTable[];
   slicerCols?: string[];
   editHistory?: ExcelCellEditEntry[];
+  fidelityWarnings?: ExcelFidelityWarning[];
   protected?: boolean;
   protectPassword?: string;
   unlockedCells?: string[];
@@ -471,6 +541,11 @@ export interface ExcelGanttConfig {
 }
 
 export interface ExcelPayload {
+  schemaVersion?: 1 | 2;
+  dateSystem?: '1900' | '1904';
+  revision?: number;
+  chunked?: boolean;
+  fidelityWarnings?: ExcelFidelityWarning[];
   sheets: ExcelSheet[];
   activeSheetId: string;
   chartConfig?: {

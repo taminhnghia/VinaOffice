@@ -152,9 +152,13 @@ import {
   downloadBlob,
   exportElementToPdf,
   exportExcelToXlsx,
-  importXlsxFile,
+  importXlsxFileDetailed,
   sanitizeFilename,
 } from '../utils/officeIO';
+import { CsvImportWizardModal } from './spreadsheet/CsvImportWizardModal';
+import { SocialMasterDataPanel } from './spreadsheet/SocialMasterDataPanel';
+import { SYNC_STATE_LABEL_VI } from '../services/vinasheetCloudSync';
+import type { ExcelSyncState } from '../types';
 import { DataValidationModal, PivotTableModal, ReceiptOcrModal } from './ExcelProModals';
 import {
   buildVnExcelTemplate,
@@ -236,6 +240,12 @@ interface ExcelEditorProps {
   onOpenVinaUltra?: (tab?: VinaUltraTabId) => void;
   onClose?: () => void;
   onShareLink?: () => void;
+  syncStatus?: {
+    state: ExcelSyncState;
+    lastSavedAtMs?: number;
+    errorMessage?: string;
+    onRetry?: () => void;
+  };
 }
 
 interface AiAnalysisResult {
@@ -285,6 +295,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   onOpenVinaUltra,
   onClose,
   onShareLink,
+  syncStatus,
 }) => {
   const [excelTab, setExcelTab] = useState<ExcelTab>('home');
   const [toolbarMode, setToolbarMode] = useState<'classic' | 'ribbon'>(() => {
@@ -422,6 +433,11 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   const [isDraggingRange, setIsDraggingRange] = useState(false);
   const [editingCell, setEditingCell] = useState<string | null>(null);
   const [rowCount, setRowCount] = useState<number>(30);
+  const [showCsvWizard, setShowCsvWizard] = useState(false);
+  const [csvWizardFile, setCsvWizardFile] = useState<{ name: string; text: string } | null>(null);
+  const [showSocialMasterPanel, setShowSocialMasterPanel] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ percent: number; messageVi: string } | null>(null);
+  const importAbortRef = useRef<AbortController | null>(null);
   const [showChartPanel, setShowChartPanel] = useState<boolean>(false);
   const [showFunctionLib, setShowFunctionLib] = useState<boolean>(false);
   const [filterQuery, setFilterQuery] = useState<string>('');
@@ -983,7 +999,7 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   }, [traceMode, anchorCell, activeSheet.cells, activeSheet.namedRanges]);
 
   // Dynamic visible columns (14..26) & Hidden Columns/Rows support
-  const activeColsCount = Math.max(14, Math.min(26, activeSheet.colCount || 14));
+  const activeColsCount = Math.max(14, Math.min(50, activeSheet.colCount || 14));
   const hiddenColsSet = useMemo(() => new Set(activeSheet.hiddenCols || []), [activeSheet.hiddenCols]);
   const hiddenRowsSet = useMemo(() => new Set(activeSheet.hiddenRows || []), [activeSheet.hiddenRows]);
   const visibleColIndices = useMemo(() => {
@@ -2308,39 +2324,59 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
   };
 
   const importWorkbookFile = async (file: File) => {
+    const lower = file.name.toLowerCase();
     try {
-      if (file.name.toLowerCase().endsWith('.xlsx') || file.name.toLowerCase().endsWith('.xls')) {
-        const importedSheets = await importXlsxFile(file);
-        if (importedSheets.length > 0) {
+      if (lower.endsWith('.xlsx') || lower.endsWith('.xlsm') || lower.endsWith('.xls')) {
+        const controller = new AbortController();
+        importAbortRef.current = controller;
+        setImportProgress({ percent: 5, messageVi: `Đang mở "${file.name}"...` });
+
+        const detailed = await importXlsxFileDetailed(file, {
+          signal: controller.signal,
+          onProgress: (ev) => {
+            setImportProgress({ percent: ev.percent, messageVi: ev.messageVi });
+          },
+        });
+        importAbortRef.current = null;
+        setImportProgress(null);
+
+        if (detailed.sheets.length > 0) {
+          const maxImportedRows = Math.max(
+            30,
+            Math.min(5000, detailed.sheets[0].rowCountHint || 30)
+          );
+          if (maxImportedRows > rowCount) {
+            setRowCount(maxImportedRows);
+          }
           commitChange({
             ...payload,
-            sheets: [...payload.sheets, ...importedSheets],
-            activeSheetId: importedSheets[0].id,
+            schemaVersion: 2,
+            dateSystem: detailed.dateSystem,
+            sheets: [...payload.sheets, ...detailed.sheets],
+            activeSheetId: detailed.sheets[0].id,
+            fidelityWarnings: detailed.fidelityWarnings.length
+              ? detailed.fidelityWarnings
+              : payload.fidelityWarnings,
           });
+          const warnNote =
+            detailed.fidelityWarnings.length > 0
+              ? ` (${detailed.fidelityWarnings.length} cảnh báo tương thích)`
+              : '';
           notify(
             lang === 'vi'
-              ? `Đã nhập ${importedSheets.length} sheet từ "${file.name}"!`
-              : `Imported ${importedSheets.length} sheet(s) from "${file.name}"!`
+              ? `Đã nhập ${detailed.sheets.length} sheet (${detailed.metrics.totalRows.toLocaleString('vi-VN')} dòng) từ "${file.name}"${warnNote}.`
+              : `Imported ${detailed.sheets.length} sheet(s) (${detailed.metrics.totalRows.toLocaleString()} rows) from "${file.name}"${warnNote}.`
           );
         }
       } else {
+        // Open RFC-4180 8-step CSV Import Wizard (never naive split(',') or slice(0, 60)!)
         const text = await file.text();
-        const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
-        const nextCells: Record<string, string> = {};
-        const nextStyles: Record<string, CellStyle> = {};
-        lines.slice(0, 60).forEach((line, rIdx) => {
-          const parts = line.split(',').map((p) => p.replace(/^"|"$/g, '').trim());
-          parts.slice(0, COLS_COUNT).forEach((val, cIdx) => {
-            const key = `${colIndexToLetter(cIdx)}${rIdx + 1}`;
-            nextCells[key] = val;
-            if (rIdx === 0) nextStyles[key] = { bold: true, bg: '#f1f5f9' };
-          });
-        });
-        if (lines.length > rowCount) setRowCount(Math.min(70, lines.length + 5));
-        updateActiveSheet((s) => ({ ...s, cells: nextCells, styles: nextStyles }));
-        notify(lang === 'vi' ? `Đã nhập CSV "${file.name}"!` : `Imported "${file.name}"!`);
+        setCsvWizardFile({ name: file.name, text });
+        setShowCsvWizard(true);
       }
     } catch (err) {
+      importAbortRef.current = null;
+      setImportProgress(null);
       notify(err instanceof Error ? err.message : 'Lỗi nhập tệp Excel');
     }
   };
@@ -2744,6 +2780,76 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
       }
       onMouseUp={() => setIsDraggingRange(false)}
     >
+      {/* Slim action & import/sync status strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-3 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              setCsvWizardFile(null);
+              setShowCsvWizard(true);
+            }}
+            className="whitespace-nowrap shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            {lang === 'vi' ? 'Nhập CSV (Wizard)' : 'Import CSV Wizard'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSocialMasterPanel(true)}
+            className="whitespace-nowrap shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            {lang === 'vi' ? 'Quản trị nội dung' : 'Content Master Data'}
+          </button>
+          {activeSheet.fidelityWarnings && activeSheet.fidelityWarnings.length > 0 && (
+            <span className="truncate text-xs text-amber-700 dark:text-amber-300">
+              {activeSheet.fidelityWarnings.length} cảnh báo tương thích
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {importProgress && (
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <span className="max-w-[200px] truncate tabular-nums">
+                {importProgress.messageVi} ({importProgress.percent}%)
+              </span>
+              <button
+                type="button"
+                onClick={() => importAbortRef.current?.abort()}
+                className="rounded border border-slate-300 px-2 py-0.5 text-[11px] font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                {lang === 'vi' ? 'Hủy' : 'Cancel'}
+              </button>
+            </div>
+          )}
+          {syncStatus && (
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <span
+                className={
+                  syncStatus.state === 'FAILED' || syncStatus.state === 'CONFLICT'
+                    ? 'font-medium text-rose-600 dark:text-rose-400'
+                    : syncStatus.state === 'SAVED'
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-600 dark:text-slate-400'
+                }
+                title={syncStatus.errorMessage || ''}
+              >
+                {SYNC_STATE_LABEL_VI[syncStatus.state]}
+              </span>
+              {syncStatus.state === 'FAILED' && syncStatus.onRetry && (
+                <button
+                  type="button"
+                  onClick={syncStatus.onRetry}
+                  className="rounded border border-rose-300 px-2 py-0.5 text-[11px] font-medium text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:text-rose-300 whitespace-nowrap shrink-0"
+                >
+                  Thử lại
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Classic 3-Tier Menu + 2-Row Icon Toolbar OR 9-Tab Ribbon */}
       {toolbarMode === 'classic' ? (
         <VinaSheetClassicToolbar
@@ -7906,6 +8012,43 @@ export const ExcelEditor: React.FC<ExcelEditorProps> = ({
           onClose={() => setKanbanFormTab(null)}
         />
       )}
+      <CsvImportWizardModal
+        open={showCsvWizard}
+        initialFile={csvWizardFile}
+        existingSheetNames={payload.sheets.map((s) => s.name)}
+        onClose={() => {
+          setShowCsvWizard(false);
+          setCsvWizardFile(null);
+        }}
+        onConfirmImport={(newSheet) => {
+          const targetRows = Math.max(30, Math.min(5000, newSheet.rowCountHint || 30));
+          if (targetRows > rowCount) setRowCount(targetRows);
+          commitChange({
+            ...payload,
+            schemaVersion: 2,
+            sheets: [...payload.sheets, newSheet],
+            activeSheetId: newSheet.id,
+          });
+          notify(
+            lang === 'vi'
+              ? `Đã nhập CSV vào sheet mới "${newSheet.name}" (${(newSheet.rowCountHint || 0).toLocaleString('vi-VN')} dòng).`
+              : `Imported CSV into new sheet "${newSheet.name}" (${(newSheet.rowCountHint || 0).toLocaleString()} rows).`
+          );
+        }}
+      />
+      <SocialMasterDataPanel
+        open={showSocialMasterPanel}
+        sheets={payload.sheets}
+        activeSheet={activeSheet}
+        onClose={() => setShowSocialMasterPanel(false)}
+        onUpdateCell={(cellKey, value) => {
+          updateActiveSheet((s) => ({
+            ...s,
+            cells: { ...s.cells, [cellKey]: value },
+          }));
+        }}
+        onNotify={notify}
+      />
     </div>
   );
 };

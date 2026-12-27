@@ -482,15 +482,26 @@ export function evaluateCell(
   visited = new Set<string>(),
   namedRanges?: Record<string, string>,
   allSheets?: Record<string, Record<string, string>>,
-  currentSheetKey = '__active__'
+  currentSheetKey = '__active__',
+  cellMeta?: Record<string, { valueType?: string; isTextForced?: boolean; formulaEscaped?: boolean }>
 ): EvalValue {
   const key = cellKey.replace(/\$/g, '').toUpperCase();
   const visitId = `${currentSheetKey}!${key}`;
   if (visited.has(visitId)) return '#CYCLE!';
   const raw = cells[key];
   if (raw === undefined || raw === '') return '';
+  const meta = cellMeta?.[key];
+  if (meta?.formulaEscaped) {
+    return raw;
+  }
   if (!raw.startsWith('=')) {
+    if (meta?.isTextForced || meta?.valueType === 'text') {
+      return raw;
+    }
     const trimmed = raw.trim();
+    if (/^0\d+$/.test(trimmed)) {
+      return raw;
+    }
     if (trimmed !== '' && !Number.isNaN(Number(trimmed))) {
       return Number(trimmed);
     }

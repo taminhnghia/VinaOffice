@@ -1,0 +1,1128 @@
+# VINAOFFICE AI — VINASHEET PRODUCTION UPGRADE
+## ULTRA MEGA PROMPT FINAL — V4.8.0 RC
+### Customer Zero: TIM & Mr. Dot
+
+**Ngày:** 27/12/2026
+
+**Chế độ thực hiện:** IMPLEMENTATION + SECURITY HARDENING + REAL DATA PERSISTENCE + ACCEPTANCE TESTING.
+
+---
+
+# 1. MỆNH LỆNH TRIỂN KHAI
+
+Bạn là đội ngũ kỹ thuật cấp cao chịu trách nhiệm hoàn thiện VinaSheet thuộc hệ sinh thái VinaOffice AI, bao gồm vai trò Software Architect, Full-stack Engineer, Spreadsheet Engine Engineer, Security Engineer, QA Engineer và DevOps Engineer.
+
+Hãy trực tiếp đọc, phân tích, sửa chữa, nâng cấp và kiểm thử source code trong repository hiện tại:
+
+- GitHub: https://github.com/taminhnghia/VinaOffice
+- Website: https://www.vinaoffice.asia/
+- Nhánh chính: `main`
+- Baseline: `v4.7.0`
+- Commit baseline: `88d0a28b51d5488e946eeb9759d28076c711d76d`
+- Phiên bản mục tiêu đề xuất: `v4.8.0-rc.1`
+- Nhánh triển khai đề xuất: `upgrade/vinasheet-production-customer-zero`
+
+**Không chỉ lập kế hoạch hoặc mô tả giải pháp. Phải thực sự triển khai source code, migration, kiểm thử và cung cấp bằng chứng.**
+
+Thực hiện toàn bộ yêu cầu trong một vòng triển khai thống nhất, tự xử lý các vấn đề kỹ thuật phát sinh trong phạm vi được giao.
+
+## Nguyên tắc bất biến
+
+- Không tạo application mới.
+- Không tạo database hoặc Firebase project mới.
+- Không xây dựng lại VinaOffice từ đầu.
+- Không thay đổi CIP thương hiệu.
+- Không xóa dữ liệu khách hàng hiện tại.
+- Không thay đổi chức năng không liên quan của VinaMail, VinaDoc, VinaSlide.
+- Không thêm dịch vụ trả phí.
+- Không bật Facebook integration hay social publishing.
+- Không tự merge vào main.
+- Không tự deploy production trước khi TIM và Mr. Dot nghiệm thu.
+- Không dùng dữ liệu demo, mock hoặc cache để giả lập cloud persistence thành công.
+- Không làm suy giảm bảo mật để xử lý lỗi kết nối.
+- Không chia nhỏ nhiệm vụ thành hàng chục prompt yêu cầu TIM nhập thủ công.
+
+---
+
+# 2. KẾT QUẢ RÀ SOÁT GITHUB TRƯỚC TRIỂN KHAI
+
+ChatGPT đã kiểm tra trực tiếp GitHub ngày 27/12/2026 và xác nhận:
+
+| Hạng mục | Kết quả |
+|---|---|
+| Repository | taminhnghia/VinaOffice |
+| Commit mới nhất | 88d0a28b51d5488e946eeb9759d28076c711d76d |
+| Version trong package.json | 4.7.0 |
+| TypeScript, unit test, build | PASS theo CI hiện tại |
+| Playwright E2E Staging | SKIPPED |
+| Firestore Emulator Runtime | SKIPPED |
+| XLSX import | Giới hạn 80 dòng × 14 cột |
+| CSV import | Giới hạn 60 dòng, split dấu phẩy |
+| XLSX numeric text | Có nguy cơ mất số 0 đầu |
+| XLSX hyperlink/rich text | Không bảo toàn đầy đủ |
+| Cloud persistence thực tế | Chưa được chứng minh |
+
+CI baseline:
+
+https://github.com/taminhnghia/VinaOffice/actions/runs/51928655322
+
+Source code đã xác minh:
+
+- `src/utils/officeIO.ts`
+- `src/utils/safeXlsxAdapter.ts`
+- `src/components/ExcelEditor.tsx`
+- `src/workers/spreadsheetWorker.ts`
+- `src/workers/spreadsheetWorkerRuntime.ts`
+- `.github/workflows/ci.yml`
+
+CI hiện tại đặt điều kiện chỉ chạy Firestore Emulator và Playwright khi workflow_dispatch được bật thủ công. Vì vậy, CI xanh không đồng nghĩa VinaSheet đã sẵn sàng production.
+
+**Lưu ý bàn giao:** ChatGPT đã xác minh quyền đọc và ghi GitHub qua connector, nhưng môi trường thực thi không clone được repository do lỗi xác minh chứng chỉ TLS. Chưa có source code nào được sửa, commit, merge hoặc deploy trong lượt rà soát này. AI Studio phải tiếp tục triển khai trực tiếp trên repository đã nêu. Không vô hiệu hóa TLS verification để khắc phục lỗi truy cập.
+
+---
+
+# 3. MỤC TIÊU SẢN PHẨM
+
+Nâng cấp VinaSheet thành công cụ bảng tính có khả năng vận hành thực tế cho TIM, Mr. Dot và các hệ sinh thái kinh doanh.
+
+Customer Zero đầu tiên:
+
+**Vận hành Master Data Social Content của VinaOffice AI, ROAR Coffee và SOCIVI.**
+
+VinaSheet phải đáp ứng:
+
+1. Nhập dữ liệu Excel/Google Sheets/CSV thực tế.
+2. Bảo toàn dữ liệu trong suốt vòng đời import → edit → save → reopen → export.
+3. Cloud persistence có thể kiểm chứng độc lập.
+4. Xử lý Master Data hàng nghìn dòng.
+5. Quản lý nội dung, lịch đăng, tài nguyên truyền thông và trạng thái công việc.
+6. Quản lý phiên bản, phân quyền, lịch sử và xung đột chỉnh sửa.
+7. Hoạt động tốt trên desktop, laptop và mobile.
+
+Google Sheets vẫn là **source of truth** trong giai đoạn đối chứng.
+
+Không chuyển hệ thống Master Data chính sang VinaSheet trước nghiệm thu.
+
+---
+
+# 4. P0 — XLSX IMPORT ENGINE 2.0
+
+## 4.1. Loại bỏ giới hạn cắt dữ liệu ngầm
+
+Rà soát và sửa:
+
+- `src/utils/officeIO.ts`
+- `src/utils/safeXlsxAdapter.ts`
+- `src/workers/spreadsheetWorker.ts`
+- `src/workers/spreadsheetWorkerRuntime.ts`
+- `src/components/ExcelEditor.tsx`
+
+Baseline hiện tại:
+
+```ts
+const parsed = await parseSpreadsheetWithWorkerGuard(file.name, buf, {
+  maxRows: 80,
+  maxCols: 14,
+});
+```
+
+Không được giải quyết đơn giản bằng cách tăng hai con số này mà bỏ qua các giới hạn khác của parser, storage, grid hoặc memory.
+
+Thiết kế lại luồng spreadsheet ingestion để hỗ trợ tối thiểu:
+
+| Quy mô dữ liệu | Yêu cầu |
+|---|---|
+| 200 × 26 | Bắt buộc |
+| 2.180 × 26 | Bắt buộc |
+| 5.000 × 50 | Bắt buộc |
+| 250.000 ô | Bắt buộc |
+| Workbook nhiều sheet | Bắt buộc |
+| Tiếng Việt Unicode | Bắt buộc |
+| Caption nhiều dòng | Bắt buộc |
+
+Kiểm tra kích thước thực của workbook trước import.
+
+Nếu vượt giới hạn tài nguyên:
+
+- Hiển thị giới hạn cụ thể.
+- Hiển thị kích thước workbook thực tế.
+- Cho người dùng hủy.
+- Không tự ý cắt dòng, cột hoặc sheet.
+- Không báo import thành công khi mất dữ liệu.
+- Không thay thế tài liệu hiện tại bằng dữ liệu nhập dở.
+
+## 4.2. Spreadsheet Worker
+
+Tận dụng Web Worker hiện tại và hoàn thiện:
+
+- Tiến độ import.
+- AbortSignal/cancellation thực sự.
+- Timeout hợp lý theo workload.
+- Giới hạn kích thước file nén và giải nén.
+- Giới hạn số sheet, số ô, độ dài nội dung và memory budget.
+- Transferable ArrayBuffer khi phù hợp, tránh nhân bản buffer không cần thiết.
+- Dọn memory và terminate worker đúng vòng đời.
+- Chỉ fallback main thread khi thực sự an toàn.
+- Không coi timeout trên main thread là khả năng hủy tính toán đồng bộ.
+- Phân loại lỗi: UNSUPPORTED_FILE, FILE_TOO_LARGE, MEMORY_LIMIT, MALFORMED_WORKBOOK, TIMEOUT, CANCELLED, UNSUPPORTED_FEATURE.
+
+Giữ cơ chế phòng chống ZIP bomb, file giả mạo và archive độc hại đã có.
+
+Không thực thi macro, script hoặc external links từ file được nhập.
+
+---
+
+# 5. P0 — CSV IMPORT ENGINE
+
+Thay thế toàn bộ luồng parser CSV hiện tại ở ExcelEditor sử dụng:
+
+```ts
+text.split(/\r?\n/)
+line.split(',')
+lines.slice(0, 60)
+```
+
+Triển khai parser dùng chung theo RFC4180 hoặc thư viện mã nguồn mở đã kiểm tra license, security và compatibility.
+
+Bắt buộc hỗ trợ:
+
+- UTF-8 BOM.
+- Unicode và tiếng Việt.
+- CRLF/LF.
+- Dấu phẩy trong chuỗi có quotes.
+- Escaped quotes `""`.
+- Nội dung nhiều dòng.
+- Delimiter comma, semicolon, tab.
+- Phát hiện delimiter và cho phép chọn lại.
+- Hàng trống và ô trống.
+- Số 0 đầu.
+- Text ID.
+- Ngày tháng.
+- Khoảng trắng có ý nghĩa.
+- Báo lỗi malformed quotes.
+- Báo lỗi số cột không đồng nhất.
+- Không thực thi nội dung không tin cậy.
+
+## Import Wizard
+
+Thêm wizard gọn, đồng nhất CIP:
+
+1. Chọn file.
+2. Đọc cấu trúc.
+3. Xem trước dữ liệu.
+4. Chọn dòng header.
+5. Mapping cột.
+6. Chọn kiểu dữ liệu.
+7. Kiểm tra lỗi/trùng ID.
+8. Xác nhận nhập.
+
+Mặc định nhập CSV vào sheet hoặc tài liệu thử mới.
+
+Không ghi đè active sheet và dữ liệu cũ mà không có xác nhận.
+
+## Formula injection protection
+
+Mặc định các giá trị CSV bắt đầu bằng ký tự có nguy cơ được diễn giải như công thức phải được giữ dưới dạng dữ liệu text an toàn.
+
+Phân biệt:
+
+- Công thức được người dùng nhập có chủ đích.
+- Công thức từ XLSX có cấu trúc rõ ràng.
+- Dữ liệu CSV không tin cậy.
+
+Cung cấp chế độ xuất CSV an toàn với ứng dụng bảng tính bên ngoài và giải thích nếu cần escape dữ liệu. XLSX export phải giữ đúng cell type text và không biến text thành formula.
+
+---
+
+# 6. P0 — DATA FIDELITY & SPREADSHEET SCHEMA
+
+Rà soát:
+
+- `src/types.ts`
+- `src/utils/safeXlsxAdapter.ts`
+- `src/utils/formulaEngine.ts`
+- `src/utils/officeIO.ts`
+- `src/components/ExcelEditor.tsx`
+- Các module storage liên quan.
+
+Baseline đang dùng dữ liệu cell dạng chuỗi tại nhiều vị trí, sau đó có logic tự động chuyển numeric-looking string thành Number khi export.
+
+Phải giải quyết triệt để vấn đề mất định danh `000123`.
+
+## Đề xuất mô hình dữ liệu
+
+Phát triển schema versioned, tương thích ngược với ExcelPayload hiện tại.
+
+Tách biệt các thuộc tính:
+
+| Thuộc tính | Ý nghĩa |
+|---|---|
+| rawValue | Giá trị gốc |
+| valueType | Text, Number, Boolean, Date, Formula, Error, Blank |
+| formula | Công thức nguyên gốc |
+| calculatedValue | Kết quả đã tính |
+| calculationStatus | VALID, STALE, UNSUPPORTED, ERROR |
+| numberFormat | Định dạng số/ngày |
+| style | Định dạng ô |
+| hyperlink | URL và nội dung hiển thị |
+| richText | Nội dung và định dạng từng đoạn |
+| validation | Quy tắc kiểm tra dữ liệu |
+| note | Ghi chú |
+
+Đây là mô hình tham chiếu, không bắt buộc phá toàn bộ cấu trúc hiện tại để áp dụng.
+
+Ưu tiên migration tương thích, sparse cell storage và metadata bổ sung nếu phù hợp kiến trúc.
+
+## Round-trip fidelity
+
+Bảo toàn:
+
+- Tên và thứ tự sheet.
+- Vị trí ô và hàng trống.
+- Kiểu dữ liệu thực.
+- Text ID có số 0 đầu.
+- Boolean.
+- Number và decimal.
+- Date, date serial, date system và timezone semantics.
+- Công thức cùng cached result phù hợp.
+- Công thức liên sheet.
+- Error cells.
+- Hyperlinks và rich text.
+- Font, border, fill, alignment.
+- Wrap text.
+- Column width, row height.
+- Merged cells.
+- Freeze panes.
+- Filters.
+- Headers.
+- Data validation.
+- Conditional formatting.
+- Ghi chú và metadata cần thiết.
+
+Không âm thầm bỏ tính năng vượt ngoài khả năng hỗ trợ của thư viện hiện tại.
+
+Nếu chưa thể diễn giải hoặc chỉnh sửa một tính năng:
+
+1. Bảo toàn metadata gốc nếu thực hiện được an toàn.
+2. Hiển thị warning rõ ràng.
+3. Không ghi đè bằng giá trị giả.
+4. Không cho xuất ở chế độ lossless nếu không thể bảo toàn dữ liệu.
+5. Báo cáo chính xác sheet, ô và tính năng bị ảnh hưởng.
+
+---
+
+# 7. P0 — FORMULA ENGINE RELIABILITY
+
+Ưu tiên nâng cấp hoặc hoàn thiện:
+
+- SUM
+- AVERAGE
+- COUNT
+- COUNTA
+- COUNTIF
+- COUNTIFS
+- SUMIF
+- SUMIFS
+- IF
+- IFERROR
+- AND
+- OR
+- VLOOKUP
+- XLOOKUP
+- FILTER
+- SORT
+- UNIQUE
+- QUERY
+
+Hỗ trợ đúng semantics trong phạm vi tương thích.
+
+Đối với QUERY và các hàm có khác biệt giữa Google Sheets và Microsoft Excel:
+
+- Phân biệt khả năng hỗ trợ theo định dạng.
+- Bảo toàn biểu thức gốc.
+- Không thay thế công thức bằng kết quả tự suy diễn.
+- Không giả vờ tính toán thành công.
+
+Kiểm thử:
+
+- Cell ranges.
+- Absolute/relative references.
+- Cross-sheet references.
+- Named ranges nếu có.
+- Nested formula.
+- Dependency graph.
+- Circular reference.
+- Error propagation.
+- Dynamic arrays và spill nếu hỗ trợ.
+- Recalculation sau edit/import/reopen.
+- Không dùng `eval()` để thực thi formula.
+- Không cho formula gọi script, đọc secrets hoặc gửi dữ liệu ra mạng.
+
+Công thức chưa hỗ trợ phải hiển thị trạng thái rõ ràng, giữ công thức gốc và không đánh dấu cached value cũ là kết quả mới tính.
+
+Tối ưu chỉ tính lại dependency bị ảnh hưởng thay vì toàn bộ workbook sau từng thay đổi.
+
+---
+
+# 8. P0 — CLOUD PERSISTENCE THẬT
+
+Đây là điều kiện quan trọng nhất để TIM sử dụng VinaSheet làm việc hằng ngày.
+
+Rà soát:
+
+- `src/App.tsx`
+- `src/firebase.ts`
+- `src/services/officeStore.ts`
+- `src/services/storageAdapter.ts`
+- `src/services/localIndexedDbStorage.ts`
+- `src/services/workspaceService.ts`
+- `src/hooks/useOnlineStatus.ts`
+- `src/hooks/useCollabSocket.ts`
+- `firestore.rules`
+- `firestore.rules.test.ts`
+- `firebase.json`
+- Các API liên quan.
+
+## Persistence architecture
+
+Phân biệt rõ:
+
+1. Local working copy.
+2. Offline pending mutations.
+3. Cloud-authoritative document.
+4. Cloud-acknowledged revision.
+5. Conflict copy/version.
+
+Không lưu cả workbook lớn vào một Firestore document nếu vượt giới hạn của Firestore.
+
+Phân tích và áp dụng cấu trúc lưu trữ phù hợp với database hiện tại, chẳng hạn:
+
+- Document metadata.
+- Sheet metadata.
+- Cell chunks hoặc row blocks.
+- Revision manifests.
+- Mutation records.
+- Version snapshots.
+
+Thiết kế chunking phải hỗ trợ workbook 5.000 × 50 mà không tạo hàng trăm nghìn document hoặc phát sinh read/write không cần thiết.
+
+Bảo đảm atomic logical commit hoặc cơ chế publish revision an toàn, không để reader thấy workbook nửa cũ nửa mới.
+
+## Autosave State Machine
+
+Triển khai trạng thái có thể kiểm chứng:
+
+| Trạng thái | Ý nghĩa |
+|---|---|
+| LOCAL_ONLY | Chỉ lưu cục bộ |
+| OFFLINE | Mất kết nối |
+| PENDING | Đang có thay đổi chưa được cloud xác nhận |
+| SAVING | Đang gửi thay đổi |
+| SAVED | Phiên bản hiện tại đã được cloud xác nhận |
+| FAILED | Lưu thất bại |
+| CONFLICT | Xung đột phiên bản |
+
+UI tiếng Việt phải thuần Việt; nội bộ có thể dùng mã trạng thái tiếng Anh.
+
+Chỉ hiển thị SAVED khi write đã được xác nhận thực sự, đúng document và revision hiện tại.
+
+Không coi các dấu hiệu sau là cloud persistence thành công:
+
+- Có Internet.
+- Firebase SDK khởi tạo.
+- Badge màu xanh.
+- Firestore cache đọc được.
+- Có dữ liệu trong IndexedDB.
+- Promise được resolve bởi local fallback.
+- Hiển thị thông báo thành công trước khi await write.
+
+## Reliability
+
+Bắt buộc có:
+
+- Await cloud persistence.
+- Debounced/batched autosave.
+- Durable offline mutation queue.
+- Idempotency key.
+- Retry exponential backoff có giới hạn.
+- Optimistic version locking.
+- Server timestamp.
+- Conflict detection.
+- Xử lý duplicate mutations.
+- Không mất dữ liệu khi reload.
+- Không mất dữ liệu khi đóng tab sau khi lưu cục bộ.
+- Không ghi đè thay đổi từ tab khác một cách âm thầm.
+- Restore version có audit trail.
+- Cảnh báo khi người dùng rời trang lúc chưa lưu.
+- Trạng thái đồng bộ minh bạch.
+
+Không tự động coi local/offline mode là production cloud mode.
+
+---
+
+# 9. P0 — SECURITY, AUTH & WORKSPACE RBAC
+
+Sử dụng Firebase/Auth/Firestore hiện có.
+
+Không tạo project mới.
+
+## Phân quyền tài liệu
+
+Kiểm tra quyền ở cấp workspace và document:
+
+- Owner.
+- Admin.
+- Editor.
+- Viewer.
+- Unauthorized user.
+
+Quyền xem, chỉnh sửa, export, restore và chia sẻ phải được kiểm tra phù hợp cả phía client và backend/rules.
+
+Các trường quan trọng như workspaceId, ownerId, version và role không được tin tưởng chỉ vì client gửi lên.
+
+## Firestore Rules
+
+Bắt buộc kiểm thử:
+
+- Anonymous access bị từ chối.
+- Người dùng workspace A không truy cập workspace B.
+- Viewer không ghi dữ liệu.
+- Editor không tự nâng quyền.
+- Người dùng không sửa ownership trái phép.
+- Không ghi trực tiếp vào collection thuộc server.
+- Không bỏ qua version conflict.
+- Không đọc revisions của tài liệu không có quyền.
+- Không dùng broad wildcard allow read/write.
+
+Giữ nguyên nguyên tắc bảo mật các collection thanh toán, subscription, VinaMail và các module khác.
+
+## Secret management
+
+- Không hardcode API keys bí mật.
+- Không đưa server credentials vào client bundle.
+- Không commit `.env` chứa secrets.
+- Không thu thập OAuth token của Google/Facebook ngoài phạm vi.
+- Không ghi caption, asset links, credentials hoặc dữ liệu khách hàng nhạy cảm vào logs công khai.
+- Không đưa nguyên bản Master Data private vào repository hay CI artifacts.
+
+---
+
+# 10. P0 — GRID PERFORMANCE & UI/UX
+
+Giữ CIP hiện tại của VinaOffice AI.
+
+Không thiết kế lại toàn bộ hệ sinh thái.
+
+Tối ưu riêng VinaSheet:
+
+## Spreadsheet grid
+
+- Row virtualization.
+- Column virtualization.
+- Lazy rendering.
+- Overscan hợp lý.
+- Sparse cell rendering.
+- Memoization có kiểm soát.
+- Điều hướng nhanh tới ô hoặc range.
+- Freeze panes hoạt động đúng cùng virtualization.
+- Smooth scrolling.
+- Paste nhiều ô.
+- Multi-cell selection.
+- Undo/redo.
+- Keyboard navigation.
+- Search/filter trên toàn bộ dữ liệu, không chỉ hàng đang render.
+
+## Responsive
+
+Kiểm thử:
+
+- Mobile 320px.
+- Mobile 375px và 390px.
+- Tablet 768px.
+- Laptop 1366px.
+- Desktop 1920px.
+
+Cho phép bảng tính cuộn ngang trong grid nhưng không làm toàn bộ giao diện vỡ layout.
+
+Thanh công cụ, formula bar, sheet tabs, trạng thái lưu và thông báo lỗi phải dễ tiếp cận trên mobile.
+
+## Performance acceptance
+
+Đo thực tế trên workload 5.000 × 50:
+
+- Thời gian import.
+- Peak memory hoặc chỉ số thay thế có công cụ đo rõ ràng.
+- Thời gian hiển thị.
+- Thời gian edit.
+- Thời gian tính lại formula.
+- Thời gian save.
+- Thời gian reopen.
+- Thời gian export.
+- Số lượng DOM nodes.
+- Số lần Firestore read/write.
+- Dung lượng dữ liệu lưu.
+
+Mục tiêu kỹ thuật đề xuất:
+
+- Sau khi workbook tải xong, chỉnh sửa và cuộn không gây đóng băng kéo dài.
+- Không render đồng thời 250.000 ô DOM.
+- Không có vòng lặp autosave hoặc write storm.
+- Không xảy ra mất dữ liệu khi chuyển sheet.
+- Công việc import/export nặng có progress và cancel.
+
+Báo cáo số liệu đo thực tế, cấu hình máy và điều kiện mạng. Không tự điền benchmark lý tưởng chưa được đo.
+
+---
+
+# 11. CUSTOMER ZERO — SOCIAL MASTER DATA WORKSPACE
+
+Phát triển template/workspace quản lý Social Master Data ngay trong VinaSheet, không tạo ứng dụng SOCIVI mới.
+
+Khả năng mapping linh hoạt đối với các trường:
+
+| Nhóm | Trường dữ liệu |
+|---|---|
+| Nhận diện | Channel ID, Post ID, Campaign ID |
+| Nội dung | Title, Hook, Caption VI, Caption EN |
+| Lịch | Scheduled Date, Scheduled Time, Timezone |
+| Truyền thông | Media URL 1, 2, 3; tỷ lệ ảnh |
+| Điều phối | Status, Assigned To, Priority |
+| Kiểm duyệt | Approval, Notes |
+| Lịch sử | Published At, Last Updated |
+| Kiểm soát | Duplicate flag, Validation result |
+
+Hỗ trợ các trạng thái:
+
+- DRAFT
+- HOLD
+- READY
+- PUBLISHED
+- PUBLISHED_HISTORY
+- FAILED
+- CANCELLED
+
+Timezone mặc định:
+
+`Asia/Ho_Chi_Minh` / ICT / UTC+7.
+
+## Dashboard
+
+Cung cấp dashboard liên kết dữ liệu bảng:
+
+- Tổng số bài.
+- Bài đang HOLD.
+- Bài READY.
+- Bài PUBLISHED.
+- Bài PUBLISHED_HISTORY.
+- Bài trùng ID.
+- Bài thiếu nội dung.
+- Bài thiếu media metadata.
+- Bài theo ngày.
+- Bài theo kênh.
+
+Dashboard phải tính từ dữ liệu thực, không sử dụng số liệu hardcode.
+
+## Kiểm soát duplicate publishing
+
+Phát hiện:
+
+- Trùng Post ID theo kênh/workspace.
+- Trùng lịch đăng.
+- Trùng external publication identifier nếu có.
+- Bài đã có trạng thái PUBLISHED hoặc PUBLISHED_HISTORY.
+
+Không tự động chuyển lại bài đã đăng thành READY.
+
+## Media sequence validation
+
+Chuẩn áp dụng cho template nội dung tương ứng:
+
+1. Ảnh chính: 4:5.
+2. Ảnh phụ thứ nhất: 1:1.
+3. Ảnh phụ thứ hai: 1:1.
+
+Nếu chỉ có URL mà chưa xác minh kích thước ảnh, đánh dấu `UNVERIFIED`, không tự báo hợp lệ.
+
+Không gửi URL asset sang dịch vụ bên ngoài để xác minh khi chưa được phép.
+
+---
+
+# 12. GOOGLE SHEETS COEXISTENCE
+
+Google Sheets vẫn là nguồn dữ liệu chính trong giai đoạn Customer Zero.
+
+VinaSheet cung cấp:
+
+- Import XLSX.
+- Import CSV/TSV.
+- Export XLSX.
+- Export CSV.
+- Mapping schema.
+- Compare workbook.
+- Compare record theo unique key.
+- Diff preview.
+- Dry-run validation.
+- Báo cáo changed/unchanged/conflict records.
+
+Không triển khai giả đồng bộ hai chiều.
+
+Nếu chưa có OAuth hợp lệ hoặc chưa có quyền được TIM phê duyệt:
+
+- Chỉ cung cấp import/export thủ công và dry run.
+- Hiển thị trạng thái chưa kết nối.
+- Không yêu cầu người dùng đưa token vào prompt.
+- Không sửa Google Sheet nguồn.
+- Không thay đổi sharing permissions.
+- Không đăng bài lên Facebook.
+- Không kích hoạt SOCIVI scheduling thật.
+
+---
+
+# 13. ACCEPTANCE PILOT T01 — TIM & MR. DOT
+
+Tài liệu Google Sheets private dùng làm đối chứng:
+
+https://docs.google.com/spreadsheets/d/1betcVzZf6d4fvKR1BTSj7lqFsyMfjtJB6pXvNgoIYzg/edit
+
+Tab: `Pilot T01`.
+
+Chỉ truy cập khi đã có quyền hợp lệ. Nếu chưa có quyền, yêu cầu bản XLSX xuất từ tab này và không thay thế bằng dữ liệu tự tạo để tuyên bố pilot thật đã pass.
+
+## Baseline kỳ vọng
+
+- 10 records: VO001–VO010.
+- 9 cột.
+- Marker: `PILOT-2712-1935`.
+- Có tiếng Việt chứa dấu phẩy và ngoặc kép.
+- Text ID: `000123`.
+- Không chứa asset secrets.
+
+Các giá trị kỳ vọng:
+
+```excel
+=COUNTA(A2:A11)
+```
+
+Kết quả: `10`.
+
+```excel
+=COUNTIF(H2:H11,"HOLD")
+```
+
+Kết quả: `8`.
+
+```excel
+=COUNTIF(H2:H11,"PUBLISHED")
+```
+
+Kết quả: `1`.
+
+```excel
+=COUNTIF(H2:H11,"PUBLISHED_HISTORY")
+```
+
+Kết quả: `1`.
+
+## Quy trình nghiệm thu bắt buộc
+
+### Bước A — Import
+
+- Tạo một tài liệu thử riêng trong workspace được cấp quyền.
+- Import đầy đủ Pilot T01.
+- Không sửa tài liệu Google nguồn.
+- Kiểm tra số sheet, dòng, cột, cell types và nội dung.
+- Kiểm tra marker, tiếng Việt và leading zero.
+- Tính lại công thức và xác nhận baseline 10/8/1/1.
+
+### Bước B — Edit
+
+Trong tài liệu VinaSheet thử:
+
+- Chọn một record có HOLD.
+- Chuyển thành PUBLISHED.
+- Đây chỉ là chỉnh sửa dữ liệu mô phỏng, không phải thao tác đăng Facebook.
+
+Kỳ vọng sau chỉnh sửa:
+
+| Chỉ số | Trước | Sau |
+|---|---:|---:|
+| Total | 10 | 10 |
+| HOLD | 8 | 7 |
+| PUBLISHED | 1 | 2 |
+| PUBLISHED_HISTORY | 1 | 1 |
+
+### Bước C — Cloud save
+
+- Đăng nhập bằng tài khoản hợp lệ.
+- Lưu tài liệu.
+- Chờ cloud acknowledgment.
+- Kiểm tra document ID, workspace ID, revision và trạng thái SAVED.
+
+### Bước D — Independent reopen
+
+Mở tài liệu từ phiên trình duyệt độc lập:
+
+- Browser context khác.
+- Không chia sẻ localStorage hoặc IndexedDB cũ.
+- Đăng nhập hợp lệ.
+- Tải document từ cloud.
+- Xác nhận revision và dữ liệu đã cập nhật.
+
+Phải thấy HOLD=7, PUBLISHED=2 và PUBLISHED_HISTORY=1.
+
+Kiểm thử hai tab cùng thiết bị không đủ để chứng minh persistence độc lập nếu chúng dùng chung cache.
+
+### Bước E — Export
+
+Xuất XLSX và dùng parser độc lập phù hợp để so sánh:
+
+- Marker.
+- Số records.
+- Caption.
+- Kiểu dữ liệu.
+- Công thức.
+- Formula results.
+- `000123` vẫn là text ID.
+- Không thiếu ô hoặc sheet.
+- Không xuất hiện duplicate records.
+
+### Bước F — Source protection
+
+Kiểm tra lại Google Sheets nguồn.
+
+Baseline nguồn phải không thay đổi:
+
+- HOLD=8.
+- PUBLISHED=1.
+- PUBLISHED_HISTORY=1.
+
+Chỉ khi hoàn thành toàn bộ quy trình mới được đánh dấu `PILOT_T01_PASS`.
+
+---
+
+# 14. SYNTHETIC ACCEPTANCE TEST SUITE
+
+Tạo fixture synthetic không chứa dữ liệu thật của TIM.
+
+| Test ID | Nội dung |
+|---|---|
+| VS001 | Import XLSX 200 × 26 |
+| VS002 | Import XLSX 2.180 × 26 |
+| VS003 | Import XLSX 5.000 × 50 |
+| VS004 | Workbook 2 sheet |
+| VS005 | Export/import round-trip |
+| VS006 | Text ID 000123 |
+| VS007 | Caption tiếng Việt đa dòng |
+| VS008 | CSV UTF-8 BOM |
+| VS009 | Quoted comma |
+| VS010 | Escaped quotes |
+| VS011 | Malformed CSV |
+| VS012 | CSV formula injection |
+| VS013 | Duplicate ID |
+| VS014 | Hyperlink/rich text |
+| VS015 | Date, timezone, boolean, error |
+| VS016 | COUNTIF/COUNTA |
+| VS017 | SUMIFS/IF |
+| VS018 | VLOOKUP/XLOOKUP |
+| VS019 | FILTER/SORT/UNIQUE/QUERY |
+| VS020 | Cross-sheet formula |
+| VS021 | Unsupported formula warning |
+| VS022 | Import cancel |
+| VS023 | File vượt resource limit |
+| VS024 | Unauthorized read |
+| VS025 | Unauthorized write |
+| VS026 | Workspace isolation |
+| VS027 | Viewer attempts edit |
+| VS028 | Autosave cloud acknowledgment |
+| VS029 | Independent authenticated reopen |
+| VS030 | Concurrent conflicting edits |
+| VS031 | Offline edit → reconnect |
+| VS032 | Reload khi pending |
+| VS033 | Duplicate mutation retry |
+| VS034 | Version history |
+| VS035 | Restore version |
+| VS036 | Mobile 320px |
+| VS037 | Desktop Keyboard |
+| VS038 | Media sequence validation |
+| VS039 | Duplicate publishing prevention |
+| VS040 | Google Sheets import/export dry run |
+
+Bổ sung test cho các regression thực tế phát hiện trong quá trình triển khai.
+
+Không hardcode toàn bộ kết quả test để phù hợp expected.
+
+Các test fidelity phải so sánh dữ liệu, cell types, công thức và metadata, không chỉ kiểm tra kích thước mảng.
+
+---
+
+# 15. FIRESTORE EMULATOR & PLAYWRIGHT CI
+
+Sửa `.github/workflows/ci.yml`.
+
+Hiện hai job quan trọng bị SKIPPED do chỉ chạy khi workflow_dispatch được bật.
+
+## Firestore Emulator
+
+Biến runtime emulator test thành kiểm tra bắt buộc đối với PR VinaSheet.
+
+Dùng:
+
+- Java tương thích được xác minh.
+- Firebase Emulator.
+- Firebase Rules Unit Testing.
+- Project ID dành riêng cho emulator, không tạo Firebase project cloud mới.
+- Synthetic fixtures.
+
+Bắt buộc thực thi security rules thật và kiểm tra data persistence/version/chunking phù hợp.
+
+Không thay thế bằng kiểm tra regex hoặc kiểm tra source code tĩnh.
+
+## Playwright E2E
+
+Tạo E2E thực:
+
+1. Khởi động bản ứng dụng cần kiểm thử.
+2. Đăng nhập tài khoản test hợp lệ trong môi trường được phép.
+3. Import workbook.
+4. Edit cell.
+5. Kiểm tra formula.
+6. Save.
+7. Reload.
+8. Reopen ở browser context độc lập.
+9. Export.
+10. Kiểm tra nội dung file tải xuống.
+
+CI phải có E2E trên môi trường test/emulator có thể tái lập.
+
+Cloud pilot dựa trên Firebase project hiện có là gate bổ sung riêng, không được coi emulator PASS là production cloud PASS.
+
+Nếu staging/authentication thực tế thiếu cấu hình:
+
+- Ghi trạng thái BLOCKED.
+- Chỉ rõ cấu hình còn thiếu.
+- Không bỏ qua test rồi báo READY.
+- Không bypass authentication.
+
+## CI quality gates
+
+Bắt buộc:
+
+```bash
+npm ci --legacy-peer-deps
+npm run typecheck
+npm run lint
+npm test
+npm run lint:rules
+npm run build
+```
+
+Bên cạnh đó:
+
+- Firestore runtime emulator tests.
+- Playwright import/edit/save/reload/export tests.
+- Translation completeness VI/EN.
+- Production dependency security audit.
+
+Khi dùng pipeline `| tee`, bảo đảm exit status của test command được giữ đúng, không để lỗi test bị biến thành CI xanh.
+
+Thư viện mới phải được đánh giá license, security, bundle size, interoperability và lockfile.
+
+---
+
+# 16. MIGRATION & BACKWARD COMPATIBILITY
+
+Không thay thế toàn bộ schema bằng migration phá hủy.
+
+Yêu cầu:
+
+- Schema version rõ ràng.
+- Đọc được tài liệu VinaSheet cũ.
+- Migration idempotent.
+- Có cơ chế rollback hoặc backward reading phù hợp.
+- Không reset database.
+- Không xóa snapshots hay lịch sử hiện có.
+- Không chạy migration hàng loạt trên production trước nghiệm thu.
+- Kiểm thử read/write compatibility giữa dữ liệu legacy và schema mới.
+- Ghi lại các tính năng chưa tương thích.
+
+Nếu cần thay đổi cấu trúc Firestore:
+
+1. Tạo migration code trong repository.
+2. Chạy thử với emulator và synthetic fixtures.
+3. Tạo dry-run report.
+4. Chuẩn bị hướng dẫn rollback.
+5. Chờ TIM xác nhận trước khi chạy trên dữ liệu production.
+
+---
+
+# 17. CHANGELOG & TECHNICAL DOCUMENTATION
+
+Cập nhật các tài liệu tương ứng theo quy ước repository.
+
+Tối thiểu:
+
+- `CHANGELOG.md`
+- `docs/VINASHEET_PRODUCTION_UPGRADE.md`
+- `docs/VINASHEET_SCHEMA_MIGRATION.md`
+- `docs/VINASHEET_CUSTOMER_ZERO_ACCEPTANCE.md`
+- `docs/FIRESTORE_EMULATOR_REPORT.md`
+- `docs/VINASHEET_PERFORMANCE_REPORT.md`
+
+Bao gồm:
+
+- Baseline commit.
+- Head commit.
+- Danh sách file thay đổi.
+- Root causes.
+- Kiến trúc giải pháp.
+- Data schema.
+- Resource limits.
+- Các tính năng hỗ trợ thực tế.
+- Các tính năng chưa hỗ trợ.
+- Migration notes.
+- Quy trình restore và rollback.
+- Test evidence.
+- Known limitations.
+- Điều kiện cần trước production.
+
+Tài liệu phải phản ánh triển khai thực tế, không copy nguyên danh sách yêu cầu làm báo cáo hoàn thành.
+
+---
+
+# 18. RELEASE GATES
+
+Phân biệt trạng thái:
+
+| Release Status | Điều kiện |
+|---|---|
+| IMPLEMENTATION_IN_PROGRESS | Đang sửa code |
+| IMPLEMENTED_UNVERIFIED | Đã sửa nhưng chưa đủ kiểm thử |
+| TEST_READY | Có bản build và fixture để kiểm thử |
+| BLOCKED | Thiếu điều kiện hoặc có lỗi quan trọng |
+| CUSTOMER_ZERO_READY | Emulator/E2E đầy đủ, các chức năng cần cho pilot đã đạt |
+| CUSTOMER_ZERO_VERIFIED | Pilot T01 thực tế đã pass |
+| PRODUCTION_READY | Toàn bộ gate đạt và TIM/Mr. Dot nghiệm thu |
+
+Không được gắn `PRODUCTION_READY` khi:
+
+- Firestore runtime bị SKIPPED.
+- E2E bị SKIPPED.
+- Cloud persistence chưa chứng minh.
+- Import còn cắt dữ liệu.
+- Export còn mất leading zeros.
+- Có P0 chưa xử lý.
+- Pilot chỉ dùng mock/synthetic.
+- Migration chưa được kiểm thử.
+- Phân quyền chưa được xác minh.
+- TIM chưa nghiệm thu.
+
+---
+
+# 19. GITHUB DELIVERY
+
+Làm việc trên branch riêng của repository hiện tại.
+
+Trình tự:
+
+1. Kiểm tra latest commit trước khi sửa.
+2. Không ghi đè thay đổi mới của người dùng.
+3. Tạo hoặc sử dụng branch nâng cấp phù hợp.
+4. Triển khai source code.
+5. Chạy kiểm thử.
+6. Sửa regression phát hiện.
+7. Commit thay đổi.
+8. Push branch.
+9. Tạo Draft Pull Request nếu đủ quyền.
+10. Cung cấp diff và test evidence.
+11. Dừng trước khi merge hoặc deploy production.
+
+Commit message đề xuất:
+
+```text
+feat(vinasheet): production-grade spreadsheet fidelity, durable cloud persistence and customer-zero acceptance
+```
+
+PR title đề xuất:
+
+```text
+VinaSheet v4.8.0 RC — Production Upgrade & Customer Zero Acceptance
+```
+
+Nếu không có quyền push hoặc tạo PR, cung cấp patch/diff hoàn chỉnh có thể áp dụng, không tuyên bố đã commit thành công.
+
+---
+
+# 20. FINAL DELIVERY REPORT
+
+Sau khi triển khai, trả về một báo cáo thống nhất:
+
+## A. Versions
+
+- Baseline.
+- Head commit.
+- Branch.
+- Proposed release version.
+- PR URL.
+
+## B. Implementation
+
+| Hạng mục | Status | Evidence |
+|---|---|---|
+| XLSX import 5.000 × 50 | | |
+| RFC4180 CSV | | |
+| Data fidelity | | |
+| Formula reliability | | |
+| Virtualized grid | | |
+| Cloud persistence | | |
+| Offline recovery | | |
+| Workspace RBAC | | |
+| Social Master Data | | |
+| Pilot T01 | | |
+
+## C. Test evidence
+
+| Test suite | Passed | Failed | Skipped | Blocked |
+|---|---:|---:|---:|---:|
+| Unit/contract | | | | |
+| Firestore Emulator | | | | |
+| Playwright E2E | | | | |
+| Fidelity | | | | |
+| Performance | | | | |
+| Customer Zero | | | | |
+
+Điền số liệu thực tế đã chạy, không dự đoán.
+
+## D. Remaining blockers
+
+Liệt kê các vấn đề còn lại, phân loại P0/P1/P2 và ảnh hưởng đến pilot/production.
+
+Chỉ yêu cầu TIM thao tác đối với những việc thực sự cần quyền của TIM như đăng nhập, cấp quyền hoặc nghiệm thu.
+
+## E. Mr. Dot Acceptance
+
+Cung cấp checklist ngắn để Mr. Dot kiểm chứng độc lập:
+
+- Import Pilot T01.
+- So sánh baseline 10/8/1/1.
+- Kiểm tra marker.
+- Kiểm tra ID `000123`.
+- Đổi một HOLD thành PUBLISHED.
+- Save cloud thật.
+- Reopen phiên đăng nhập độc lập.
+- Đối chiếu kết quả 10/7/2/1.
+- Export XLSX.
+- Kiểm tra Google Sheets nguồn không đổi.
+
+---
+
+# FINAL EXECUTION ORDER
+
+Thực hiện ngay trên VinaOffice AI hiện tại theo nguyên tắc:
+
+**CODE FIRST → DATA FIDELITY → CLOUD PERSISTENCE → SECURITY → PERFORMANCE → CUSTOMER ZERO → TEST EVIDENCE → DRAFT PR → ACCEPTANCE.**
+
+Không dừng ở kiến trúc đề xuất. Không tạo bản demo thay thế. Không làm lại toàn bộ VinaOffice. Không yêu cầu TIM nhập thêm hàng chục prompt.
+
+Mục tiêu cuối cùng là giúp TIM và Mr. Dot sử dụng VinaSheet để vận hành Master Data thực tế, song song với Google Sheets, với dữ liệu được lưu an toàn, kiểm chứng được và có khả năng phục hồi.
+
+**Bắt đầu triển khai toàn bộ các mục trong ULTRA MEGA PROMPT FINAL này ngay bây giờ.**

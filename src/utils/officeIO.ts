@@ -716,16 +716,41 @@ export async function exportExcelToXlsx(title: string, payload: ExcelPayload): P
 }
 
 /**
- * Imports a real .xlsx / .csv / .tsv file into VinaOffice ExcelSheet[] preserving formulas, styles, notes & merges.
- * Legacy binary .xls (BIFF8) is explicitly rejected for security.
+ * Detailed import returning sheets, fidelity warnings, dateSystem, and performance metrics.
+ * Supports up to 5,000 rows × 50 columns (250,000 cells) with zero silent truncation.
  */
-export async function importXlsxFile(file: File): Promise<ExcelSheet[]> {
+export async function importXlsxFileDetailed(
+  file: File,
+  options: {
+    signal?: AbortSignal;
+    maxRows?: number;
+    maxCols?: number;
+    delimiter?: ',' | '\t' | ';' | 'auto';
+    preserveEmptyRows?: boolean;
+    escapeFormulaInjection?: boolean;
+    onProgress?: (event: { phase: string; percent: number; sheetName?: string; processedRows?: number; totalRows?: number; messageVi: string }) => void;
+  } = {}
+) {
   assertSafeImportFileSize(file, MAX_SPREADSHEET_FILE_BYTES);
   const buf = await file.arrayBuffer();
-  const parsed = await parseSpreadsheetWithWorkerGuard(file.name, buf, {
-    maxRows: 80,
-    maxCols: 14,
+  return parseSpreadsheetWithWorkerGuard(file.name, buf, {
+    maxRows: options.maxRows,
+    maxCols: options.maxCols,
+    delimiter: options.delimiter,
+    preserveEmptyRows: options.preserveEmptyRows,
+    escapeFormulaInjection: options.escapeFormulaInjection ?? true,
+    signal: options.signal,
+    onProgress: options.onProgress,
   });
+}
+
+/**
+ * Imports a real .xlsx / .csv / .tsv file into VinaOffice ExcelSheet[] preserving formulas, styles, notes, metadata & merges.
+ * Legacy binary .xls (BIFF8) is explicitly rejected for security.
+ * Throws typed MEMORY_LIMIT error instead of silently truncating oversized files.
+ */
+export async function importXlsxFile(file: File): Promise<ExcelSheet[]> {
+  const parsed = await importXlsxFileDetailed(file);
   return parsed.sheets;
 }
 
