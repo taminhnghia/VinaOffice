@@ -3,6 +3,9 @@
   "private": true,
   "version": "4.8.0",
   "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
@@ -13,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
     "test": "tsx --test tests/*.test.ts",
+    "test:serverless": "node --input-type=module -e \"const f=['./api/ai/bilingual-contract.ts','./api/ai/dispatch.ts','./api/ai/knowledge.ts','./api/ai/phone-scan.ts','./api/ai/status.ts','./api/ai/transcribe.ts','./api/ai/tts-stream.ts','./api/ai/tts.ts','./api/utils/geocode.ts','./api/utils/weather.ts','./api/vn/tax-lookup.ts','./api/vn/vcb-rates.ts'];for(const p of f){await import(p);}console.log('Serverless ESM check OK:',f.length,'/12 functions');\"",
     "test:rules": "npx firebase emulators:exec --only firestore \"npx vitest run firestore.rules.test.ts\""
   },
   "dependencies": {

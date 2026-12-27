@@ -1,4 +1,4 @@
-import { PLAN_ENTITLEMENTS, type SubscriptionPlanId } from './subscriptionService';
+import { PLAN_ENTITLEMENTS, type SubscriptionPlanId } from './subscriptionService.ts';
 
 export type PaymentProviderId = 'payos' | 'stripe' | 'manual_bank_transfer';
 export type BillingCycle = 'monthly' | 'annual';

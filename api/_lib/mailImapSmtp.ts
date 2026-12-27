@@ -173,11 +173,13 @@ export function parseSimpleMimeHeaders(raw: string): Record<string, string> {
 }
 
 class LineSocket {
+  public socket: net.Socket | tls.TLSSocket;
   private buf = '';
   private waiters: Array<{ resolve: (line: string) => void; reject: (err: Error) => void }> = [];
   private closedErr: Error | null = null;
 
-  constructor(public socket: net.Socket | tls.TLSSocket) {
+  constructor(socket: net.Socket | tls.TLSSocket) {
+    this.socket = socket;
     this.attach(socket);
   }
 

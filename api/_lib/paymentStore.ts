@@ -116,7 +116,11 @@ function makeAudit(
  * (FirestorePaymentRepository in production, MemoryPaymentRepository in demo/tests).
  */
 export class PaymentLedgerStore {
-  constructor(private readonly repo: PaymentRepository = new MemoryPaymentRepository()) {}
+  private readonly repo: PaymentRepository;
+
+  constructor(repo: PaymentRepository = new MemoryPaymentRepository()) {
+    this.repo = repo;
+  }
 
   get repository(): PaymentRepository {
     return this.repo;

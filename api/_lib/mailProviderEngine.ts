@@ -321,7 +321,13 @@ function getGmailHeader(headers: Array<{ name?: string; value?: string }> | unde
 
 export class GmailRestClient {
   private readonly base = 'https://gmail.googleapis.com/gmail/v1/users/me';
-  constructor(private readonly accessToken: string, private readonly fetchImpl: typeof fetch = globalThis.fetch) {}
+  private readonly accessToken: string;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(accessToken: string, fetchImpl: typeof fetch = globalThis.fetch) {
+    this.accessToken = accessToken;
+    this.fetchImpl = fetchImpl;
+  }
 
   private authHeaders(json = true): Record<string, string> {
     return {
@@ -545,11 +551,16 @@ export class GmailRestClient {
 
 export class MicrosoftGraphMailClient {
   private readonly mailboxPath: string;
+  private readonly accessToken: string;
+  private readonly fetchImpl: typeof fetch;
+
   constructor(
-    private readonly accessToken: string,
+    accessToken: string,
     sharedMailboxEmail?: string,
-    private readonly fetchImpl: typeof fetch = globalThis.fetch,
+    fetchImpl: typeof fetch = globalThis.fetch,
   ) {
+    this.accessToken = accessToken;
+    this.fetchImpl = fetchImpl;
     this.mailboxPath = sharedMailboxEmail
       ? `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(sharedMailboxEmail)}`
       : 'https://graph.microsoft.com/v1.0/me';
@@ -710,11 +721,16 @@ export class MicrosoftGraphMailClient {
 
 export class ZohoMailRestClient {
   private readonly apiBase: string;
+  private readonly accessToken: string;
+  private readonly fetchImpl: typeof fetch;
+
   constructor(
-    private readonly accessToken: string,
+    accessToken: string,
     region = 'com',
-    private readonly fetchImpl: typeof fetch = globalThis.fetch,
+    fetchImpl: typeof fetch = globalThis.fetch,
   ) {
+    this.accessToken = accessToken;
+    this.fetchImpl = fetchImpl;
     this.apiBase = resolveZohoRegionHosts(region).apiBase;
   }
 
