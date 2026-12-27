@@ -198,7 +198,7 @@ describe('VinaMail 360 — Security, Sanitization, SSRF, Crypto & AI Safety', ()
     assert.equal(renderSafeTemplate('Hi {{name}}', { name: '<script>x</script>' }), 'Hi scriptx/script');
   });
 
-  it('encrypts/decrypts secrets with AES-256-GCM, validates PKCE state, and enforces sync locks', () => {
+  it('encrypts/decrypts secrets with AES-256-GCM, validates PKCE state, and enforces sync locks', async () => {
     const key = 'test_encryption_key_min_32_bytes_long!';
     const enc = encryptMailSecret('oauth_refresh_token_sample', key);
     assert.equal(enc.ok, true);
@@ -216,9 +216,9 @@ describe('VinaMail 360 — Security, Sanitization, SSRF, Crypto & AI Safety', ()
     assert.equal(validateImapSmtpServerConfig({ imapHost: '192.168.1.1', imapPort: 993, smtpHost: 'smtp.gmail.com', smtpPort: 465 }).ok, false);
 
     const lockKey = `sync_test_${Date.now()}`;
-    const s1 = runBoundedSyncJob({ accountId: 'acc_1', idempotencyKey: lockKey, mode: 'demo' });
+    const s1 = await runBoundedSyncJob({ accountId: 'acc_1', idempotencyKey: lockKey, mode: 'demo' });
     assert.equal(s1.ok, true);
-    const s2 = runBoundedSyncJob({ accountId: 'acc_1', idempotencyKey: lockKey, mode: 'demo' });
+    const s2 = await runBoundedSyncJob({ accountId: 'acc_1', idempotencyKey: lockKey, mode: 'demo' });
     assert.equal(s2.status, 'locked');
 
     assert.equal(getMailIntegrationsRegistry({}).length, 16);

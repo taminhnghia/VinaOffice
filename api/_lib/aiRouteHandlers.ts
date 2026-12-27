@@ -61,13 +61,27 @@ import { getEcosystemPartnerStatuses } from './ecosystemContracts.ts';
 import { APPLICATION_REGISTRY_SUMMARY, DATA_RETENTION_POLICY, FEATURE_FLAGS_DEFAULTS, MASTER_DATA_VERSION, getMasterPlanCatalog } from '../../src/config/masterData.ts';
 import { DEMO_ENVIRONMENT_BANNER_VI, defaultDemoWorkspaceStore, isDemoModeActive } from '../../src/demo/demoEnvironment.ts';
 import {
-  generateOAuthPkcePair,
+  completeMailOAuthCallback,
+  disconnectMailAccountSafely,
+  discoverMailProvider,
+  executeSendJobSafely,
   getMailIntegrationsRegistry,
+  getMailSetupCenterStatus,
+  initiateMailOAuthConnection,
+  processClaimedSyncJob,
+  resolveAndValidateMailHost,
   runBoundedSyncJob,
+  runHybridFederatedSearch,
+  syncCalendarOrContactsForAccount,
+  testAndSendViaSmtp,
+  testImapConnectionAndListFolders,
   validateImapSmtpServerConfig,
 } from './mailServer.ts';
+import { hashOAuthState, resolveMailRepository } from './mailRepository.ts';
+import { loadMailEncryptionKeyRing, timingSafeEquals } from './mailCryptoAndSsrf.ts';
+import { generateDeterministicMessageId } from './mailCryptoAndSsrf.ts';
 
-export const APP_DEPLOYMENT_VERSION = '4.7.0';
+export const APP_DEPLOYMENT_VERSION = '4.8.0';
 export const SERVERLESS_FUNCTION_COUNT = 12;
 
 export type RouteAuthPolicy = 'require_auth' | 'optional_auth' | 'public' | 'hmac_webhook';
@@ -1035,68 +1049,287 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     return jsonResponse({ ok: true, dataset: defaultDemoWorkspaceStore.reset(auth.user.uid) }, 200, origin);
   }
 
-  // ---- VinaMail 360 Dispatched Routes (0 extra Vercel serverless functions) ----
+  // ---- VinaMail 360 Pro Dispatched Routes (0 extra Vercel serverless functions) ----
   if (route === 'mail/status' && request.method === 'GET') {
     const mode = process.env.DEMO_MODE === 'true' || process.env.MAIL_DEMO_ENABLED === 'true' ? 'demo' : 'production';
+    const repoRes = resolveMailRepository(process.env);
     return jsonResponse({
       ok: true,
-      module: 'vinamail_360',
-      version: '5.0.0-alpha',
+      module: 'vinamail_360_pro',
+      version: APP_DEPLOYMENT_VERSION,
       mode,
       syncEnabled: process.env.MAIL_SYNC_ENABLED === 'true',
       sendEnabled: process.env.MAIL_SEND_ENABLED === 'true',
       aiEnabled: Boolean(process.env.GEMINI_API_KEY) && process.env.MAIL_AI_ENABLED !== 'false',
-      encryptionKeyConfigured: Boolean(process.env.MAIL_TOKEN_ENCRYPTION_KEY && process.env.MAIL_TOKEN_ENCRYPTION_KEY.length >= 16),
-    }, 200, origin);
+      encryptionKeyConfigured: loadMailEncryptionKeyRing(process.env).ok,
+      durableQueueKind: repoRes.ok ? repoRes.repo.kind : 'unconfigured',
+    }, 200, origin, 'GET, OPTIONS');
   }
 
   if (route === 'mail/integrations' && request.method === 'GET') {
-    return jsonResponse({ ok: true, integrations: getMailIntegrationsRegistry() }, 200, origin);
+    return jsonResponse({ ok: true, integrations: getMailIntegrationsRegistry() }, 200, origin, 'GET, OPTIONS');
+  }
+
+  if (route === 'mail/setup-status' && request.method === 'GET') {
+    return jsonResponse({ ok: true, version: APP_DEPLOYMENT_VERSION, items: getMailSetupCenterStatus() }, 200, origin, 'GET, OPTIONS');
+  }
+
+  if (route === 'mail/discover' && request.method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as { email?: string; skipDns?: boolean };
+    const result = await discoverMailProvider(String(body.email || ''), { skipDns: Boolean(body.skipDns) });
+    if (!result) return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'Invalid email address.' }, 400, origin);
+    return jsonResponse({ ok: true, discovery: result }, 200, origin);
   }
 
   if (route === 'mail/oauth/init' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const body = (await request.json().catch(() => ({}))) as { provider?: string };
-    const provider = String(body.provider || 'gmail');
-    const configured =
-      provider === 'gmail' || provider === 'google_workspace'
-        ? Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
-        : provider === 'microsoft_365' || provider === 'outlook'
-        ? Boolean(process.env.MICROSOFT_CLIENT_ID && process.env.MICROSOFT_CLIENT_SECRET)
-        : provider === 'zoho'
-        ? Boolean(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET)
-        : false;
-    if (!configured) {
-      return jsonResponse({ ok: false, code: 'PROVIDER_NOT_CONFIGURED', error: `OAuth provider "${provider}" is not configured on the server.` }, 503, origin);
+    const body = (await request.json().catch(() => ({}))) as {
+      provider?: string;
+      orgId?: string;
+      loginHint?: string;
+      includeCalendar?: boolean;
+      includeContacts?: boolean;
+      sharedMailbox?: boolean;
+      zohoRegion?: string;
+    };
+    const res = await initiateMailOAuthConnection({
+      ownerUid: auth.user.uid,
+      orgId: String(body.orgId || 'personal'),
+      provider: String(body.provider || 'gmail'),
+      loginHint: body.loginHint ? String(body.loginHint) : undefined,
+      includeCalendar: Boolean(body.includeCalendar),
+      includeContacts: Boolean(body.includeContacts),
+      sharedMailbox: Boolean(body.sharedMailbox),
+      zohoRegion: body.zohoRegion ? String(body.zohoRegion) : undefined,
+    });
+    if (!res.ok) return jsonResponse({ ok: false, code: res.code, error: res.error }, res.status, origin);
+    return jsonResponse({ ok: true, authUrl: res.authUrl, state: res.state, attemptId: res.attemptId, redirectUri: res.redirectUri, expiresAtMs: res.expiresAtMs }, 200, origin);
+  }
+
+  if (
+    (route === 'mail/oauth/callback/google' ||
+      route === 'mail/oauth/callback/microsoft' ||
+      route === 'mail/oauth/callback/zoho') &&
+    request.method === 'GET'
+  ) {
+    const family = route.endsWith('google') ? 'google' : route.endsWith('microsoft') ? 'microsoft' : 'zoho';
+    const cbUrl = new URL(request.url);
+    const oauthErr = cbUrl.searchParams.get('error');
+    if (oauthErr) {
+      return jsonResponse({ ok: false, code: 'OAUTH_DENIED', error: oauthErr.slice(0, 120) }, 400, origin, 'GET, OPTIONS');
     }
-    const pkce = generateOAuthPkcePair();
-    return jsonResponse({ ok: true, provider, state: pkce.state, codeChallenge: pkce.codeChallenge, expiresAtMs: pkce.expiresAtMs }, 200, origin);
+    const code = String(cbUrl.searchParams.get('code') || '');
+    const state = String(cbUrl.searchParams.get('state') || '');
+    const cbRes = await completeMailOAuthCallback({ family, code, state });
+    if (!cbRes.ok) {
+      return jsonResponse({ ok: false, code: cbRes.code, error: cbRes.error }, cbRes.status, origin, 'GET, OPTIONS');
+    }
+    return jsonResponse({
+      ok: true,
+      account: { id: cbRes.account.id, email: cbRes.account.email, provider: cbRes.account.provider, status: cbRes.account.status },
+      reusedExistingAccount: cbRes.reusedExistingAccount,
+      grantedScopesCount: cbRes.grantedScopes.length,
+    }, 200, origin, 'GET, OPTIONS');
+  }
+
+  if (route === 'mail/accounts' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin, 'GET, OPTIONS');
+    const repoRes = resolveMailRepository(process.env);
+    if (!repoRes.ok) return jsonResponse({ ok: false, code: 'DURABLE_DB_REQUIRED', error: repoRes.error }, 503, origin, 'GET, OPTIONS');
+    const accounts = await repoRes.repo.listAccountsForUser(auth.user.uid);
+    return jsonResponse({ ok: true, accounts }, 200, origin, 'GET, OPTIONS');
+  }
+
+  if (route === 'mail/accounts/disconnect' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const body = (await request.json().catch(() => ({}))) as {
+      accountId?: string;
+      action?: 'disconnect_only' | 'disconnect_and_clear_cache' | 'revoke_and_clear_cache';
+    };
+    const accountId = String(body.accountId || '').trim();
+    if (!accountId) return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'accountId required.' }, 400, origin);
+    const repoRes = resolveMailRepository(process.env);
+    if (!repoRes.ok) return jsonResponse({ ok: false, code: 'DURABLE_DB_REQUIRED', error: repoRes.error }, 503, origin);
+    const action = body.action === 'revoke_and_clear_cache' || body.action === 'disconnect_and_clear_cache' ? body.action : 'disconnect_only';
+    const res = await disconnectMailAccountSafely({ ownerUid: auth.user.uid, accountId, action, repo: repoRes.repo });
+    return jsonResponse(res, res.ok ? 200 : 403, origin);
   }
 
   if (route === 'mail/sync' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const body = (await request.json().catch(() => ({}))) as { accountId?: string; idempotencyKey?: string };
+    const body = (await request.json().catch(() => ({}))) as { accountId?: string; idempotencyKey?: string; orgId?: string; provider?: string };
     const accountId = String(body.accountId || '').trim();
     const idempotencyKey = String(body.idempotencyKey || `${auth.user.uid}:${accountId}:${Math.floor(Date.now() / 30_000)}`);
     if (!accountId) return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'accountId required.' }, 400, origin);
     const mode = process.env.DEMO_MODE === 'true' || process.env.MAIL_DEMO_ENABLED === 'true' ? 'demo' : 'production';
-    const result = runBoundedSyncJob({ accountId, idempotencyKey, mode });
+    const result = await runBoundedSyncJob({
+      accountId,
+      idempotencyKey,
+      mode,
+      ownerUid: auth.user.uid,
+      orgId: body.orgId,
+      provider: body.provider,
+    });
     return jsonResponse({ ...result, accountId }, result.ok ? 200 : result.status === 'locked' ? 409 : 503, origin);
+  }
+
+  if (route === 'mail/send' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const body = (await request.json().catch(() => ({}))) as {
+      accountId?: string;
+      to?: string[];
+      cc?: string[];
+      bcc?: string[];
+      subject?: string;
+      bodyText?: string;
+      bodyHtml?: string;
+      idempotencyKey?: string;
+      scheduledAtMs?: number;
+    };
+    const accountId = String(body.accountId || '').trim();
+    const to = Array.isArray(body.to) ? body.to.map((e) => String(e).trim()).filter(Boolean) : [];
+    const subject = String(body.subject || '').trim();
+    if (!accountId || !to.length || !subject) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'accountId, to[], and subject are required.' }, 400, origin);
+    }
+    if (process.env.MAIL_SEND_ENABLED !== 'true') {
+      return jsonResponse({ ok: false, code: 'MAIL_SEND_DISABLED', error: 'Production sending is locked (MAIL_SEND_ENABLED=false).' }, 503, origin);
+    }
+    const repoRes = resolveMailRepository(process.env);
+    if (!repoRes.ok) return jsonResponse({ ok: false, code: 'DURABLE_DB_REQUIRED', error: repoRes.error }, 503, origin);
+    const account = await repoRes.repo.getAccount(accountId);
+    if (!account || account.ownerUid !== auth.user.uid) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Sender account not owned by authenticated user.' }, 403, origin);
+    }
+    const now = Date.now();
+    const idem = String(body.idempotencyKey || `${auth.user.uid}:${accountId}:${subject}:${Math.floor(now / 60_000)}`);
+    const { job, reused } = await repoRes.repo.enqueueSendJobIdempotent({
+      jobId: `send_${hashOAuthState(idem).slice(0, 24)}`,
+      accountId,
+      ownerUid: auth.user.uid,
+      orgId: account.orgId,
+      provider: account.provider,
+      idempotencyKey: idem,
+      clientMessageId: generateDeterministicMessageId(account.email.split('@')[1]),
+      fromEmail: account.email,
+      to,
+      cc: Array.isArray(body.cc) ? body.cc.map(String) : [],
+      bcc: Array.isArray(body.bcc) ? body.bcc.map(String) : [],
+      subject,
+      bodyText: String(body.bodyText || ''),
+      bodyHtml: body.bodyHtml ? String(body.bodyHtml) : undefined,
+      attachmentRefs: [],
+      status: 'QUEUED',
+      attempts: 0,
+      maxAttempts: 1,
+      sendAtMs: body.scheduledAtMs && body.scheduledAtMs > now ? Number(body.scheduledAtMs) : now,
+      createdAtMs: now,
+      updatedAtMs: now,
+    });
+    if (reused) return jsonResponse({ ok: true, reused: true, job }, 200, origin);
+    if (job.sendAtMs <= now + 1000) {
+      const done = await executeSendJobSafely(job, repoRes.repo);
+      return jsonResponse({ ok: done.status === 'ACCEPTED', job: done }, done.status === 'ACCEPTED' ? 200 : 502, origin);
+    }
+    return jsonResponse({ ok: true, reused: false, job }, 202, origin);
   }
 
   if (route === 'mail/validate-imap' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const body = (await request.json().catch(() => ({}))) as { imapHost?: string; imapPort?: number; smtpHost?: string; smtpPort?: number };
+    const body = (await request.json().catch(() => ({}))) as { imapHost?: string; imapPort?: number; smtpHost?: string; smtpPort?: number; checkDns?: boolean };
     const check = validateImapSmtpServerConfig({
       imapHost: String(body.imapHost || ''),
       imapPort: Number(body.imapPort || 993),
       smtpHost: String(body.smtpHost || ''),
       smtpPort: Number(body.smtpPort || 465),
     });
-    return jsonResponse(check, check.ok ? 200 : 400, origin);
+    if (!check.ok) return jsonResponse(check, 400, origin);
+    if (body.checkDns) {
+      const imapDns = await resolveAndValidateMailHost(String(body.imapHost || ''), { port: Number(body.imapPort || 993), allowedPorts: [143, 993] });
+      if (!imapDns.ok) return jsonResponse({ ok: false, error: `IMAP_DNS_BLOCKED:${imapDns.reason}` }, 400, origin);
+      const smtpDns = await resolveAndValidateMailHost(String(body.smtpHost || ''), { port: Number(body.smtpPort || 465), allowedPorts: [465, 587] });
+      if (!smtpDns.ok) return jsonResponse({ ok: false, error: `SMTP_DNS_BLOCKED:${smtpDns.reason}` }, 400, origin);
+      return jsonResponse({ ok: true, imapPinnedAddress: imapDns.pinnedAddress, smtpPinnedAddress: smtpDns.pinnedAddress }, 200, origin);
+    }
+    return jsonResponse(check, 200, origin);
+  }
+
+  if (route === 'mail/test-connection' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const body = (await request.json().catch(() => ({}))) as {
+      imapHost?: string; imapPort?: number; smtpHost?: string; smtpPort?: number; username?: string; password?: string;
+    };
+    if (!body.imapHost || !body.username || !body.password) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'imapHost, username, and password required.' }, 400, origin);
+    }
+    const imapCheck = await testImapConnectionAndListFolders({
+      imapHost: String(body.imapHost),
+      imapPort: Number(body.imapPort || 993),
+      username: String(body.username),
+      password: String(body.password),
+    });
+    const smtpCheck = body.smtpHost
+      ? await testAndSendViaSmtp({
+          smtpHost: String(body.smtpHost),
+          smtpPort: Number(body.smtpPort || 465),
+          username: String(body.username),
+          password: String(body.password),
+        })
+      : null;
+    const ok = imapCheck.ok && (!smtpCheck || smtpCheck.ok);
+    return jsonResponse({ ok, status: ok ? 'CONNECTION TEST PASSED' : 'CONNECTION TEST FAILED', imap: imapCheck, smtp: smtpCheck }, ok ? 200 : 400, origin);
+  }
+
+  if (route === 'mail/search' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin, 'GET, OPTIONS');
+    const url = new URL(request.url);
+    const q = String(url.searchParams.get('q') || '');
+    const accountId = url.searchParams.get('accountId') || undefined;
+    const includeProviderSearch = url.searchParams.get('provider') === '1';
+    const repoRes = resolveMailRepository(process.env);
+    if (!repoRes.ok) return jsonResponse({ ok: false, code: 'DURABLE_DB_REQUIRED', error: repoRes.error }, 503, origin, 'GET, OPTIONS');
+    const result = await runHybridFederatedSearch({ ownerUid: auth.user.uid, query: q, accountId, repo: repoRes.repo, includeProviderSearch });
+    return jsonResponse({ ok: true, ...result }, 200, origin, 'GET, OPTIONS');
+  }
+
+  if ((route === 'mail/calendar/sync' || route === 'mail/contacts/sync') && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const body = (await request.json().catch(() => ({}))) as { accountId?: string; syncToken?: string };
+    if (!body.accountId) return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'accountId required.' }, 400, origin);
+    const repoRes = resolveMailRepository(process.env);
+    if (!repoRes.ok) return jsonResponse({ ok: false, code: 'DURABLE_DB_REQUIRED', error: repoRes.error }, 503, origin);
+    const kind = route.includes('calendar') ? 'calendar' : 'contacts';
+    const res = await syncCalendarOrContactsForAccount({ ownerUid: auth.user.uid, accountId: String(body.accountId), kind, syncToken: body.syncToken, repo: repoRes.repo });
+    return jsonResponse(res, res.ok ? 200 : 400, origin);
+  }
+
+  if (route === 'mail/jobs/run' && request.method === 'POST') {
+    const bearer = parseBearerToken(request.headers.get('authorization'));
+    const cronSecret = String(process.env.CRON_SECRET || '').trim();
+    const workerSecret = String(process.env.MAIL_WORKER_SECRET || '').trim();
+    const authorized = Boolean(
+      bearer &&
+      ((cronSecret && timingSafeEquals(bearer, cronSecret)) || (workerSecret && timingSafeEquals(bearer, workerSecret))),
+    );
+    if (!authorized) {
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Valid CRON_SECRET or MAIL_WORKER_SECRET required.' }, 401, origin);
+    }
+    const repoRes = resolveMailRepository(process.env);
+    if (!repoRes.ok) return jsonResponse({ ok: false, code: 'DURABLE_DB_REQUIRED', error: repoRes.error }, 503, origin);
+    const workerId = `cron_${Date.now()}`;
+    const job = await repoRes.repo.claimNextSyncJobAtomic(workerId, Date.now(), 55_000);
+    if (!job) return jsonResponse({ ok: true, claimed: false, message: 'No queued sync jobs.' }, 200, origin);
+    const outcome = await processClaimedSyncJob(job, repoRes.repo);
+    return jsonResponse({ ok: true, claimed: true, jobId: job.jobId, ...outcome }, 200, origin);
   }
 
   // ---- Dispatched AI Routes (28 Express-parity routes) ----

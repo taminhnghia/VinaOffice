@@ -7,11 +7,31 @@ export interface AppReleaseEntry {
   highlightsEn: string[];
 }
 
-export const APP_VERSION = '4.7.0';
+export const APP_VERSION = '4.8.0';
 export const APP_VERSION_TAG = `v${APP_VERSION}`;
-export const APP_BUILD_DATE = '2026-12-25';
+export const APP_BUILD_DATE = '2026-12-26';
 
 export const APP_RELEASE_HISTORY: AppReleaseEntry[] = [
+  {
+    version: '4.8.0',
+    date: '26/12/2026',
+    titleVi: 'V4.8.0 VinaMail 360 Pro: Động cơ Email Thực (OAuth2 + IMAP/SMTP TLS), Hàng đợi Bền vững, Worker Độc lập & Trung tâm Thiết lập Production',
+    titleEn: 'V4.8.0 VinaMail 360 Pro: Real Email Engine (OAuth2 + IMAP/SMTP TLS), Durable Queue, Standalone Worker & Production Setup Center',
+    highlightsVi: [
+      'Mã hóa token AES-256-GCM xoay vòng theo phiên bản khóa (v2:<keyId>) kèm ràng buộc ngữ cảnh AAD và chặn SSRF/DNS rebinding bằng IP ghim DNS.',
+      'Kho dữ liệu email bền vững 8 collection (FirestoreMailRepository + MemoryMailRepository cô lập test), distributed job lease, exponential backoff và DEAD_LETTER.',
+      'Tích hợp REST thực cho Gmail (History ID + phục hồi 404), Microsoft Graph (Delta + phục hồi 410 + Shared Mailbox), Zoho theo vùng, kèm tùy chọn Calendar/Contacts.',
+      'Động cơ IMAP4rev1 + SMTP + RFC-5322 MIME thuần Node.js (không thêm dependency), bắt buộc TLS/STARTTLS, chống CRLF injection và không tự retry khi gửi mơ hồ.',
+      'Bổ sung Worker Node.js độc lập (worker/mailWorker.ts + Dockerfile), Trình kết nối 7 bước, Trung tâm Thiết lập Production 13 dịch vụ và Benchmark Stress-Test 50 tài khoản / 100k metadata.',
+    ],
+    highlightsEn: [
+      'Key-versioned AES-256-GCM token encryption (v2:<keyId>) with AAD context binding and DNS-pinned SSRF/rebinding protection.',
+      'Durable 8-collection mail repository (Firestore + isolated Memory test repo) with distributed job leases, backoff retries, and dead-letter handling.',
+      'Real HTTPS REST clients for Gmail (History ID + 404 recovery), Microsoft Graph (Delta + 410 recovery + shared mailboxes), Zoho regional API, and opt-in Calendar/Contacts.',
+      'Pure Node.js IMAP4rev1 + SMTP + RFC-5322 MIME engine (zero added npm deps) with mandatory TLS/STARTTLS, CRLF guards, and safe ambiguous-send handling.',
+      'Added standalone Node.js mail worker + Dockerfile, 7-step Connection Wizard, 13-service Production Setup Center, and opt-in 50-account / 100k metadata stress benchmark.',
+    ],
+  },
   {
     version: '4.7.0',
     date: '26/12/2026',

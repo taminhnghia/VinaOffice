@@ -332,7 +332,7 @@ describe('V4.7.0 8-Condition Activation Gate, Cross-Account Idempotency & Webhoo
 
 describe('V4.7.0 Master Data, Demo Isolation, AI Consent & NEXO Ecosystem', () => {
   it('verifies master data, strict demo gate, explicit demo AI labels, and locked NEXO contracts', async () => {
-    assert.equal(APP_DEPLOYMENT_VERSION, '4.7.0');
+    assert.equal(APP_DEPLOYMENT_VERSION, '4.8.0');
     assert.equal(SERVERLESS_FUNCTION_COUNT, 12);
     assert.equal(DATA_RETENTION_POLICY.deleteCustomerDocsOnExpiry, false);
     assert.equal(getMasterPlanCatalog().length, 5);
@@ -363,7 +363,7 @@ describe('V4.7.0 Master Data, Demo Isolation, AI Consent & NEXO Ecosystem', () =
     );
     assert.equal(masterRes.status, 200);
     const masterJson = (await masterRes.json()) as { version: string; registry: { registeredUtilities: number } };
-    assert.equal(masterJson.version, '4.7.0');
+    assert.equal(masterJson.version, '4.8.0');
     assert.equal(masterJson.registry.registeredUtilities, 75);
 
     // Ensure firestore.indexes.json & firebase.json exist and are valid JSON

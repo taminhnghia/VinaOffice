@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Bell,
   Calendar,
   CheckCircle2,
+  Copy,
   Download,
   GripVertical,
   Link2,
@@ -14,10 +15,13 @@ import {
   RefreshCw,
   RotateCcw,
   Shield,
+  Sparkles,
   Trash2,
   Users,
   Zap,
 } from 'lucide-react';
+import { MailConnectionWizard } from './MailConnectionWizard';
+import { buildVinaMailStressDataset } from '../../mail/stressDataset';
 import {
   computeMailAnalytics,
   countTasksByStatus,
@@ -83,8 +87,55 @@ export const MailCentersPanel: React.FC<MailCentersPanelProps> = ({
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newEventTitle, setNewEventTitle] = useState('');
   const [newRule, setNewRule] = useState({ name: '', trigger: 'subject_match' as MailRule['trigger'], conditionValue: '', action: 'apply_label' as MailRule['action'], actionValue: 'Ưu tiên' });
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [setupItems, setSetupItems] = useState<Array<{
+    id: string;
+    label: string;
+    status: string;
+    requiredEnvVars: string[];
+    callbackUrl?: string;
+    noteVi: string;
+    noteEn: string;
+  }>>([]);
+  const [setupLoaded, setSetupLoaded] = useState(false);
+  const [retentionPolicy, setRetentionPolicy] = useState<'metadata_only' | 'recent_30d' | 'recent_90d' | 'full_authorized'>('recent_90d');
+  const [stressResult, setStressResult] = useState<{ orgs: number; accounts: number; messages: number; unread: number; ms: number } | null>(null);
+  const [disconnectTargetId, setDisconnectTargetId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (view !== 'integrations') return;
+    let active = true;
+    fetch('/api/mail/setup-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { services?: typeof setupItems } | null) => {
+        if (!active || !data?.services) return;
+        setSetupItems(data.services);
+      })
+      .catch(() => {
+        // Leave fallback message when API unreachable
+      })
+      .finally(() => {
+        if (active) setSetupLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [view]);
 
   const sortedAccounts = useMemo(() => [...state.dataset.accounts].sort((a, b) => a.order - b.order), [state.dataset.accounts]);
+  const accountHealth = useMemo(() => {
+    let connected = 0;
+    let needsReconnect = 0;
+    let error = 0;
+    let paused = 0;
+    for (const acc of state.dataset.accounts) {
+      if (acc.status === 'connected') connected += 1;
+      else if (acc.status === 'needs_reconnect') needsReconnect += 1;
+      else if (acc.status === 'error') error += 1;
+      else if (acc.status === 'paused') paused += 1;
+    }
+    return { connected, needsReconnect, error, paused };
+  }, [state.dataset.accounts]);
   const analytics = useMemo(
     () => computeMailAnalytics({ accounts: state.dataset.accounts, messages: state.dataset.messages, rangeDays: analyticsRange, orgFilterId: orgFilterId || undefined }),
     [analyticsRange, orgFilterId, state.dataset.accounts, state.dataset.messages],
@@ -104,7 +155,14 @@ export const MailCentersPanel: React.FC<MailCentersPanelProps> = ({
               {lang === 'en' ? 'Drag and drop accounts to reorder. No arbitrary account limit.' : 'Kéo thả để sắp xếp thứ tự tài khoản. Không giới hạn cứng số tài khoản.'}
             </p>
           </div>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setWizardOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> {txt.pro.openWizard}
+            </button>
             <input
               value={newGroupName}
               onChange={(e) => setNewGroupName(e.target.value)}
@@ -125,6 +183,59 @@ export const MailCentersPanel: React.FC<MailCentersPanelProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Account Health Overview */}
+        <div className={`${cardClass} space-y-2`}>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-bold">{txt.pro.accountHealthTitle}</span>
+            <span className="text-[11px] text-slate-500">{txt.warnings.disconnectSafetyNote}</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="rounded border border-emerald-200 dark:border-emerald-900 bg-emerald-50/60 dark:bg-emerald-950/30 px-2.5 py-1.5">
+              <div className="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold">{lang === 'en' ? 'Connected' : 'Đang kết nối'}</div>
+              <div className="text-base font-bold">{accountHealth.connected}</div>
+            </div>
+            <div className="rounded border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/30 px-2.5 py-1.5">
+              <div className="text-[10px] text-amber-700 dark:text-amber-300 font-semibold">{lang === 'en' ? 'Needs Reconnect' : 'Cần kết nối lại'}</div>
+              <div className="text-base font-bold">{accountHealth.needsReconnect}</div>
+            </div>
+            <div className="rounded border border-rose-200 dark:border-rose-900 bg-rose-50/60 dark:bg-rose-950/30 px-2.5 py-1.5">
+              <div className="text-[10px] text-rose-700 dark:text-rose-300 font-semibold">{lang === 'en' ? 'Error' : 'Lỗi'}</div>
+              <div className="text-base font-bold">{accountHealth.error}</div>
+            </div>
+            <div className="rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 px-2.5 py-1.5">
+              <div className="text-[10px] text-slate-600 dark:text-slate-300 font-semibold">{lang === 'en' ? 'Paused' : 'Tạm dừng'}</div>
+              <div className="text-base font-bold">{accountHealth.paused}</div>
+            </div>
+          </div>
+        </div>
+
+        {wizardOpen && (
+          <MailConnectionWizard
+            lang={lang}
+            mode={state.mode}
+            orgId={orgFilterId || state.dataset.organizations[0]?.id || 'prod'}
+            groupId={state.dataset.groups[0]?.id || 'grp_default'}
+            onClose={() => setWizardOpen(false)}
+            onConnected={(account) => {
+              const res = addSimulatedAccount(state, {
+                displayName: account.displayName,
+                email: account.email,
+                provider: account.provider,
+                groupId: account.groupId,
+                orgId: account.orgId,
+                color: account.color,
+                imapHost: account.imapHost,
+              });
+              if (!res.ok) {
+                onNotify(`${lang === 'en' ? 'Blocked' : 'Bị chặn'}: ${res.error}`);
+                return;
+              }
+              onUpdateState(() => res.state);
+              onNotify(lang === 'en' ? 'Account setup finished.' : 'Đã hoàn tất thiết lập tài khoản.');
+            }}
+          />
+        )}
 
         {/* Add Account Form */}
         <div className={`${cardClass} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 items-end`}>
@@ -214,13 +325,67 @@ export const MailCentersPanel: React.FC<MailCentersPanelProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onUpdateState((s) => ({ ...s, dataset: { ...s.dataset, accounts: s.dataset.accounts.filter((a) => a.id !== acc.id) } }))}
+                    onClick={() => setDisconnectTargetId((prev) => (prev === acc.id ? null : acc.id))}
                     className="ml-auto p-1 rounded text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                    title="Remove"
+                    title={lang === 'en' ? 'Disconnect options' : 'Tùy chọn ngắt kết nối'}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
+                {disconnectTargetId === acc.id && (
+                  <div className="mt-1.5 p-2 rounded border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 space-y-1.5 text-[10px]">
+                    <div className="text-rose-700 dark:text-rose-300">{txt.warnings.disconnectSafetyNote}</div>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateState((s) => ({ ...s, dataset: { ...s.dataset, accounts: s.dataset.accounts.map((a) => (a.id === acc.id ? { ...a, status: 'disconnected', syncPaused: true } : a)) } }));
+                          setDisconnectTargetId(null);
+                          onNotify(txt.pro.disconnectOnly);
+                        }}
+                        className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-semibold"
+                      >
+                        {txt.pro.disconnectOnly}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateState((s) => ({
+                            ...s,
+                            dataset: {
+                              ...s.dataset,
+                              accounts: s.dataset.accounts.filter((a) => a.id !== acc.id),
+                              messages: s.dataset.messages.filter((m) => m.accountId !== acc.id),
+                            },
+                          }));
+                          setDisconnectTargetId(null);
+                          onNotify(txt.pro.clearCache);
+                        }}
+                        className="px-2 py-0.5 rounded bg-amber-600 text-white font-semibold"
+                      >
+                        {txt.pro.clearCache}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateState((s) => ({
+                            ...s,
+                            dataset: {
+                              ...s.dataset,
+                              accounts: s.dataset.accounts.filter((a) => a.id !== acc.id),
+                              messages: s.dataset.messages.filter((m) => m.accountId !== acc.id),
+                            },
+                          }));
+                          setDisconnectTargetId(null);
+                          onNotify(state.mode === 'demo' ? `[DEMO] ${txt.pro.revokeOAuth}` : txt.pro.revokeOAuth);
+                        }}
+                        className="px-2 py-0.5 rounded bg-rose-600 text-white font-semibold"
+                      >
+                        {txt.pro.revokeOAuth}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -602,8 +767,62 @@ export const MailCentersPanel: React.FC<MailCentersPanelProps> = ({
   }
 
   if (view === 'integrations') {
+    const setupBadgeClass = (st: string) => {
+      if (st === 'PRODUCTION VERIFIED' || st === 'CONNECTION TEST PASSED') return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300';
+      if (st === 'CONFIGURED') return 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300';
+      if (st === 'CONNECTION TEST FAILED') return 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300';
+      return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+    };
+
     return (
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold flex items-center gap-1.5">
+              <Shield className="w-4 h-4 text-emerald-600" /> {txt.pro.setupCenterTitle} ({setupItems.length || 13})
+            </h2>
+            <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">{txt.pro.envNotVerifiedNote}</span>
+          </div>
+          {setupItems.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {setupItems.map((svc) => (
+                <div key={svc.id} className={`${cardClass} text-xs space-y-1.5`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold">{svc.label}</span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${setupBadgeClass(svc.status)}`}>
+                      {svc.status}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">{lang === 'en' ? svc.noteEn : svc.noteVi}</div>
+                  {svc.callbackUrl && (
+                    <div className="flex items-center gap-1.5 text-[10px] font-mono bg-slate-50 dark:bg-slate-800/60 px-2 py-1 rounded">
+                      <span className="truncate flex-1" title={svc.callbackUrl}>{txt.pro.callbackUrlLabel}: {svc.callbackUrl}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(svc.callbackUrl || '').catch(() => {});
+                          onNotify(lang === 'en' ? 'Callback URL copied.' : 'Đã sao chép Callback URL.');
+                        }}
+                        className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 shrink-0"
+                        title="Copy"
+                      >
+                        <Copy className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                  <div className="text-[10px] font-mono text-slate-400">Env: {svc.requiredEnvVars.join(', ')}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className={`${cardClass} text-[11px] text-slate-500`}>
+              {setupLoaded
+                ? (lang === 'en' ? 'Setup status endpoint unavailable in this offline preview.' : 'Không thể truy vấn trạng thái thiết lập từ máy chủ trong phiên xem trước này.')
+                : (lang === 'en' ? 'Loading live setup readiness...' : 'Đang tải trạng thái thiết lập...')}
+            </div>
+          )}
+        </div>
+
         <h2 className="text-sm font-bold flex items-center gap-1.5"><Link2 className="w-4 h-4 text-blue-600" /> {txt.nav.integrations} ({integrations.length})</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           {integrations.map((item) => (
@@ -686,12 +905,48 @@ export const MailCentersPanel: React.FC<MailCentersPanelProps> = ({
           <span>{lang === 'en' ? 'Undo-send delay window (sec)' : 'Trì hoãn hoàn tác gửi (giây)'}</span>
           <input type="number" min={0} max={30} value={state.preferences.undoSendDelaySec} onChange={(e) => onUpdateState((s) => ({ ...s, preferences: { ...s.preferences, undoSendDelaySec: Number(e.target.value) || 0 } }))} className="w-20 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-transparent text-right" />
         </label>
+        <label className="flex items-center justify-between gap-2">
+          <span>{txt.pro.retentionLabel}</span>
+          <select value={retentionPolicy} onChange={(e) => setRetentionPolicy(e.target.value as typeof retentionPolicy)} className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+            <option value="metadata_only">{lang === 'en' ? 'Metadata only' : 'Chỉ siêu dữ liệu'}</option>
+            <option value="recent_30d">{lang === 'en' ? 'Last 30 days' : '30 ngày gần nhất'}</option>
+            <option value="recent_90d">{lang === 'en' ? 'Last 90 days' : '90 ngày gần nhất'}</option>
+            <option value="full_authorized">{lang === 'en' ? 'Full authorized mailbox' : 'Toàn bộ khi được cấp phép'}</option>
+          </select>
+        </label>
         <div className="text-[11px] text-slate-500">{txt.warnings.undoWindowNote}</div>
         {state.mode === 'demo' && (
-          <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
-            <button type="button" onClick={onResetDemo} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
-              <RotateCcw className="w-3.5 h-3.5" /> {txt.actions.resetDemo}
-            </button>
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={onResetDemo} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">
+                <RotateCcw className="w-3.5 h-3.5" /> {txt.actions.resetDemo}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const ds = buildVinaMailStressDataset();
+                  const unread = ds.accounts.reduce((sum, a) => sum + a.unreadCount, 0);
+                  setStressResult({
+                    orgs: ds.organizations.length,
+                    accounts: ds.accounts.length,
+                    messages: ds.messageMetadata.length,
+                    unread,
+                    ms: ds.generatedInMs,
+                  });
+                  onNotify(lang === 'en' ? `Stress benchmark completed in ${ds.generatedInMs} ms.` : `Hoàn tất benchmark trong ${ds.generatedInMs} ms.`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold"
+              >
+                <Activity className="w-3.5 h-3.5" /> {txt.pro.stressTestBtn}
+              </button>
+            </div>
+            {stressResult && (
+              <div className="p-2.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-[11px] space-y-0.5">
+                <div className="font-bold">{lang === 'en' ? 'Opt-In Stress Benchmark Result (Normal inbox untouched)' : 'Kết quả Benchmark Stress-Test (Không ghi đè hộp thư demo thường)'}</div>
+                <div>{stressResult.orgs} orgs • {stressResult.accounts} accounts • {stressResult.messages.toLocaleString()} metadata records • {stressResult.unread.toLocaleString()} unread</div>
+                <div>{lang === 'en' ? 'Generation time' : 'Thời gian sinh dữ liệu'}: <strong>{stressResult.ms} ms</strong></div>
+              </div>
+            )}
           </div>
         )}
       </div>

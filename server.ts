@@ -24,6 +24,7 @@ import {
   getAiGatewayStatus,
   getRecentAiCostSummary,
 } from './api/_lib/aiGateway.ts';
+import { dispatchApiRoute } from './api/_lib/aiRouteHandlers.ts';
 import {
   getStorageReadiness,
   planLegacyMediaMigration,
@@ -1515,6 +1516,33 @@ async function startServer() {
     }
   });
 
+  // Forward all /api/mail/* routes to unified dispatcher (Express/Vercel parity)
+  app.all('/api/mail/*', async (req, res) => {
+    try {
+      const protocol = req.protocol || 'http';
+      const host = req.get('host') || 'localhost:3000';
+      const fullUrl = `${protocol}://${host}${req.originalUrl}`;
+      const route = req.path.replace(/^\/api\//, '');
+      const headers = new Headers();
+      for (const [k, v] of Object.entries(req.headers)) {
+        if (typeof v === 'string') headers.set(k, v);
+        else if (Array.isArray(v)) headers.set(k, v.join(', '));
+      }
+      const method = req.method.toUpperCase();
+      const bodyStr = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'
+        ? JSON.stringify(req.body ?? {})
+        : undefined;
+      const webReq = new Request(fullUrl, { method, headers, body: bodyStr });
+      const webRes = await dispatchApiRoute(webReq, route);
+      res.status(webRes.status);
+      webRes.headers.forEach((value, key) => res.setHeader(key, value));
+      const text = await webRes.text();
+      res.send(text);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'MAIL_DISPATCH_ERROR' });
+    }
+  });
+
   // Health endpoint (non-sensitive readiness metadata only)
   app.get('/api/health', (_req, res) => {
     const storage = getStorageReadiness();
@@ -1541,7 +1569,7 @@ async function startServer() {
       ok: true,
       status: 'healthy',
       service: 'vinaoffice-ai',
-      version: '4.7.0',
+      version: '4.8.0',
       commitSha,
       runtime: 'express-node',
       timestamp: Date.now(),

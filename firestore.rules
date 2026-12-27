@@ -2106,6 +2106,15 @@ service cloud.firestore {
       allow get, list, create, update, delete: if false;
     }
 
+    match /mailOAuthStates/{stateId} {
+      allow get, list, create, update, delete: if false;
+    }
+
+    match /mailFolders/{folderId} {
+      allow get, list: if isVerified() && existing().ownerUid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
     match /mailSyncJobs/{jobId} {
       allow get, list: if isAdmin();
       allow create, update, delete: if false;

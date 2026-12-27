@@ -1,5 +1,5 @@
 /**
- * Playwright E2E Smoke Specification for VinaOffice AI (V4.7.0 Code Complete Candidate)
+ * Playwright E2E Smoke Specification for VinaOffice AI (V4.8.0 Code Complete Candidate)
  * Covers: Landing/Brand, 6-group Shell, VinaDoc/Sheet/Slide/Drive/Book/Chat/Meet,
  *         Responsive viewports (360px, 390px, 768px tablet, 1280px desktop),
  *         honest /api/health, repositoryMode, and demo environment isolation.
@@ -17,12 +17,12 @@ test.describe('VinaOffice AI V4.7 — Core Module Smoke (Non-destructive)', () =
     await expect(page.getByText(/VinaMeet/i).first()).toBeVisible();
   });
 
-  test('verifies /api/health returns version 4.7.0 and repositoryMode without exposing secrets', async ({ request }) => {
+  test('verifies /api/health returns version 4.8.0 and repositoryMode without exposing secrets', async ({ request }) => {
     const resp = await request.get('/api/health');
     expect(resp.ok()).toBeTruthy();
     const json = await resp.json();
     expect(json.ok).toBe(true);
-    expect(json.version).toBe('4.7.0');
+    expect(json.version).toBe('4.8.0');
     expect(['firestore_rest', 'memory_demo', 'memory_test', 'unavailable']).toContain(json.repositoryMode);
     expect(JSON.stringify(json)).not.toMatch(
       /GEMINI_API_KEY|SECRET_ACCESS_KEY|TURN_CREDENTIAL|WEBHOOK_SECRET|SERVICE_ACCOUNT|PRIVATE KEY/

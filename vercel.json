@@ -13,16 +13,68 @@
       "destination": "/api/ai/dispatch?route=mail/integrations"
     },
     {
+      "source": "/api/mail/setup-status",
+      "destination": "/api/ai/dispatch?route=mail/setup-status"
+    },
+    {
+      "source": "/api/mail/discover",
+      "destination": "/api/ai/dispatch?route=mail/discover"
+    },
+    {
       "source": "/api/mail/oauth/init",
       "destination": "/api/ai/dispatch?route=mail/oauth/init"
+    },
+    {
+      "source": "/api/mail/oauth/callback/google",
+      "destination": "/api/ai/dispatch?route=mail/oauth/callback/google"
+    },
+    {
+      "source": "/api/mail/oauth/callback/microsoft",
+      "destination": "/api/ai/dispatch?route=mail/oauth/callback/microsoft"
+    },
+    {
+      "source": "/api/mail/oauth/callback/zoho",
+      "destination": "/api/ai/dispatch?route=mail/oauth/callback/zoho"
+    },
+    {
+      "source": "/api/mail/accounts",
+      "destination": "/api/ai/dispatch?route=mail/accounts"
+    },
+    {
+      "source": "/api/mail/accounts/disconnect",
+      "destination": "/api/ai/dispatch?route=mail/accounts/disconnect"
     },
     {
       "source": "/api/mail/sync",
       "destination": "/api/ai/dispatch?route=mail/sync"
     },
     {
+      "source": "/api/mail/send",
+      "destination": "/api/ai/dispatch?route=mail/send"
+    },
+    {
       "source": "/api/mail/validate-imap",
       "destination": "/api/ai/dispatch?route=mail/validate-imap"
+    },
+    {
+      "source": "/api/mail/test-connection",
+      "destination": "/api/ai/dispatch?route=mail/test-connection"
+    },
+    {
+      "source": "/api/mail/search",
+      "destination": "/api/ai/dispatch?route=mail/search"
+    },
+    {
+      "source": "/api/mail/calendar/sync",
+      "destination": "/api/ai/dispatch?route=mail/calendar/sync"
+    },
+    {
+      "source": "/api/mail/contacts/sync",
+      "destination": "/api/ai/dispatch?route=mail/contacts/sync"
+    },
+    {
+      "source": "/api/mail/jobs/run",
+      "destination": "/api/ai/dispatch?route=mail/jobs/run"
     },
     {
       "source": "/api/storage/status",
