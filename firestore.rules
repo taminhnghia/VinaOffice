@@ -894,16 +894,18 @@ service cloud.firestore {
     }
 
     // --- Relationship Helpers ---
+    // Team share modes must not implicitly grant cross-account access.
+    // The document schema has no organization id, so require an explicit
+    // verified collaborator until membership-based ACLs can be represented.
     function canReadDocData(docData) {
       return docData.ownerId == request.auth.uid
-        || (isVerified() && request.auth.token.email in docData.collaboratorEmails)
-        || docData.shareMode in ['team_view', 'team_edit'];
+        || (isVerified() && request.auth.token.email in docData.collaboratorEmails);
     }
 
     function canEditDocData(docData) {
       return docData.ownerId == request.auth.uid
-        || (isVerified() && request.auth.token.email in docData.collaboratorEmails)
-        || docData.shareMode == 'team_edit';
+        || (isVerified() && request.auth.token.email in docData.collaboratorEmails
+          && docData.shareMode != 'team_view');
     }
 
     function parentDocExists(docId) {
