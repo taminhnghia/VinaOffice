@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       run_emulator_tests:
-        description: 'Run Firestore Rules Emulator tests (requires Java 21)'
+        description: 'Run Firestore Rules Emulator tests (requires Java 25)'
         required: false
         type: boolean
         default: false
@@ -77,7 +77,7 @@ jobs:
             reports/npm-audit-prod.json
 
   firestore_rules_emulator:
-    name: Firestore Rules Emulator Tests (Java 21)
+    name: Firestore Rules Emulator Tests (Java 25)
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.run_emulator_tests == 'true')
     needs: verify
@@ -87,19 +87,20 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
-      # Compatible matrix verified against firebase@13.5.1 (rules-unit-testing@6 requires ^13.0.0 & Node >=24.12)
-      # and vite@8.4.2 (vitest@5 supports ^6.4 || ^7 || ^8).
+      # Compatible matrix verified against firebase@13.5.1 (rules-unit-testing@6 requires ^13.0.0 & Node >=24.12),
+      # firebase-tools@16.0.1 (requires Java 25+), and vite@8.4.2 (vitest@5 supports ^6.4 || ^7 || ^8).
       - name: Install emulator test tooling (isolated from app bundle)
         run: npm install --no-save --legacy-peer-deps firebase-tools@16.0.1 @firebase/rules-unit-testing@6.0.0 vitest@5.1.2
       - name: Execute Firestore Rules adversarial test suite
         shell: bash
         run: |
           set -o pipefail
+          java -version
           npx firebase emulators:exec --project vinaoffice-ci-emulator --only firestore "npx vitest run firestore.rules.test.ts" | tee emulator-rules-report.log
       - name: Upload Firestore Rules Emulator report
         if: always()

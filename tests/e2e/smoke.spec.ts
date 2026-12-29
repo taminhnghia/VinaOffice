@@ -52,7 +52,7 @@ test.describe('VinaOffice AI V4.7 — Core Module Smoke (Non-destructive)', () =
     const storageResp = await request.get('/api/storage/status');
     expect(storageResp.ok()).toBeTruthy();
     const storage = await storageResp.json();
-    expect(['firebase_storage', 'r2_s3', 'ephemeral_local', 'unconfigured']).toContain(storage.provider);
+    expect(['supabase', 'firebase_storage', 'r2_s3', 'ephemeral_local', 'unconfigured']).toContain(storage.provider);
 
     const aiResp = await request.get('/api/ai/status');
     expect(aiResp.ok()).toBeTruthy();

@@ -1,7 +1,7 @@
 /**
  * VinaOffice AI Firestore Security Rules — Runnable Vitest Emulator Suite (V4.4)
  *
- * Executed ONLY inside the Java 21 Firestore Emulator (CI workflow_dispatch `run_emulator_tests: true`
+ * Executed ONLY inside the Java 25 Firestore Emulator (CI push/PR or workflow_dispatch `run_emulator_tests: true`
  * or local `npm run test:rules`). Keeps `DIRTY_DOZEN_TESTS` exported for static audit compatibility.
  */
 import { readFileSync } from 'node:fs';
@@ -229,7 +229,7 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     await assertFails(setDoc(doc(bobDb, 'cloudPaymentOrders', 'order_tamper_1'), { userId: 'user_b', status: 'paid', amountVnd: 0 }));
   });
 
-  // ---- V4.5.1 Adversarial Security Regression Matrix (requires Java 21 Firestore Emulator) ----
+  // ---- V4.5.1 Adversarial Security Regression Matrix (requires Java 25 Firestore Emulator) ----
   it('blocks client writes & cross-tenant reads on paymentOrders, paymentEvents, subscriptionEntitlements, and paymentAuditLogs', async () => {
     const aliceDb = testEnv.authenticatedContext('user_a', { email: 'alice@vinaoffice.asia', email_verified: true }).firestore();
     const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
