@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       run_emulator_tests:
-        description: 'Run Firestore Rules Emulator tests (requires Java 21)'
+        description: 'Run Firestore Rules Emulator tests (requires Java 25)'
         required: false
         type: boolean
         default: false
@@ -77,7 +77,7 @@ jobs:
             reports/npm-audit-prod.json
 
   firestore_rules_emulator:
-    name: Firestore Rules Emulator Tests (Java 21)
+    name: Firestore Rules Emulator Tests (Java 25)
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.run_emulator_tests == 'true')
     needs: verify
@@ -90,7 +90,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - run: npm ci --legacy-peer-deps --no-audit --no-fund
       # Compatible matrix verified against firebase@13.5.1 (rules-unit-testing@6 requires ^13.0.0 & Node >=24.12)
       # and vite@8.4.2 (vitest@5 supports ^6.4 || ^7 || ^8).

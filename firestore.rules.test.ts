@@ -213,6 +213,11 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     const spoofedDb = testEnv.authenticatedContext('attacker_uid', { email: 'bob@vinaoffice.asia', email_verified: false }).firestore();
     await assertFails(getDoc(doc(spoofedDb, 'documents', 'doc_shared_1')));
     await assertFails(getDocs(collection(spoofedDb, 'trialLeads')));
+    const strangerDb = testEnv.authenticatedContext('user_c', { email: 'carol@vinaoffice.asia', email_verified: true }).firestore();
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    await assertFails(getDoc(doc(strangerDb, 'documents', 'doc_shared_1')));
+    await assertFails(updateDoc(doc(strangerDb, 'documents', 'doc_shared_1'), { title: 'Unauthorized update', updatedAt: serverTimestamp() }));
+    await assertSucceeds(getDoc(doc(bobDb, 'documents', 'doc_shared_1')));
   });
 
   it('blocks non-host VinaMeet hostUid hijack, peer impersonation, and third-party signal snooping', async () => {
@@ -328,7 +333,7 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
         starred: false,
         confidential: false,
         shareMode: 'team_view',
-        collaboratorEmails: [],
+        collaboratorEmails: ['viewer@vinaoffice.asia'],
         payload: { sheets: [], activeSheetId: '' },
         lastEditedBy: 'Owner VS',
         createdAt: new Date(),
@@ -383,7 +388,9 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     await assertFails(setDoc(doc(strangerDb, 'documents', 'vs_private_doc', 'sheetChunks', 'r2_s0_c0'), chunkPayload('stranger_vs')));
     await assertFails(getDoc(doc(strangerDb, 'documents', 'vs_private_doc', 'revisions', 'rev_1')));
 
-    // VS027: Viewer on team_view doc cannot write chunks or delete revisions
+    // VS027: Listed viewer can read but cannot write chunks or delete revisions.
+    await assertSucceeds(getDoc(doc(viewerDb, 'documents', 'vs_view_doc')));
+    await assertFails(getDoc(doc(strangerDb, 'documents', 'vs_view_doc')));
     await assertFails(
       setDoc(doc(viewerDb, 'documents', 'vs_view_doc', 'sheetChunks', 'r1_s0_c0'), {
         ...chunkPayload('viewer_vs'),
