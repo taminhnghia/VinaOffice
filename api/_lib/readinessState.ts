@@ -148,7 +148,7 @@ export function isAuthorizedOwnerAdmin(
   const allowlist = getOwnerAdminEmailAllowlist(env);
   if (allowlist.length === 0) return false;
   const email = String(user.email || '').trim().toLowerCase();
-  if (!email || user.emailVerified === false) return false;
+  if (!email || user.emailVerified !== true) return false;
   return allowlist.includes(email);
 }
 

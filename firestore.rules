@@ -895,15 +895,20 @@ service cloud.firestore {
 
     // --- Relationship Helpers ---
     function canReadDocData(docData) {
-      return docData.ownerId == request.auth.uid
-        || (isVerified() && request.auth.token.email in docData.collaboratorEmails)
-        || docData.shareMode in ['team_view', 'team_edit'];
+      return isVerified() && (
+        docData.ownerId == request.auth.uid
+        || request.auth.token.email in docData.collaboratorEmails
+      );
     }
 
     function canEditDocData(docData) {
-      return docData.ownerId == request.auth.uid
-        || (isVerified() && request.auth.token.email in docData.collaboratorEmails)
-        || docData.shareMode == 'team_edit';
+      return isVerified() && (
+        docData.ownerId == request.auth.uid
+        || (
+          request.auth.token.email in docData.collaboratorEmails
+          && docData.shareMode != 'team_view'
+        )
+      );
     }
 
     function parentDocExists(docId) {
@@ -1087,10 +1092,10 @@ service cloud.firestore {
 
     // --- Collection: /documents/{docId} ---
     match /documents/{docId} {
-      allow get: if isSignedIn() && isValidId(docId) && (canReadDocData(existing()) || isAdmin());
-      allow list: if isSignedIn() && (
+      allow get: if isVerified() && isValidId(docId) && (canReadDocData(existing()) || isAdmin());
+      allow list: if isVerified() && (
         existing().ownerId == request.auth.uid
-        || (isVerified() && request.auth.token.email in existing().collaboratorEmails)
+        || request.auth.token.email in existing().collaboratorEmails
         || isAdmin()
       );
       allow create: if isVerified()
@@ -1128,9 +1133,9 @@ service cloud.firestore {
 
       // --- Subcollection: /documents/{docId}/comments/{commentId} (Master Gate) ---
       match /comments/{commentId} {
-        allow get: if isSignedIn() && isValidId(docId) && isValidId(commentId)
+        allow get: if isVerified() && isValidId(docId) && isValidId(commentId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
-        allow list: if isSignedIn() && isValidId(docId)
+        allow list: if isVerified() && isValidId(docId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
         allow create: if isVerified()
           && isValidId(docId)
@@ -1163,9 +1168,9 @@ service cloud.firestore {
 
       // --- Subcollection: /documents/{docId}/versions/{versionId} (Master Gate) ---
       match /versions/{versionId} {
-        allow get: if isSignedIn() && isValidId(docId) && isValidId(versionId)
+        allow get: if isVerified() && isValidId(docId) && isValidId(versionId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
-        allow list: if isSignedIn() && isValidId(docId)
+        allow list: if isVerified() && isValidId(docId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
         allow create: if isVerified()
           && isValidId(docId)
@@ -1183,9 +1188,9 @@ service cloud.firestore {
 
       // --- Subcollection: /documents/{docId}/sheetChunks/{chunkId} (VinaSheet Chunked Persistence) ---
       match /sheetChunks/{chunkId} {
-        allow get: if isSignedIn() && isValidId(docId) && isValidId(chunkId)
+        allow get: if isVerified() && isValidId(docId) && isValidId(chunkId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
-        allow list: if isSignedIn() && isValidId(docId)
+        allow list: if isVerified() && isValidId(docId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
         allow create: if isVerified()
           && isValidId(docId)
@@ -1203,9 +1208,9 @@ service cloud.firestore {
 
       // --- Subcollection: /documents/{docId}/revisions/{revId} (VinaSheet Atomic Revision Manifests) ---
       match /revisions/{revId} {
-        allow get: if isSignedIn() && isValidId(docId) && isValidId(revId)
+        allow get: if isVerified() && isValidId(docId) && isValidId(revId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
-        allow list: if isSignedIn() && isValidId(docId)
+        allow list: if isVerified() && isValidId(docId)
           && parentDocExists(docId) && (canReadDocData(getParentDoc(docId)) || isAdmin());
         allow create: if isVerified()
           && isValidId(docId)
@@ -1363,7 +1368,7 @@ service cloud.firestore {
     match /cloudFiles/{fileId} {
       allow get: if isSignedIn() && isValidId(fileId) && (
         existing().ownerId == request.auth.uid
-        || existing().shareMode in ['link_view', 'team_edit']
+        || (isVerified() && existing().shareMode in ['link_view', 'team_edit'])
         || isAdmin()
       );
       allow list: if isSignedIn() && (

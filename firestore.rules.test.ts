@@ -86,6 +86,35 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
         adminTier: 'super_admin',
         createdAt: serverTimestamp(),
       });
+      await setDoc(doc(db, 'admins', 'leads_admin_uid'), {
+        uid: 'leads_admin_uid',
+        email: 'leads-admin@vinaoffice.asia',
+        displayName: 'Leads Admin',
+        grantedBy: 'system',
+        adminTier: 'operator',
+        permissions: ['leads'],
+        createdAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'admins', 'tickets_admin_uid'), {
+        uid: 'tickets_admin_uid',
+        email: 'tickets-admin@vinaoffice.asia',
+        displayName: 'Tickets Admin',
+        grantedBy: 'system',
+        adminTier: 'operator',
+        permissions: ['tickets'],
+        createdAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'trialLeads', 'lead_seed_1'), {
+        email: 'prospect@example.com',
+        source: 'landing_hero',
+        templateId: '',
+        lang: 'vi',
+        status: 'new',
+        note: '',
+        utmSource: 'synthetic_test',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
       await setDoc(doc(db, 'users', 'user_a'), {
         uid: 'user_a',
         email: 'alice@vinaoffice.asia',
@@ -212,7 +241,39 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
   it('blocks unverified email spoofing on shared documents and admin scraping of trialLeads', async () => {
     const spoofedDb = testEnv.authenticatedContext('attacker_uid', { email: 'bob@vinaoffice.asia', email_verified: false }).firestore();
     await assertFails(getDoc(doc(spoofedDb, 'documents', 'doc_shared_1')));
+    await assertFails(getDoc(doc(spoofedDb, 'trialLeads', 'lead_seed_1')));
     await assertFails(getDocs(collection(spoofedDb, 'trialLeads')));
+  });
+
+  it('enforces verified collaborator-only shared doc access and strict admin-only trialLeads RBAC (positive & negative)', async () => {
+    const bobVerifiedDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    const carolStrangerDb = testEnv.authenticatedContext('user_c', { email: 'carol@vinaoffice.asia', email_verified: true }).firestore();
+    const spoofedSuperAdminDb = testEnv.authenticatedContext('attacker_uid', { email: 'tmn26101980@gmail.com', email_verified: false }).firestore();
+    const unverifiedAdminUidDb = testEnv.authenticatedContext('admin_uid', { email: 'admin@vinaoffice.asia', email_verified: false }).firestore();
+    const ticketsAdminDb = testEnv.authenticatedContext('tickets_admin_uid', { email: 'tickets-admin@vinaoffice.asia', email_verified: true }).firestore();
+    const leadsAdminDb = testEnv.authenticatedContext('leads_admin_uid', { email: 'leads-admin@vinaoffice.asia', email_verified: true }).firestore();
+    const fullAdminDb = testEnv.authenticatedContext('admin_uid', { email: 'admin@vinaoffice.asia', email_verified: true }).firestore();
+
+    // Shared doc: verified collaborator succeeds; verified non-collaborator stranger denied even when shareMode is team_edit
+    await assertSucceeds(getDoc(doc(bobVerifiedDb, 'documents', 'doc_shared_1')));
+    await assertFails(getDoc(doc(carolStrangerDb, 'documents', 'doc_shared_1')));
+    await assertFails(updateDoc(doc(carolStrangerDb, 'documents', 'doc_shared_1'), { title: 'Stranger Edit' }));
+
+    // trialLeads negative matrix: unverified super-admin spoof, unverified admin UID, normal user, and wrong-permission admin ALL denied
+    await assertFails(getDoc(doc(spoofedSuperAdminDb, 'trialLeads', 'lead_seed_1')));
+    await assertFails(getDocs(collection(spoofedSuperAdminDb, 'trialLeads')));
+    await assertFails(getDoc(doc(unverifiedAdminUidDb, 'trialLeads', 'lead_seed_1')));
+    await assertFails(getDocs(collection(unverifiedAdminUidDb, 'trialLeads')));
+    await assertFails(getDoc(doc(bobVerifiedDb, 'trialLeads', 'lead_seed_1')));
+    await assertFails(getDocs(collection(bobVerifiedDb, 'trialLeads')));
+    await assertFails(getDoc(doc(ticketsAdminDb, 'trialLeads', 'lead_seed_1')));
+    await assertFails(getDocs(collection(ticketsAdminDb, 'trialLeads')));
+
+    // trialLeads positive matrix: verified full admin and verified leads-permission admin succeed
+    await assertSucceeds(getDoc(doc(leadsAdminDb, 'trialLeads', 'lead_seed_1')));
+    await assertSucceeds(getDocs(collection(leadsAdminDb, 'trialLeads')));
+    await assertSucceeds(getDoc(doc(fullAdminDb, 'trialLeads', 'lead_seed_1')));
+    await assertSucceeds(getDocs(collection(fullAdminDb, 'trialLeads')));
   });
 
   it('blocks non-host VinaMeet hostUid hijack, peer impersonation, and third-party signal snooping', async () => {
