@@ -484,6 +484,18 @@ describe('V4.8.2 Production Closure — Per-File ACL, Upload Intents & Cross-Ten
     // Non-admin blocked
     assert.equal((await dispatchApiRoute(jsonPost('storage/cleanup-orphans', {}, 'tok_alice'), 'storage/cleanup-orphans', deps)).status, 403);
 
+    // Unverified admin email MUST stay blocked (no privilege loosening)
+    const unverifiedDeps: DispatchApiDeps = {
+      ...deps,
+      verifyToken: createFakeAuthVerifier({
+        tok_unverified_admin: { ...admin, emailVerified: false },
+      }),
+    };
+    assert.equal(
+      (await dispatchApiRoute(jsonPost('storage/cleanup-orphans', {}, 'tok_unverified_admin'), 'storage/cleanup-orphans', unverifiedDeps)).status,
+      403
+    );
+
     // Owner/admin cleans orphan
     const okResp = await dispatchApiRoute(jsonPost('storage/cleanup-orphans', {}, 'tok_admin'), 'storage/cleanup-orphans', deps);
     assert.equal(okResp.status, 200);
@@ -542,12 +554,16 @@ describe('V4.8.2 Production Closure — Per-File ACL, Upload Intents & Cross-Ten
     }
 
     const rules = fs.readFileSync('firestore.rules', 'utf8');
+    const matchBlockDeniesClientWrites = (headerRegex: RegExp): boolean => {
+      const m = rules.match(headerRegex);
+      return Boolean(m && /allow\s+(?:write|create,\s*update,\s*delete):\s*if\s+false;/.test(m[1]));
+    };
     assert.ok(rules.includes('match /storageUploadIntents/{intentId}'));
     assert.ok(rules.includes('match /storageObjects/{fileId}'));
     assert.ok(rules.includes('match /storageAclAudits/{auditId}'));
-    assert.ok(/match \/storageUploadIntents\/\{intentId\}[\s\S]*?allow write:\s*if false;/.test(rules));
-    assert.ok(/match \/storageObjects\/\{fileId\}[\s\S]*?allow write:\s*if false;/.test(rules));
-    assert.ok(/match \/storageAclAudits\/\{auditId\}[\s\S]*?allow write:\s*if false;/.test(rules));
+    assert.ok(matchBlockDeniesClientWrites(/match\s+\/storageUploadIntents\/\{intentId\}\s*\{([^}]*)\}/));
+    assert.ok(matchBlockDeniesClientWrites(/match\s+\/storageObjects\/\{fileId\}\s*\{([^}]*)\}/));
+    assert.ok(matchBlockDeniesClientWrites(/match\s+\/storageAclAudits\/\{auditId\}\s*\{([^}]*)\}/));
 
     const vercelConfig = fs.readFileSync('vercel.json', 'utf8');
     assert.ok(vercelConfig.includes('"/api/storage/acl"'));

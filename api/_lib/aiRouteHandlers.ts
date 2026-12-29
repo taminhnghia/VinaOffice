@@ -1171,7 +1171,7 @@ export async function dispatchApiRoute(
   if (route === 'storage/cleanup-orphans' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    if (!isAuthorizedOwnerAdmin(auth.user)) {
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
       return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
     }
     const supa = resolveSupa();
@@ -1274,7 +1274,7 @@ export async function dispatchApiRoute(
   if (route === 'storage/probe' && request.method === 'GET') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    if (!isAuthorizedOwnerAdmin(auth.user)) {
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
       return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
     }
     const readiness = getStorageReadiness(activeEnv);

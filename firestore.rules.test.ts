@@ -392,4 +392,58 @@ describe('VinaOffice AI Firestore Security Rules (Emulator Adversarial Suite)', 
     );
     await assertFails(deleteDoc(doc(editorDb, 'documents', 'vs_private_doc', 'revisions', 'rev_1')));
   });
+
+  // ---- V4.8.2 Hybrid Storage Intents & Per-File ACL Rules (Client writes strictly forbidden) ----
+  it('blocks all client create/update/delete writes and unauthorized reads on storageUploadIntents, storageObjects, and storageAclAudits', async () => {
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    const aliceDb = testEnv.authenticatedContext('user_a', { email: 'alice@vinaoffice.asia', email_verified: true }).firestore();
+    const bobDb = testEnv.authenticatedContext('user_b', { email: 'bob@vinaoffice.asia', email_verified: true }).firestore();
+    const adminDb = testEnv.authenticatedContext('admin_uid', { email: 'admin@vinaoffice.asia', email_verified: true }).firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'storageUploadIntents', 'ui_test_1'), {
+        intentId: 'ui_test_1',
+        actorUid: 'user_a',
+        objectKey: 'users/user_a/vinadrive/2026/12/a.pdf',
+        status: 'pending',
+      });
+      await setDoc(doc(db, 'storageObjects', 'so_alice_1'), {
+        fileId: 'so_alice_1',
+        ownerUid: 'user_a',
+        objectKey: 'users/user_a/vinadrive/2026/12/a.pdf',
+        visibility: 'private',
+      });
+      await setDoc(doc(db, 'storageAclAudits', 'sa_test_1'), {
+        auditId: 'sa_test_1',
+        actorUid: 'user_a',
+        action: 'upload_completed',
+      });
+    });
+
+    // storageUploadIntents: admin-read only; NO client create/update/delete (not even admin or owner)
+    await assertSucceeds(getDoc(doc(adminDb, 'storageUploadIntents', 'ui_test_1')));
+    await assertFails(getDoc(doc(aliceDb, 'storageUploadIntents', 'ui_test_1')));
+    await assertFails(getDoc(doc(anonDb, 'storageUploadIntents', 'ui_test_1')));
+    await assertFails(setDoc(doc(aliceDb, 'storageUploadIntents', 'ui_forged'), { actorUid: 'user_a', status: 'completed' }));
+    await assertFails(updateDoc(doc(aliceDb, 'storageUploadIntents', 'ui_test_1'), { status: 'completed' }));
+    await assertFails(deleteDoc(doc(adminDb, 'storageUploadIntents', 'ui_test_1')));
+
+    // storageObjects: owner/admin read only; NO client create/update/delete
+    await assertSucceeds(getDoc(doc(aliceDb, 'storageObjects', 'so_alice_1')));
+    await assertSucceeds(getDoc(doc(adminDb, 'storageObjects', 'so_alice_1')));
+    await assertFails(getDoc(doc(bobDb, 'storageObjects', 'so_alice_1')));
+    await assertFails(getDoc(doc(anonDb, 'storageObjects', 'so_alice_1')));
+    await assertFails(setDoc(doc(bobDb, 'storageObjects', 'so_forged'), { ownerUid: 'user_b', visibility: 'workspace_role' }));
+    await assertFails(updateDoc(doc(aliceDb, 'storageObjects', 'so_alice_1'), { visibility: 'workspace_role' }));
+    await assertFails(deleteDoc(doc(aliceDb, 'storageObjects', 'so_alice_1')));
+
+    // storageAclAudits: admin-read only; NO client create/update/delete
+    await assertSucceeds(getDoc(doc(adminDb, 'storageAclAudits', 'sa_test_1')));
+    await assertFails(getDoc(doc(aliceDb, 'storageAclAudits', 'sa_test_1')));
+    await assertFails(getDoc(doc(anonDb, 'storageAclAudits', 'sa_test_1')));
+    await assertFails(setDoc(doc(bobDb, 'storageAclAudits', 'sa_forged'), { action: 'acl_updated' }));
+    await assertFails(updateDoc(doc(adminDb, 'storageAclAudits', 'sa_test_1'), { action: 'tampered' }));
+    await assertFails(deleteDoc(doc(adminDb, 'storageAclAudits', 'sa_test_1')));
+  });
 });

@@ -892,7 +892,7 @@ export class FirestoreStorageMetadataRepository implements StorageMetadataReposi
 
 export interface StorageMetadataRepoResolution {
   ok: boolean;
-  repo?: StorageMetadataRepository;
+  repo: StorageMetadataRepository | null;
   mode: 'firestore_durable' | 'demo_isolated_memory' | 'test_isolated_memory' | 'unavailable';
   errorCode?: 'MISSING_PROJECT_ID' | 'MISSING_SERVER_CREDENTIALS';
   noteVi: string;
@@ -962,6 +962,7 @@ export function resolveRuntimeStorageMetadataRepository(options: {
 
   return {
     ok: false,
+    repo: null,
     mode: 'unavailable',
     errorCode: !projectId ? 'MISSING_PROJECT_ID' : 'MISSING_SERVER_CREDENTIALS',
     noteVi:
