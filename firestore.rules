@@ -2227,6 +2227,23 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // --- V4.8.2 Server-Authoritative Hybrid Storage Intents & Per-File ACL (Client writes strictly forbidden) ---
+    match /storageUploadIntents/{intentId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    match /storageObjects/{fileId} {
+      allow get: if isVerified() && isValidId(fileId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    match /storageAclAudits/{auditId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
     // --- Connection validation sentinel (read-only) ---
     match /test/connection {
       allow get: if true;

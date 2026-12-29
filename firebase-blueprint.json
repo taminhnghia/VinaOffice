@@ -2576,6 +2576,125 @@
         "orderId",
         "amountVnd"
       ]
+    },
+    "StorageUploadIntentV482": {
+      "title": "StorageUploadIntentV482",
+      "type": "object",
+      "description": "Server-authoritative single-use upload intent bound to uploader, objectKey, declared MIME, and expiry (client writes forbidden).",
+      "properties": {
+        "intentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "objectKey": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "declaredContentType": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "declaredSizeBytes": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "completed",
+            "rejected",
+            "expired",
+            "orphaned_cleaned"
+          ]
+        }
+      },
+      "required": [
+        "intentId",
+        "objectKey",
+        "actorUid",
+        "declaredContentType",
+        "declaredSizeBytes",
+        "status"
+      ]
+    },
+    "StorageObjectAclV482": {
+      "title": "StorageObjectAclV482",
+      "type": "object",
+      "description": "Server-authoritative per-file metadata and ACL ledger (owner/admin read only via client SDK; workspace access enforced by server API).",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "objectKey": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "private",
+            "workspace_role",
+            "shared_acl"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "trashed",
+            "deleted"
+          ]
+        }
+      },
+      "required": [
+        "fileId",
+        "objectKey",
+        "ownerUid",
+        "visibility",
+        "status"
+      ]
+    },
+    "StorageAclAuditV482": {
+      "title": "StorageAclAuditV482",
+      "type": "object",
+      "description": "Append-only server-side storage ACL and upload audit log (admin read, server write only).",
+      "properties": {
+        "auditId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "actorUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "deny",
+            "error"
+          ]
+        }
+      },
+      "required": [
+        "auditId",
+        "action",
+        "actorUid",
+        "outcome"
+      ]
     }
   },
   "firestore": {
@@ -2812,6 +2931,24 @@
         "$ref": "#/entities/PaymentRefundV46"
       },
       "description": "Persistent refund records"
+    },
+    "/storageUploadIntents/{intentId}": {
+      "schema": {
+        "$ref": "#/entities/StorageUploadIntentV482"
+      },
+      "description": "Server-only single-use durable upload intents"
+    },
+    "/storageObjects/{fileId}": {
+      "schema": {
+        "$ref": "#/entities/StorageObjectAclV482"
+      },
+      "description": "Server-authoritative per-file metadata and ACL ledger"
+    },
+    "/storageAclAudits/{auditId}": {
+      "schema": {
+        "$ref": "#/entities/StorageAclAuditV482"
+      },
+      "description": "Immutable storage ACL and upload audit trail"
     }
   }
 }

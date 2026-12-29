@@ -35,7 +35,24 @@ import {
   sanitizeFolderSegment,
   validateUploadFileSpec,
   type StorageModuleId,
+  type SupabaseStorageProvider,
 } from './supabaseStorageProvider.ts';
+import {
+  MAX_ACL_GRANTS_PER_FILE,
+  UPLOAD_INTENT_TTL_MS,
+  evaluateStorageFileAccess,
+  generateUploadIntentId,
+  normalizeMinWorkspaceRole,
+  normalizeVisibility,
+  resolveRuntimeStorageMetadataRepository,
+  storageObjectDocId,
+  verifyUploadedMimeCompatibility,
+  type FileAclRole,
+  type StorageAclGrant,
+  type StorageMetadataRepository,
+  type StorageObjectAclRecord,
+  type StorageUploadIntent,
+} from './storageAccessControl.ts';
 import {
   enqueueIdempotentErpEvent,
   getNexoErpStatus,
@@ -170,27 +187,29 @@ const STRICT_MEDIA_CONFIG_REQUIRED_ROUTES = new Set([
 ]);
 
 /**
- * Verifies the authenticated caller actually owns the storage object key prefix before signing.
- * Prevents cross-account signed URL hijacking (e.g., u1 asking to sign users/u2/private.pdf).
+ * Verifies strict personal-owner storage key prefixes ONLY.
+ *
+ * V4.8.2 Security Invariant:
+ * Workspace membership NEVER grants blanket prefix access to all files in a workspace.
+ * Any `workspaces/...` object MUST be authorized via `evaluateStorageFileAccess()`
+ * against the live Firestore `storageObjects` record and live Firestore membership.
  */
 export function isAuthorizedForStorageKey(
   actorUid: string,
   rawKey: string,
-  authorizedWorkspaceIds: string[] = []
+  _ignoredWorkspaceIds: string[] = []
 ): boolean {
   const safeKey = sanitizeStorageKey(rawKey);
   if (!safeKey || !actorUid) return false;
   const uid = actorUid.trim();
   if (!uid || uid.includes('/') || uid.includes('..')) return false;
-  const allowedPrefixes = [
+  if (safeKey.startsWith('workspaces/')) return false;
+  const allowedPersonalPrefixes = [
     `users/${uid}/`,
     `drive/${uid}/`,
     `vinabook/media/${uid}/`,
-    ...authorizedWorkspaceIds
-      .filter((w) => /^[a-zA-Z0-9_-]{1,64}$/.test(w))
-      .map((w) => `workspaces/${w}/`),
   ];
-  return allowedPrefixes.some((prefix) => safeKey.startsWith(prefix));
+  return allowedPersonalPrefixes.some((prefix) => safeKey.startsWith(prefix));
 }
 
 function jsonResponse(body: unknown, status: number, origin: string | null, methods = 'GET, POST, OPTIONS'): Response {
@@ -346,9 +365,22 @@ function buildLocalFallbackPayload(def: AiRouteDefinition, body: Record<string, 
   };
 }
 
-export async function dispatchApiRoute(request: Request, rawRoute: string): Promise<Response> {
+export interface DispatchApiDeps {
+  storageMetaRepo?: StorageMetadataRepository;
+  supabaseProvider?: SupabaseStorageProvider;
+  verifyToken?: typeof verifyFirebaseIdToken;
+  env?: NodeJS.ProcessEnv;
+}
+
+export async function dispatchApiRoute(
+  request: Request,
+  rawRoute: string,
+  deps?: DispatchApiDeps
+): Promise<Response> {
   const origin = request.headers.get('origin');
   const route = String(rawRoute || '').replace(/^\/+|\/+$/g, '').replace(/^api\//, '');
+  const tokenVerifier = deps?.verifyToken ?? verifyFirebaseIdToken;
+  const activeEnv = deps?.env ?? process.env;
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: buildCorsHeaders(origin, 'GET, POST, OPTIONS') });
@@ -469,76 +501,161 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     );
   }
 
-  if (route === 'storage/sign' && request.method === 'POST') {
-    const token = parseBearerToken(request.headers.get('authorization'));
-    if (!token) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Cần đăng nhập để ký liên kết tệp.' }, 401, origin);
-    const verified = await verifyFirebaseIdToken(token);
-    if (!verified.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: `Token không hợp lệ: ${verified.reason}` }, 401, origin);
-
-    const readiness = getStorageReadiness();
-    if (!readiness.durable || !readiness.configured) {
-      return jsonResponse(
-        {
-          ok: false,
-          code: 'CONFIG_REQUIRED',
-          error: 'Chưa cấu hình kho lưu trữ bền vững nên không cấp URL ký tệp riêng tư.',
-          missingEnvVars: readiness.missingEnvVars,
-        },
-        503,
-        origin
-      );
-    }
-
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const key = String(body.key || '');
-    if (!isAuthorizedForStorageKey(verified.user.uid, key)) {
-      emitSecurityAudit({
-        action: 'storage.sign',
-        actorUid: verified.user.uid,
-        resource: key.slice(0, 120),
-        outcome: 'deny',
-        reason: 'OWNERSHIP_DENIED',
-      });
-      return jsonResponse(
-        { ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền ký liên kết cho tệp của tài khoản khác.' },
-        403,
-        origin
-      );
-    }
-
-    const scope = body.scope === 'upload' || body.scope === 'share' ? body.scope : 'download';
-    const ttlSec = Number(body.ttlSec) || 900;
-    if (readiness.provider === 'supabase' && scope === 'download') {
-      const supa = createSupabaseStorageProvider();
-      if (!supa.ok) return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
-      const signed = await supa.provider.createSignedDownloadUrl(key, Math.min(ttlSec, 900));
-      if (!signed.ok) {
-        recordStorageAudit({ action: 'download_url', actorUid: verified.user.uid, key, outcome: 'error', reason: signed.error });
-        return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: signed.error }, signed.httpStatus && signed.httpStatus >= 400 ? signed.httpStatus : 502, origin);
-      }
-      recordStorageAudit({ action: 'download_url', actorUid: verified.user.uid, key, outcome: 'allow' });
-      return jsonResponse({ ok: true, signedUrl: signed.signedUrl, expSec: signed.expSec, expiresInSec: signed.expiresInSec, scope, key, provider: 'supabase' }, 200, origin);
-    }
-    const signed = createSignedStorageToken({ key, actorUid: verified.user.uid, scope, ttlSec });
-    if (!signed.ok) {
-      return jsonResponse({ ok: false, code: signed.code, error: signed.message }, 503, origin);
-    }
-    return jsonResponse({ ok: true, token: signed.token, expSec: signed.expSec, scope, key }, 200, origin);
-  }
-
   const requireAuthUser = async () => {
     const bearer = parseBearerToken(request.headers.get('authorization'));
     if (!bearer) return { ok: false as const, status: 401, error: 'AUTHENTICATION_REQUIRED' };
-    const verified = await verifyFirebaseIdToken(bearer);
+    const verified = await tokenVerifier(bearer);
     if (!verified.ok) return { ok: false as const, status: 401, error: verified.reason };
     return { ok: true as const, user: verified.user };
   };
 
-  // ---- V4.8.1 Hybrid Supabase Private Storage Routes (0 extra Vercel functions) ----
+  const resolveSupa = () => {
+    if (deps?.supabaseProvider) return { ok: true as const, provider: deps.supabaseProvider };
+    return createSupabaseStorageProvider(activeEnv);
+  };
+
+  const resolveMetaRepo = () => {
+    return resolveRuntimeStorageMetadataRepository({
+      env: activeEnv,
+      overrideRepo: deps?.storageMetaRepo,
+    });
+  };
+
+  const authorizeStorageObjectAction = async (
+    actorUid: string,
+    rawKey: string,
+    action: 'read' | 'download' | 'overwrite' | 'delete' | 'manage_acl',
+    metaRepo: StorageMetadataRepository
+  ) => {
+    const safeKey = sanitizeStorageKey(rawKey);
+    if (!safeKey) {
+      return { allowed: false as const, status: 400, reason: 'INVALID_KEY', error: 'Khóa tệp không hợp lệ.' };
+    }
+    const record = await metaRepo.getObjectByKey(safeKey);
+    if (record) {
+      const membership = record.workspaceId
+        ? await metaRepo.getWorkspaceMembership(record.workspaceId, actorUid)
+        : null;
+      const decision = evaluateStorageFileAccess({ actorUid, action, record, membership, objectKey: safeKey });
+      if (!decision.allowed) {
+        return {
+          allowed: false as const,
+          status: 403,
+          reason: decision.reason,
+          error:
+            decision.reason === 'ACL_REVOKED'
+              ? 'Quyền truy cập tệp này đã bị thu hồi.'
+              : decision.reason === 'PRIVATE_WORKSPACE_FILE'
+                ? 'Đây là tệp riêng tư trong workspace — bạn không có quyền truy cập.'
+                : decision.reason === 'CROSS_TENANT_DENIED' || decision.reason === 'WORKSPACE_MEMBERSHIP_REQUIRED' || decision.reason === 'WORKSPACE_MEMBERSHIP_INACTIVE'
+                  ? 'Bạn không còn quyền thành viên hợp lệ trong workspace của tệp này.'
+                  : 'Bạn không có quyền thực hiện thao tác này trên tệp.',
+        };
+      }
+      return { allowed: true as const, key: safeKey, record, membership, effectiveRole: decision.effectiveRole };
+    }
+
+    // No Firestore ACL record: strictly DENY workspace keys (fail-closed)
+    if (safeKey.startsWith('workspaces/')) {
+      return {
+        allowed: false as const,
+        status: 403,
+        reason: 'FILE_RECORD_REQUIRED',
+        error: 'Tệp workspace thiếu bản ghi phân quyền trên Firestore (từ chối truy cập mặc định).',
+      };
+    }
+
+    // Legacy personal files under users/{uid}/... (migration compatibility only for owner download/delete)
+    if ((action === 'read' || action === 'download' || action === 'delete') && isAuthorizedForStorageKey(actorUid, safeKey)) {
+      return { allowed: true as const, key: safeKey, record: null, membership: null, effectiveRole: 'owner' as const };
+    }
+
+    return {
+      allowed: false as const,
+      status: 403,
+      reason: 'OWNERSHIP_DENIED',
+      error: 'Bạn không có quyền truy cập tệp của tài khoản khác.',
+    };
+  };
+
+  if (route === 'storage/sign' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: 'Cần đăng nhập để ký liên kết tệp.' }, 401, origin);
+
+    const readiness = getStorageReadiness(activeEnv);
+    if (!readiness.durable || !readiness.configured) {
+      if (!deps?.supabaseProvider) {
+        return jsonResponse(
+          {
+            ok: false,
+            code: 'CONFIG_REQUIRED',
+            error: 'Chưa cấu hình kho lưu trữ bền vững nên không cấp URL ký tệp riêng tư.',
+            missingEnvVars: readiness.missingEnvVars,
+          },
+          503,
+          origin
+        );
+      }
+    }
+
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const key = String(body.key || '');
+    const scope = body.scope === 'upload' || body.scope === 'share' ? body.scope : 'download';
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse({ ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode, noteVi: metaRes.noteVi }, 503, origin);
+    }
+
+    const authz = await authorizeStorageObjectAction(
+      auth.user.uid,
+      key,
+      scope === 'upload' ? 'overwrite' : 'download',
+      metaRes.repo
+    );
+    if (!authz.allowed) {
+      emitSecurityAudit({
+        action: 'storage.sign',
+        actorUid: auth.user.uid,
+        resource: key.slice(0, 120),
+        outcome: 'deny',
+        reason: authz.reason,
+      });
+      await metaRes.repo.appendAclAudit({
+        auditId: `sa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        action: 'download_denied',
+        actorUid: auth.user.uid,
+        objectKey: key.slice(0, 180),
+        outcome: 'deny',
+        reason: authz.reason,
+        createdAtMs: Date.now(),
+      });
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', reason: authz.reason, error: authz.error }, authz.status, origin);
+    }
+
+    const ttlSec = Number(body.ttlSec) || 900;
+    if ((readiness.provider === 'supabase' || deps?.supabaseProvider) && scope === 'download') {
+      const supa = resolveSupa();
+      if (!supa.ok) return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+      const signed = await supa.provider.createSignedDownloadUrl(authz.key, Math.min(ttlSec, 900));
+      if (!signed.ok) {
+        recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key: authz.key, outcome: 'error', reason: signed.error });
+        return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: signed.error }, signed.httpStatus && signed.httpStatus >= 400 ? signed.httpStatus : 502, origin);
+      }
+      recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key: authz.key, outcome: 'allow' });
+      return jsonResponse({ ok: true, signedUrl: signed.signedUrl, expSec: signed.expSec, expiresInSec: signed.expiresInSec, scope, key: authz.key, provider: 'supabase' }, 200, origin);
+    }
+    const signed = createSignedStorageToken({ key: authz.key, actorUid: auth.user.uid, scope, ttlSec });
+    if (!signed.ok) {
+      return jsonResponse({ ok: false, code: signed.code, error: signed.message }, 503, origin);
+    }
+    return jsonResponse({ ok: true, token: signed.token, expSec: signed.expSec, scope, key: authz.key }, 200, origin);
+  }
+
+  // ---- V4.8.2 Hybrid Supabase Private Storage Routes (Firestore ACL + Durable Upload Intents, 0 extra Vercel functions) ----
   if (route === 'storage/upload-init' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const supa = createSupabaseStorageProvider();
+    const supa = resolveSupa();
     if (!supa.ok) {
       return jsonResponse(
         { ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars },
@@ -546,6 +663,15 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
         origin
       );
     }
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse(
+        { ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode, noteVi: metaRes.noteVi },
+        503,
+        origin
+      );
+    }
+
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const fileName = String(body.fileName || '');
     const contentType = String(body.contentType || '');
@@ -556,17 +682,28 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
       : 'vinadrive';
     const folder = typeof body.folder === 'string' ? sanitizeFolderSegment(body.folder) : undefined;
     const requestedWs = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : '';
+    const requestedVisibility = normalizeVisibility(body.visibility);
+    const minWorkspaceRole = normalizeMinWorkspaceRole(body.minWorkspaceRole);
 
-    // Never trust client-supplied workspaceId without server-side membership verification.
+    // Strictly verify live Firestore workspace membership — NEVER trust client workspaceId or demo directory!
     let verifiedWorkspaceId: string | undefined;
+    let verifiedOrgId: string | undefined;
     if (requestedWs) {
-      const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
-      if (!authorizedWsIds.includes(requestedWs)) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(requestedWs)) {
+        return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'workspaceId không hợp lệ.' }, 400, origin);
+      }
+      const membership = await metaRes.repo.getWorkspaceMembership(requestedWs, auth.user.uid);
+      if (!membership || membership.status !== 'active') {
         recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, module: moduleId, outcome: 'deny', reason: 'UNVERIFIED_WORKSPACE' });
-        emitSecurityAudit({ action: 'storage.upload_init', actorUid: auth.user.uid, resource: `ws:${requestedWs.slice(0, 64)}`, outcome: 'deny', reason: 'WORKSPACE_NOT_AUTHORIZED' });
-        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền tải tệp vào workspace này.' }, 403, origin);
+        emitSecurityAudit({ action: 'storage.upload_init', actorUid: auth.user.uid, resource: `ws:${requestedWs}`, outcome: 'deny', reason: 'WORKSPACE_NOT_AUTHORIZED' });
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền thành viên hợp lệ trong workspace này.' }, 403, origin);
+      }
+      const canUploadRoles = new Set(['owner', 'admin', 'manager', 'editor']);
+      if (!membership.isWorkspaceOwner && !canUploadRoles.has(membership.role)) {
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Vai trò hiện tại không có quyền tải tệp vào workspace.' }, 403, origin);
       }
       verifiedWorkspaceId = requestedWs;
+      verifiedOrgId = membership.orgId;
     }
 
     const spec = validateUploadFileSpec({
@@ -587,15 +724,57 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
       safeFileName: spec.safeFileName,
       folder,
     });
+    const nowMs = Date.now();
+    const intentId = generateUploadIntentId();
+    const intent: StorageUploadIntent = {
+      intentId,
+      objectKey,
+      bucket: supa.provider.bucket,
+      actorUid: auth.user.uid,
+      workspaceId: verifiedWorkspaceId,
+      orgId: verifiedOrgId,
+      module: moduleId,
+      safeFileName: spec.safeFileName,
+      declaredContentType: spec.contentType,
+      declaredSizeBytes: sizeBytes,
+      maxAllowedBytes: supa.provider.maxUploadBytes,
+      visibility: verifiedWorkspaceId ? requestedVisibility : (requestedVisibility === 'shared_acl' ? 'shared_acl' : 'private'),
+      ...(verifiedWorkspaceId ? { minWorkspaceRole } : {}),
+      status: 'pending',
+      createdAtMs: nowMs,
+      expiresAtMs: nowMs + UPLOAD_INTENT_TTL_MS,
+    };
+
+    try {
+      await metaRes.repo.createUploadIntent(intent);
+    } catch {
+      return jsonResponse({ ok: false, code: 'INTENT_PERSIST_FAILED', error: 'Không thể khởi tạo phiên tải lên bền vững.' }, 502, origin);
+    }
+
     const signed = await supa.provider.createSignedUploadUrl(objectKey, { upsert: false });
     if (!signed.ok) {
+      await metaRes.repo.updateUploadIntentStatus(intentId, 'rejected', { rejectReason: 'SIGNED_URL_FAILED' }).catch(() => {});
       recordStorageAudit({ action: 'upload_init', actorUid: auth.user.uid, module: moduleId, key: objectKey, outcome: 'error', reason: signed.error });
       return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: signed.error }, 502, origin);
     }
+
+    await metaRes.repo.appendAclAudit({
+      auditId: `sa_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+      action: 'upload_intent_created',
+      actorUid: auth.user.uid,
+      objectKey,
+      intentId,
+      workspaceId: verifiedWorkspaceId,
+      outcome: 'allow',
+      reason: 'INTENT_ISSUED',
+      createdAtMs: nowMs,
+    });
     recordStorageAudit({ action: 'upload_init', actorUid: auth.user.uid, module: moduleId, key: objectKey, sizeBytes, outcome: 'allow' });
     return jsonResponse(
       {
         ok: true,
+        intentId,
+        expiresAtMs: intent.expiresAtMs,
         provider: 'supabase',
         bucket: supa.provider.bucket,
         key: objectKey,
@@ -603,6 +782,7 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
         token: signed.token,
         contentType: spec.contentType,
         safeFileName: spec.safeFileName,
+        visibility: intent.visibility,
         maxUploadBytes: supa.provider.maxUploadBytes,
       },
       200,
@@ -613,42 +793,179 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
   if (route === 'storage/upload-complete' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const supa = createSupabaseStorageProvider();
+    const supa = resolveSupa();
     if (!supa.ok) {
       return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
     }
-    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    const key = String(body.key || '');
-    const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
-    if (!isAuthorizedForStorageKey(auth.user.uid, key, authorizedWsIds)) {
-      recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key, outcome: 'deny', reason: 'OWNERSHIP_DENIED' });
-      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền xác nhận tệp này.' }, 403, origin);
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse({ ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode, noteVi: metaRes.noteVi }, 503, origin);
     }
-    const infoRes = await supa.provider.getObjectInfo(key);
+
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const intentId = String(body.intentId || '').trim();
+    const bodyKey = body.key ? String(body.key).trim() : '';
+    if (!intentId) {
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key: bodyKey, outcome: 'deny', reason: 'INTENT_REQUIRED' });
+      return jsonResponse({ ok: false, code: 'INTENT_REQUIRED', error: 'Thiếu intentId xác nhận phiên tải lên bền vững.' }, 400, origin);
+    }
+
+    const intent = await metaRes.repo.getUploadIntent(intentId);
+    if (!intent) {
+      return jsonResponse({ ok: false, code: 'INTENT_NOT_FOUND', error: 'Không tìm thấy phiên tải lên hợp lệ.' }, 404, origin);
+    }
+
+    // Strict uploader binding — even workspace owner/admin cannot finalize another member's upload intent!
+    if (intent.actorUid !== auth.user.uid) {
+      recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key: intent.objectKey, outcome: 'deny', reason: 'INTENT_ACTOR_MISMATCH' });
+      await metaRes.repo.appendAclAudit({
+        auditId: `sa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        action: 'upload_rejected',
+        actorUid: auth.user.uid,
+        objectKey: intent.objectKey,
+        intentId,
+        outcome: 'deny',
+        reason: 'INTENT_ACTOR_MISMATCH',
+        createdAtMs: Date.now(),
+      });
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Chỉ đúng người khởi tạo tải lên mới được xác nhận hoàn tất.' }, 403, origin);
+    }
+
+    if (bodyKey && bodyKey !== intent.objectKey) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Khóa tệp không khớp với upload intent đã cấp.' }, 403, origin);
+    }
+
+    // Anti-replay: consumed or rejected intents cannot be reused
+    if (intent.status !== 'pending') {
+      await metaRes.repo.appendAclAudit({
+        auditId: `sa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        action: 'upload_replay_blocked',
+        actorUid: auth.user.uid,
+        objectKey: intent.objectKey,
+        intentId,
+        outcome: 'deny',
+        reason: `STATUS_${intent.status.toUpperCase()}`,
+        createdAtMs: Date.now(),
+      });
+      return jsonResponse({ ok: false, code: 'INTENT_ALREADY_CONSUMED', error: 'Phiên tải lên này đã được sử dụng hoặc đã đóng.' }, 409, origin);
+    }
+
+    // Expiry guard + safe orphan cleanup
+    if (Date.now() > intent.expiresAtMs) {
+      await supa.provider.deleteObjects([intent.objectKey]).catch(() => {});
+      await metaRes.repo.updateUploadIntentStatus(intentId, 'expired', { rejectReason: 'INTENT_EXPIRED' }).catch(() => {});
+      return jsonResponse({ ok: false, code: 'INTENT_EXPIRED', error: 'Phiên tải lên đã hết hạn; vui lòng tải lại tệp.' }, 410, origin);
+    }
+
+    // Verify live workspace membership wasn't revoked mid-upload
+    if (intent.workspaceId) {
+      const member = await metaRes.repo.getWorkspaceMembership(intent.workspaceId, auth.user.uid);
+      if (!member || member.status !== 'active') {
+        await supa.provider.deleteObjects([intent.objectKey]).catch(() => {});
+        await metaRes.repo.updateUploadIntentStatus(intentId, 'rejected', { rejectReason: 'WORKSPACE_MEMBERSHIP_REVOKED' }).catch(() => {});
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Quyền workspace đã bị thu hồi trong lúc tải lên.' }, 403, origin);
+      }
+    }
+
+    const infoRes = await supa.provider.getObjectInfo(intent.objectKey);
     if (!infoRes.ok) {
-      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, outcome: 'error', reason: infoRes.error });
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key: intent.objectKey, outcome: 'error', reason: infoRes.error });
       return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: infoRes.error }, 502, origin);
     }
     if (!infoRes.info.exists) {
-      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, outcome: 'deny', reason: 'OBJECT_NOT_FOUND' });
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key: intent.objectKey, outcome: 'deny', reason: 'OBJECT_NOT_FOUND' });
       return jsonResponse({ ok: false, code: 'OBJECT_NOT_FOUND', error: 'Tệp chưa tồn tại trên kho lưu trữ riêng tư.' }, 404, origin);
     }
-    if (infoRes.info.sizeBytes > supa.provider.maxUploadBytes) {
-      await supa.provider.deleteObjects([key]);
-      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, sizeBytes: infoRes.info.sizeBytes, outcome: 'deny', reason: 'SIZE_EXCEEDED_AFTER_UPLOAD' });
-      return jsonResponse({ ok: false, code: 'SIZE_EXCEEDED', error: 'Tệp vượt giới hạn dung lượng cho phép và đã bị từ chối.' }, 413, origin);
+
+    const effectiveCap = Math.min(intent.maxAllowedBytes, supa.provider.maxUploadBytes);
+    if (infoRes.info.sizeBytes <= 0 || infoRes.info.sizeBytes > effectiveCap) {
+      await supa.provider.deleteObjects([intent.objectKey]).catch(() => {});
+      await metaRes.repo.updateUploadIntentStatus(intentId, 'rejected', { rejectReason: 'SIZE_EXCEEDED_AFTER_UPLOAD' }).catch(() => {});
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key: intent.objectKey, sizeBytes: infoRes.info.sizeBytes, outcome: 'deny', reason: 'SIZE_EXCEEDED_AFTER_UPLOAD' });
+      return jsonResponse({ ok: false, code: 'SIZE_EXCEEDED', error: 'Tệp vượt giới hạn dung lượng cho phép (10 MB) và đã bị xóa an toàn.' }, 413, origin);
     }
-    recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, sizeBytes: infoRes.info.sizeBytes, outcome: 'allow' });
+
+    const mimeCheck = verifyUploadedMimeCompatibility({
+      declaredContentType: intent.declaredContentType,
+      actualContentType: infoRes.info.contentType,
+      safeFileName: intent.safeFileName,
+    });
+    if (!mimeCheck.ok) {
+      await supa.provider.deleteObjects([intent.objectKey]).catch(() => {});
+      await metaRes.repo.updateUploadIntentStatus(intentId, 'rejected', { rejectReason: mimeCheck.reason }).catch(() => {});
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key: intent.objectKey, outcome: 'deny', reason: mimeCheck.reason });
+      return jsonResponse({ ok: false, code: 'MIME_MISMATCH', error: 'Loại tệp thực tế không hợp lệ hoặc không khớp khai báo; tệp đã bị xóa an toàn.' }, 400, origin);
+    }
+
+    const nowMs = Date.now();
+    const fileId = storageObjectDocId(intent.objectKey);
+    const objectRecord: StorageObjectAclRecord = {
+      fileId,
+      objectKey: intent.objectKey,
+      bucket: supa.provider.bucket,
+      provider: 'supabase',
+      ownerUid: auth.user.uid,
+      workspaceId: intent.workspaceId,
+      orgId: intent.orgId,
+      module: intent.module,
+      fileName: intent.safeFileName,
+      contentType: mimeCheck.resolvedContentType,
+      sizeBytes: infoRes.info.sizeBytes,
+      etag: infoRes.info.etag,
+      sha256: typeof body.sha256 === 'string' ? body.sha256.slice(0, 128) : undefined,
+      visibility: intent.visibility,
+      ...(intent.workspaceId ? { minWorkspaceRole: intent.minWorkspaceRole || 'viewer' } : {}),
+      acl: [],
+      status: 'active',
+      version: 1,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+
+    const commitRes = await metaRes.repo.consumeUploadIntentAndCreateObject({
+      intent: {
+        ...intent,
+        actualSizeBytes: infoRes.info.sizeBytes,
+        actualContentType: mimeCheck.resolvedContentType,
+        etag: infoRes.info.etag,
+        sha256: objectRecord.sha256,
+        completedAtMs: nowMs,
+      },
+      objectRecord,
+    });
+    if (!commitRes.ok) {
+      return jsonResponse(
+        { ok: false, code: 'INTENT_ALREADY_CONSUMED', error: 'Phiên tải lên đã được xác nhận trước đó (chống replay).' },
+        409,
+        origin
+      );
+    }
+
+    await metaRes.repo.appendAclAudit({
+      auditId: `sa_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+      action: 'upload_completed',
+      actorUid: auth.user.uid,
+      objectKey: intent.objectKey,
+      fileId,
+      intentId,
+      workspaceId: intent.workspaceId,
+      outcome: 'allow',
+      reason: 'VERIFIED_AND_RECORDED',
+      createdAtMs: nowMs,
+    });
+    recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key: intent.objectKey, sizeBytes: infoRes.info.sizeBytes, outcome: 'allow' });
     return jsonResponse(
       {
         ok: true,
         provider: 'supabase',
         durable: true,
+        fileId,
         bucket: supa.provider.bucket,
         key: infoRes.info.key,
         sizeBytes: infoRes.info.sizeBytes,
-        contentType: infoRes.info.contentType,
+        contentType: mimeCheck.resolvedContentType,
         etag: infoRes.info.etag,
+        visibility: objectRecord.visibility,
         lastModified: infoRes.info.lastModified,
         downloadEndpoint: '/api/storage/download-url',
       },
@@ -660,31 +977,44 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
   if (route === 'storage/download-url' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const supa = createSupabaseStorageProvider();
+    const supa = resolveSupa();
     if (!supa.ok) {
       return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
     }
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse({ ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode, noteVi: metaRes.noteVi }, 503, origin);
+    }
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const key = String(body.key || '');
-    const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
-    if (!isAuthorizedForStorageKey(auth.user.uid, key, authorizedWsIds)) {
-      recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key, outcome: 'deny', reason: 'OWNERSHIP_DENIED' });
-      emitSecurityAudit({ action: 'storage.download_url', actorUid: auth.user.uid, resource: key.slice(0, 120), outcome: 'deny', reason: 'OWNERSHIP_DENIED' });
-      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền truy cập tệp này.' }, 403, origin);
+    const authz = await authorizeStorageObjectAction(auth.user.uid, key, 'download', metaRes.repo);
+    if (!authz.allowed) {
+      recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key, outcome: 'deny', reason: authz.reason });
+      emitSecurityAudit({ action: 'storage.download_url', actorUid: auth.user.uid, resource: key.slice(0, 120), outcome: 'deny', reason: authz.reason });
+      await metaRes.repo.appendAclAudit({
+        auditId: `sa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        action: 'download_denied',
+        actorUid: auth.user.uid,
+        objectKey: key.slice(0, 180),
+        outcome: 'deny',
+        reason: authz.reason,
+        createdAtMs: Date.now(),
+      });
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', reason: authz.reason, error: authz.error }, authz.status, origin);
     }
     const ttlSec = Number(body.ttlSec) || DEFAULT_SIGNED_DOWNLOAD_TTL_SEC;
-    const downloadFileName = typeof body.fileName === 'string' ? body.fileName : undefined;
-    const signed = await supa.provider.createSignedDownloadUrl(key, ttlSec, downloadFileName);
+    const downloadFileName = typeof body.fileName === 'string' ? body.fileName : authz.record?.fileName;
+    const signed = await supa.provider.createSignedDownloadUrl(authz.key, ttlSec, downloadFileName);
     if (!signed.ok) {
-      recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key, outcome: 'error', reason: signed.error });
+      recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key: authz.key, outcome: 'error', reason: signed.error });
       return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: signed.error }, signed.httpStatus === 404 ? 404 : 502, origin);
     }
-    recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key, outcome: 'allow' });
+    recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key: authz.key, outcome: 'allow' });
     return jsonResponse(
       {
         ok: true,
         provider: 'supabase',
-        key,
+        key: authz.key,
         signedUrl: signed.signedUrl,
         expiresInSec: signed.expiresInSec,
         expSec: signed.expSec,
@@ -697,9 +1027,13 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
   if (route === 'storage/delete' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const supa = createSupabaseStorageProvider();
+    const supa = resolveSupa();
     if (!supa.ok) {
       return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+    }
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse({ ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode, noteVi: metaRes.noteVi }, 503, origin);
     }
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const rawKeys = Array.isArray(body.keys) ? body.keys : body.key ? [body.key] : [];
@@ -707,43 +1041,234 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (keys.length === 0) {
       return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'Chưa cung cấp khóa tệp cần xóa.' }, 400, origin);
     }
-    const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
+    const authorizedRecords: Array<StorageObjectAclRecord | null> = [];
+    const safeKeys: string[] = [];
     for (const k of keys) {
-      if (!isAuthorizedForStorageKey(auth.user.uid, k, authorizedWsIds)) {
-        recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key: k, outcome: 'deny', reason: 'DELETE_OWNERSHIP_DENIED' });
-        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Không có quyền xóa tệp của tài khoản khác.' }, 403, origin);
+      const authz = await authorizeStorageObjectAction(auth.user.uid, k, 'delete', metaRes.repo);
+      if (!authz.allowed) {
+        recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key: k, outcome: 'deny', reason: authz.reason });
+        await metaRes.repo.appendAclAudit({
+          auditId: `sa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+          action: 'delete_denied',
+          actorUid: auth.user.uid,
+          objectKey: k.slice(0, 180),
+          outcome: 'deny',
+          reason: authz.reason,
+          createdAtMs: Date.now(),
+        });
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', reason: authz.reason, error: authz.error }, authz.status, origin);
       }
+      safeKeys.push(authz.key);
+      authorizedRecords.push(authz.record);
     }
-    const del = await supa.provider.deleteObjects(keys);
+    const del = await supa.provider.deleteObjects(safeKeys);
     if (!del.ok) {
-      recordStorageAudit({ action: 'delete', actorUid: auth.user.uid, key: keys[0], outcome: 'error', reason: del.error });
+      recordStorageAudit({ action: 'delete', actorUid: auth.user.uid, key: safeKeys[0], outcome: 'error', reason: del.error });
       return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: del.error }, 502, origin);
     }
-    recordStorageAudit({ action: 'delete', actorUid: auth.user.uid, key: keys[0], outcome: 'allow', reason: `deleted:${del.deletedCount}` });
+    const nowMs = Date.now();
+    for (const rec of authorizedRecords) {
+      if (rec) {
+        await metaRes.repo.upsertObject({ ...rec, status: 'deleted', deletedAtMs: nowMs, updatedAtMs: nowMs });
+      }
+    }
+    await metaRes.repo.appendAclAudit({
+      auditId: `sa_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+      action: 'delete_allowed',
+      actorUid: auth.user.uid,
+      objectKey: safeKeys[0],
+      outcome: 'allow',
+      reason: `deleted:${del.deletedCount}`,
+      createdAtMs: nowMs,
+    });
+    recordStorageAudit({ action: 'delete', actorUid: auth.user.uid, key: safeKeys[0], outcome: 'allow', reason: `deleted:${del.deletedCount}` });
     return jsonResponse({ ok: true, deletedCount: del.deletedCount }, 200, origin);
+  }
+
+  if (route === 'storage/acl' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse({ ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode, noteVi: metaRes.noteVi }, 503, origin);
+    }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const key = String(body.key || '');
+    const authz = await authorizeStorageObjectAction(auth.user.uid, key, 'manage_acl', metaRes.repo);
+    if (!authz.allowed || !authz.record) {
+      await metaRes.repo.appendAclAudit({
+        auditId: `sa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        action: 'acl_denied',
+        actorUid: auth.user.uid,
+        objectKey: key.slice(0, 180),
+        outcome: 'deny',
+        reason: authz.allowed ? 'FILE_RECORD_REQUIRED' : authz.reason,
+        createdAtMs: Date.now(),
+      });
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: authz.allowed ? 'Chưa có bản ghi phân quyền tệp.' : authz.error }, 403, origin);
+    }
+
+    const nowMs = Date.now();
+    let nextAcl: StorageAclGrant[] = [...(authz.record.acl || [])];
+    const targetUid = typeof body.targetUid === 'string' ? body.targetUid.trim() : '';
+    const aclAction = body.action === 'revoke' ? 'revoke' : body.action === 'grant' ? 'grant' : undefined;
+
+    if (aclAction && targetUid) {
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+        return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'targetUid không hợp lệ.' }, 400, origin);
+      }
+      if (targetUid === authz.record.ownerUid) {
+        return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'Không thể thu hồi quyền của chủ sở hữu tệp.' }, 400, origin);
+      }
+      if (aclAction === 'revoke') {
+        nextAcl = nextAcl.map((g) => (g.uid === targetUid ? { ...g, revokedAtMs: nowMs } : g));
+      } else {
+        const role: FileAclRole =
+          body.role === 'editor' || body.role === 'manager' ? body.role : 'viewer';
+        const idx = nextAcl.findIndex((g) => g.uid === targetUid);
+        const newGrant: StorageAclGrant = {
+          uid: targetUid,
+          role,
+          grantedBy: auth.user.uid,
+          grantedAtMs: nowMs,
+          revokedAtMs: null,
+        };
+        if (idx >= 0) nextAcl[idx] = newGrant;
+        else {
+          if (nextAcl.length >= MAX_ACL_GRANTS_PER_FILE) {
+            return jsonResponse({ ok: false, code: 'LIMIT_EXCEEDED', error: `Tối đa ${MAX_ACL_GRANTS_PER_FILE} người dùng ACL mỗi tệp.` }, 400, origin);
+          }
+          nextAcl.push(newGrant);
+        }
+      }
+    }
+
+    const nextVisibility = body.visibility ? normalizeVisibility(body.visibility) : authz.record.visibility;
+    const nextMinRole = body.minWorkspaceRole ? normalizeMinWorkspaceRole(body.minWorkspaceRole) : authz.record.minWorkspaceRole;
+    const updated: StorageObjectAclRecord = {
+      ...authz.record,
+      visibility: nextVisibility,
+      ...(authz.record.workspaceId ? { minWorkspaceRole: nextMinRole } : {}),
+      acl: nextAcl,
+      updatedAtMs: nowMs,
+      version: (authz.record.version || 1) + 1,
+    };
+    await metaRes.repo.upsertObject(updated);
+    await metaRes.repo.appendAclAudit({
+      auditId: `sa_${nowMs}_${Math.random().toString(36).slice(2, 8)}`,
+      action: 'acl_updated',
+      actorUid: auth.user.uid,
+      objectKey: updated.objectKey,
+      fileId: updated.fileId,
+      workspaceId: updated.workspaceId,
+      outcome: 'allow',
+      reason: aclAction ? `${aclAction}:${targetUid}` : `visibility:${nextVisibility}`,
+      createdAtMs: nowMs,
+    });
+    return jsonResponse({ ok: true, fileId: updated.fileId, key: updated.objectKey, visibility: updated.visibility, acl: updated.acl }, 200, origin);
+  }
+
+  if (route === 'storage/cleanup-orphans' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const supa = resolveSupa();
+    if (!supa.ok) return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning }, 503, origin);
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse({ ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode }, 503, origin);
+    }
+    const expired = await metaRes.repo.listExpiredPendingIntents(Date.now(), 50);
+    let cleaned = 0;
+    for (const intent of expired) {
+      const info = await supa.provider.getObjectInfo(intent.objectKey);
+      if (info.ok && info.info.exists) {
+        await supa.provider.deleteObjects([intent.objectKey]).catch(() => {});
+        cleaned += 1;
+      }
+      await metaRes.repo.updateUploadIntentStatus(intent.intentId, 'orphaned_cleaned', { rejectReason: 'EXPIRED_ORPHAN_CLEANUP' });
+      await metaRes.repo.appendAclAudit({
+        auditId: `sa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        action: 'orphan_cleaned',
+        actorUid: auth.user.uid,
+        objectKey: intent.objectKey,
+        intentId: intent.intentId,
+        outcome: 'allow',
+        reason: info.ok && info.info.exists ? 'OBJECT_DELETED' : 'NO_OBJECT',
+        createdAtMs: Date.now(),
+      });
+    }
+    return jsonResponse({ ok: true, scannedExpired: expired.length, deletedOrphanObjects: cleaned }, 200, origin);
   }
 
   if (route === 'storage/list' && request.method === 'GET') {
     const auth = await requireAuthUser();
     if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
-    const supa = createSupabaseStorageProvider();
-    if (!supa.ok) {
-      return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+    const metaRes = resolveMetaRepo();
+    if (!metaRes.ok || !metaRes.repo) {
+      return jsonResponse({ ok: false, code: 'DURABLE_STORAGE_METADATA_REQUIRED', error: metaRes.errorCode, noteVi: metaRes.noteVi }, 503, origin);
     }
     const url = new URL(request.url);
-    const requestedMod = String(url.searchParams.get('module') || '').trim().toLowerCase();
-    const folder = sanitizeFolderSegment(url.searchParams.get('folder') || '');
-    const moduleSeg = requestedMod && ALLOWED_STORAGE_MODULES.has(requestedMod as StorageModuleId) ? `/${requestedMod}` : '';
-    const prefix = `users/${auth.user.uid}${moduleSeg}${folder ? `/${folder}` : ''}`;
+    const workspaceId = String(url.searchParams.get('workspaceId') || '').trim();
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 100));
-    const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
-    const listed = await supa.provider.listObjects(prefix, { limit, offset });
-    if (!listed.ok) {
-      recordStorageAudit({ action: 'list', actorUid: auth.user.uid, key: prefix, outcome: 'error', reason: listed.error });
-      return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: listed.error }, 502, origin);
+
+    if (workspaceId) {
+      const membership = await metaRes.repo.getWorkspaceMembership(workspaceId, auth.user.uid);
+      if (!membership || membership.status !== 'active') {
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền truy cập danh sách tệp của workspace này.' }, 403, origin);
+      }
+      const candidates = await metaRes.repo.listObjectsForWorkspace(workspaceId, limit);
+      const visible = candidates.filter((rec) =>
+        evaluateStorageFileAccess({ actorUid: auth.user.uid, action: 'read', record: rec, membership }).allowed
+      );
+      return jsonResponse(
+        {
+          ok: true,
+          provider: 'supabase',
+          scope: 'workspace',
+          workspaceId,
+          entries: visible.map((r) => ({
+            fileId: r.fileId,
+            key: r.objectKey,
+            name: r.fileName,
+            ownerUid: r.ownerUid,
+            module: r.module,
+            sizeBytes: r.sizeBytes,
+            contentType: r.contentType,
+            visibility: r.visibility,
+            updatedAtMs: r.updatedAtMs,
+          })),
+        },
+        200,
+        origin,
+        'GET, OPTIONS'
+      );
     }
-    recordStorageAudit({ action: 'list', actorUid: auth.user.uid, key: prefix, outcome: 'allow' });
-    return jsonResponse({ ok: true, provider: 'supabase', bucket: supa.provider.bucket, prefix, entries: listed.entries }, 200, origin, 'GET, OPTIONS');
+
+    const owned = await metaRes.repo.listObjectsForOwner(auth.user.uid, limit);
+    return jsonResponse(
+      {
+        ok: true,
+        provider: 'supabase',
+        scope: 'personal',
+        entries: owned.map((r) => ({
+          fileId: r.fileId,
+          key: r.objectKey,
+          name: r.fileName,
+          ownerUid: r.ownerUid,
+          module: r.module,
+          sizeBytes: r.sizeBytes,
+          contentType: r.contentType,
+          visibility: r.visibility,
+          updatedAtMs: r.updatedAtMs,
+        })),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
   }
 
   if (route === 'storage/probe' && request.method === 'GET') {
@@ -752,8 +1277,8 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
     if (!isAuthorizedOwnerAdmin(auth.user)) {
       return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
     }
-    const readiness = getStorageReadiness();
-    if (readiness.provider !== 'supabase') {
+    const readiness = getStorageReadiness(activeEnv);
+    if (readiness.provider !== 'supabase' && !deps?.supabaseProvider) {
       return jsonResponse(
         {
           ok: false,
@@ -770,7 +1295,7 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
         'GET, OPTIONS'
       );
     }
-    const supa = createSupabaseStorageProvider();
+    const supa = resolveSupa();
     if (!supa.ok) {
       return jsonResponse({ ok: false, provider: 'unconfigured', configured: false, durable: false, missingEnvVars: supa.missingEnvVars, error: supa.warning }, 503, origin, 'GET, OPTIONS');
     }

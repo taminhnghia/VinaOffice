@@ -35,10 +35,21 @@ export interface ClientStorageStatus {
   warning?: string;
 }
 
+export type StorageVisibility = 'private' | 'workspace_role' | 'shared_acl';
+
+export interface StorageAclGrantView {
+  uid: string;
+  role: 'viewer' | 'editor' | 'manager';
+  grantedBy: string;
+  grantedAtMs: number;
+  revokedAtMs?: number | null;
+}
+
 export interface StorageUploadResult {
   ok: boolean;
   durable: boolean;
   provider: ClientStorageProvider;
+  fileId?: string;
   bucket?: string;
   url?: string;
   key?: string;
@@ -46,14 +57,21 @@ export interface StorageUploadResult {
   sizeBytes?: number;
   contentType?: string;
   etag?: string;
+  visibility?: StorageVisibility;
   warning?: string;
   error?: string;
   code?:
     | 'CONFIG_REQUIRED'
+    | 'DURABLE_STORAGE_METADATA_REQUIRED'
     | 'QUOTA_EXCEEDED'
     | 'SIZE_EXCEEDED'
     | 'CHECKSUM_MISMATCH'
     | 'INVALID_FILE'
+    | 'INTENT_REQUIRED'
+    | 'INTENT_NOT_FOUND'
+    | 'INTENT_ALREADY_CONSUMED'
+    | 'INTENT_EXPIRED'
+    | 'MIME_MISMATCH'
     | 'UNAUTHORIZED'
     | 'FORBIDDEN'
     | 'UPLOAD_FAILED';
@@ -251,6 +269,9 @@ export async function uploadFileToHybridStorage(params: {
   module?: StorageModuleId;
   folder?: string;
   workspaceId?: string;
+  visibility?: StorageVisibility;
+  minWorkspaceRole?: 'viewer' | 'editor' | 'manager' | 'admin' | 'owner';
+  sha256?: string;
   onProgress?: (pct: number) => void;
 }): Promise<StorageUploadResult> {
   const mime = (params.contentType || params.file.type || 'application/octet-stream').toLowerCase();
@@ -286,6 +307,8 @@ export async function uploadFileToHybridStorage(params: {
         module: params.module || 'vinadrive',
         folder: params.folder,
         workspaceId: params.workspaceId,
+        visibility: params.visibility,
+        minWorkspaceRole: params.minWorkspaceRole,
       }),
     });
     const initData = (await initResp.json().catch(() => ({}))) as Record<string, unknown>;
@@ -298,6 +321,17 @@ export async function uploadFileToHybridStorage(params: {
           (initData.code as StorageUploadResult['code']) ||
           (initResp.status === 503 ? 'CONFIG_REQUIRED' : initResp.status === 401 ? 'UNAUTHORIZED' : initResp.status === 403 ? 'FORBIDDEN' : 'UPLOAD_FAILED'),
         error: String(initData.error || `Không thể khởi tạo phiên tải lên (HTTP ${initResp.status}).`),
+      };
+    }
+
+    const intentId = String(initData.intentId || '').trim();
+    if (!intentId) {
+      return {
+        ok: false,
+        durable: false,
+        provider: 'supabase',
+        code: 'INTENT_REQUIRED',
+        error: 'Máy chủ không trả về mã phiên tải lên (intentId) hợp lệ.',
       };
     }
 
@@ -328,7 +362,11 @@ export async function uploadFileToHybridStorage(params: {
       method: 'POST',
       requireAuth: true,
       timeoutMs: 15_000,
-      body: JSON.stringify({ key }),
+      body: JSON.stringify({
+        intentId,
+        key,
+        ...(params.sha256 ? { sha256: params.sha256 } : {}),
+      }),
     });
     const completeData = (await completeResp.json().catch(() => ({}))) as Record<string, unknown>;
     if (!completeResp.ok || !completeData.ok) {
@@ -346,11 +384,13 @@ export async function uploadFileToHybridStorage(params: {
       ok: true,
       durable: true,
       provider: 'supabase',
+      fileId: completeData.fileId ? String(completeData.fileId) : undefined,
       bucket: String(completeData.bucket || initData.bucket || ''),
       key: String(completeData.key || key),
       sizeBytes: Number(completeData.sizeBytes || params.file.size),
       contentType: String(completeData.contentType || contentType),
       etag: completeData.etag ? String(completeData.etag) : undefined,
+      visibility: (completeData.visibility || initData.visibility) as StorageVisibility | undefined,
       url: `/api/storage/download-url?key=${encodeURIComponent(key)}`,
     };
   } catch (err) {
@@ -406,6 +446,134 @@ export async function deleteStoredObjects(keys: string[]): Promise<{ ok: boolean
     return { ok: true, deletedCount: Number(data.deletedCount || 0) };
   } catch {
     return { ok: false, error: 'Lỗi kết nối khi xóa tệp.' };
+  }
+}
+
+export async function updateStorageFileAcl(params: {
+  key: string;
+  action?: 'grant' | 'revoke';
+  targetUid?: string;
+  role?: 'viewer' | 'editor' | 'manager';
+  visibility?: StorageVisibility;
+  minWorkspaceRole?: 'viewer' | 'editor' | 'manager' | 'admin' | 'owner';
+}): Promise<
+  | { ok: true; fileId: string; key: string; visibility: StorageVisibility; acl: StorageAclGrantView[] }
+  | { ok: false; code?: string; error: string }
+> {
+  try {
+    const resp = await authFetch('/api/storage/acl', {
+      method: 'POST',
+      requireAuth: true,
+      timeoutMs: 12_000,
+      body: JSON.stringify(params),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data.ok) {
+      return {
+        ok: false,
+        code: data.code ? String(data.code) : undefined,
+        error: String(data.error || `Không thể cập nhật phân quyền tệp (HTTP ${resp.status}).`),
+      };
+    }
+    return {
+      ok: true,
+      fileId: String(data.fileId || ''),
+      key: String(data.key || params.key),
+      visibility: (data.visibility as StorageVisibility) || 'private',
+      acl: Array.isArray(data.acl) ? (data.acl as StorageAclGrantView[]) : [],
+    };
+  } catch {
+    return { ok: false, error: 'Lỗi kết nối khi cập nhật phân quyền tệp.' };
+  }
+}
+
+export async function listStoredObjects(params?: {
+  workspaceId?: string;
+  limit?: number;
+}): Promise<
+  | {
+      ok: true;
+      scope: 'personal' | 'workspace';
+      entries: Array<{
+        fileId: string;
+        key: string;
+        name: string;
+        ownerUid: string;
+        module: string;
+        sizeBytes: number;
+        contentType: string;
+        visibility: StorageVisibility;
+        updatedAtMs: number;
+      }>;
+    }
+  | { ok: false; code?: string; error: string }
+> {
+  try {
+    const qs = new URLSearchParams();
+    if (params?.workspaceId) qs.set('workspaceId', params.workspaceId);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const url = `/api/storage/list${qs.toString() ? `?${qs.toString()}` : ''}`;
+    const resp = await authFetch(url, {
+      method: 'GET',
+      requireAuth: true,
+      timeoutMs: 12_000,
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data.ok) {
+      return {
+        ok: false,
+        code: data.code ? String(data.code) : undefined,
+        error: String(data.error || `Không thể tải danh sách tệp đám mây (HTTP ${resp.status}).`),
+      };
+    }
+    return {
+      ok: true,
+      scope: data.scope === 'workspace' ? 'workspace' : 'personal',
+      entries: Array.isArray(data.entries)
+        ? (data.entries as Array<{
+            fileId: string;
+            key: string;
+            name: string;
+            ownerUid: string;
+            module: string;
+            sizeBytes: number;
+            contentType: string;
+            visibility: StorageVisibility;
+            updatedAtMs: number;
+          }>)
+        : [],
+    };
+  } catch {
+    return { ok: false, error: 'Lỗi kết nối khi tải danh sách tệp đám mây.' };
+  }
+}
+
+export async function cleanupOrphanedUploads(): Promise<
+  | { ok: true; scannedExpired: number; deletedOrphanObjects: number }
+  | { ok: false; code?: string; error: string }
+> {
+  try {
+    const resp = await authFetch('/api/storage/cleanup-orphans', {
+      method: 'POST',
+      requireAuth: true,
+      timeoutMs: 25_000,
+      body: '{}',
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data.ok) {
+      return {
+        ok: false,
+        code: data.code ? String(data.code) : undefined,
+        error: String(data.error || `Không thể dọn tệp mồ côi (HTTP ${resp.status}).`),
+      };
+    }
+    return {
+      ok: true,
+      scannedExpired: Number(data.scannedExpired || 0),
+      deletedOrphanObjects: Number(data.deletedOrphanObjects || 0),
+    };
+  } catch {
+    return { ok: false, error: 'Lỗi kết nối khi dọn tệp mồ côi.' };
   }
 }
 

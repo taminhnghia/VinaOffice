@@ -109,6 +109,14 @@
       "destination": "/api/ai/dispatch?route=storage/probe"
     },
     {
+      "source": "/api/storage/acl",
+      "destination": "/api/ai/dispatch?route=storage/acl"
+    },
+    {
+      "source": "/api/storage/cleanup-orphans",
+      "destination": "/api/ai/dispatch?route=storage/cleanup-orphans"
+    },
+    {
       "source": "/api/meet/ice-config",
       "destination": "/api/ai/dispatch?route=meet/ice-config"
     },

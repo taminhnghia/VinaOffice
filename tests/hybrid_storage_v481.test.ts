@@ -120,7 +120,8 @@ describe('V4.8.1 Hybrid Storage — Supabase Provider & Security Gates', () => {
     assert.equal(isAuthorizedForStorageKey('user_bob', keyA), false);
     assert.equal(isAuthorizedForStorageKey('user_alice', '../users/user_bob/vinadrive/secret.pdf'), false);
     assert.equal(isAuthorizedForStorageKey('user_alice', 'workspaces/org_roar/vinadocs/2026/12/doc.pdf', []), false);
-    assert.equal(isAuthorizedForStorageKey('user_alice', 'workspaces/org_roar/vinadocs/2026/12/doc.pdf', ['org_roar']), true);
+    // V4.8.2: Workspace membership prefix matching MUST NEVER grant blanket access — per-file ACL is mandatory.
+    assert.equal(isAuthorizedForStorageKey('user_alice', 'workspaces/org_roar/vinadocs/2026/12/doc.pdf', ['org_roar']), false);
     assert.equal(sanitizeStorageKey('users/a/../../b'), null);
   });
 
