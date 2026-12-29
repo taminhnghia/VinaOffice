@@ -25,6 +25,13 @@ import {
 } from '../services/paymentFoundationService';
 import { getMonitoringConfigStatus, getRecentMonitorEvents } from '../utils/monitoringAdapter';
 import { authFetch } from '../services/authApiClient';
+import {
+  formatStorageBytes,
+  getStorageProviderLabelVi,
+  probeStorageBackend,
+  type ClientStorageProvider,
+  type StorageProbeReport,
+} from '../services/storageAdapter';
 import { APP_VERSION } from '../version';
 
 export interface ProductionActivationCenterModalProps {
@@ -82,6 +89,12 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
   const [activeTab, setActiveTab] = useState<AdminCenterTab>('infra');
   const [emailTestState, setEmailTestState] = useState<{ busy: boolean; msg: string | null; ok?: boolean }>({ busy: false, msg: null });
   const [probeState, setProbeState] = useState<{ busy: boolean; status?: string; msg?: string }>({ busy: false });
+  const [storageProbe, setStorageProbe] = useState<{ busy: boolean; report?: StorageProbeReport }>({ busy: false });
+  const runStorageProbe = useCallback(async () => {
+    setStorageProbe({ busy: true });
+    const report = await probeStorageBackend();
+    setStorageProbe({ busy: false, report });
+  }, []);
   const runRepoProbe = useCallback(async () => {
     setProbeState({ busy: true });
     try {
@@ -364,32 +377,149 @@ export const ProductionActivationCenterModal: React.FC<ProductionActivationCente
             </div>
           )}
 
-          {activeTab === 'storage_ai' && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-                <div className="font-bold text-slate-900 dark:text-white">{isVi ? '6. Lưu trữ & Hạn mức (Storage)' : 'Storage Usage'}</div>
-                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Nhà cung cấp:' : 'Provider:'} <span className="font-mono">{health?.storage?.provider || 'unconfigured'}</span></div>
-                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Lưu trữ cloud bền vững:' : 'Durable:'} <strong>{health?.storage?.durable ? 'YES' : 'NO (Local IndexedDB)'}</strong></div>
-                <p className="text-[11px] text-slate-500">{isVi ? 'Thống kê dung lượng cloud toàn hệ thống: Chưa kết nối dữ liệu thực.' : 'Global cloud storage usage: Not connected.'}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-                <div className="font-bold text-slate-900 dark:text-white">{isVi ? '7. Lưu lượng AI (AI Usage)' : 'AI Usage'}</div>
-                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Trạng thái:' : 'Status:'} <strong>{health?.ai?.configured ? 'CONFIGURED' : 'CONFIG_REQUIRED'}</strong></div>
-                <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Chế độ:' : 'Mode:'} <span className="font-mono">{health?.ai?.mode || 'fallback_or_503'}</span></div>
-                <p className="text-[11px] text-slate-500">{isVi ? 'Số lượt gọi AI toàn hệ thống: Không khả dụng khi chưa kết nối kho giám sát.' : 'Aggregate AI usage: Unavailable.'}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
-                <div className="font-bold text-slate-900 dark:text-white">{isVi ? '12. Cờ tính năng (Feature Flags)' : 'Feature Flags'}</div>
-                <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 space-y-0.5">
-                  <div>LOCAL_OFFICE: ON</div>
-                  <div>PAYMENT_LIVE: {health?.payment?.liveEnabled ? 'ON' : 'LOCKED'}</div>
-                  <div>EMAIL_LIVE: {health?.email?.mode === 'live_enabled' ? 'ON' : 'LOCKED'}</div>
-                  <div>COMMERCIAL_READY: {health?.operatingModes?.commercialReady ? 'YES' : 'NO'}</div>
+          {activeTab === 'storage_ai' && (() => {
+            const report = storageProbe.report;
+            const activeProvider = (report?.provider || health?.storage?.provider || 'unconfigured') as ClientStorageProvider;
+            const measured = report?.usage?.measured;
+            const alertLevel = report?.quotaAlert?.level || 'ok';
+            const alertTone =
+              alertLevel === 'critical_95'
+                ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+                : alertLevel === 'warn_85'
+                  ? 'border-orange-300 bg-orange-50 text-orange-800 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200'
+                  : alertLevel === 'warn_70'
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200';
+            return (
+              <div className="space-y-3 text-xs">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white text-sm">
+                        {isVi ? 'Trung tâm Quản trị Lưu trữ Hybrid (V4.8.1)' : 'Hybrid Storage Management Center'}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {isVi
+                          ? 'Firebase Auth/Firestore kết hợp Supabase Storage private bucket (không yêu cầu gói Blaze).'
+                          : 'Firebase Auth/Firestore paired with Supabase private bucket (no Blaze upgrade required).'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={storageProbe.busy}
+                      onClick={runStorageProbe}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 text-xs font-semibold hover:bg-blue-100 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${storageProbe.busy ? 'animate-spin' : ''}`} />
+                      {storageProbe.busy ? (isVi ? 'Đang kiểm tra...' : 'Probing...') : (isVi ? 'Kiểm tra kết nối Storage' : 'Probe Storage')}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-500">{isVi ? 'Provider hoạt động' : 'Active Provider'}</div>
+                      <div className="font-bold text-slate-900 dark:text-white mt-0.5">{getStorageProviderLabelVi(activeProvider)}</div>
+                      {report?.bucket && <div className="text-[10px] font-mono text-slate-500 mt-0.5">Bucket: {report.bucket}</div>}
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-500">{isVi ? 'Trạng thái kết nối' : 'Connection'}</div>
+                      <div className="font-bold mt-0.5">
+                        {report
+                          ? report.ok
+                            ? <span className="text-emerald-700 dark:text-emerald-300">{isVi ? `Đã xác minh (${report.probe?.latencyMs ?? 0}ms)` : `Verified (${report.probe?.latencyMs ?? 0}ms)`}</span>
+                            : <span className="text-rose-700 dark:text-rose-300">{isVi ? 'Chưa sẵn sàng / Lỗi' : 'Unavailable / Error'}</span>
+                          : <span className="text-slate-600 dark:text-slate-300">{health?.storage?.durable ? (isVi ? 'Đã cấu hình (chưa probe)' : 'Configured (unprobed)') : (isVi ? 'Chưa cấu hình' : 'Not configured')}</span>}
+                      </div>
+                      {report?.probe?.isPrivate !== undefined && report?.probe?.isPrivate !== null && (
+                        <div className="text-[10px] mt-0.5">
+                          {report.probe.isPrivate ? (isVi ? 'Bucket: Private (An toàn)' : 'Bucket: Private') : (isVi ? 'Cảnh báo: Bucket Public!' : 'Warning: Public bucket!')}
+                        </div>
+                      )}
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-500">{isVi ? 'Dung lượng & Số tệp' : 'Usage & Files'}</div>
+                      <div className="font-bold text-slate-900 dark:text-white mt-0.5 font-mono">
+                        {measured ? `${formatStorageBytes(report!.usage!.totalBytes)}` : (isVi ? 'Chưa đo được' : 'Unavailable')}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {measured
+                          ? `${report!.usage!.fileCount} ${isVi ? 'tệp' : 'files'}${report!.usage!.truncated ? ' (giới hạn quét)' : ''}`
+                          : (isVi ? 'Bấm "Kiểm tra kết nối Storage"' : 'Click Probe Storage')}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-500">{isVi ? 'Giới hạn Upload' : 'Upload Limit'}</div>
+                      <div className="font-bold text-slate-900 dark:text-white mt-0.5 font-mono">
+                        {Math.round((report?.maxUploadBytes || 10 * 1024 * 1024) / (1024 * 1024))} MB / {isVi ? 'tệp' : 'file'}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">
+                        {isVi ? 'Cảnh báo: 70% · 85% · 95%' : 'Alerts: 70% · 85% · 95%'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {report?.error && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+                      {report.error}
+                    </div>
+                  )}
+
+                  {report?.quotaAlert && (
+                    <div className={`rounded-lg border px-3 py-2 text-[11px] flex items-center justify-between gap-2 ${alertTone}`}>
+                      <span>{isVi ? `Mức sử dụng hạn mức: ${report.quotaAlert.labelVi}` : `Quota status: ${report.quotaAlert.level}`}</span>
+                      <strong className="font-mono">{report.quotaAlert.pct}%</strong>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-2.5 text-[11px] text-slate-600 dark:text-slate-300">
+                    <strong>{isVi ? 'Biến môi trường server-only (chỉ tên, không hiển thị giá trị):' : 'Server-only env vars (names only):'}</strong>{' '}
+                    <span className="font-mono">SUPABASE_URL, SUPABASE_STORAGE_BUCKET, SUPABASE_SECRET_KEY</span>
+                    <div className="mt-1 opacity-80">
+                      {isVi
+                        ? 'Dự phòng: Firebase Storage (chỉ kích hoạt khi đặt STORAGE_PROVIDER=firebase_storage). Không tự động nâng cấp gói trả phí.'
+                        : 'Standby: Firebase Storage (inactive unless STORAGE_PROVIDER=firebase_storage). No automatic paid upgrades.'}
+                    </div>
+                  </div>
+
+                  {report?.recentAudits && report.recentAudits.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                        {isVi ? 'Nhật ký thao tác Storage gần đây (đã ẩn bí mật)' : 'Recent Storage Audit Log'}
+                      </div>
+                      <div className="max-h-32 overflow-auto rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 font-mono text-[10px]">
+                        {report.recentAudits.slice(0, 10).map((a) => (
+                          <div key={a.id} className="px-2.5 py-1 flex items-center justify-between gap-2">
+                            <span className="truncate">[{a.outcome.toUpperCase()}] {a.action} · {a.module || a.key || '-'}</span>
+                            <span className="text-slate-500 shrink-0">{new Date(a.timestamp).toLocaleTimeString('vi-VN')}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <p className="text-[10px] text-slate-500">{isVi ? 'Chỉ đọc — mọi cờ thương mại đều yêu cầu cấu hình server.' : 'Read-only server-gated flags.'}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                    <div className="font-bold text-slate-900 dark:text-white">{isVi ? 'Lưu lượng AI (AI Usage)' : 'AI Usage'}</div>
+                    <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Trạng thái:' : 'Status:'} <strong>{health?.ai?.configured ? 'CONFIGURED' : 'CONFIG_REQUIRED'}</strong></div>
+                    <div className="text-slate-600 dark:text-slate-300">{isVi ? 'Chế độ:' : 'Mode:'} <span className="font-mono">{health?.ai?.mode || 'fallback_or_503'}</span></div>
+                    <p className="text-[11px] text-slate-500">{isVi ? 'Số lượt gọi AI toàn hệ thống: Không khả dụng khi chưa kết nối kho giám sát.' : 'Aggregate AI usage: Unavailable.'}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-1.5">
+                    <div className="font-bold text-slate-900 dark:text-white">{isVi ? 'Cờ tính năng (Feature Flags)' : 'Feature Flags'}</div>
+                    <div className="text-[11px] font-mono text-slate-700 dark:text-slate-300 space-y-0.5">
+                      <div>LOCAL_OFFICE: ON</div>
+                      <div>STORAGE_PROVIDER: {activeProvider}</div>
+                      <div>PAYMENT_LIVE: {health?.payment?.liveEnabled ? 'ON' : 'LOCKED'}</div>
+                      <div>EMAIL_LIVE: {health?.email?.mode === 'live_enabled' ? 'ON' : 'LOCKED'}</div>
+                      <div>COMMERCIAL_READY: {health?.operatingModes?.commercialReady ? 'YES' : 'NO'}</div>
+                    </div>
+                    <p className="text-[10px] text-slate-500">{isVi ? 'Chỉ đọc — mọi cờ thương mại đều yêu cầu cấu hình server.' : 'Read-only server-gated flags.'}</p>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {activeTab === 'audit' && (() => {
             const monStatus = getMonitoringConfigStatus(Boolean(health?.sentry?.configured));

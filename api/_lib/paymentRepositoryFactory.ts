@@ -5,6 +5,7 @@ import {
 } from './paymentRepository.ts';
 import { PaymentLedgerStore } from './paymentStore.ts';
 import { getFirestoreAccessToken, parseServiceAccountFromEnv } from './firestoreAuthToken.ts';
+import { resolveFirestoreDatabaseId } from './auth.ts';
 
 /**
  * VinaOffice AI V4.7.0 — Secure Runtime Payment Repository Factory
@@ -76,7 +77,7 @@ export function resolveRuntimePaymentStore(options: {
   }
 
   const projectId = String(env.FIREBASE_PROJECT_ID || '').trim();
-  const databaseId = String(env.FIRESTORE_DATABASE_ID || '(default)').trim();
+  const databaseId = resolveFirestoreDatabaseId(env);
   const creds = parseServiceAccountFromEnv(env);
   const staticToken = String(env.FIRESTORE_REST_ACCESS_TOKEN || '').trim();
 
@@ -170,7 +171,7 @@ export async function probePaymentRepositoryHealth(options: {
   }
 
   const projectId = String(env.FIREBASE_PROJECT_ID || '').trim();
-  const databaseId = String(env.FIRESTORE_DATABASE_ID || '(default)').trim();
+  const databaseId = resolveFirestoreDatabaseId(env);
   const creds = parseServiceAccountFromEnv(env);
   const staticToken = String(env.FIRESTORE_REST_ACCESS_TOKEN || '').trim();
 

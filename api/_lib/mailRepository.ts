@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getFirestoreAccessToken, hasFirestoreServerCredentials } from './firestoreAuthToken.ts';
+import { resolveFirebaseProjectId, resolveFirestoreDatabaseId } from './auth.ts';
 
 /**
  * VinaMail 360 Pro (V4.8.0) — Durable Mail Repository & Distributed Job Queue
@@ -1021,8 +1022,8 @@ export function resolveMailRepository(
   }
   if (!cachedProdRepo) {
     cachedProdRepo = new FirestoreMailRepository({
-      projectId: String(env.FIREBASE_PROJECT_ID).trim(),
-      databaseId: String(env.FIRESTORE_DATABASE_ID || '(default)').trim(),
+      projectId: String(env.FIREBASE_PROJECT_ID || resolveFirebaseProjectId(env)).trim(),
+      databaseId: resolveFirestoreDatabaseId(env),
     });
   }
   return { ok: true, repo: cachedProdRepo };

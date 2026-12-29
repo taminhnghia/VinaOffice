@@ -48,6 +48,26 @@ export function resolveFirebaseProjectId(env: NodeJS.ProcessEnv = process.env): 
   return '';
 }
 
+/**
+ * Resolves the Firestore Named Database ID consistently with client `src/firebase.ts`.
+ * Checks `FIRESTORE_DATABASE_ID` env first, then `firebase-applet-config.json`, before `(default)`.
+ */
+export function resolveFirestoreDatabaseId(env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = String(env.FIRESTORE_DATABASE_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      const dbId = String(cfg?.firestoreDatabaseId || '').trim();
+      if (dbId) return dbId;
+    }
+  } catch {
+    // ignore missing config
+  }
+  return '(default)';
+}
+
 function base64UrlDecode(segment: string): Buffer {
   const pad = segment.length % 4 === 0 ? '' : '='.repeat(4 - (segment.length % 4));
   const normalized = segment.replace(/-/g, '+').replace(/_/g, '/') + pad;

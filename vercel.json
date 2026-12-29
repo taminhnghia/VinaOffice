@@ -85,6 +85,30 @@
       "destination": "/api/ai/dispatch?route=storage/sign"
     },
     {
+      "source": "/api/storage/upload-init",
+      "destination": "/api/ai/dispatch?route=storage/upload-init"
+    },
+    {
+      "source": "/api/storage/upload-complete",
+      "destination": "/api/ai/dispatch?route=storage/upload-complete"
+    },
+    {
+      "source": "/api/storage/download-url",
+      "destination": "/api/ai/dispatch?route=storage/download-url"
+    },
+    {
+      "source": "/api/storage/delete",
+      "destination": "/api/ai/dispatch?route=storage/delete"
+    },
+    {
+      "source": "/api/storage/list",
+      "destination": "/api/ai/dispatch?route=storage/list"
+    },
+    {
+      "source": "/api/storage/probe",
+      "destination": "/api/ai/dispatch?route=storage/probe"
+    },
+    {
       "source": "/api/meet/ice-config",
       "destination": "/api/ai/dispatch?route=meet/ice-config"
     },

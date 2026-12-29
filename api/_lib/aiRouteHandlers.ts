@@ -25,6 +25,18 @@ import {
   sanitizeStorageKey,
 } from './storageAdapter.ts';
 import {
+  DEFAULT_SIGNED_DOWNLOAD_TTL_SEC,
+  ALLOWED_STORAGE_MODULES,
+  buildServerControlledObjectKey,
+  createSupabaseStorageProvider,
+  evaluateQuotaAlertLevel,
+  getRecentStorageAudits,
+  recordStorageAudit,
+  sanitizeFolderSegment,
+  validateUploadFileSpec,
+  type StorageModuleId,
+} from './supabaseStorageProvider.ts';
+import {
   enqueueIdempotentErpEvent,
   getNexoErpStatus,
   verifyNexoWebhookSignature,
@@ -161,14 +173,22 @@ const STRICT_MEDIA_CONFIG_REQUIRED_ROUTES = new Set([
  * Verifies the authenticated caller actually owns the storage object key prefix before signing.
  * Prevents cross-account signed URL hijacking (e.g., u1 asking to sign users/u2/private.pdf).
  */
-export function isAuthorizedForStorageKey(actorUid: string, rawKey: string): boolean {
+export function isAuthorizedForStorageKey(
+  actorUid: string,
+  rawKey: string,
+  authorizedWorkspaceIds: string[] = []
+): boolean {
   const safeKey = sanitizeStorageKey(rawKey);
   if (!safeKey || !actorUid) return false;
   const uid = actorUid.trim();
+  if (!uid || uid.includes('/') || uid.includes('..')) return false;
   const allowedPrefixes = [
     `users/${uid}/`,
     `drive/${uid}/`,
     `vinabook/media/${uid}/`,
+    ...authorizedWorkspaceIds
+      .filter((w) => /^[a-zA-Z0-9_-]{1,64}$/.test(w))
+      .map((w) => `workspaces/${w}/`),
   ];
   return allowedPrefixes.some((prefix) => safeKey.startsWith(prefix));
 }
@@ -488,11 +508,295 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
 
     const scope = body.scope === 'upload' || body.scope === 'share' ? body.scope : 'download';
     const ttlSec = Number(body.ttlSec) || 900;
+    if (readiness.provider === 'supabase' && scope === 'download') {
+      const supa = createSupabaseStorageProvider();
+      if (!supa.ok) return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+      const signed = await supa.provider.createSignedDownloadUrl(key, Math.min(ttlSec, 900));
+      if (!signed.ok) {
+        recordStorageAudit({ action: 'download_url', actorUid: verified.user.uid, key, outcome: 'error', reason: signed.error });
+        return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: signed.error }, signed.httpStatus && signed.httpStatus >= 400 ? signed.httpStatus : 502, origin);
+      }
+      recordStorageAudit({ action: 'download_url', actorUid: verified.user.uid, key, outcome: 'allow' });
+      return jsonResponse({ ok: true, signedUrl: signed.signedUrl, expSec: signed.expSec, expiresInSec: signed.expiresInSec, scope, key, provider: 'supabase' }, 200, origin);
+    }
     const signed = createSignedStorageToken({ key, actorUid: verified.user.uid, scope, ttlSec });
     if (!signed.ok) {
       return jsonResponse({ ok: false, code: signed.code, error: signed.message }, 503, origin);
     }
     return jsonResponse({ ok: true, token: signed.token, expSec: signed.expSec, scope, key }, 200, origin);
+  }
+
+  const requireAuthUser = async () => {
+    const bearer = parseBearerToken(request.headers.get('authorization'));
+    if (!bearer) return { ok: false as const, status: 401, error: 'AUTHENTICATION_REQUIRED' };
+    const verified = await verifyFirebaseIdToken(bearer);
+    if (!verified.ok) return { ok: false as const, status: 401, error: verified.reason };
+    return { ok: true as const, user: verified.user };
+  };
+
+  // ---- V4.8.1 Hybrid Supabase Private Storage Routes (0 extra Vercel functions) ----
+  if (route === 'storage/upload-init' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const supa = createSupabaseStorageProvider();
+    if (!supa.ok) {
+      return jsonResponse(
+        { ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars },
+        503,
+        origin
+      );
+    }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const fileName = String(body.fileName || '');
+    const contentType = String(body.contentType || '');
+    const sizeBytes = Number(body.sizeBytes);
+    const requestedModule = String(body.module || 'vinadrive').trim().toLowerCase();
+    const moduleId: StorageModuleId = ALLOWED_STORAGE_MODULES.has(requestedModule as StorageModuleId)
+      ? (requestedModule as StorageModuleId)
+      : 'vinadrive';
+    const folder = typeof body.folder === 'string' ? sanitizeFolderSegment(body.folder) : undefined;
+    const requestedWs = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : '';
+
+    // Never trust client-supplied workspaceId without server-side membership verification.
+    let verifiedWorkspaceId: string | undefined;
+    if (requestedWs) {
+      const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
+      if (!authorizedWsIds.includes(requestedWs)) {
+        recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, module: moduleId, outcome: 'deny', reason: 'UNVERIFIED_WORKSPACE' });
+        emitSecurityAudit({ action: 'storage.upload_init', actorUid: auth.user.uid, resource: `ws:${requestedWs.slice(0, 64)}`, outcome: 'deny', reason: 'WORKSPACE_NOT_AUTHORIZED' });
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền tải tệp vào workspace này.' }, 403, origin);
+      }
+      verifiedWorkspaceId = requestedWs;
+    }
+
+    const spec = validateUploadFileSpec({
+      fileName,
+      contentType,
+      sizeBytes,
+      maxUploadBytes: supa.provider.maxUploadBytes,
+    });
+    if (!spec.ok) {
+      recordStorageAudit({ action: 'upload_init', actorUid: auth.user.uid, module: moduleId, sizeBytes: Number.isFinite(sizeBytes) ? sizeBytes : undefined, outcome: 'deny', reason: spec.code });
+      return jsonResponse({ ok: false, code: spec.code, error: spec.message }, spec.code === 'SIZE_EXCEEDED' ? 413 : 400, origin);
+    }
+
+    const objectKey = buildServerControlledObjectKey({
+      actorUid: auth.user.uid,
+      workspaceId: verifiedWorkspaceId,
+      module: moduleId,
+      safeFileName: spec.safeFileName,
+      folder,
+    });
+    const signed = await supa.provider.createSignedUploadUrl(objectKey, { upsert: false });
+    if (!signed.ok) {
+      recordStorageAudit({ action: 'upload_init', actorUid: auth.user.uid, module: moduleId, key: objectKey, outcome: 'error', reason: signed.error });
+      return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: signed.error }, 502, origin);
+    }
+    recordStorageAudit({ action: 'upload_init', actorUid: auth.user.uid, module: moduleId, key: objectKey, sizeBytes, outcome: 'allow' });
+    return jsonResponse(
+      {
+        ok: true,
+        provider: 'supabase',
+        bucket: supa.provider.bucket,
+        key: objectKey,
+        signedUrl: signed.signedUrl,
+        token: signed.token,
+        contentType: spec.contentType,
+        safeFileName: spec.safeFileName,
+        maxUploadBytes: supa.provider.maxUploadBytes,
+      },
+      200,
+      origin
+    );
+  }
+
+  if (route === 'storage/upload-complete' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const supa = createSupabaseStorageProvider();
+    if (!supa.ok) {
+      return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+    }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const key = String(body.key || '');
+    const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
+    if (!isAuthorizedForStorageKey(auth.user.uid, key, authorizedWsIds)) {
+      recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key, outcome: 'deny', reason: 'OWNERSHIP_DENIED' });
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền xác nhận tệp này.' }, 403, origin);
+    }
+    const infoRes = await supa.provider.getObjectInfo(key);
+    if (!infoRes.ok) {
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, outcome: 'error', reason: infoRes.error });
+      return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: infoRes.error }, 502, origin);
+    }
+    if (!infoRes.info.exists) {
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, outcome: 'deny', reason: 'OBJECT_NOT_FOUND' });
+      return jsonResponse({ ok: false, code: 'OBJECT_NOT_FOUND', error: 'Tệp chưa tồn tại trên kho lưu trữ riêng tư.' }, 404, origin);
+    }
+    if (infoRes.info.sizeBytes > supa.provider.maxUploadBytes) {
+      await supa.provider.deleteObjects([key]);
+      recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, sizeBytes: infoRes.info.sizeBytes, outcome: 'deny', reason: 'SIZE_EXCEEDED_AFTER_UPLOAD' });
+      return jsonResponse({ ok: false, code: 'SIZE_EXCEEDED', error: 'Tệp vượt giới hạn dung lượng cho phép và đã bị từ chối.' }, 413, origin);
+    }
+    recordStorageAudit({ action: 'upload_complete', actorUid: auth.user.uid, key, sizeBytes: infoRes.info.sizeBytes, outcome: 'allow' });
+    return jsonResponse(
+      {
+        ok: true,
+        provider: 'supabase',
+        durable: true,
+        bucket: supa.provider.bucket,
+        key: infoRes.info.key,
+        sizeBytes: infoRes.info.sizeBytes,
+        contentType: infoRes.info.contentType,
+        etag: infoRes.info.etag,
+        lastModified: infoRes.info.lastModified,
+        downloadEndpoint: '/api/storage/download-url',
+      },
+      200,
+      origin
+    );
+  }
+
+  if (route === 'storage/download-url' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const supa = createSupabaseStorageProvider();
+    if (!supa.ok) {
+      return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+    }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const key = String(body.key || '');
+    const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
+    if (!isAuthorizedForStorageKey(auth.user.uid, key, authorizedWsIds)) {
+      recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key, outcome: 'deny', reason: 'OWNERSHIP_DENIED' });
+      emitSecurityAudit({ action: 'storage.download_url', actorUid: auth.user.uid, resource: key.slice(0, 120), outcome: 'deny', reason: 'OWNERSHIP_DENIED' });
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Bạn không có quyền truy cập tệp này.' }, 403, origin);
+    }
+    const ttlSec = Number(body.ttlSec) || DEFAULT_SIGNED_DOWNLOAD_TTL_SEC;
+    const downloadFileName = typeof body.fileName === 'string' ? body.fileName : undefined;
+    const signed = await supa.provider.createSignedDownloadUrl(key, ttlSec, downloadFileName);
+    if (!signed.ok) {
+      recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key, outcome: 'error', reason: signed.error });
+      return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: signed.error }, signed.httpStatus === 404 ? 404 : 502, origin);
+    }
+    recordStorageAudit({ action: 'download_url', actorUid: auth.user.uid, key, outcome: 'allow' });
+    return jsonResponse(
+      {
+        ok: true,
+        provider: 'supabase',
+        key,
+        signedUrl: signed.signedUrl,
+        expiresInSec: signed.expiresInSec,
+        expSec: signed.expSec,
+      },
+      200,
+      origin
+    );
+  }
+
+  if (route === 'storage/delete' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const supa = createSupabaseStorageProvider();
+    if (!supa.ok) {
+      return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+    }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    const rawKeys = Array.isArray(body.keys) ? body.keys : body.key ? [body.key] : [];
+    const keys = rawKeys.map((k) => String(k || '')).filter(Boolean).slice(0, 20);
+    if (keys.length === 0) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'Chưa cung cấp khóa tệp cần xóa.' }, 400, origin);
+    }
+    const authorizedWsIds = await resolveAuthorizedOrgIdsForUser(auth.user.uid, defaultDemoOrgDirectory);
+    for (const k of keys) {
+      if (!isAuthorizedForStorageKey(auth.user.uid, k, authorizedWsIds)) {
+        recordStorageAudit({ action: 'access_denied', actorUid: auth.user.uid, key: k, outcome: 'deny', reason: 'DELETE_OWNERSHIP_DENIED' });
+        return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'Không có quyền xóa tệp của tài khoản khác.' }, 403, origin);
+      }
+    }
+    const del = await supa.provider.deleteObjects(keys);
+    if (!del.ok) {
+      recordStorageAudit({ action: 'delete', actorUid: auth.user.uid, key: keys[0], outcome: 'error', reason: del.error });
+      return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: del.error }, 502, origin);
+    }
+    recordStorageAudit({ action: 'delete', actorUid: auth.user.uid, key: keys[0], outcome: 'allow', reason: `deleted:${del.deletedCount}` });
+    return jsonResponse({ ok: true, deletedCount: del.deletedCount }, 200, origin);
+  }
+
+  if (route === 'storage/list' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    const supa = createSupabaseStorageProvider();
+    if (!supa.ok) {
+      return jsonResponse({ ok: false, code: 'CONFIG_REQUIRED', error: supa.warning, missingEnvVars: supa.missingEnvVars }, 503, origin);
+    }
+    const url = new URL(request.url);
+    const requestedMod = String(url.searchParams.get('module') || '').trim().toLowerCase();
+    const folder = sanitizeFolderSegment(url.searchParams.get('folder') || '');
+    const moduleSeg = requestedMod && ALLOWED_STORAGE_MODULES.has(requestedMod as StorageModuleId) ? `/${requestedMod}` : '';
+    const prefix = `users/${auth.user.uid}${moduleSeg}${folder ? `/${folder}` : ''}`;
+    const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 100));
+    const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+    const listed = await supa.provider.listObjects(prefix, { limit, offset });
+    if (!listed.ok) {
+      recordStorageAudit({ action: 'list', actorUid: auth.user.uid, key: prefix, outcome: 'error', reason: listed.error });
+      return jsonResponse({ ok: false, code: 'STORAGE_ERROR', error: listed.error }, 502, origin);
+    }
+    recordStorageAudit({ action: 'list', actorUid: auth.user.uid, key: prefix, outcome: 'allow' });
+    return jsonResponse({ ok: true, provider: 'supabase', bucket: supa.provider.bucket, prefix, entries: listed.entries }, 200, origin, 'GET, OPTIONS');
+  }
+
+  if (route === 'storage/probe' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const readiness = getStorageReadiness();
+    if (readiness.provider !== 'supabase') {
+      return jsonResponse(
+        {
+          ok: false,
+          provider: readiness.provider,
+          configured: readiness.configured,
+          durable: readiness.durable,
+          missingEnvVars: readiness.missingEnvVars,
+          error: readiness.warning || 'Supabase Storage chưa được cấu hình đầy đủ.',
+          recentAudits: getRecentStorageAudits(20),
+          checkedAt: new Date().toISOString(),
+        },
+        readiness.configured ? 200 : 503,
+        origin,
+        'GET, OPTIONS'
+      );
+    }
+    const supa = createSupabaseStorageProvider();
+    if (!supa.ok) {
+      return jsonResponse({ ok: false, provider: 'unconfigured', configured: false, durable: false, missingEnvVars: supa.missingEnvVars, error: supa.warning }, 503, origin, 'GET, OPTIONS');
+    }
+    const probe = await supa.provider.probeBucket();
+    const usage = probe.ok ? await supa.provider.measureUsage('') : { measured: false, fileCount: 0, totalBytes: 0, truncated: false };
+    const quotaBytes = readiness.defaultUserQuotaBytes;
+    const alert = usage.measured ? evaluateQuotaAlertLevel(usage.totalBytes, quotaBytes) : null;
+    recordStorageAudit({ action: 'probe', actorUid: auth.user.uid, outcome: probe.ok ? 'allow' : 'error', reason: probe.error || `latency:${probe.latencyMs}ms` });
+    return jsonResponse(
+      {
+        ok: probe.ok && probe.isPrivate !== false,
+        provider: 'supabase',
+        bucket: supa.provider.bucket,
+        durable: probe.ok,
+        maxUploadBytes: supa.provider.maxUploadBytes,
+        defaultQuotaBytes: quotaBytes,
+        probe,
+        usage,
+        quotaAlert: alert,
+        recentAudits: getRecentStorageAudits(25),
+        checkedAt: new Date().toISOString(),
+      },
+      probe.ok ? 200 : 502,
+      origin,
+      'GET, OPTIONS'
+    );
   }
 
   if (route === 'social/upload-media' && request.method === 'POST') {
@@ -591,14 +895,6 @@ export async function dispatchApiRoute(request: Request, rawRoute: string): Prom
   }
 
   // ---- V4.5.1 Owner-Protected Email, Payment & Diagnostics Routes (0 extra serverless files) ----
-  const requireAuthUser = async () => {
-    const bearer = parseBearerToken(request.headers.get('authorization'));
-    if (!bearer) return { ok: false as const, status: 401, error: 'AUTHENTICATION_REQUIRED' };
-    const verified = await verifyFirebaseIdToken(bearer);
-    if (!verified.ok) return { ok: false as const, status: 401, error: verified.reason };
-    return { ok: true as const, user: verified.user };
-  };
-
   if (route === 'email/test' && request.method === 'POST') {
     const auth = await requireAuthUser();
     if (!auth.ok) {

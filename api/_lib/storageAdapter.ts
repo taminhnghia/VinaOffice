@@ -3,7 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-export type StorageProviderKind = 'firebase_storage' | 'r2_s3' | 'ephemeral_local' | 'unconfigured';
+import {
+  DEFAULT_SUPABASE_BUCKET,
+  SAFE_STORAGE_MIME_TO_EXT,
+  SUPABASE_MAX_UPLOAD_BYTES_DEFAULT,
+  createSupabaseStorageProvider,
+  resolveSupabaseStorageConfig,
+} from './supabaseStorageProvider.ts';
+
+export type StorageProviderKind = 'supabase' | 'firebase_storage' | 'r2_s3' | 'ephemeral_local' | 'unconfigured';
 
 export interface StorageObjectMetadata {
   key: string;
@@ -26,6 +34,9 @@ export interface StorageReadiness {
   durable: boolean;
   configured: boolean;
   resumableSupported: boolean;
+  directUploadSupported?: boolean;
+  privateBucketExpected?: boolean;
+  bucket?: string;
   maxUploadBytes: number;
   defaultUserQuotaBytes: number;
   missingEnvVars: string[];
@@ -64,26 +75,10 @@ export interface MigrationManifest {
   entries: MigrationManifestEntry[];
 }
 
-export const ALLOWED_MEDIA_MIME_EXT: Record<string, string> = {
-  'video/mp4': 'mp4',
-  'video/webm': 'webm',
-  'video/quicktime': 'mov',
-  'video/ogg': 'ogg',
-  'audio/webm': 'weba',
-  'audio/mp4': 'm4a',
-  'audio/mpeg': 'mp3',
-  'audio/ogg': 'ogg',
-  'image/png': 'png',
-  'image/jpeg': 'jpg',
-  'image/webp': 'webp',
-  'application/pdf': 'pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
-};
+export const ALLOWED_MEDIA_MIME_EXT: Record<string, string> = { ...SAFE_STORAGE_MIME_TO_EXT };
 
-const MAX_UPLOAD_BYTES_DEFAULT = 28 * 1024 * 1024;
-const DEFAULT_USER_QUOTA_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB
+const MAX_UPLOAD_BYTES_DEFAULT = SUPABASE_MAX_UPLOAD_BYTES_DEFAULT; // 10 MB/file
+const DEFAULT_USER_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB free-tier friendly cap
 
 export function computeSha256Hex(buffer: Buffer | Uint8Array): string {
   return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -104,6 +99,38 @@ export function getStorageReadiness(env: NodeJS.ProcessEnv = process.env): Stora
   const requested = String(env.STORAGE_PROVIDER || '').trim().toLowerCase();
   const maxUploadBytes = Number(env.STORAGE_MAX_UPLOAD_BYTES) || MAX_UPLOAD_BYTES_DEFAULT;
   const defaultUserQuotaBytes = Number(env.STORAGE_USER_QUOTA_BYTES) || DEFAULT_USER_QUOTA_BYTES;
+
+  // Primary V4.8.1 Hybrid Storage: Supabase Private Bucket (zero Blaze requirement)
+  const supabaseCheck = resolveSupabaseStorageConfig(env);
+  if (requested === 'supabase' || (!requested && supabaseCheck.ok)) {
+    if (supabaseCheck.ok) {
+      return {
+        provider: 'supabase',
+        durable: true,
+        configured: true,
+        resumableSupported: true,
+        directUploadSupported: true,
+        privateBucketExpected: true,
+        bucket: supabaseCheck.config.bucket,
+        maxUploadBytes: supabaseCheck.config.maxUploadBytes,
+        defaultUserQuotaBytes,
+        missingEnvVars: [],
+      };
+    }
+    return {
+      provider: 'unconfigured',
+      durable: false,
+      configured: false,
+      resumableSupported: false,
+      directUploadSupported: false,
+      privateBucketExpected: true,
+      bucket: String(env.SUPABASE_STORAGE_BUCKET || DEFAULT_SUPABASE_BUCKET).trim() || DEFAULT_SUPABASE_BUCKET,
+      maxUploadBytes,
+      defaultUserQuotaBytes,
+      missingEnvVars: supabaseCheck.missingEnvVars,
+      warning: supabaseCheck.warning,
+    };
+  }
 
   const s3Vars = ['S3_ENDPOINT', 'S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'];
   const missingS3 = s3Vars.filter((k) => !String(env[k] || '').trim());
@@ -195,11 +222,13 @@ export function getStorageReadiness(env: NodeJS.ProcessEnv = process.env): Stora
     durable: false,
     configured: false,
     resumableSupported: false,
+    directUploadSupported: false,
+    privateBucketExpected: true,
     maxUploadBytes,
     defaultUserQuotaBytes,
-    missingEnvVars: s3Vars,
+    missingEnvVars: ['SUPABASE_URL', 'SUPABASE_STORAGE_BUCKET', 'SUPABASE_SECRET_KEY'],
     warning:
-      'Chưa cấu hình kho lưu trữ bền vững (Firebase Storage / Cloudflare R2 / S3). Hệ thống không giả lập upload thành công.',
+      'Chưa cấu hình kho lưu trữ bền vững (Supabase Storage private bucket / R2 / S3). Hệ thống không giả lập upload thành công.',
   };
 }
 
@@ -359,6 +388,45 @@ export async function putObjectViaAdapter(params: {
       ok: false,
       code: 'QUOTA_EXCEEDED',
       message: 'Đã vượt quá dung lượng lưu trữ cho phép của tài khoản.',
+    };
+  }
+
+  if (readiness.provider === 'supabase') {
+    const providerRes = createSupabaseStorageProvider(env);
+    if (!providerRes.ok) {
+      releaseQuota(params.ownerId, params.buffer.length);
+      return {
+        ok: false,
+        code: 'CONFIG_REQUIRED',
+        message: providerRes.warning,
+        missingEnvVars: providerRes.missingEnvVars,
+      };
+    }
+    const uploadRes = await providerRes.provider.putObject(safeKey, params.buffer, params.contentType, false);
+    if (!uploadRes.ok) {
+      releaseQuota(params.ownerId, params.buffer.length);
+      return {
+        ok: false,
+        code: 'UPLOAD_FAILED',
+        message: uploadRes.error,
+      };
+    }
+    return {
+      ok: true,
+      metadata: {
+        key: safeKey,
+        bucket: providerRes.provider.bucket,
+        provider: 'supabase',
+        durable: true,
+        sizeBytes: params.buffer.length,
+        contentType: params.contentType,
+        sha256,
+        ownerId: params.ownerId,
+        workspaceId: params.workspaceId,
+        visibility: 'private',
+        createdAt: Date.now(),
+        url: `/api/storage/download-url?key=${encodeURIComponent(safeKey)}`,
+      },
     };
   }
 
