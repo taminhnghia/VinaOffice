@@ -12,6 +12,7 @@ import {
   HardDrive,
   KeyRound,
   LayoutGrid,
+  Link2,
   Loader2,
   Mail,
   Megaphone,
@@ -81,6 +82,7 @@ import {
   AdminRewardsAffiliateTab,
 } from './AdminCmsExtraTabs';
 import { AdminVinaDrivePromoPanel } from './AdminVinaDrivePromoPanel';
+import { AdminConnectCenterTab } from './AdminConnectCenterTab';
 
 interface AdminCmsViewProps {
   user: User;
@@ -102,7 +104,8 @@ type AdminTab =
   | 'pricing_cms'
   | 'tickets'
   | 'feedback'
-  | 'rbac';
+  | 'rbac'
+  | 'connect';
 
 const PLAN_OPTIONS: { id: 'student_free' | 'basic' | 'pro' | 'enterprise'; vi: string; en: string }[] = [
   { id: 'student_free', vi: 'Miễn phí Sinh viên (0đ)', en: 'Student Free (0đ)' },
@@ -595,9 +598,16 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
                 label: `${lang === 'vi' ? 'Phân quyền Admin' : 'Admin RBAC'} (${admins.length})`,
                 shortLabel: `Phân quyền (${admins.length})`,
               },
+              {
+                id: 'connect' as const,
+                perm: 'rbac' as const,
+                icon: Link2,
+                label: lang === 'vi' ? 'Kết nối Hệ sinh thái TIM' : 'TIM Connect Center',
+                shortLabel: 'Connect',
+              },
             ]
           )
-            .filter((item) => can(item.perm))
+            .filter((item) => (item.id === 'connect' ? can('rbac') || can('features') : can(item.perm)))
             .map((item) => {
               const active = tab === item.id;
               return (
@@ -1664,6 +1674,11 @@ export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
               onAdminsChanged={setAdmins}
               showToast={showToast}
             />
+          )}
+
+          {/* TAB 9: V4.9 TIM ECOSYSTEM CONNECT CENTER */}
+          {tab === 'connect' && (can('rbac') || can('features')) && (
+            <AdminConnectCenterTab lang={lang} showToast={(msg) => showToast(msg)} />
           )}
         </>
       )}

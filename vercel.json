@@ -297,6 +297,34 @@
       "destination": "/api/ai/dispatch?route=ai/word-to-slides"
     },
     {
+      "source": "/api/connect/registry",
+      "destination": "/api/ai/dispatch?route=connect/registry"
+    },
+    {
+      "source": "/api/connect/test",
+      "destination": "/api/ai/dispatch?route=connect/test"
+    },
+    {
+      "source": "/api/connect/audit",
+      "destination": "/api/ai/dispatch?route=connect/audit"
+    },
+    {
+      "source": "/api/connect/credentials",
+      "destination": "/api/ai/dispatch?route=connect/credentials"
+    },
+    {
+      "source": "/api/connect/sheets/batch",
+      "destination": "/api/ai/dispatch?route=connect/sheets/batch"
+    },
+    {
+      "source": "/api/connect/automation/run",
+      "destination": "/api/ai/dispatch?route=connect/automation/run"
+    },
+    {
+      "source": "/api/connect/webhooks/inbound",
+      "destination": "/api/ai/dispatch?route=connect/webhooks/inbound"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },

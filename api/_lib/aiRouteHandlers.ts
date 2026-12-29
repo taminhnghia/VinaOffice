@@ -87,6 +87,27 @@ import {
 import type { BillingCycle } from '../../src/services/paymentFoundationService.ts';
 import type { SubscriptionPlanId } from '../../src/services/subscriptionService.ts';
 import { getEcosystemPartnerStatuses } from './ecosystemContracts.ts';
+import {
+  ALL_ECOSYSTEM_SCOPES,
+  TIM_ECOSYSTEM_APPS,
+  addRuntimeCredential,
+  checkScopedRateLimit,
+  detectExistingConnections,
+  evaluateAutomationWorkflow,
+  getRuntimeCredentials,
+  issueScopedApiCredential,
+  revokeRuntimeCredential,
+  runtimeEcosystemEventBus,
+  validateAndMapSheetBatch,
+  validateWebhookEndpointUrl,
+  verifyEcosystemWebhookSignature,
+  verifyScopedApiCredential,
+  type AutomationTriggerType,
+  type EcosystemPermissionScope,
+  type ScopedApiCredentialRecord,
+  type SheetSchemaFieldMapping,
+  type TimEcosystemAppId,
+} from './timEcosystemConnect.ts';
 import { APPLICATION_REGISTRY_SUMMARY, DATA_RETENTION_POLICY, FEATURE_FLAGS_DEFAULTS, MASTER_DATA_VERSION, getMasterPlanCatalog } from '../../src/config/masterData.ts';
 import { DEMO_ENVIRONMENT_BANNER_VI, defaultDemoWorkspaceStore, isDemoModeActive } from '../../src/demo/demoEnvironment.ts';
 import {
@@ -2151,6 +2172,417 @@ export async function dispatchApiRoute(
     if (!job) return jsonResponse({ ok: true, claimed: false, message: 'No queued sync jobs.' }, 200, origin);
     const outcome = await processClaimedSyncJob(job, repoRes.repo);
     return jsonResponse({ ok: true, claimed: true, jobId: job.jobId, ...outcome }, 200, origin);
+  }
+
+  // ---- V4.9 TIM Ecosystem Connect V1.0 Dispatched Routes (0 extra Vercel serverless functions) ----
+  const stripCredentialHash = (c: ScopedApiCredentialRecord) => ({
+    credentialId: c.credentialId,
+    label: c.label,
+    appId: c.appId,
+    workspaceId: c.workspaceId,
+    orgId: c.orgId,
+    tokenPrefix: c.tokenPrefix,
+    scopes: c.scopes,
+    createdByUid: c.createdByUid,
+    createdAtMs: c.createdAtMs,
+    expiresAtMs: c.expiresAtMs,
+    revokedAtMs: c.revokedAtMs,
+  });
+
+  if (route === 'connect/registry' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin, 'GET, OPTIONS');
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin, 'GET, OPTIONS');
+    }
+    return jsonResponse(
+      {
+        ok: true,
+        apiVersion: 'v1',
+        apps: TIM_ECOSYSTEM_APPS,
+        connections: detectExistingConnections(activeEnv),
+        credentials: getRuntimeCredentials().map(stripCredentialHash),
+        allScopes: ALL_ECOSYSTEM_SCOPES,
+        timestamp: new Date().toISOString(),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'connect/test' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const rl = checkScopedRateLimit({ key: `connect:test:${auth.user.uid}`, maxRequests: 20, windowMs: 60_000 });
+    if (!rl.allowed) {
+      return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Too many connection checks. Please wait.' }, 429, origin);
+    }
+    const startedAt = Date.now();
+    const body = (await request.json().catch(() => ({}))) as { connectionId?: string };
+    const connectionId = String(body.connectionId || '').trim();
+    const connections = detectExistingConnections(activeEnv);
+    const target = connections.find((c) => c.id === connectionId);
+    if (!target) {
+      return jsonResponse({ ok: false, code: 'NOT_FOUND', error: `Unknown connectionId: ${connectionId}` }, 404, origin);
+    }
+    const latencyMs = Math.max(1, Date.now() - startedAt);
+    runtimeEcosystemEventBus.recordAudit({
+      action: 'connect.test',
+      actor: auth.user.uid,
+      appId: TIM_ECOSYSTEM_APPS.some((a) => a.id === target.id) ? (target.id as TimEcosystemAppId) : undefined,
+      outcome: target.status === 'CONNECTED' || target.status === 'CONTRACT_VERIFIED' ? 'allow' : 'error',
+      reason: `${target.id}:${target.status}`,
+    });
+    return jsonResponse(
+      {
+        ok: true,
+        apiVersion: 'v1',
+        connectionId: target.id,
+        status: target.status,
+        latencyMs,
+        missingEnvKeys: target.missingEnvKeys,
+        checkedAt: new Date().toISOString(),
+        noteVi:
+          target.category === 'ecosystem_partner' && target.status !== 'NOT_CONNECTED'
+            ? 'Đã xác minh hợp đồng v1 và biến môi trường. Chưa thực hiện ping live tới đối tác.'
+            : target.detailVi,
+        noteEn:
+          target.category === 'ecosystem_partner' && target.status !== 'NOT_CONNECTED'
+            ? 'Verified v1 contract and env keys. Live partner ping has not been executed.'
+            : target.detailEn,
+      },
+      200,
+      origin
+    );
+  }
+
+  if (route === 'connect/audit' && request.method === 'GET') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin, 'GET, OPTIONS');
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin, 'GET, OPTIONS');
+    }
+    const reqUrl = new URL(request.url);
+    const limitParam = Number(reqUrl.searchParams.get('limit') || 30);
+    const limit = Number.isFinite(limitParam) ? Math.min(100, Math.max(1, Math.floor(limitParam))) : 30;
+    return jsonResponse(
+      {
+        ok: true,
+        apiVersion: 'v1',
+        audits: runtimeEcosystemEventBus.getRecentAudits(limit),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'connect/credentials' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      action?: 'issue' | 'revoke';
+      credentialId?: string;
+      label?: string;
+      appId?: string;
+      workspaceId?: string;
+      orgId?: string;
+      scopes?: string[];
+      ttlDays?: number;
+      webhookUrl?: string;
+    };
+    if (body.action === 'revoke') {
+      const credentialId = String(body.credentialId || '').trim();
+      if (!credentialId) {
+        return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'credentialId is required.' }, 400, origin);
+      }
+      const revoked = revokeRuntimeCredential(credentialId);
+      if (!revoked) {
+        return jsonResponse({ ok: false, code: 'NOT_FOUND', error: 'Credential not found or already revoked.' }, 404, origin);
+      }
+      runtimeEcosystemEventBus.recordAudit({
+        action: 'connect.credential.revoke',
+        actor: auth.user.uid,
+        outcome: 'allow',
+        reason: credentialId,
+      });
+      return jsonResponse({ ok: true, apiVersion: 'v1', revoked: true, credentialId }, 200, origin);
+    }
+
+    const appId = String(body.appId || '').trim() as TimEcosystemAppId;
+    const workspaceId = String(body.workspaceId || '').trim();
+    const orgId = String(body.orgId || '').trim();
+    if (!appId || !workspaceId || !orgId) {
+      return jsonResponse(
+        { ok: false, code: 'VALIDATION_ERROR', error: 'appId, workspaceId, and orgId are required (blanket access is forbidden).' },
+        400,
+        origin
+      );
+    }
+    if (body.webhookUrl) {
+      const urlCheck = validateWebhookEndpointUrl(body.webhookUrl);
+      if (!urlCheck.ok) {
+        return jsonResponse({ ok: false, code: 'INVALID_WEBHOOK_URL', error: urlCheck.reason }, 400, origin);
+      }
+    }
+    const validApp = TIM_ECOSYSTEM_APPS.some((a) => a.id === appId) || appId === 'custom_tim_app';
+    if (!validApp) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: `Unknown appId: ${appId}` }, 400, origin);
+    }
+    const scopes = Array.isArray(body.scopes)
+      ? body.scopes.map((s) => String(s) as EcosystemPermissionScope)
+      : [];
+    try {
+      const { record, rawTokenOnce } = issueScopedApiCredential({
+        label: String(body.label || appId),
+        appId,
+        workspaceId,
+        orgId,
+        scopes,
+        createdByUid: auth.user.uid,
+        ttlDays: typeof body.ttlDays === 'number' ? body.ttlDays : undefined,
+      });
+      addRuntimeCredential(record);
+      runtimeEcosystemEventBus.recordAudit({
+        action: 'connect.credential.issue',
+        actor: auth.user.uid,
+        appId,
+        workspaceId,
+        outcome: 'allow',
+        reason: `${record.credentialId}:scopes=${record.scopes.join(',')}`,
+      });
+      return jsonResponse(
+        {
+          ok: true,
+          apiVersion: 'v1',
+          rawTokenOnce,
+          credential: stripCredentialHash(record),
+        },
+        201,
+        origin
+      );
+    } catch (err) {
+      return jsonResponse(
+        { ok: false, code: 'VALIDATION_ERROR', error: err instanceof Error ? err.message : 'CREDENTIAL_ISSUE_FAILED' },
+        400,
+        origin
+      );
+    }
+  }
+
+  if (route === 'connect/sheets/batch' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      workbookId?: string;
+      sheetName?: string;
+      workspaceId?: string;
+      expectedRevision?: number;
+      currentRevision?: number;
+      operation?: 'read' | 'append' | 'update';
+      mappings?: SheetSchemaFieldMapping[];
+      rows?: Record<string, unknown>[];
+    } | null;
+    if (!body || !body.workbookId || !body.sheetName || !body.workspaceId) {
+      return jsonResponse(
+        { ok: false, code: 'VALIDATION_ERROR', error: 'workbookId, sheetName, and workspaceId are required.' },
+        400,
+        origin
+      );
+    }
+    const operation: 'read' | 'append' | 'update' =
+      body.operation === 'read' || body.operation === 'update' ? body.operation : 'append';
+    const requiredScope: EcosystemPermissionScope = operation === 'read' ? 'sheets:read' : 'sheets:write';
+
+    let actorLabel = '';
+    let actorAppId: TimEcosystemAppId | undefined;
+    const rawBearer = parseBearerToken(request.headers.get('authorization'));
+    if (rawBearer && rawBearer.startsWith('vot_v1_')) {
+      const credCheck = verifyScopedApiCredential({
+        rawToken: rawBearer,
+        records: getRuntimeCredentials(),
+        requiredScope,
+        workspaceId: String(body.workspaceId),
+      });
+      if (!credCheck.ok) {
+        const denyStatus = credCheck.reason === 'SCOPE_DENIED' || credCheck.reason === 'WORKSPACE_DENIED' ? 403 : 401;
+        runtimeEcosystemEventBus.recordAudit({
+          action: 'connect.sheets.batch',
+          actor: 'scoped_token',
+          workspaceId: String(body.workspaceId),
+          outcome: 'deny',
+          reason: credCheck.reason,
+        });
+        return jsonResponse({ ok: false, code: credCheck.reason, error: `Scoped credential rejected: ${credCheck.reason}` }, denyStatus, origin);
+      }
+      actorLabel = `cred:${credCheck.record.credentialId}`;
+      actorAppId = credCheck.record.appId;
+    } else {
+      const auth = await requireAuthUser();
+      if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+      actorLabel = auth.user.uid;
+    }
+
+    const rl = checkScopedRateLimit({ key: `connect:sheets:${actorLabel}`, maxRequests: 60, windowMs: 60_000 });
+    if (!rl.allowed) {
+      return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Sheet batch rate limit exceeded.' }, 429, origin);
+    }
+
+    const result = validateAndMapSheetBatch({
+      workbookId: String(body.workbookId),
+      sheetName: String(body.sheetName),
+      workspaceId: String(body.workspaceId),
+      expectedRevision: Number(body.expectedRevision ?? 0),
+      currentRevision: Number(body.currentRevision ?? 0),
+      operation,
+      mappings: Array.isArray(body.mappings) ? body.mappings : [],
+      rows: Array.isArray(body.rows) ? body.rows : [],
+    });
+    runtimeEcosystemEventBus.recordAudit({
+      action: 'connect.sheets.batch',
+      actor: actorLabel,
+      appId: actorAppId,
+      workspaceId: String(body.workspaceId),
+      outcome: result.ok ? 'allow' : 'deny',
+      reason: result.ok ? `OK:rows=${result.mappedRows.length}` : result.code,
+    });
+    if (!result.ok) {
+      return jsonResponse({ ok: false, code: result.code, errors: result.errors }, result.status, origin);
+    }
+    return jsonResponse({ apiVersion: 'v1', ...result }, 200, origin);
+  }
+
+  if (route === 'connect/automation/run' && request.method === 'POST') {
+    const auth = await requireAuthUser();
+    if (!auth.ok) return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: auth.error }, auth.status, origin);
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin);
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      workflowId?: string;
+      name?: string;
+      workspaceId?: string;
+      trigger?: AutomationTriggerType;
+      conditionField?: string;
+      conditionEquals?: string | number | boolean;
+      actionKind?: 'internal_notification' | 'sheet_append_contract' | 'external_webhook';
+      requiresApprovalGate?: boolean;
+      approvedByUid?: string;
+      webhookUrl?: string;
+      payload?: Record<string, unknown>;
+      dryRun?: boolean;
+    };
+    if (body.actionKind === 'external_webhook' && body.webhookUrl) {
+      const urlCheck = validateWebhookEndpointUrl(body.webhookUrl);
+      if (!urlCheck.ok) {
+        return jsonResponse({ ok: false, code: 'INVALID_WEBHOOK_URL', error: urlCheck.reason }, 400, origin);
+      }
+    }
+    const dryRun = body.dryRun === false ? false : true;
+    const actionKind =
+      body.actionKind === 'sheet_append_contract' || body.actionKind === 'external_webhook'
+        ? body.actionKind
+        : 'internal_notification';
+    const trigger: AutomationTriggerType =
+      body.trigger === 'schedule' || body.trigger === 'webhook' || body.trigger === 'data_change'
+        ? body.trigger
+        : 'manual';
+
+    const result = evaluateAutomationWorkflow({
+      workflow: {
+        workflowId: String(body.workflowId || 'wf_connect_check').slice(0, 80),
+        name: String(body.name || 'Connect Dry-Run Workflow').slice(0, 120),
+        workspaceId: String(body.workspaceId || 'default'),
+        trigger,
+        conditionField: body.conditionField ? String(body.conditionField) : undefined,
+        conditionEquals: body.conditionEquals,
+        actionKind,
+        requiresApprovalGate: Boolean(body.requiresApprovalGate),
+        approvedByUid: body.approvedByUid ? String(body.approvedByUid) : undefined,
+        maxRetries: 3,
+      },
+      payload: body.payload && typeof body.payload === 'object' ? body.payload : {},
+      dryRun,
+      externalOutboundApproved: activeEnv.AUTOMATION_EXTERNAL_OUTBOUND_APPROVED === 'true',
+    });
+    runtimeEcosystemEventBus.recordAudit({
+      action: 'connect.automation.run',
+      actor: auth.user.uid,
+      workspaceId: String(body.workspaceId || 'default'),
+      outcome: result.mode === 'dry_run' ? 'dry_run' : result.status === 'completed' ? 'allow' : 'deny',
+      reason: `${result.workflowId}:${result.status}`,
+    });
+    return jsonResponse({ ok: true, apiVersion: 'v1', result }, 200, origin);
+  }
+
+  if (route === 'connect/webhooks/inbound' && request.method === 'POST') {
+    const rawBody = await request.text();
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawBody || '{}') as Record<string, unknown>;
+    } catch {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'INVALID_JSON' }, 400, origin);
+    }
+    const appId = String(request.headers.get('x-tim-app') || parsed.appId || '').trim() as TimEcosystemAppId;
+    const app = TIM_ECOSYSTEM_APPS.find((a) => a.id === appId);
+    if (!app) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'UNKNOWN_ECOSYSTEM_APP' }, 400, origin);
+    }
+    const secret = String(activeEnv[app.envSecretKey] || '').trim();
+    if (!secret) {
+      return jsonResponse(
+        { ok: false, code: 'CONFIG_REQUIRED', error: `Missing partner webhook secret env (${app.envSecretKey}).` },
+        503,
+        origin
+      );
+    }
+    const rl = checkScopedRateLimit({ key: `connect:webhook:${app.id}`, maxRequests: 120, windowMs: 60_000 });
+    if (!rl.allowed) {
+      return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Webhook rate limit exceeded.' }, 429, origin);
+    }
+    const sigCheck = verifyEcosystemWebhookSignature({
+      secret,
+      timestampHeader: request.headers.get(app.timestampHeader),
+      signatureHeader: request.headers.get(app.signatureHeader),
+      rawBody,
+      maxReplaySkewSec: app.maxReplaySkewSec,
+    });
+    if (!sigCheck.ok) {
+      runtimeEcosystemEventBus.recordAudit({
+        action: 'connect.webhook.inbound',
+        actor: app.id,
+        appId: app.id,
+        outcome: 'deny',
+        reason: sigCheck.reason,
+      });
+      return jsonResponse({ ok: false, code: 'UNAUTHORIZED', error: sigCheck.reason }, 401, origin);
+    }
+    const eventType = String(parsed.eventType || '').trim();
+    const idempotencyKey = String(parsed.idempotencyKey || parsed.eventId || '').trim();
+    const workspaceId = String(parsed.workspaceId || '').trim();
+    if (!eventType || !idempotencyKey || !workspaceId) {
+      return jsonResponse(
+        { ok: false, code: 'VALIDATION_ERROR', error: 'eventType, idempotencyKey (or eventId), and workspaceId are required.' },
+        400,
+        origin
+      );
+    }
+    const published = await runtimeEcosystemEventBus.publish({
+      eventId: String(parsed.eventId || idempotencyKey),
+      apiVersion: 'v1',
+      sourceApp: app.id,
+      eventType,
+      workspaceId,
+      occurredAtMs: Date.now(),
+      payload: (parsed.payload && typeof parsed.payload === 'object' ? parsed.payload : {}) as Record<string, unknown>,
+      idempotencyKey,
+    });
+    return jsonResponse({ ok: true, apiVersion: 'v1', appId: app.id, ...published }, 200, origin);
   }
 
   // ---- Dispatched AI Routes (28 Express-parity routes) ----
