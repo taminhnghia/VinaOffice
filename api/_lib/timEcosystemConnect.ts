@@ -318,6 +318,7 @@ export interface ScopedApiCredentialRecord {
   appId: TimEcosystemAppId;
   workspaceId: string;
   orgId: string;
+  allowedWorkbookIds?: string[];
   tokenPrefix: string;
   secretHash: string;
   scopes: EcosystemPermissionScope[];
@@ -345,6 +346,7 @@ export function issueScopedApiCredential(params: {
   appId: TimEcosystemAppId;
   workspaceId: string;
   orgId: string;
+  allowedWorkbookIds?: string[];
   scopes: EcosystemPermissionScope[];
   createdByUid: string;
   ttlDays?: number;
@@ -365,6 +367,9 @@ export function issueScopedApiCredential(params: {
       }
     }
   }
+  const allowedWorkbookIds = Array.isArray(params.allowedWorkbookIds)
+    ? Array.from(new Set(params.allowedWorkbookIds.map((w) => String(w).trim()).filter(Boolean)))
+    : undefined;
   const prefix = crypto.randomBytes(4).toString('hex');
   const secretBody = crypto.randomBytes(24).toString('base64url');
   const rawTokenOnce = `vot_v1_${prefix}_${secretBody}`;
@@ -378,6 +383,7 @@ export function issueScopedApiCredential(params: {
       appId: params.appId,
       workspaceId: params.workspaceId,
       orgId: params.orgId,
+      ...(allowedWorkbookIds && allowedWorkbookIds.length > 0 ? { allowedWorkbookIds } : {}),
       tokenPrefix: `vot_v1_${prefix}`,
       secretHash: hashCredentialSecret(rawTokenOnce),
       scopes: safeScopes,
@@ -394,10 +400,11 @@ export function verifyScopedApiCredential(params: {
   records: readonly ScopedApiCredentialRecord[];
   requiredScope: EcosystemPermissionScope;
   workspaceId?: string;
+  workbookId?: string;
   nowMs?: number;
 }):
   | { ok: true; record: ScopedApiCredentialRecord }
-  | { ok: false; reason: 'INVALID_TOKEN' | 'REVOKED' | 'EXPIRED' | 'SCOPE_DENIED' | 'WORKSPACE_DENIED' } {
+  | { ok: false; reason: 'INVALID_TOKEN' | 'REVOKED' | 'EXPIRED' | 'SCOPE_DENIED' | 'WORKSPACE_DENIED' | 'WORKBOOK_DENIED' } {
   const raw = String(params.rawToken || '').trim();
   if (!raw.startsWith('vot_v1_')) return { ok: false, reason: 'INVALID_TOKEN' };
   const candidateHash = hashCredentialSecret(raw);
@@ -409,6 +416,14 @@ export function verifyScopedApiCredential(params: {
   if (!matched.scopes.includes(params.requiredScope)) return { ok: false, reason: 'SCOPE_DENIED' };
   if (params.workspaceId && matched.workspaceId !== params.workspaceId) {
     return { ok: false, reason: 'WORKSPACE_DENIED' };
+  }
+  if (
+    params.workbookId &&
+    Array.isArray(matched.allowedWorkbookIds) &&
+    matched.allowedWorkbookIds.length > 0 &&
+    !matched.allowedWorkbookIds.includes(params.workbookId)
+  ) {
+    return { ok: false, reason: 'WORKBOOK_DENIED' };
   }
   return { ok: true, record: matched };
 }

@@ -1,5 +1,5 @@
 /**
- * VinaOffice AI V4.9 — Typed Client for TIM Ecosystem Connect Center (/api/connect/*)
+ * VinaOffice AI V4.9.1 — Typed Client for TIM Ecosystem Connect Center & VinaSheet Data API V1
  * Reuses authFetchJson so Firebase ID tokens, timeouts, and error codes are handled consistently.
  */
 import { authFetchJson } from './authApiClient';
@@ -49,6 +49,7 @@ export interface ConnectCredentialSummary {
   appId: string;
   workspaceId: string;
   orgId: string;
+  allowedWorkbookIds?: string[];
   tokenPrefix: string;
   scopes: string[];
   createdByUid: string;
@@ -117,6 +118,49 @@ export interface ConnectAutomationRunResponse {
   };
 }
 
+export interface SheetWorkbookSummary {
+  workbookId: string;
+  workspaceId: string;
+  title: string;
+  revision: number;
+  sourceSystem: 'vinasheet' | 'google_sheets_parallel';
+  updatedAtMs: number;
+  worksheets: Array<{ sheetId: string; sheetName: string; headers: string[]; rowCount: number }>;
+}
+
+export interface SheetSyncPreviewResponse {
+  ok: true;
+  apiVersion: 'v1';
+  plan: {
+    workbookId: string;
+    sheetName: string;
+    keyColumn: string;
+    sourceSystem: string;
+    dryRun: true;
+    policy: string;
+    added: Array<Record<string, unknown>>;
+    updated: Array<{ key: string; diffs: Array<{ column: string; vinasheetValue: unknown; sourceValue: unknown; resolution: string }> }>;
+    removedInSource: Array<{ key: string }>;
+    unchangedCount: number;
+    conflictCount: number;
+  };
+}
+
+export interface SociviSchemaResponse {
+  ok: true;
+  apiVersion: 'v1';
+  sourceModeSupported: string[];
+  autoPublishAllowed: false;
+  workbookId: string;
+  workbookRevision: number;
+  schemaFields: Array<{ key: string; labelVi: string; labelEn: string; required: boolean }>;
+  fanpagesCount: number;
+  publishHistoryCount: number;
+  status: string;
+  noteVi: string;
+  noteEn: string;
+}
+
 export async function fetchConnectRegistry() {
   return authFetchJson<ConnectRegistryResponse>('/api/connect/registry', { method: 'GET' });
 }
@@ -139,6 +183,7 @@ export async function issueConnectCredential(payload: {
   appId: string;
   workspaceId: string;
   orgId: string;
+  allowedWorkbookIds?: string[];
   scopes: string[];
   ttlDays?: number;
 }) {
@@ -171,4 +216,40 @@ export async function runConnectAutomationDryRun(payload: {
     method: 'POST',
     body: JSON.stringify({ ...payload, dryRun: payload.dryRun ?? true }),
   });
+}
+
+export async function fetchSheetWorkbooksV1(workspaceId: string) {
+  return authFetchJson<{ ok: true; apiVersion: 'v1'; workbooks: SheetWorkbookSummary[]; persistenceMode: string }>(
+    `/api/sheets/v1/workbooks?workspaceId=${encodeURIComponent(workspaceId)}`,
+    { method: 'GET' }
+  );
+}
+
+export async function exportSheetCsvV1(payload: { workspaceId: string; workbookId: string; sheetName: string }) {
+  return authFetchJson<{ ok: true; csv: string; revision: number; formulaInjectionProtected: boolean }>(
+    '/api/sheets/v1/csv',
+    { method: 'POST', body: JSON.stringify({ action: 'export', ...payload }) }
+  );
+}
+
+export async function previewSheetTwoWaySyncV1(payload: {
+  workspaceId: string;
+  workbookId: string;
+  sheetName: string;
+  keyColumn: string;
+  sourceSystem: 'google_sheets' | 'socivi' | 'external_api';
+  policy: 'prefer_vinasheet' | 'prefer_source' | 'manual_review';
+  incomingRows: Array<Record<string, unknown>>;
+}) {
+  return authFetchJson<SheetSyncPreviewResponse>('/api/sheets/v1/sync-preview', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchSociviSchemaV1(workspaceId = 'ws_socivi') {
+  return authFetchJson<SociviSchemaResponse>(
+    `/api/connect/socivi/schema?workspaceId=${encodeURIComponent(workspaceId)}`,
+    { method: 'GET' }
+  );
 }

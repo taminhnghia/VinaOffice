@@ -3,9 +3,12 @@ import {
   Activity,
   CheckCircle2,
   Copy,
+  Database,
+  FileSpreadsheet,
   KeyRound,
   Link2,
   Loader2,
+  Lock,
   Play,
   RefreshCw,
   ShieldAlert,
@@ -15,9 +18,13 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../types';
 import {
+  exportSheetCsvV1,
   fetchConnectAudit,
   fetchConnectRegistry,
+  fetchSheetWorkbooksV1,
+  fetchSociviSchemaV1,
   issueConnectCredential,
+  previewSheetTwoWaySyncV1,
   revokeConnectCredential,
   runConnectAutomationDryRun,
   testConnectEntry,
@@ -26,6 +33,9 @@ import {
   type ConnectCredentialSummary,
   type ConnectHealthStatus,
   type ConnectRegistryEntry,
+  type SheetSyncPreviewResponse,
+  type SheetWorkbookSummary,
+  type SociviSchemaResponse,
 } from '../services/connectClient';
 
 interface AdminConnectCenterTabProps {
@@ -74,17 +84,26 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
   const [connections, setConnections] = useState<ConnectRegistryEntry[]>([]);
   const [credentials, setCredentials] = useState<ConnectCredentialSummary[]>([]);
   const [audits, setAudits] = useState<ConnectAuditEntry[]>([]);
+  const [workbooks, setWorkbooks] = useState<SheetWorkbookSummary[]>([]);
+  const [sociviSchema, setSociviSchema] = useState<SociviSchemaResponse | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [lastTestNote, setLastTestNote] = useState<Record<string, { latencyMs: number; note: string }>>({});
 
   // Credential issuer state
   const [credLabel, setCredLabel] = useState('');
-  const [credAppId, setCredAppId] = useState('tim_tech_hub');
-  const [credWorkspaceId, setCredWorkspaceId] = useState('');
+  const [credAppId, setCredAppId] = useState('socivi');
+  const [credWorkspaceId, setCredWorkspaceId] = useState('ws_socivi');
   const [credOrgId, setCredOrgId] = useState('');
-  const [credScopes, setCredScopes] = useState<string[]>(['projects:read']);
+  const [credWorkbookIds, setCredWorkbookIds] = useState('wb_socivi_master_v1');
+  const [credScopes, setCredScopes] = useState<string[]>(['sheets:read']);
   const [issuing, setIssuing] = useState(false);
   const [rawTokenOnce, setRawTokenOnce] = useState<string | null>(null);
+
+  // Sync Preview & Schema Mapping state
+  const [syncPolicy, setSyncPolicy] = useState<'manual_review' | 'prefer_vinasheet' | 'prefer_source'>('manual_review');
+  const [syncRunning, setSyncRunning] = useState(false);
+  const [syncPlan, setSyncPlan] = useState<SheetSyncPreviewResponse['plan'] | null>(null);
+  const [csvPreview, setCsvPreview] = useState<string | null>(null);
 
   // Automation dry-run state
   const [autoAction, setAutoAction] = useState<'internal_notification' | 'sheet_append_contract' | 'external_webhook'>('internal_notification');
@@ -95,7 +114,12 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
-    const [regRes, auditRes] = await Promise.all([fetchConnectRegistry(), fetchConnectAudit(25)]);
+    const [regRes, auditRes, wbRes, sociviRes] = await Promise.all([
+      fetchConnectRegistry(),
+      fetchConnectAudit(30),
+      fetchSheetWorkbooksV1('ws_socivi'),
+      fetchSociviSchemaV1('ws_socivi'),
+    ]);
     if (!regRes.ok) {
       setErrorMsg(regRes.error.message);
       setLoading(false);
@@ -105,6 +129,8 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
     setConnections(regRes.data.connections);
     setCredentials(regRes.data.credentials);
     if (auditRes.ok) setAudits(auditRes.data.audits);
+    if (wbRes.ok) setWorkbooks(wbRes.data.workbooks);
+    if (sociviRes.ok) setSociviSchema(sociviRes.data);
     setLoading(false);
   }, []);
 
@@ -129,7 +155,7 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
         note: isVi ? res.data.noteVi : res.data.noteEn,
       },
     }));
-    const auditRes = await fetchConnectAudit(25);
+    const auditRes = await fetchConnectAudit(30);
     if (auditRes.ok) setAudits(auditRes.data.audits);
     showToast(
       isVi
@@ -154,12 +180,17 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
       );
       return;
     }
+    const allowedWorkbookIds = credWorkbookIds
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     setIssuing(true);
     const res = await issueConnectCredential({
       label: credLabel.trim() || `${credAppId}-key`,
       appId: credAppId,
       workspaceId: credWorkspaceId.trim(),
       orgId: credOrgId.trim(),
+      ...(allowedWorkbookIds.length > 0 ? { allowedWorkbookIds } : {}),
       scopes: credScopes,
     });
     setIssuing(false);
@@ -183,12 +214,60 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
     showToast(isVi ? 'Đã thu hồi khóa API.' : 'API credential revoked.', 'ok');
   };
 
+  const handleRunSyncPreview = async () => {
+    setSyncRunning(true);
+    const res = await previewSheetTwoWaySyncV1({
+      workspaceId: 'ws_socivi',
+      workbookId: 'wb_socivi_master_v1',
+      sheetName: 'Content_Master',
+      keyColumn: 'postId',
+      sourceSystem: 'google_sheets',
+      policy: syncPolicy,
+      incomingRows: [
+        {
+          postId: 'SC-DEMO-001',
+          fanpageId: 'fp_vinaoffice_vn',
+          title: 'Ra mắt VinaSheet Data API (Bản cập nhật từ Google Sheets)',
+          status: 'READY',
+        },
+        {
+          postId: 'SC-DEMO-002',
+          fanpageId: 'fp_vinaoffice_vn',
+          title: 'Bài mới song song từ Google Sheets (Xem trước)',
+          status: 'DRAFT',
+        },
+      ],
+    });
+    setSyncRunning(false);
+    if (!res.ok) {
+      showToast(res.error.message, 'err');
+      return;
+    }
+    setSyncPlan(res.data.plan);
+    const auditRes = await fetchConnectAudit(30);
+    if (auditRes.ok) setAudits(auditRes.data.audits);
+    showToast(isVi ? 'Đã tạo bản xem trước đồng bộ (không ghi dữ liệu).' : 'Sync preview generated (read-only).', 'ok');
+  };
+
+  const handleExportCsvPreview = async () => {
+    const res = await exportSheetCsvV1({
+      workspaceId: 'ws_socivi',
+      workbookId: 'wb_socivi_master_v1',
+      sheetName: 'Content_Master',
+    });
+    if (!res.ok) {
+      showToast(res.error.message, 'err');
+      return;
+    }
+    setCsvPreview(res.data.csv);
+  };
+
   const handleRunDryRun = async () => {
     setAutoRunning(true);
     const res = await runConnectAutomationDryRun({
       workflowId: 'wf_admin_dryrun',
       name: isVi ? 'Kiểm tra luồng tự động hóa' : 'Automation dry-run check',
-      workspaceId: credWorkspaceId.trim() || 'workspace_check',
+      workspaceId: credWorkspaceId.trim() || 'ws_socivi',
       trigger: 'manual',
       actionKind: autoAction,
       requiresApprovalGate: autoApprovalGate,
@@ -201,7 +280,7 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
       return;
     }
     setAutoResult(res.data.result);
-    const auditRes = await fetchConnectAudit(25);
+    const auditRes = await fetchConnectAudit(30);
     if (auditRes.ok) setAudits(auditRes.data.audits);
   };
 
@@ -209,7 +288,7 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
     return (
       <div className="p-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-center gap-2 text-xs text-slate-500">
         <Loader2 className="w-4 h-4 animate-spin" />
-        <span>{isVi ? 'Đang tải TIM Connect Center...' : 'Loading TIM Connect Center...'}</span>
+        <span>{isVi ? 'Đang tải TIM Connect Center V4.9.1...' : 'Loading TIM Connect Center V4.9.1...'}</span>
       </div>
     );
   }
@@ -242,13 +321,13 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
           <div className="flex items-center gap-2">
             <Link2 className="w-4 h-4 text-slate-700 dark:text-slate-200" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              {isVi ? 'Trung tâm Kết nối Hệ sinh thái TIM (API v1)' : 'TIM Ecosystem Connect Center (API v1)'}
+              {isVi ? 'Trung tâm Kết nối Hệ sinh thái TIM & VinaSheet Data API (v1)' : 'TIM Ecosystem Connect Center & VinaSheet Data API (v1)'}
             </h3>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {isVi
-              ? 'Thiết lập một lần, giữ nguyên Firebase / Firestore / Supabase hiện tại. Các đối tác chưa có ping thực tế luôn hiển thị trung thực là Đã xác minh hợp đồng hoặc Chưa kết nối.'
-              : 'One-time setup reusing existing Firebase / Firestore / Supabase. Unprobed partners honestly report Contract Verified or Not Connected.'}
+              ? 'Thiết lập một lần, giữ nguyên Firebase / Firestore / Supabase. Hỗ trợ song song Google Sheets & VinaSheet — tự động đăng bài luôn khóa OFF.'
+              : 'One-time setup reusing existing Firebase / Firestore / Supabase. Supports Google Sheets & VinaSheet in parallel — live auto-posting stays OFF.'}
           </p>
         </div>
         <button
@@ -300,9 +379,7 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
                 )}
               </div>
               <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
-                <span className="text-[10px] text-slate-400">
-                  {tested ? `${tested.latencyMs}ms` : conn.category}
-                </span>
+                <span className="text-[10px] text-slate-400">{tested ? `${tested.latencyMs}ms` : conn.category}</span>
                 <button
                   type="button"
                   disabled={testingId === conn.id}
@@ -318,52 +395,138 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
         })}
       </div>
 
-      {/* Application Registry Table */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-          <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-            {isVi ? `Danh mục Ứng dụng Hệ sinh thái (${apps.length})` : `Ecosystem Application Registry (${apps.length})`}
-          </h4>
-          <span className="text-[11px] text-slate-500">
-            {missingSummary.length > 0
-              ? isVi
-                ? `${missingSummary.length} mục còn thiếu biến môi trường`
-                : `${missingSummary.length} entries missing env vars`
-              : isVi
-                ? 'Đủ biến môi trường'
-                : 'All env keys present'}
-          </span>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/50 text-[11px] text-slate-500 dark:text-slate-400">
-              <tr>
-                <th className="px-4 py-2 font-semibold">{isVi ? 'Ứng dụng' : 'App'}</th>
-                <th className="px-4 py-2 font-semibold">{isVi ? 'Phiên bản' : 'Version'}</th>
-                <th className="px-4 py-2 font-semibold">{isVi ? 'Quyền hỗ trợ' : 'Scopes'}</th>
-                <th className="px-4 py-2 font-semibold">{isVi ? 'Sự kiện' : 'Events'}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {apps.map((app) => (
-                <tr key={app.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
-                  <td className="px-4 py-2.5">
-                    <div className="font-semibold text-slate-900 dark:text-white">{app.name}</div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 max-w-xs">{isVi ? app.purposeVi : app.purposeEn}</div>
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600 dark:text-slate-300">{app.apiVersion}</td>
-                  <td className="px-4 py-2.5 text-[11px] text-slate-600 dark:text-slate-300">{app.supportedScopes.join(', ')}</td>
-                  <td className="px-4 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">{app.supportedEvents.join(', ')}</td>
-                </tr>
+      {/* V4.9.1: VinaSheet Data API V1 & SOCIVI Parallel Coexistence */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* VinaSheet Data API & Sync Preview */}
+        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                {isVi ? 'VinaSheet Data API V1 & Xem trước đồng bộ' : 'VinaSheet Data API V1 & Sync Preview'}
+              </h4>
+            </div>
+            <span className="text-[10px] font-mono text-slate-500">/api/sheets/v1/*</span>
+          </div>
+
+          {workbooks.length > 0 && (
+            <div className="space-y-1.5">
+              {workbooks.map((wb) => (
+                <div key={wb.workbookId} className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between font-semibold text-slate-900 dark:text-white">
+                    <span>{wb.title}</span>
+                    <span className="font-mono text-[10px] text-slate-500">rev {wb.revision}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {wb.worksheets.map((ws) => `${ws.sheetName} (${ws.rowCount})`).join(' · ')}
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={syncPolicy}
+              onChange={(e) => setSyncPolicy(e.target.value as 'manual_review' | 'prefer_vinasheet' | 'prefer_source')}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+            >
+              <option value="manual_review">{isVi ? 'Xung đột: Chờ duyệt thủ công' : 'Conflict: Manual review'}</option>
+              <option value="prefer_vinasheet">{isVi ? 'Ưu tiên VinaSheet' : 'Prefer VinaSheet'}</option>
+              <option value="prefer_source">{isVi ? 'Ưu tiên Google Sheets' : 'Prefer Google Sheets'}</option>
+            </select>
+            <button
+              type="button"
+              disabled={syncRunning}
+              onClick={() => void handleRunSyncPreview()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-60"
+            >
+              {syncRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Database className="w-3.5 h-3.5" />}
+              <span>{isVi ? 'Sync Preview (Dry Run)' : 'Sync Preview (Dry Run)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleExportCsvPreview()}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              {isVi ? 'Xem CSV an toàn' : 'Safe CSV Preview'}
+            </button>
+          </div>
+
+          {syncPlan && (
+            <div className="p-2.5 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/30 text-[11px] space-y-1">
+              <div className="font-semibold text-blue-900 dark:text-blue-200">
+                {isVi
+                  ? `Kết quả Dry Run (${syncPlan.policy}): +${syncPlan.added.length} thêm mới, ${syncPlan.updated.length} cập nhật, ${syncPlan.conflictCount} xung đột`
+                  : `Dry Run (${syncPlan.policy}): +${syncPlan.added.length} added, ${syncPlan.updated.length} updated, ${syncPlan.conflictCount} conflicts`}
+              </div>
+              {syncPlan.updated.map((u) => (
+                <div key={u.key} className="text-[10px] text-slate-600 dark:text-slate-300 font-mono">
+                  {u.key}: {u.diffs.map((d) => `${d.column} (${d.resolution})`).join(', ')}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {csvPreview && (
+            <pre className="p-2 rounded-lg bg-slate-950 text-slate-100 text-[10px] font-mono overflow-x-auto max-h-28">
+              {csvPreview}
+            </pre>
+          )}
+        </div>
+
+        {/* SOCIVI Integration & Schema Mapping */}
+        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-blue-700 dark:text-blue-400" />
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                {isVi ? 'Tích hợp SOCIVI (Song song Google Sheets & VinaSheet)' : 'SOCIVI Integration (Parallel Coexistence)'}
+              </h4>
+            </div>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-[10px] font-semibold">
+              <Lock className="w-3 h-3" />
+              {isVi ? 'Không tự đăng bài' : 'No Auto-Publish'}
+            </span>
+          </div>
+
+          {sociviSchema && (
+            <>
+              <div className="grid grid-cols-3 gap-2 text-[11px]">
+                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50">
+                  <div className="text-[10px] text-slate-500">{isVi ? 'Trường schema' : 'Schema fields'}</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{sociviSchema.schemaFields.length}</div>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50">
+                  <div className="text-[10px] text-slate-500">Fanpage</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{sociviSchema.fanpagesCount}</div>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50">
+                  <div className="text-[10px] text-slate-500">{isVi ? 'Lịch sử đăng' : 'Publish logs'}</div>
+                  <div className="font-bold text-slate-900 dark:text-white">{sociviSchema.publishHistoryCount}</div>
+                </div>
+              </div>
+              <div className="max-h-40 overflow-y-auto border border-slate-100 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800 text-[11px]">
+                {sociviSchema.schemaFields.map((f) => (
+                  <div key={f.key} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <span className="font-mono text-slate-800 dark:text-slate-100">{f.key}</span>
+                    <span className="text-slate-500 truncate">
+                      {isVi ? f.labelVi : f.labelEn}
+                      {f.required ? ' *' : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {isVi ? sociviSchema.noteVi : sociviSchema.noteEn}
+              </p>
+            </>
+          )}
         </div>
       </div>
 
       {/* Scoped API Credentials & Automation Dry-Run */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Scoped API Key Issuer */}
         <form
           onSubmit={handleIssueCredential}
           className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3"
@@ -371,7 +534,7 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-slate-700 dark:text-slate-200" />
             <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-              {isVi ? 'Khóa API có phạm vi (băm SHA-256)' : 'Scoped API Credentials (SHA-256 hashed)'}
+              {isVi ? 'Khóa API có phạm vi (workspace + workbook + SHA-256)' : 'Scoped API Credentials (workspace + workbook + SHA-256)'}
             </h4>
           </div>
 
@@ -396,7 +559,7 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
               type="text"
               value={credLabel}
               onChange={(e) => setCredLabel(e.target.value)}
-              placeholder={isVi ? 'Nhãn khóa (VD: NEXO sync)' : 'Key label (e.g. NEXO sync)'}
+              placeholder={isVi ? 'Nhãn khóa (VD: SOCIVI Sheet Read)' : 'Key label (e.g. SOCIVI Sheet Read)'}
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
             />
             <input
@@ -416,6 +579,13 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
               className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
             />
           </div>
+          <input
+            type="text"
+            value={credWorkbookIds}
+            onChange={(e) => setCredWorkbookIds(e.target.value)}
+            placeholder={isVi ? 'Giới hạn workbookId (phân cách bằng dấu phẩy)' : 'Allowed workbookIds (comma-separated)'}
+            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+          />
 
           {selectedApp && (
             <div className="flex flex-wrap gap-1.5">
@@ -451,9 +621,7 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
           {rawTokenOnce && (
             <div className="p-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 space-y-1.5">
               <div className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">
-                {isVi
-                  ? 'Khóa chỉ hiển thị MỘT LẦN. Hãy lưu ở nơi an toàn ngay bây giờ:'
-                  : 'Shown ONCE only. Store securely now:'}
+                {isVi ? 'Khóa chỉ hiển thị MỘT LẦN. Hãy lưu ngay:' : 'Shown ONCE only. Store securely now:'}
               </div>
               <div className="flex items-center gap-2">
                 <code className="text-[11px] font-mono break-all flex-1 text-slate-900 dark:text-white">{rawTokenOnce}</code>
@@ -484,7 +652,8 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
                       {c.label} · <span className="font-mono text-[10px]">{c.tokenPrefix}…</span>
                     </div>
                     <div className="text-[10px] text-slate-500 truncate">
-                      {c.appId} / {c.workspaceId} · {c.scopes.join(', ')}
+                      {c.appId} / {c.workspaceId}
+                      {c.allowedWorkbookIds?.length ? ` / [${c.allowedWorkbookIds.join(',')}]` : ''} · {c.scopes.join(', ')}
                     </div>
                   </div>
                   {c.revokedAtMs ? (
@@ -505,79 +674,99 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
           )}
         </form>
 
-        {/* Safe Automation Dry-Run Tester */}
-        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
-          <div className="flex items-center gap-2">
-            <Play className="w-4 h-4 text-slate-700 dark:text-slate-200" />
-            <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-              {isVi ? 'Mô phỏng Tự động hóa (Chạy thử an toàn)' : 'Automation Dry-Run Tester'}
-            </h4>
-          </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            {isVi
-              ? 'Mặc định luôn chạy Dry Run. Hành động gửi ra ngoài bị khóa cho tới khi owner duyệt.'
-              : 'Always defaults to Dry Run. External dispatches stay blocked until owner approval.'}
-          </p>
-          <div className="space-y-2">
-            <select
-              value={autoAction}
-              onChange={(e) =>
-                setAutoAction(e.target.value as 'internal_notification' | 'sheet_append_contract' | 'external_webhook')
-              }
-              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
-            >
-              <option value="internal_notification">
-                {isVi ? 'Thông báo nội bộ (chống trùng lặp)' : 'Internal notification (deduplicated)'}
-              </option>
-              <option value="sheet_append_contract">
-                {isVi ? 'Kiểm tra hợp đồng ghi VinaSheet' : 'VinaSheet append contract check'}
-              </option>
-              <option value="external_webhook">
-                {isVi ? 'Webhook ra ngoài (bị khóa mặc định)' : 'External webhook (locked by default)'}
-              </option>
-            </select>
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={autoApprovalGate}
-                onChange={(e) => setAutoApprovalGate(e.target.checked)}
-                className="rounded border-slate-300"
-              />
-              <span>{isVi ? 'Bật cổng phê duyệt (Approval Gate)' : 'Require Approval Gate'}</span>
-            </label>
-          </div>
-          <button
-            type="button"
-            disabled={autoRunning}
-            onClick={() => void handleRunDryRun()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
-          >
-            {autoRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{isVi ? 'Chạy thử Dry Run' : 'Run Dry Run'}</span>
-          </button>
-          {autoResult && (
-            <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-[11px] space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
-                {autoResult.status === 'completed' ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                ) : (
-                  <XCircle className="w-3.5 h-3.5 text-amber-600" />
-                )}
-                <span>
-                  {autoResult.status} ({autoResult.mode})
-                </span>
-              </div>
-              <div className="text-slate-600 dark:text-slate-300">{autoResult.summaryVi}</div>
+        {/* Safe Automation Dry-Run Tester + One-Time Setup Guide */}
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+            <div className="flex items-center gap-2">
+              <Play className="w-4 h-4 text-slate-700 dark:text-slate-200" />
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                {isVi ? 'Mô phỏng Tự động hóa (Dry Run an toàn)' : 'Automation Dry-Run Tester'}
+              </h4>
             </div>
-          )}
+            <div className="space-y-2">
+              <select
+                value={autoAction}
+                onChange={(e) =>
+                  setAutoAction(e.target.value as 'internal_notification' | 'sheet_append_contract' | 'external_webhook')
+                }
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+              >
+                <option value="internal_notification">
+                  {isVi ? 'Thông báo nội bộ (chống trùng lặp)' : 'Internal notification (deduplicated)'}
+                </option>
+                <option value="sheet_append_contract">
+                  {isVi ? 'Kiểm tra hợp đồng ghi VinaSheet' : 'VinaSheet append contract check'}
+                </option>
+                <option value="external_webhook">
+                  {isVi ? 'Webhook ra ngoài (bị khóa mặc định)' : 'External webhook (locked by default)'}
+                </option>
+              </select>
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={autoApprovalGate}
+                  onChange={(e) => setAutoApprovalGate(e.target.checked)}
+                  className="rounded border-slate-300"
+                />
+                <span>{isVi ? 'Bật cổng phê duyệt (Approval Gate)' : 'Require Approval Gate'}</span>
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={autoRunning}
+              onClick={() => void handleRunDryRun()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60"
+            >
+              {autoRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+              <span>{isVi ? 'Chạy thử Dry Run' : 'Run Dry Run'}</span>
+            </button>
+            {autoResult && (
+              <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-[11px] space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                  {autoResult.status === 'completed' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5 text-amber-600" />
+                  )}
+                  <span>
+                    {autoResult.status} ({autoResult.mode})
+                  </span>
+                </div>
+                <div className="text-slate-600 dark:text-slate-300">{autoResult.summaryVi}</div>
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 text-[11px]">
+            <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+              {isVi ? 'Hướng dẫn kết nối một lần' : 'One-Time Setup Guide'}
+            </h4>
+            <ol className="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-300">
+              <li>
+                {isVi
+                  ? 'Giữ nguyên Firebase Auth, Firestore Named DB và Supabase Storage hiện hữu.'
+                  : 'Keep existing Firebase Auth, Named Firestore DB, and Supabase Storage unchanged.'}
+              </li>
+              <li>
+                {isVi
+                  ? `Còn ${missingSummary.length} dịch vụ/đối tác chưa đủ biến môi trường trên Vercel (xem thẻ phía trên).`
+                  : `${missingSummary.length} service/partner entries still need Vercel env keys (see cards above).`}
+              </li>
+              <li>
+                {isVi
+                  ? 'Cấp khóa có phạm vi workspace + workbookId và luôn kiểm thử bằng Sync Preview (Dry Run) trước.'
+                  : 'Issue workspace + workbook-scoped keys and always verify with Sync Preview (Dry Run) first.'}
+              </li>
+            </ol>
+          </div>
         </div>
       </div>
 
-      {/* Live Ecosystem Audit Trail */}
+      {/* Live Execution & Audit Log */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800">
           <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-            {isVi ? `Nhật ký Kiểm toán Kết nối (${audits.length})` : `Connect Audit Log (${audits.length})`}
+            {isVi ? `Nhật ký thực thi & kiểm toán (${audits.length})` : `Execution & Audit Log (${audits.length})`}
           </h4>
         </div>
         {audits.length === 0 ? (

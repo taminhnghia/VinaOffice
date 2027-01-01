@@ -108,6 +108,26 @@ import {
   type SheetSchemaFieldMapping,
   type TimEcosystemAppId,
 } from './timEcosystemConnect.ts';
+import {
+  buildXlsxRoundtripContract,
+  exportSheetToSafeCsv,
+  parseRfc4180Csv,
+  planControlledTwoWaySync,
+  runtimeVinaSheetDataRepo,
+  searchAndFilterSheet,
+  type SheetBatchOperation,
+  type SheetFilterPredicate,
+  type SheetSyncConflictPolicy,
+} from './vinasheetDataApi.ts';
+import {
+  SOCIVI_API_VERSION,
+  SOCIVI_AUTO_PUBLISH_ALLOWED,
+  SOCIVI_MASTER_SCHEMA_FIELDS,
+  buildSociviCoexistencePreview,
+  guardSociviDuplicatePublish,
+  type SociviMasterDataRow,
+  type SociviSourceMode,
+} from './sociviDataConnect.ts';
 import { APPLICATION_REGISTRY_SUMMARY, DATA_RETENTION_POLICY, FEATURE_FLAGS_DEFAULTS, MASTER_DATA_VERSION, getMasterPlanCatalog } from '../../src/config/masterData.ts';
 import { DEMO_ENVIRONMENT_BANNER_VI, defaultDemoWorkspaceStore, isDemoModeActive } from '../../src/demo/demoEnvironment.ts';
 import {
@@ -2181,6 +2201,7 @@ export async function dispatchApiRoute(
     appId: c.appId,
     workspaceId: c.workspaceId,
     orgId: c.orgId,
+    allowedWorkbookIds: c.allowedWorkbookIds,
     tokenPrefix: c.tokenPrefix,
     scopes: c.scopes,
     createdByUid: c.createdByUid,
@@ -2294,6 +2315,7 @@ export async function dispatchApiRoute(
       appId?: string;
       workspaceId?: string;
       orgId?: string;
+      allowedWorkbookIds?: string[];
       scopes?: string[];
       ttlDays?: number;
       webhookUrl?: string;
@@ -2345,6 +2367,9 @@ export async function dispatchApiRoute(
         appId,
         workspaceId,
         orgId,
+        allowedWorkbookIds: Array.isArray(body.allowedWorkbookIds)
+          ? body.allowedWorkbookIds.map((w) => String(w).trim()).filter(Boolean)
+          : undefined,
         scopes,
         createdByUid: auth.user.uid,
         ttlDays: typeof body.ttlDays === 'number' ? body.ttlDays : undefined,
@@ -2583,6 +2608,433 @@ export async function dispatchApiRoute(
       idempotencyKey,
     });
     return jsonResponse({ ok: true, apiVersion: 'v1', appId: app.id, ...published }, 200, origin);
+  }
+
+  // ---- V4.9.1 VinaSheet Data API V1 & SOCIVI Integration Routes (0 extra Vercel serverless functions) ----
+  const authorizeSheetApiCaller = async (params: {
+    requiredScope: EcosystemPermissionScope;
+    workspaceId: string;
+    workbookId?: string;
+    actionName: string;
+  }): Promise<
+    | { ok: true; actor: string; appId?: TimEcosystemAppId; allowedWorkbookIds?: string[] }
+    | { ok: false; status: number; code: string; error: string }
+  > => {
+    const rawBearer = parseBearerToken(request.headers.get('authorization'));
+    if (rawBearer && rawBearer.startsWith('vot_v1_')) {
+      const check = verifyScopedApiCredential({
+        rawToken: rawBearer,
+        records: getRuntimeCredentials(),
+        requiredScope: params.requiredScope,
+        workspaceId: params.workspaceId,
+        workbookId: params.workbookId,
+      });
+      if (!check.ok) {
+        const denyStatus =
+          check.reason === 'SCOPE_DENIED' ||
+          check.reason === 'WORKSPACE_DENIED' ||
+          check.reason === 'WORKBOOK_DENIED'
+            ? 403
+            : 401;
+        runtimeEcosystemEventBus.recordAudit({
+          action: params.actionName,
+          actor: 'scoped_token',
+          workspaceId: params.workspaceId,
+          outcome: 'deny',
+          reason: check.reason,
+        });
+        return { ok: false, status: denyStatus, code: check.reason, error: `Scoped credential rejected: ${check.reason}` };
+      }
+      return {
+        ok: true,
+        actor: `cred:${check.record.credentialId}`,
+        appId: check.record.appId,
+        allowedWorkbookIds: check.record.allowedWorkbookIds,
+      };
+    }
+    const auth = await requireAuthUser();
+    if (!auth.ok) return { ok: false, status: auth.status, code: 'UNAUTHORIZED', error: auth.error };
+    if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
+      return { ok: false, status: 403, code: 'FORBIDDEN', error: 'OWNER_ADMIN_OR_SCOPED_KEY_REQUIRED' };
+    }
+    return { ok: true, actor: auth.user.uid };
+  };
+
+  if (route === 'sheets/v1/workbooks' && request.method === 'GET') {
+    const reqUrl = new URL(request.url);
+    const workspaceId = String(reqUrl.searchParams.get('workspaceId') || '').trim();
+    if (!workspaceId) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'workspaceId query param is required.' }, 400, origin, 'GET, OPTIONS');
+    }
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'sheets:read',
+      workspaceId,
+      actionName: 'sheets.v1.workbooks.list',
+    });
+    if (!authz.ok) {
+      return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin, 'GET, OPTIONS');
+    }
+    const rl = checkScopedRateLimit({ key: `sheets:v1:${authz.actor}`, maxRequests: 60, windowMs: 60_000 });
+    if (!rl.allowed) return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Rate limit exceeded.' }, 429, origin, 'GET, OPTIONS');
+
+    const workbooks = runtimeVinaSheetDataRepo.listWorkbooks(workspaceId, authz.allowedWorkbookIds);
+    return jsonResponse(
+      {
+        ok: true,
+        apiVersion: 'v1',
+        workspaceId,
+        persistenceMode: 'isolated_runtime_contract',
+        workbooks,
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'sheets/v1/query' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      workspaceId?: string;
+      workbookId?: string;
+      sheetName?: string;
+      mode?: 'range' | 'search' | 'history' | 'xlsx_contract';
+      range?: string;
+      search?: string;
+      filters?: SheetFilterPredicate[];
+      limit?: number;
+      offset?: number;
+    } | null;
+    if (!body || !body.workspaceId || !body.workbookId) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'workspaceId and workbookId are required.' }, 400, origin);
+    }
+    const workspaceId = String(body.workspaceId).trim();
+    const workbookId = String(body.workbookId).trim();
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'sheets:read',
+      workspaceId,
+      workbookId,
+      actionName: 'sheets.v1.query',
+    });
+    if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
+    const rl = checkScopedRateLimit({ key: `sheets:v1:${authz.actor}`, maxRequests: 90, windowMs: 60_000 });
+    if (!rl.allowed) return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Rate limit exceeded.' }, 429, origin);
+
+    const wb = runtimeVinaSheetDataRepo.getWorkbook(workspaceId, workbookId);
+    if (!wb) return jsonResponse({ ok: false, code: 'WORKBOOK_NOT_FOUND', error: 'Workbook not found in workspace.' }, 404, origin);
+
+    const mode = body.mode || 'range';
+    if (mode === 'history') {
+      return jsonResponse({ ok: true, apiVersion: 'v1', workbookId, revision: wb.revision, history: wb.history }, 200, origin);
+    }
+    if (mode === 'xlsx_contract') {
+      return jsonResponse({ ok: true, contract: buildXlsxRoundtripContract(wb) }, 200, origin);
+    }
+    const sheetName = String(body.sheetName || wb.sheets[0]?.sheetName || '');
+    if (mode === 'search') {
+      const sheet = wb.sheets.find((s) => s.sheetName === sheetName);
+      if (!sheet) return jsonResponse({ ok: false, code: 'WORKSHEET_NOT_FOUND', error: `Worksheet '${sheetName}' not found.` }, 404, origin);
+      const res = searchAndFilterSheet({
+        sheet,
+        search: body.search,
+        filters: body.filters,
+        limit: body.limit,
+        offset: body.offset,
+      });
+      return jsonResponse({ ok: true, apiVersion: 'v1', workbookId, sheetName, revision: wb.revision, ...res }, 200, origin);
+    }
+    const rangeRes = runtimeVinaSheetDataRepo.readRange({
+      workspaceId,
+      workbookId,
+      sheetName,
+      range: body.range,
+    });
+    if (!rangeRes.ok) return jsonResponse({ ok: false, code: rangeRes.code, error: rangeRes.error }, rangeRes.status, origin);
+    return jsonResponse({ apiVersion: 'v1', workbookId, sheetName, ...rangeRes }, 200, origin);
+  }
+
+  if (route === 'sheets/v1/mutate' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      workspaceId?: string;
+      workbookId?: string;
+      expectedRevision?: number;
+      idempotencyKey?: string;
+      operations?: SheetBatchOperation[];
+      op?: 'write_range' | 'append_rows' | 'update_range';
+      sheetName?: string;
+      range?: string;
+      values?: Array<Array<string | number | boolean | null>>;
+    } | null;
+    if (!body || !body.workspaceId || !body.workbookId || typeof body.expectedRevision !== 'number') {
+      return jsonResponse(
+        { ok: false, code: 'VALIDATION_ERROR', error: 'workspaceId, workbookId, and numeric expectedRevision are required.' },
+        400,
+        origin
+      );
+    }
+    const workspaceId = String(body.workspaceId).trim();
+    const workbookId = String(body.workbookId).trim();
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'sheets:write',
+      workspaceId,
+      workbookId,
+      actionName: 'sheets.v1.mutate',
+    });
+    if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
+    const rl = checkScopedRateLimit({ key: `sheets:v1:write:${authz.actor}`, maxRequests: 40, windowMs: 60_000 });
+    if (!rl.allowed) return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Write rate limit exceeded.' }, 429, origin);
+
+    const operations: SheetBatchOperation[] = Array.isArray(body.operations) && body.operations.length > 0
+      ? body.operations
+      : body.op && body.sheetName && Array.isArray(body.values)
+        ? [{ op: body.op, sheetName: body.sheetName, range: body.range, values: body.values }]
+        : [];
+    const receipt = runtimeVinaSheetDataRepo.executeBatch({
+      workspaceId,
+      workbookId,
+      expectedRevision: body.expectedRevision,
+      operations,
+      actor: authz.actor,
+      appId: authz.appId,
+      idempotencyKey: body.idempotencyKey,
+    });
+    runtimeEcosystemEventBus.recordAudit({
+      action: 'sheets.v1.mutate',
+      actor: authz.actor,
+      appId: authz.appId,
+      workspaceId,
+      outcome: receipt.ok ? 'allow' : 'deny',
+      reason: receipt.ok
+        ? `rev=${receipt.revision}:cells=${receipt.changedCellsCount}:replay=${receipt.idempotentReplay}`
+        : receipt.code,
+    });
+    if (!receipt.ok) {
+      return jsonResponse(
+        { ok: false, code: receipt.code, error: receipt.error, currentRevision: receipt.currentRevision },
+        receipt.status,
+        origin
+      );
+    }
+    return jsonResponse({ apiVersion: 'v1', ...receipt }, 200, origin);
+  }
+
+  if (route === 'sheets/v1/csv' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      action?: 'export' | 'import_preview' | 'import_commit';
+      workspaceId?: string;
+      workbookId?: string;
+      sheetName?: string;
+      csvText?: string;
+      expectedRevision?: number;
+      idempotencyKey?: string;
+    } | null;
+    if (!body || !body.workspaceId || !body.workbookId || !body.sheetName) {
+      return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: 'workspaceId, workbookId, and sheetName are required.' }, 400, origin);
+    }
+    const action = body.action || 'export';
+    const workspaceId = String(body.workspaceId).trim();
+    const workbookId = String(body.workbookId).trim();
+    const requiredScope: EcosystemPermissionScope = action === 'import_commit' ? 'sheets:write' : 'sheets:read';
+    const authz = await authorizeSheetApiCaller({
+      requiredScope,
+      workspaceId,
+      workbookId,
+      actionName: `sheets.v1.csv.${action}`,
+    });
+    if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
+    const wb = runtimeVinaSheetDataRepo.getWorkbook(workspaceId, workbookId);
+    if (!wb) return jsonResponse({ ok: false, code: 'WORKBOOK_NOT_FOUND', error: 'Workbook not found in workspace.' }, 404, origin);
+    const sheet = wb.sheets.find((s) => s.sheetName === body.sheetName);
+    if (!sheet) return jsonResponse({ ok: false, code: 'WORKSHEET_NOT_FOUND', error: `Worksheet '${body.sheetName}' not found.` }, 404, origin);
+
+    if (action === 'export') {
+      return jsonResponse(
+        {
+          ok: true,
+          apiVersion: 'v1',
+          workbookId,
+          sheetName: sheet.sheetName,
+          revision: wb.revision,
+          formulaInjectionProtected: true,
+          csv: exportSheetToSafeCsv(sheet, true),
+        },
+        200,
+        origin
+      );
+    }
+    const parsed = parseRfc4180Csv(String(body.csvText || ''));
+    if (!parsed.ok) return jsonResponse({ ok: false, code: 'CSV_INVALID', error: parsed.error }, 400, origin);
+    if (action === 'import_preview') {
+      return jsonResponse(
+        {
+          ok: true,
+          apiVersion: 'v1',
+          dryRun: true,
+          headers: parsed.headers,
+          rowCount: parsed.rows.length,
+          previewRows: parsed.rows.slice(0, 10),
+        },
+        200,
+        origin
+      );
+    }
+    const receipt = runtimeVinaSheetDataRepo.executeBatch({
+      workspaceId,
+      workbookId,
+      expectedRevision: typeof body.expectedRevision === 'number' ? body.expectedRevision : -1,
+      operations: [{ op: 'append_rows', sheetName: sheet.sheetName, values: parsed.rows }],
+      actor: authz.actor,
+      appId: authz.appId,
+      idempotencyKey: body.idempotencyKey,
+      operationLabel: 'csv_import',
+    });
+    if (!receipt.ok) {
+      return jsonResponse({ ok: false, code: receipt.code, error: receipt.error, currentRevision: receipt.currentRevision }, receipt.status, origin);
+    }
+    return jsonResponse({ apiVersion: 'v1', ...receipt }, 200, origin);
+  }
+
+  if (route === 'sheets/v1/sync-preview' && request.method === 'POST') {
+    const body = (await request.json().catch(() => null)) as {
+      workspaceId?: string;
+      workbookId?: string;
+      sheetName?: string;
+      keyColumn?: string;
+      sourceSystem?: 'google_sheets' | 'socivi' | 'external_api';
+      incomingRows?: Array<Record<string, unknown>>;
+      policy?: SheetSyncConflictPolicy['mode'];
+    } | null;
+    if (!body || !body.workspaceId || !body.workbookId || !body.sheetName || !body.keyColumn) {
+      return jsonResponse(
+        { ok: false, code: 'VALIDATION_ERROR', error: 'workspaceId, workbookId, sheetName, and keyColumn are required.' },
+        400,
+        origin
+      );
+    }
+    const workspaceId = String(body.workspaceId).trim();
+    const workbookId = String(body.workbookId).trim();
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'sheets:read',
+      workspaceId,
+      workbookId,
+      actionName: 'sheets.v1.sync_preview',
+    });
+    if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
+    const wb = runtimeVinaSheetDataRepo.getWorkbook(workspaceId, workbookId);
+    if (!wb) return jsonResponse({ ok: false, code: 'WORKBOOK_NOT_FOUND', error: 'Workbook not found in workspace.' }, 404, origin);
+    const sheet = wb.sheets.find((s) => s.sheetName === body.sheetName);
+    if (!sheet) return jsonResponse({ ok: false, code: 'WORKSHEET_NOT_FOUND', error: `Worksheet '${body.sheetName}' not found.` }, 404, origin);
+
+    const planned = planControlledTwoWaySync({
+      workbookId,
+      sheet,
+      keyColumn: body.keyColumn,
+      sourceSystem: body.sourceSystem || 'google_sheets',
+      incomingRows: Array.isArray(body.incomingRows) ? body.incomingRows : [],
+      policy: body.policy,
+    });
+    if (!planned.ok) return jsonResponse({ ok: false, code: 'VALIDATION_ERROR', error: planned.error }, 400, origin);
+    runtimeEcosystemEventBus.recordAudit({
+      action: 'sheets.v1.sync_preview',
+      actor: authz.actor,
+      appId: authz.appId,
+      workspaceId,
+      outcome: 'dry_run',
+      reason: `added=${planned.plan.added.length},updated=${planned.plan.updated.length},conflicts=${planned.plan.conflictCount}`,
+    });
+    return jsonResponse({ ok: true, apiVersion: 'v1', plan: planned.plan }, 200, origin);
+  }
+
+  if (route === 'connect/socivi/schema' && request.method === 'GET') {
+    const reqUrl = new URL(request.url);
+    const workspaceId = String(reqUrl.searchParams.get('workspaceId') || 'ws_socivi').trim();
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'sheets:read',
+      workspaceId,
+      workbookId: 'wb_socivi_master_v1',
+      actionName: 'connect.socivi.schema',
+    });
+    if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin, 'GET, OPTIONS');
+    const wb = runtimeVinaSheetDataRepo.getWorkbook('ws_socivi', 'wb_socivi_master_v1');
+    const fanpages = wb?.sheets.find((s) => s.sheetName === 'Fanpages')?.rows || [];
+    const publishHistory = wb?.sheets.find((s) => s.sheetName === 'Publish_History')?.rows || [];
+    return jsonResponse(
+      {
+        ok: true,
+        apiVersion: SOCIVI_API_VERSION,
+        sourceModeSupported: ['vinasheet', 'google_sheets', 'parallel'],
+        autoPublishAllowed: SOCIVI_AUTO_PUBLISH_ALLOWED,
+        workbookId: 'wb_socivi_master_v1',
+        workbookRevision: wb?.revision ?? 1,
+        schemaFields: SOCIVI_MASTER_SCHEMA_FIELDS,
+        fanpagesCount: fanpages.length,
+        publishHistoryCount: publishHistory.length,
+        status: 'CONTRACT_VERIFIED',
+        noteVi: 'Hỗ trợ song song Google Sheets và VinaSheet. Không bắt buộc chuyển đổi dữ liệu; không tự đăng bài thật.',
+        noteEn: 'Parallel Google Sheets and VinaSheet support. No forced migration; auto-publishing is strictly disabled.',
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
+  }
+
+  if (route === 'connect/socivi/sync-preview' && request.method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as {
+      workspaceId?: string;
+      sourceMode?: SociviSourceMode;
+      autoPublish?: boolean;
+      vinasheetRows?: SociviMasterDataRow[];
+      googleSheetsRows?: SociviMasterDataRow[];
+      checkTransition?: { currentStatus: string; nextStatus: string; overrideReason?: string };
+    };
+    const workspaceId = String(body.workspaceId || 'ws_socivi').trim();
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'sheets:read',
+      workspaceId,
+      workbookId: 'wb_socivi_master_v1',
+      actionName: 'connect.socivi.sync_preview',
+    });
+    if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
+    if (body.autoPublish === true) {
+      runtimeEcosystemEventBus.recordAudit({
+        action: 'connect.socivi.auto_publish',
+        actor: authz.actor,
+        appId: 'socivi',
+        workspaceId,
+        outcome: 'deny',
+        reason: 'AUTO_PUBLISH_DISABLED',
+      });
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'AUTO_PUBLISH_DISABLED',
+          error: 'Live auto-publishing to social media is strictly locked OFF in V4.9.1.',
+        },
+        403,
+        origin
+      );
+    }
+    const preview = buildSociviCoexistencePreview({
+      sourceMode: body.sourceMode === 'vinasheet' || body.sourceMode === 'google_sheets' ? body.sourceMode : 'parallel',
+      vinasheetRows: Array.isArray(body.vinasheetRows) ? body.vinasheetRows : [],
+      googleSheetsRows: Array.isArray(body.googleSheetsRows) ? body.googleSheetsRows : [],
+    });
+    const transitionGuard = body.checkTransition
+      ? guardSociviDuplicatePublish(
+          body.checkTransition.currentStatus,
+          body.checkTransition.nextStatus,
+          body.checkTransition.overrideReason
+        )
+      : undefined;
+    runtimeEcosystemEventBus.recordAudit({
+      action: 'connect.socivi.sync_preview',
+      actor: authz.actor,
+      appId: 'socivi',
+      workspaceId,
+      outcome: 'dry_run',
+      reason: `mode=${preview.sourceMode}:mismatches=${preview.mismatches.length}`,
+    });
+    return jsonResponse({ ok: true, preview, ...(transitionGuard ? { transitionGuard } : {}) }, 200, origin);
   }
 
   // ---- Dispatched AI Routes (28 Express-parity routes) ----

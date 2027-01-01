@@ -325,6 +325,34 @@
       "destination": "/api/ai/dispatch?route=connect/webhooks/inbound"
     },
     {
+      "source": "/api/sheets/v1/workbooks",
+      "destination": "/api/ai/dispatch?route=sheets/v1/workbooks"
+    },
+    {
+      "source": "/api/sheets/v1/query",
+      "destination": "/api/ai/dispatch?route=sheets/v1/query"
+    },
+    {
+      "source": "/api/sheets/v1/mutate",
+      "destination": "/api/ai/dispatch?route=sheets/v1/mutate"
+    },
+    {
+      "source": "/api/sheets/v1/csv",
+      "destination": "/api/ai/dispatch?route=sheets/v1/csv"
+    },
+    {
+      "source": "/api/sheets/v1/sync-preview",
+      "destination": "/api/ai/dispatch?route=sheets/v1/sync-preview"
+    },
+    {
+      "source": "/api/connect/socivi/schema",
+      "destination": "/api/ai/dispatch?route=connect/socivi/schema"
+    },
+    {
+      "source": "/api/connect/socivi/sync-preview",
+      "destination": "/api/ai/dispatch?route=connect/socivi/sync-preview"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },

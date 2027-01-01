@@ -135,7 +135,7 @@ jobs:
             echo "BLOCKED: STAGING_BASE_URL is not configured in GitHub repository variables."
             exit 1
           fi
-          npx playwright test tests/e2e/smoke.spec.ts tests/e2e/vinasheet.spec.ts --reporter=html,list | tee e2e-report.log
+          npx playwright test tests/e2e/smoke.spec.ts tests/e2e/vinasheet.spec.ts tests/e2e/connect-api.spec.ts --reporter=html,list | tee e2e-report.log
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4

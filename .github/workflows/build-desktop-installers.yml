@@ -1,22 +1,27 @@
-name: Build & Auto-Release Desktop Installers (Win / macOS / iOS)
+name: Desktop Release Installers (Manual — Decoupled from Web CI)
 
+# V4.9.1 P0: Desktop Release is strictly decoupled from Web acceptance and main/master pushes.
+# Never auto-publish installers missing platform verification or signing sign-off.
 on:
   push:
-    branches:
-      - main
-      - master
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - '.gitignore'
     tags:
-      - 'v*'
+      - 'desktop-v*'
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Phiên bản tùy chọn (ví dụ 1.3.0 — để trống để tự tăng theo số lần chạy)'
+        description: 'Optional desktop version (e.g. 1.3.0)'
         required: false
         default: ''
+      confirm_platform_signoff:
+        description: 'Confirm Win/macOS installer QA & platform prerequisites are ready'
+        required: true
+        type: boolean
+        default: false
+      publish_live:
+        description: 'Publish release live (false keeps safe DRAFT mode)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,6 +32,7 @@ concurrency:
 
 jobs:
   prepare-release:
+    if: github.event_name == 'push' || github.event.inputs.confirm_platform_signoff == 'true'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.calc.outputs.version }}
@@ -209,10 +215,17 @@ jobs:
 
           NOTES=$(printf "Bản phát hành tự động **VinaOffice AI v%s** từ GitHub Actions.\n\n- **Windows**: Chạy file \`.exe\` (tự tạo Icon + Shortcut Desktop & Start Menu, tự tải và nâng cấp ngầm từ GitHub).\n- **macOS (Apple Silicon & Intel)**: Mở file \`.dmg\` kéo vào Applications (tự động nâng cấp ngầm qua \`.zip\` + \`latest-mac.yml\`).\n- **iOS / iPadOS**: Cài file \`VinaOffice-AI-iOS.mobileconfig\`.\n- **Commit**: \`%s\`" "$VERSION" "$COMMIT_SHA")
 
-          gh release edit "$TAG" \
-            --title "VinaOffice AI v${VERSION}" \
-            --notes "$NOTES" \
-            --draft=false \
-            --latest
-
-          echo "Published GitHub Release ${TAG} live — all installed VinaOffice AI apps will auto-update!"
+          if [ "${{ github.event.inputs.publish_live }}" = "true" ]; then
+            gh release edit "$TAG" \
+              --title "VinaOffice AI Desktop ${TAG}" \
+              --notes "$NOTES" \
+              --draft=false \
+              --latest
+            echo "Published Desktop Release ${TAG} live after explicit sign-off."
+          else
+            gh release edit "$TAG" \
+              --title "VinaOffice AI Desktop ${TAG} (DRAFT)" \
+              --notes "$NOTES" \
+              --draft=true
+            echo "Kept Desktop Release ${TAG} in DRAFT mode (publish_live != true)."
+          fi
