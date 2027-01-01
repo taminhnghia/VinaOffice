@@ -21,21 +21,27 @@ import {
   exportSheetCsvV1,
   fetchConnectAudit,
   fetchConnectRegistry,
+  fetchDriveDocsConnectV1,
   fetchSheetWorkbooksV1,
   fetchSociviSchemaV1,
+  fetchTimTechHubConnectV1,
   issueConnectCredential,
   previewSheetTwoWaySyncV1,
   revokeConnectCredential,
   runConnectAutomationDryRun,
   testConnectEntry,
+  type BackupRecoveryStep,
   type ConnectAppDefinition,
   type ConnectAuditEntry,
   type ConnectCredentialSummary,
   type ConnectHealthStatus,
   type ConnectRegistryEntry,
+  type DriveDocsConnectV1Response,
+  type SheetPersistenceStatus,
   type SheetSyncPreviewResponse,
   type SheetWorkbookSummary,
   type SociviSchemaResponse,
+  type TimHubConnectV1Response,
 } from '../services/connectClient';
 
 interface AdminConnectCenterTabProps {
@@ -86,6 +92,12 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
   const [audits, setAudits] = useState<ConnectAuditEntry[]>([]);
   const [workbooks, setWorkbooks] = useState<SheetWorkbookSummary[]>([]);
   const [sociviSchema, setSociviSchema] = useState<SociviSchemaResponse | null>(null);
+  const [sheetPersistence, setSheetPersistence] = useState<SheetPersistenceStatus | null>(null);
+  const [backupProcedures, setBackupProcedures] = useState<BackupRecoveryStep[]>([]);
+  const [lastSuccessSyncMs, setLastSuccessSyncMs] = useState<number | null>(null);
+  const [recentErrorCount, setRecentErrorCount] = useState<number>(0);
+  const [driveDocsInfo, setDriveDocsInfo] = useState<DriveDocsConnectV1Response | null>(null);
+  const [timHubInfo, setTimHubInfo] = useState<TimHubConnectV1Response | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [lastTestNote, setLastTestNote] = useState<Record<string, { latencyMs: number; note: string }>>({});
 
@@ -114,11 +126,13 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
   const loadAll = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
-    const [regRes, auditRes, wbRes, sociviRes] = await Promise.all([
+    const [regRes, auditRes, wbRes, sociviRes, ddRes, thRes] = await Promise.all([
       fetchConnectRegistry(),
       fetchConnectAudit(30),
       fetchSheetWorkbooksV1('ws_socivi'),
       fetchSociviSchemaV1('ws_socivi'),
+      fetchDriveDocsConnectV1('default'),
+      fetchTimTechHubConnectV1('default'),
     ]);
     if (!regRes.ok) {
       setErrorMsg(regRes.error.message);
@@ -128,9 +142,15 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
     setApps(regRes.data.apps);
     setConnections(regRes.data.connections);
     setCredentials(regRes.data.credentials);
+    setSheetPersistence(regRes.data.sheetPersistence ?? null);
+    setBackupProcedures(regRes.data.backupProcedures ?? []);
+    setLastSuccessSyncMs(regRes.data.lastSuccessfulSyncAtMs ?? null);
+    setRecentErrorCount(regRes.data.recentErrorCount ?? 0);
     if (auditRes.ok) setAudits(auditRes.data.audits);
     if (wbRes.ok) setWorkbooks(wbRes.data.workbooks);
     if (sociviRes.ok) setSociviSchema(sociviRes.data);
+    if (ddRes.ok) setDriveDocsInfo(ddRes.data);
+    if (thRes.ok) setTimHubInfo(thRes.data);
     setLoading(false);
   }, []);
 
@@ -339,6 +359,43 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
           <span>{isVi ? 'Làm mới' : 'Refresh'}</span>
         </button>
       </div>
+
+      {/* Persistence Backend & Operational Summary */}
+      {sheetPersistence && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+            sheetPersistence.mode === 'firestore_durable'
+              ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'
+              : sheetPersistence.mode === 'unavailable'
+                ? 'border-rose-200 bg-rose-50/70 text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200'
+                : 'border-amber-200 bg-amber-50/70 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200'
+          }`}
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <Database className="w-4 h-4 shrink-0 mt-0.5" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="font-bold">
+                {isVi ? 'Lưu trữ VinaSheet Data API: ' : 'VinaSheet Data API Storage: '}
+                <span className="font-mono">{sheetPersistence.mode}</span>
+                {sheetPersistence.errorCode ? ` (${sheetPersistence.errorCode})` : ''}
+              </div>
+              <div className="text-[11px] opacity-90">
+                {isVi ? sheetPersistence.noteVi : sheetPersistence.noteEn}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] shrink-0 whitespace-nowrap">
+            <span>
+              {isVi ? 'Đồng bộ cuối: ' : 'Last sync: '}
+              {lastSuccessSyncMs ? new Date(lastSuccessSyncMs).toLocaleTimeString() : isVi ? 'Chưa có' : 'None'}
+            </span>
+            <span>
+              {isVi ? 'Lỗi gần đây: ' : 'Recent errors: '}
+              <strong>{recentErrorCount}</strong>
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Connection Health Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -759,6 +816,92 @@ export const AdminConnectCenterTab: React.FC<AdminConnectCenterTabProps> = ({ la
               </li>
             </ol>
           </div>
+        </div>
+      </div>
+
+      {/* V4.9.3–V4.9.4: VinaDrive & VinaDocs V1, TIM Tech Hub V1, Backup & Recovery */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+              {isVi ? 'VinaDrive & VinaDocs V1' : 'VinaDrive & VinaDocs V1'}
+            </h4>
+            {driveDocsInfo && (
+              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${STATUS_BADGE[driveDocsInfo.status].cls}`}>
+                {isVi ? STATUS_BADGE[driveDocsInfo.status].vi : STATUS_BADGE[driveDocsInfo.status].en}
+              </span>
+            )}
+          </div>
+          {driveDocsInfo ? (
+            <>
+              <div className="text-slate-600 dark:text-slate-300">
+                {isVi
+                  ? `Bucket private (${driveDocsInfo.summary.bucketCapMb} MB/tệp) · ACL theo từng tệp · ${driveDocsInfo.summary.templates.length} mẫu.`
+                  : `Private bucket (${driveDocsInfo.summary.bucketCapMb} MB cap) · Per-file ACL · ${driveDocsInfo.summary.templates.length} templates.`}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {driveDocsInfo.summary.templates.map((t) => (
+                  <span key={t.templateId} className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] text-slate-700 dark:text-slate-300">
+                    {isVi ? t.nameVi : t.nameEn}
+                  </span>
+                ))}
+              </div>
+              {driveDocsInfo.missingEnvKeys.length > 0 && (
+                <div className="font-mono text-[10px] text-amber-700 dark:text-amber-300 break-all">
+                  {isVi ? 'Thiếu biến: ' : 'Missing: '}
+                  {driveDocsInfo.missingEnvKeys.join(', ')}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-slate-400">{isVi ? 'Chưa tải được thông tin.' : 'Unavailable.'}</div>
+          )}
+        </div>
+
+        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+              {isVi ? 'TIM TECH HUB V1' : 'TIM TECH HUB V1'}
+            </h4>
+            {timHubInfo && (
+              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${STATUS_BADGE[timHubInfo.status].cls}`}>
+                {isVi ? STATUS_BADGE[timHubInfo.status].vi : STATUS_BADGE[timHubInfo.status].en}
+              </span>
+            )}
+          </div>
+          {timHubInfo ? (
+            <>
+              <div className="text-slate-600 dark:text-slate-300">
+                {isVi ? timHubInfo.noteVi : timHubInfo.noteEn}
+              </div>
+              <div className="text-[10px] text-slate-500 font-mono">
+                {timHubInfo.supportedResources.slice(0, 6).join(' · ')}
+                {timHubInfo.supportedResources.length > 6 ? ` +${timHubInfo.supportedResources.length - 6}` : ''}
+              </div>
+              {timHubInfo.missingEnvKeys.length > 0 && (
+                <div className="font-mono text-[10px] text-amber-700 dark:text-amber-300 break-all">
+                  {isVi ? 'Thiếu biến: ' : 'Missing: '}
+                  {timHubInfo.missingEnvKeys.join(', ')}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="text-slate-400">{isVi ? 'Chưa tải được thông tin.' : 'Unavailable.'}</div>
+          )}
+        </div>
+
+        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2 text-[11px]">
+          <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+            {isVi ? 'Sao lưu & Khôi phục vận hành' : 'Backup & Recovery'}
+          </h4>
+          <ul className="space-y-1.5 text-slate-600 dark:text-slate-300">
+            {backupProcedures.map((bp) => (
+              <li key={bp.id} className="leading-snug">
+                <span className="font-mono text-[10px] font-semibold text-slate-800 dark:text-slate-100">{bp.target}:</span>{' '}
+                {isVi ? bp.procedureVi : bp.procedureEn}
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
 

@@ -353,6 +353,18 @@
       "destination": "/api/ai/dispatch?route=connect/socivi/sync-preview"
     },
     {
+      "source": "/api/connect/socivi/sync-apply",
+      "destination": "/api/ai/dispatch?route=connect/socivi/sync-apply"
+    },
+    {
+      "source": "/api/connect/drive-docs/v1",
+      "destination": "/api/ai/dispatch?route=connect/drive-docs/v1"
+    },
+    {
+      "source": "/api/connect/tim-hub/v1",
+      "destination": "/api/ai/dispatch?route=connect/tim-hub/v1"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },

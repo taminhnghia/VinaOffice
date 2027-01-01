@@ -289,3 +289,140 @@ export function buildSociviCoexistencePreview(params: {
     safetyNoticeEn: 'Parallel Google Sheets & VinaSheet mode (dry-run diff only). Live auto-publishing is strictly locked OFF.',
   };
 }
+
+export interface ControlledSociviSyncBatchResult {
+  ok: boolean;
+  autoPublishAllowed: false;
+  headers: string[];
+  operations: Array<{
+    op: 'append_rows' | 'update_range';
+    sheetName: string;
+    range?: string;
+    values: Array<Array<string | number | boolean | null>>;
+  }>;
+  addedPostIds: string[];
+  updatedPostIds: string[];
+  skippedDuplicates: string[];
+  blockedPublishedTransitions: Array<{ postId: string; currentStatus: string; nextStatus: string; reason: string }>;
+  validationErrorCount: number;
+  issues: SociviValidationIssue[];
+}
+
+function indexToColLettersLocal(colIdx: number): string {
+  let n = colIdx + 1;
+  let out = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    out = String.fromCharCode(65 + rem) + out;
+    n = Math.floor((n - 1) / 26);
+  }
+  return out;
+}
+
+/**
+ * Builds controlled, idempotent batch operations for syncing SOCIVI rows into the
+ * canonical VinaSheet workbook without risking duplicate publishing.
+ */
+export function buildControlledSociviSyncBatch(params: {
+  sheetName: string;
+  headers: readonly string[];
+  existingRows: ReadonlyArray<ReadonlyArray<string | number | boolean | null>>;
+  incomingRows: readonly SociviMasterDataRow[];
+  overrideReason?: string;
+  maxRows?: number;
+}): ControlledSociviSyncBatchResult {
+  const headers = params.headers.map((h) => String(h || '').trim());
+  const postIdIdx = headers.findIndex((h) => h.toLowerCase() === 'postid');
+  const statusIdx = headers.findIndex((h) => h.toLowerCase() === 'status');
+  const validation = validateSociviRows(params.incomingRows);
+  const maxRows = Math.min(200, Math.max(1, params.maxRows ?? 100));
+
+  const existingByPostId = new Map<string, { rowNumber: number; row: ReadonlyArray<string | number | boolean | null> }>();
+  if (postIdIdx >= 0) {
+    params.existingRows.forEach((row, idx) => {
+      const id = String(row[postIdIdx] ?? '').trim();
+      if (id) existingByPostId.set(id, { rowNumber: idx + 2, row }); // 1-indexed + header row
+    });
+  }
+
+  const operations: ControlledSociviSyncBatchResult['operations'] = [];
+  const addedPostIds: string[] = [];
+  const updatedPostIds: string[] = [];
+  const skippedDuplicates: string[] = [];
+  const blockedPublishedTransitions: ControlledSociviSyncBatchResult['blockedPublishedTransitions'] = [];
+  const seenIncoming = new Set<string>();
+  const appendValues: Array<Array<string | number | boolean | null>> = [];
+
+  for (const incoming of params.incomingRows.slice(0, maxRows)) {
+    const postId = String(incoming.postId || '').trim();
+    if (!postId) continue;
+    if (seenIncoming.has(postId)) {
+      skippedDuplicates.push(postId);
+      continue;
+    }
+    seenIncoming.add(postId);
+
+    const rowMap = incoming as unknown as Record<string, unknown>;
+    const normalizedRow = headers.map((h) => {
+      const matchKey = Object.keys(rowMap).find((k) => k.toLowerCase() === h.toLowerCase());
+      const v = matchKey ? rowMap[matchKey] : undefined;
+      if (v === undefined || v === null) return '';
+      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return v;
+      return String(v);
+    });
+
+    const existing = existingByPostId.get(postId);
+    if (!existing) {
+      appendValues.push(normalizedRow);
+      addedPostIds.push(postId);
+      continue;
+    }
+
+    const currentStatus = statusIdx >= 0 ? String(existing.row[statusIdx] ?? '') : '';
+    const nextStatus = String(incoming.status ?? '');
+    const guard = guardSociviDuplicatePublish(currentStatus, nextStatus, params.overrideReason);
+    if (!guard.allowed) {
+      blockedPublishedTransitions.push({
+        postId,
+        currentStatus: currentStatus.toUpperCase(),
+        nextStatus: nextStatus.toUpperCase(),
+        reason: guard.reason,
+      });
+      continue;
+    }
+
+    const changed = normalizedRow.some((val, i) => String(val ?? '') !== String(existing.row[i] ?? ''));
+    if (!changed) continue;
+
+    const endCol = indexToColLettersLocal(Math.max(0, headers.length - 1));
+    operations.push({
+      op: 'update_range',
+      sheetName: params.sheetName,
+      range: `A${existing.rowNumber}:${endCol}${existing.rowNumber}`,
+      values: [normalizedRow],
+    });
+    updatedPostIds.push(postId);
+  }
+
+  if (appendValues.length > 0) {
+    operations.push({
+      op: 'append_rows',
+      sheetName: params.sheetName,
+      values: appendValues,
+    });
+  }
+
+  return {
+    ok: validation.errorCount === 0 && blockedPublishedTransitions.length === 0,
+    autoPublishAllowed: SOCIVI_AUTO_PUBLISH_ALLOWED,
+    headers,
+    operations,
+    addedPostIds,
+    updatedPostIds,
+    skippedDuplicates,
+    blockedPublishedTransitions,
+    validationErrorCount: validation.errorCount,
+    issues: validation.issues,
+  };
+}
+

@@ -38,6 +38,9 @@ import {
   issueScopedApiCredential,
   verifyScopedApiCredential,
 } from '../api/_lib/timEcosystemConnect.ts';
+import {
+  MemoryAsyncVinaSheetRepository,
+} from '../api/_lib/vinasheetDurableRepo.ts';
 import { dispatchApiRoute } from '../api/_lib/aiRouteHandlers.ts';
 
 const OWNER_EMAIL = 'owner@vinaoffice.asia';
@@ -46,10 +49,14 @@ const TEST_ENV: NodeJS.ProcessEnv = {
   FIREBASE_PROJECT_ID: 'ai-studio-applet-webapp-13c4d',
   FIRESTORE_DATABASE_ID: 'ai-studio-c73b21d8-9a66-475c-af4f-5b3f774d00b5',
 };
+const sharedTestSheetRepo = new MemoryAsyncVinaSheetRepository(
+  new VinaSheetDataRepository([DEFAULT_SOCIVI_CONTRACT_WORKBOOK])
+);
 
 function makeDeps(user: { uid: string; email: string; emailVerified: boolean } | null) {
   return {
     env: TEST_ENV,
+    sheetDataRepo: sharedTestSheetRepo,
     verifyToken: async (token: string) => {
       if (token === 'valid-token' && user) {
         return { ok: true as const, user: { ...user, source: 'firebase_id_token' as const } };

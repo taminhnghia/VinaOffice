@@ -69,6 +69,22 @@ export interface ConnectAuditEntry {
   reason: string;
 }
 
+export interface SheetPersistenceStatus {
+  ok: boolean;
+  mode: 'firestore_durable' | 'demo_isolated_memory' | 'test_isolated_memory' | 'unavailable';
+  errorCode?: string;
+  noteVi: string;
+  noteEn: string;
+}
+
+export interface BackupRecoveryStep {
+  id: string;
+  target: string;
+  procedureVi: string;
+  procedureEn: string;
+  rpoNote: string;
+}
+
 export interface ConnectRegistryResponse {
   ok: true;
   apiVersion: 'v1';
@@ -76,6 +92,10 @@ export interface ConnectRegistryResponse {
   connections: ConnectRegistryEntry[];
   credentials: ConnectCredentialSummary[];
   allScopes: string[];
+  sheetPersistence?: SheetPersistenceStatus;
+  backupProcedures?: BackupRecoveryStep[];
+  lastSuccessfulSyncAtMs?: number | null;
+  recentErrorCount?: number;
   timestamp: string;
 }
 
@@ -253,3 +273,84 @@ export async function fetchSociviSchemaV1(workspaceId = 'ws_socivi') {
     { method: 'GET' }
   );
 }
+
+export interface DriveDocsConnectV1Response {
+  ok: true;
+  apiVersion: 'v1';
+  workspaceId: string;
+  status: 'UNVERIFIED' | 'DEGRADED' | 'MISSING';
+  missingEnvKeys: string[];
+  summary: {
+    apiVersion: 'v1';
+    storageProvider: string;
+    bucketCapMb: number;
+    endpoints: string[];
+    capabilities: string[];
+    sharingPolicy: string;
+    templates: Array<{ templateId: string; module: string; nameVi: string; nameEn: string; category: string }>;
+    auditRetentionDays: number;
+  };
+  recentAudits: ConnectAuditEntry[];
+}
+
+export interface TimHubConnectV1Response {
+  ok: true;
+  workspaceId: string;
+  apiVersion: 'v1';
+  appId: 'tim_tech_hub';
+  status: 'CONTRACT_VERIFIED' | 'NOT_CONNECTED';
+  missingEnvKeys: string[];
+  supportedResources: string[];
+  webhookHeaders: { signature: string; timestamp: string; maxReplaySkewSec: number };
+  noteVi: string;
+  noteEn: string;
+  recentAudits: ConnectAuditEntry[];
+}
+
+export interface SociviControlledSyncResponse {
+  ok: boolean;
+  apiVersion: 'v1';
+  dryRun: boolean;
+  persistenceMode: string;
+  autoPublishAllowed: false;
+  workbookRevision?: number;
+  revision?: number;
+  batch: {
+    ok: boolean;
+    addedPostIds: string[];
+    updatedPostIds: string[];
+    skippedDuplicates: string[];
+    blockedPublishedTransitions: Array<{ postId: string; currentStatus: string; nextStatus: string; reason: string }>;
+    validationErrorCount: number;
+  };
+}
+
+export async function fetchDriveDocsConnectV1(workspaceId = 'default') {
+  return authFetchJson<DriveDocsConnectV1Response>(
+    `/api/connect/drive-docs/v1?workspaceId=${encodeURIComponent(workspaceId)}`,
+    { method: 'GET' }
+  );
+}
+
+export async function fetchTimTechHubConnectV1(workspaceId = 'default') {
+  return authFetchJson<TimHubConnectV1Response>(
+    `/api/connect/tim-hub/v1?workspaceId=${encodeURIComponent(workspaceId)}`,
+    { method: 'GET' }
+  );
+}
+
+export async function runSociviControlledSyncV1(payload: {
+  workspaceId?: string;
+  workbookId?: string;
+  sheetName?: string;
+  dryRun?: boolean;
+  expectedRevision?: number;
+  idempotencyKey?: string;
+  incomingRows: Array<Record<string, unknown>>;
+}) {
+  return authFetchJson<SociviControlledSyncResponse>('/api/connect/socivi/sync-apply', {
+    method: 'POST',
+    body: JSON.stringify({ ...payload, dryRun: payload.dryRun ?? true }),
+  });
+}
+

@@ -113,21 +113,31 @@ import {
   exportSheetToSafeCsv,
   parseRfc4180Csv,
   planControlledTwoWaySync,
-  runtimeVinaSheetDataRepo,
   searchAndFilterSheet,
   type SheetBatchOperation,
   type SheetFilterPredicate,
   type SheetSyncConflictPolicy,
 } from './vinasheetDataApi.ts';
 import {
+  resolveRuntimeVinaSheetRepository,
+  type AsyncVinaSheetRepository,
+} from './vinasheetDurableRepo.ts';
+import {
   SOCIVI_API_VERSION,
   SOCIVI_AUTO_PUBLISH_ALLOWED,
   SOCIVI_MASTER_SCHEMA_FIELDS,
+  buildControlledSociviSyncBatch,
   buildSociviCoexistencePreview,
   guardSociviDuplicatePublish,
   type SociviMasterDataRow,
   type SociviSourceMode,
 } from './sociviDataConnect.ts';
+import {
+  BACKUP_RECOVERY_PROCEDURES,
+  buildDriveDocsConnectSummary,
+  buildTimTechHubIntegrationSummary,
+  issueDriveOrDocReference,
+} from './ecosystemSuitesV493.ts';
 import { APPLICATION_REGISTRY_SUMMARY, DATA_RETENTION_POLICY, FEATURE_FLAGS_DEFAULTS, MASTER_DATA_VERSION, getMasterPlanCatalog } from '../../src/config/masterData.ts';
 import { DEMO_ENVIRONMENT_BANNER_VI, defaultDemoWorkspaceStore, isDemoModeActive } from '../../src/demo/demoEnvironment.ts';
 import {
@@ -409,6 +419,7 @@ function buildLocalFallbackPayload(def: AiRouteDefinition, body: Record<string, 
 export interface DispatchApiDeps {
   storageMetaRepo?: StorageMetadataRepository;
   supabaseProvider?: SupabaseStorageProvider;
+  sheetDataRepo?: AsyncVinaSheetRepository;
   verifyToken?: typeof verifyFirebaseIdToken;
   env?: NodeJS.ProcessEnv;
 }
@@ -2216,6 +2227,14 @@ export async function dispatchApiRoute(
     if (!isAuthorizedOwnerAdmin(auth.user, activeEnv)) {
       return jsonResponse({ ok: false, code: 'FORBIDDEN', error: 'OWNER_ADMIN_REQUIRED' }, 403, origin, 'GET, OPTIONS');
     }
+    const sheetRepoRes = resolveRuntimeVinaSheetRepository({ env: activeEnv, overrideRepo: deps?.sheetDataRepo });
+    const recentAudits = runtimeEcosystemEventBus.getRecentAudits(50);
+    const lastSuccessSync = recentAudits.find(
+      (a) =>
+        (a.action.includes('sync') || a.action.startsWith('sheets.v1.mutate')) &&
+        (a.outcome === 'allow' || a.outcome === 'dry_run')
+    );
+    const recentErrorCount = recentAudits.filter((a) => a.outcome === 'error').length;
     return jsonResponse(
       {
         ok: true,
@@ -2224,6 +2243,16 @@ export async function dispatchApiRoute(
         connections: detectExistingConnections(activeEnv),
         credentials: getRuntimeCredentials().map(stripCredentialHash),
         allScopes: ALL_ECOSYSTEM_SCOPES,
+        sheetPersistence: {
+          ok: sheetRepoRes.ok,
+          mode: sheetRepoRes.mode,
+          errorCode: sheetRepoRes.errorCode,
+          noteVi: sheetRepoRes.noteVi,
+          noteEn: sheetRepoRes.noteEn,
+        },
+        backupProcedures: BACKUP_RECOVERY_PROCEDURES,
+        lastSuccessfulSyncAtMs: lastSuccessSync?.timestampMs ?? null,
+        recentErrorCount,
         timestamp: new Date().toISOString(),
       },
       200,
@@ -2660,6 +2689,24 @@ export async function dispatchApiRoute(
     return { ok: true, actor: auth.user.uid };
   };
 
+  const getDurableSheetRepo = () =>
+    resolveRuntimeVinaSheetRepository({ env: activeEnv, overrideRepo: deps?.sheetDataRepo });
+
+  const failDurableRepoResponse = (repoRes: ReturnType<typeof getDurableSheetRepo>, methods = 'POST, OPTIONS') =>
+    jsonResponse(
+      {
+        ok: false,
+        code: 'DURABLE_REPOSITORY_REQUIRED',
+        error: repoRes.errorCode || 'UNAVAILABLE',
+        persistenceMode: repoRes.mode,
+        detailVi: repoRes.noteVi,
+        detailEn: repoRes.noteEn,
+      },
+      503,
+      origin,
+      methods
+    );
+
   if (route === 'sheets/v1/workbooks' && request.method === 'GET') {
     const reqUrl = new URL(request.url);
     const workspaceId = String(reqUrl.searchParams.get('workspaceId') || '').trim();
@@ -2677,19 +2724,31 @@ export async function dispatchApiRoute(
     const rl = checkScopedRateLimit({ key: `sheets:v1:${authz.actor}`, maxRequests: 60, windowMs: 60_000 });
     if (!rl.allowed) return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Rate limit exceeded.' }, 429, origin, 'GET, OPTIONS');
 
-    const workbooks = runtimeVinaSheetDataRepo.listWorkbooks(workspaceId, authz.allowedWorkbookIds);
-    return jsonResponse(
-      {
-        ok: true,
-        apiVersion: 'v1',
-        workspaceId,
-        persistenceMode: 'isolated_runtime_contract',
-        workbooks,
-      },
-      200,
-      origin,
-      'GET, OPTIONS'
-    );
+    const repoRes = getDurableSheetRepo();
+    if (!repoRes.ok || !repoRes.repo) return failDurableRepoResponse(repoRes, 'GET, OPTIONS');
+
+    try {
+      const workbooks = await repoRes.repo.listWorkbooks(workspaceId, authz.allowedWorkbookIds);
+      return jsonResponse(
+        {
+          ok: true,
+          apiVersion: 'v1',
+          workspaceId,
+          persistenceMode: repoRes.mode,
+          workbooks,
+        },
+        200,
+        origin,
+        'GET, OPTIONS'
+      );
+    } catch (err) {
+      return jsonResponse(
+        { ok: false, code: 'PERSISTENCE_ERROR', error: err instanceof Error ? err.message : 'Failed to list workbooks.' },
+        503,
+        origin,
+        'GET, OPTIONS'
+      );
+    }
   }
 
   if (route === 'sheets/v1/query' && request.method === 'POST') {
@@ -2719,12 +2778,19 @@ export async function dispatchApiRoute(
     const rl = checkScopedRateLimit({ key: `sheets:v1:${authz.actor}`, maxRequests: 90, windowMs: 60_000 });
     if (!rl.allowed) return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Rate limit exceeded.' }, 429, origin);
 
-    const wb = runtimeVinaSheetDataRepo.getWorkbook(workspaceId, workbookId);
+    const repoRes = getDurableSheetRepo();
+    if (!repoRes.ok || !repoRes.repo) return failDurableRepoResponse(repoRes);
+
+    const wb = await repoRes.repo.getWorkbook(workspaceId, workbookId);
     if (!wb) return jsonResponse({ ok: false, code: 'WORKBOOK_NOT_FOUND', error: 'Workbook not found in workspace.' }, 404, origin);
 
     const mode = body.mode || 'range';
     if (mode === 'history') {
-      return jsonResponse({ ok: true, apiVersion: 'v1', workbookId, revision: wb.revision, history: wb.history }, 200, origin);
+      return jsonResponse(
+        { ok: true, apiVersion: 'v1', persistenceMode: repoRes.mode, workbookId, revision: wb.revision, history: wb.history },
+        200,
+        origin
+      );
     }
     if (mode === 'xlsx_contract') {
       return jsonResponse({ ok: true, contract: buildXlsxRoundtripContract(wb) }, 200, origin);
@@ -2740,16 +2806,20 @@ export async function dispatchApiRoute(
         limit: body.limit,
         offset: body.offset,
       });
-      return jsonResponse({ ok: true, apiVersion: 'v1', workbookId, sheetName, revision: wb.revision, ...res }, 200, origin);
+      return jsonResponse(
+        { ok: true, apiVersion: 'v1', persistenceMode: repoRes.mode, workbookId, sheetName, revision: wb.revision, ...res },
+        200,
+        origin
+      );
     }
-    const rangeRes = runtimeVinaSheetDataRepo.readRange({
+    const rangeRes = await repoRes.repo.readRange({
       workspaceId,
       workbookId,
       sheetName,
       range: body.range,
     });
     if (!rangeRes.ok) return jsonResponse({ ok: false, code: rangeRes.code, error: rangeRes.error }, rangeRes.status, origin);
-    return jsonResponse({ apiVersion: 'v1', workbookId, sheetName, ...rangeRes }, 200, origin);
+    return jsonResponse({ apiVersion: 'v1', persistenceMode: repoRes.mode, workbookId, sheetName, ...rangeRes }, 200, origin);
   }
 
   if (route === 'sheets/v1/mutate' && request.method === 'POST') {
@@ -2783,12 +2853,15 @@ export async function dispatchApiRoute(
     const rl = checkScopedRateLimit({ key: `sheets:v1:write:${authz.actor}`, maxRequests: 40, windowMs: 60_000 });
     if (!rl.allowed) return jsonResponse({ ok: false, code: 'RATE_LIMITED', error: 'Write rate limit exceeded.' }, 429, origin);
 
+    const repoRes = getDurableSheetRepo();
+    if (!repoRes.ok || !repoRes.repo) return failDurableRepoResponse(repoRes);
+
     const operations: SheetBatchOperation[] = Array.isArray(body.operations) && body.operations.length > 0
       ? body.operations
       : body.op && body.sheetName && Array.isArray(body.values)
         ? [{ op: body.op, sheetName: body.sheetName, range: body.range, values: body.values }]
         : [];
-    const receipt = runtimeVinaSheetDataRepo.executeBatch({
+    const receipt = await repoRes.repo.executeBatch({
       workspaceId,
       workbookId,
       expectedRevision: body.expectedRevision,
@@ -2814,7 +2887,7 @@ export async function dispatchApiRoute(
         origin
       );
     }
-    return jsonResponse({ apiVersion: 'v1', ...receipt }, 200, origin);
+    return jsonResponse({ apiVersion: 'v1', persistenceMode: repoRes.mode, ...receipt }, 200, origin);
   }
 
   if (route === 'sheets/v1/csv' && request.method === 'POST') {
@@ -2841,7 +2914,11 @@ export async function dispatchApiRoute(
       actionName: `sheets.v1.csv.${action}`,
     });
     if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
-    const wb = runtimeVinaSheetDataRepo.getWorkbook(workspaceId, workbookId);
+
+    const repoRes = getDurableSheetRepo();
+    if (!repoRes.ok || !repoRes.repo) return failDurableRepoResponse(repoRes);
+
+    const wb = await repoRes.repo.getWorkbook(workspaceId, workbookId);
     if (!wb) return jsonResponse({ ok: false, code: 'WORKBOOK_NOT_FOUND', error: 'Workbook not found in workspace.' }, 404, origin);
     const sheet = wb.sheets.find((s) => s.sheetName === body.sheetName);
     if (!sheet) return jsonResponse({ ok: false, code: 'WORKSHEET_NOT_FOUND', error: `Worksheet '${body.sheetName}' not found.` }, 404, origin);
@@ -2851,6 +2928,7 @@ export async function dispatchApiRoute(
         {
           ok: true,
           apiVersion: 'v1',
+          persistenceMode: repoRes.mode,
           workbookId,
           sheetName: sheet.sheetName,
           revision: wb.revision,
@@ -2877,7 +2955,7 @@ export async function dispatchApiRoute(
         origin
       );
     }
-    const receipt = runtimeVinaSheetDataRepo.executeBatch({
+    const receipt = await repoRes.repo.executeBatch({
       workspaceId,
       workbookId,
       expectedRevision: typeof body.expectedRevision === 'number' ? body.expectedRevision : -1,
@@ -2890,7 +2968,7 @@ export async function dispatchApiRoute(
     if (!receipt.ok) {
       return jsonResponse({ ok: false, code: receipt.code, error: receipt.error, currentRevision: receipt.currentRevision }, receipt.status, origin);
     }
-    return jsonResponse({ apiVersion: 'v1', ...receipt }, 200, origin);
+    return jsonResponse({ apiVersion: 'v1', persistenceMode: repoRes.mode, ...receipt }, 200, origin);
   }
 
   if (route === 'sheets/v1/sync-preview' && request.method === 'POST') {
@@ -2919,7 +2997,11 @@ export async function dispatchApiRoute(
       actionName: 'sheets.v1.sync_preview',
     });
     if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
-    const wb = runtimeVinaSheetDataRepo.getWorkbook(workspaceId, workbookId);
+
+    const repoRes = getDurableSheetRepo();
+    if (!repoRes.ok || !repoRes.repo) return failDurableRepoResponse(repoRes);
+
+    const wb = await repoRes.repo.getWorkbook(workspaceId, workbookId);
     if (!wb) return jsonResponse({ ok: false, code: 'WORKBOOK_NOT_FOUND', error: 'Workbook not found in workspace.' }, 404, origin);
     const sheet = wb.sheets.find((s) => s.sheetName === body.sheetName);
     if (!sheet) return jsonResponse({ ok: false, code: 'WORKSHEET_NOT_FOUND', error: `Worksheet '${body.sheetName}' not found.` }, 404, origin);
@@ -2941,7 +3023,7 @@ export async function dispatchApiRoute(
       outcome: 'dry_run',
       reason: `added=${planned.plan.added.length},updated=${planned.plan.updated.length},conflicts=${planned.plan.conflictCount}`,
     });
-    return jsonResponse({ ok: true, apiVersion: 'v1', plan: planned.plan }, 200, origin);
+    return jsonResponse({ ok: true, apiVersion: 'v1', persistenceMode: repoRes.mode, plan: planned.plan }, 200, origin);
   }
 
   if (route === 'connect/socivi/schema' && request.method === 'GET') {
@@ -2954,7 +3036,10 @@ export async function dispatchApiRoute(
       actionName: 'connect.socivi.schema',
     });
     if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin, 'GET, OPTIONS');
-    const wb = runtimeVinaSheetDataRepo.getWorkbook('ws_socivi', 'wb_socivi_master_v1');
+    const repoRes = getDurableSheetRepo();
+    const wb = repoRes.ok && repoRes.repo
+      ? await repoRes.repo.getWorkbook(workspaceId, 'wb_socivi_master_v1').catch(() => null)
+      : null;
     const fanpages = wb?.sheets.find((s) => s.sheetName === 'Fanpages')?.rows || [];
     const publishHistory = wb?.sheets.find((s) => s.sheetName === 'Publish_History')?.rows || [];
     return jsonResponse(
@@ -2963,8 +3048,9 @@ export async function dispatchApiRoute(
         apiVersion: SOCIVI_API_VERSION,
         sourceModeSupported: ['vinasheet', 'google_sheets', 'parallel'],
         autoPublishAllowed: SOCIVI_AUTO_PUBLISH_ALLOWED,
+        persistenceMode: repoRes.mode,
         workbookId: 'wb_socivi_master_v1',
-        workbookRevision: wb?.revision ?? 1,
+        workbookRevision: wb?.revision ?? 0,
         schemaFields: SOCIVI_MASTER_SCHEMA_FIELDS,
         fanpagesCount: fanpages.length,
         publishHistoryCount: publishHistory.length,
@@ -3008,7 +3094,7 @@ export async function dispatchApiRoute(
         {
           ok: false,
           code: 'AUTO_PUBLISH_DISABLED',
-          error: 'Live auto-publishing to social media is strictly locked OFF in V4.9.1.',
+          error: 'Live auto-publishing to social media is strictly locked OFF.',
         },
         403,
         origin
@@ -3035,6 +3121,267 @@ export async function dispatchApiRoute(
       reason: `mode=${preview.sourceMode}:mismatches=${preview.mismatches.length}`,
     });
     return jsonResponse({ ok: true, preview, ...(transitionGuard ? { transitionGuard } : {}) }, 200, origin);
+  }
+
+  // ---- V4.9.2–V4.9.4 Controlled SOCIVI Sync Apply, VinaDrive/VinaDocs V1, and TIM Tech Hub V1 ----
+  if (route === 'connect/socivi/sync-apply' && request.method === 'POST') {
+    const body = (await request.json().catch(() => ({}))) as {
+      workspaceId?: string;
+      workbookId?: string;
+      sheetName?: string;
+      expectedRevision?: number;
+      idempotencyKey?: string;
+      dryRun?: boolean;
+      autoPublish?: boolean;
+      overrideReason?: string;
+      incomingRows?: SociviMasterDataRow[];
+    };
+    const workspaceId = String(body.workspaceId || 'ws_socivi').trim();
+    const workbookId = String(body.workbookId || 'wb_socivi_master_v1').trim();
+    const dryRun = body.dryRun !== false; // Strict safe default: dryRun = true
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: dryRun ? 'sheets:read' : 'sheets:write',
+      workspaceId,
+      workbookId,
+      actionName: 'connect.socivi.sync_apply',
+    });
+    if (!authz.ok) return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin);
+    if (body.autoPublish === true) {
+      runtimeEcosystemEventBus.recordAudit({
+        action: 'connect.socivi.auto_publish',
+        actor: authz.actor,
+        appId: 'socivi',
+        workspaceId,
+        outcome: 'deny',
+        reason: 'AUTO_PUBLISH_DISABLED',
+      });
+      return jsonResponse(
+        {
+          ok: false,
+          code: 'AUTO_PUBLISH_DISABLED',
+          error: 'Live auto-publishing to social media is strictly locked OFF.',
+        },
+        403,
+        origin
+      );
+    }
+
+    const repoRes = getDurableSheetRepo();
+    if (!repoRes.ok || !repoRes.repo) return failDurableRepoResponse(repoRes);
+
+    const wb = await repoRes.repo.getWorkbook(workspaceId, workbookId);
+    if (!wb) return jsonResponse({ ok: false, code: 'WORKBOOK_NOT_FOUND', error: 'Workbook not found in workspace.' }, 404, origin);
+    const sheetName = String(body.sheetName || 'Content_Master').trim();
+    const sheet = wb.sheets.find((s) => s.sheetName === sheetName);
+    if (!sheet) return jsonResponse({ ok: false, code: 'WORKSHEET_NOT_FOUND', error: `Worksheet '${sheetName}' not found.` }, 404, origin);
+
+    const batch = buildControlledSociviSyncBatch({
+      sheetName,
+      headers: sheet.headers,
+      existingRows: sheet.rows,
+      incomingRows: Array.isArray(body.incomingRows) ? body.incomingRows : [],
+      overrideReason: body.overrideReason,
+    });
+
+    if (dryRun) {
+      runtimeEcosystemEventBus.recordAudit({
+        action: 'connect.socivi.sync_apply',
+        actor: authz.actor,
+        appId: 'socivi',
+        workspaceId,
+        outcome: 'dry_run',
+        reason: `add=${batch.addedPostIds.length},upd=${batch.updatedPostIds.length},blocked=${batch.blockedPublishedTransitions.length}`,
+      });
+      return jsonResponse(
+        {
+          ok: batch.ok,
+          apiVersion: SOCIVI_API_VERSION,
+          dryRun: true,
+          persistenceMode: repoRes.mode,
+          workbookRevision: wb.revision,
+          autoPublishAllowed: SOCIVI_AUTO_PUBLISH_ALLOWED,
+          batch,
+        },
+        batch.ok ? 200 : 409,
+        origin
+      );
+    }
+
+    if (!batch.ok) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: batch.blockedPublishedTransitions.length > 0 ? 'DUPLICATE_PUBLISH_BLOCKED' : 'VALIDATION_ERROR',
+          batch,
+        },
+        batch.blockedPublishedTransitions.length > 0 ? 409 : 400,
+        origin
+      );
+    }
+    if (typeof body.expectedRevision !== 'number') {
+      return jsonResponse(
+        { ok: false, code: 'VALIDATION_ERROR', error: 'Numeric expectedRevision is required when dryRun is false.' },
+        400,
+        origin
+      );
+    }
+    if (batch.operations.length === 0) {
+      return jsonResponse(
+        {
+          ok: true,
+          apiVersion: SOCIVI_API_VERSION,
+          dryRun: false,
+          persistenceMode: repoRes.mode,
+          autoPublishAllowed: SOCIVI_AUTO_PUBLISH_ALLOWED,
+          revision: wb.revision,
+          changedCellsCount: 0,
+          idempotentReplay: false,
+          batch,
+        },
+        200,
+        origin
+      );
+    }
+
+    const receipt = await repoRes.repo.executeBatch({
+      workspaceId,
+      workbookId,
+      expectedRevision: body.expectedRevision,
+      operations: batch.operations,
+      actor: authz.actor,
+      appId: authz.appId ?? 'socivi',
+      idempotencyKey: body.idempotencyKey,
+      operationLabel: 'batch',
+    });
+    runtimeEcosystemEventBus.recordAudit({
+      action: 'connect.socivi.sync_apply',
+      actor: authz.actor,
+      appId: 'socivi',
+      workspaceId,
+      outcome: receipt.ok ? 'allow' : 'deny',
+      reason: receipt.ok
+        ? `rev=${receipt.revision}:add=${batch.addedPostIds.length}:upd=${batch.updatedPostIds.length}`
+        : receipt.code,
+    });
+    if (!receipt.ok) {
+      return jsonResponse(
+        { ok: false, code: receipt.code, error: receipt.error, currentRevision: receipt.currentRevision },
+        receipt.status,
+        origin
+      );
+    }
+    return jsonResponse(
+      {
+        apiVersion: SOCIVI_API_VERSION,
+        dryRun: false,
+        persistenceMode: repoRes.mode,
+        autoPublishAllowed: SOCIVI_AUTO_PUBLISH_ALLOWED,
+        ...receipt,
+        batch,
+      },
+      200,
+      origin
+    );
+  }
+
+  if (route === 'connect/drive-docs/v1' && (request.method === 'GET' || request.method === 'POST')) {
+    const reqUrl = new URL(request.url);
+    const body = request.method === 'POST'
+      ? ((await request.json().catch(() => ({}))) as {
+          action?: string;
+          workspaceId?: string;
+          kind?: 'drive_file' | 'vinadoc';
+          resourceId?: string;
+          allowedAppId?: TimEcosystemAppId;
+          accessLevel?: 'read' | 'comment';
+          ttlHours?: number;
+        })
+      : null;
+    const workspaceId = String(body?.workspaceId || reqUrl.searchParams.get('workspaceId') || 'default').trim();
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'drive:read',
+      workspaceId,
+      actionName: 'connect.drive_docs.v1',
+    });
+    if (!authz.ok) {
+      return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin, 'GET, POST, OPTIONS');
+    }
+
+    if (request.method === 'POST' && body?.action === 'create_ref') {
+      const resourceId = String(body.resourceId || '').trim();
+      const allowedAppId = String(body.allowedAppId || '').trim() as TimEcosystemAppId;
+      if (!resourceId || !allowedAppId || !TIM_ECOSYSTEM_APPS.some((a) => a.id === allowedAppId)) {
+        return jsonResponse(
+          { ok: false, code: 'VALIDATION_ERROR', error: 'Valid resourceId and allowedAppId are required.' },
+          400,
+          origin,
+          'GET, POST, OPTIONS'
+        );
+      }
+      const ref = issueDriveOrDocReference({
+        kind: body.kind === 'vinadoc' ? 'vinadoc' : 'drive_file',
+        resourceId,
+        workspaceId,
+        allowedAppId,
+        accessLevel: body.accessLevel === 'comment' ? 'comment' : 'read',
+        createdByUid: authz.actor,
+        ttlHours: body.ttlHours,
+      });
+      runtimeEcosystemEventBus.recordAudit({
+        action: 'connect.drive_docs.create_ref',
+        actor: authz.actor,
+        appId: allowedAppId,
+        workspaceId,
+        outcome: 'allow',
+        reason: `${ref.kind}:${ref.resourceId}`,
+      });
+      return jsonResponse({ ok: true, apiVersion: 'v1', reference: ref }, 200, origin, 'GET, POST, OPTIONS');
+    }
+
+    const driveDocs = buildDriveDocsConnectSummary(activeEnv);
+    const audits = runtimeEcosystemEventBus
+      .getRecentAudits(30)
+      .filter((a) => a.action.includes('drive') || a.action.includes('storage'));
+    return jsonResponse(
+      {
+        ok: true,
+        apiVersion: 'v1',
+        workspaceId,
+        ...driveDocs,
+        recentAudits: audits.slice(0, 15),
+      },
+      200,
+      origin,
+      'GET, POST, OPTIONS'
+    );
+  }
+
+  if (route === 'connect/tim-hub/v1' && request.method === 'GET') {
+    const reqUrl = new URL(request.url);
+    const workspaceId = String(reqUrl.searchParams.get('workspaceId') || 'default').trim();
+    const authz = await authorizeSheetApiCaller({
+      requiredScope: 'projects:read',
+      workspaceId,
+      actionName: 'connect.tim_hub.v1',
+    });
+    if (!authz.ok) {
+      return jsonResponse({ ok: false, code: authz.code, error: authz.error }, authz.status, origin, 'GET, OPTIONS');
+    }
+    const timHub = buildTimTechHubIntegrationSummary(activeEnv);
+    const audits = runtimeEcosystemEventBus
+      .getRecentAudits(30)
+      .filter((a) => a.appId === 'tim_tech_hub' || a.action.includes('tim_hub'));
+    return jsonResponse(
+      {
+        ok: true,
+        workspaceId,
+        ...timHub,
+        recentAudits: audits.slice(0, 15),
+      },
+      200,
+      origin,
+      'GET, OPTIONS'
+    );
   }
 
   // ---- Dispatched AI Routes (28 Express-parity routes) ----
